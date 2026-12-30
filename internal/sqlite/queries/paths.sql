@@ -24,14 +24,14 @@ SELECT
   p.observation_coverage,
   p.entry_size_bytes,
   p.entry_allocated_bytes,
-  p.entry_modified_at,
+  p.entry_last_modified_at,
   p.subtree_file_count,
   p.subtree_size_bytes,
   p.subtree_allocated_bytes,
-  p.subtree_newest_modified_at,
-  p.evidence_started_at,
+  p.subtree_last_modified_at,
+  p.observed_from,
   p.observed_at,
-  p.current_through,
+  p.current_through_at,
   p.observation_source,
   p.observation_inventory_id,
   CASE
@@ -45,7 +45,7 @@ SELECT
   p.observation_details,
   p.registration_method
 FROM paths AS p
-LEFT JOIN inventory_handles AS h
+LEFT JOIN inventory_selections AS h
   ON h.storage_pk = p.storage_pk
 LEFT JOIN inventories AS in_use
   ON in_use.inventory_pk = h.inventory_pk
@@ -63,7 +63,7 @@ SELECT
   p.path,
   p.registration_method
 FROM paths AS p
-JOIN storage_resources AS s ON s.storage_pk = p.storage_pk
+JOIN storages AS s ON s.storage_pk = p.storage_pk
 WHERE p.path_pk = sqlc.arg(path_pk)
   AND s.resource_kind = sqlc.arg(resource_kind)
   AND s.storage_id = sqlc.arg(storage_id);
@@ -115,7 +115,7 @@ SELECT
   key,
   kind,
   value,
-  num
+  numeric_value
 FROM path_attributes
 WHERE path_pk = ?
 ORDER BY
@@ -166,19 +166,19 @@ WHERE p.storage_pk = sqlc.arg(storage_pk)
   AND p.path < sqlc.arg(upper_path)
 ORDER BY p.path, t.key;
 
--- name: UpsertRegistration :execresult
+-- name: InsertRegistration :one
 INSERT INTO paths (
   storage_pk,
   path,
   registered_at,
   updated_at
 ) VALUES (
-  ?,
-  ?,
-  ?,
-  ?
+  sqlc.arg(storage_pk),
+  sqlc.arg(path),
+  sqlc.arg(now),
+  sqlc.arg(now)
 )
-ON CONFLICT(storage_pk, path) DO NOTHING;
+RETURNING path_pk;
 
 -- name: ChooseRegistration :execrows
 -- Makes an automatic registration a manual one, registered at now and with
@@ -193,14 +193,14 @@ SET
   observation_coverage = NULL,
   entry_allocated_bytes = NULL,
   entry_size_bytes = NULL,
-  entry_modified_at = NULL,
+  entry_last_modified_at = NULL,
   subtree_file_count = NULL,
   subtree_allocated_bytes = NULL,
   subtree_size_bytes = NULL,
-  subtree_newest_modified_at = NULL,
-  evidence_started_at = NULL,
+  subtree_last_modified_at = NULL,
+  observed_from = NULL,
   observed_at = NULL,
-  current_through = NULL,
+  current_through_at = NULL,
   observation_source = NULL,
   observation_inventory_id = NULL,
   observation_version_stamp_sha256 = NULL,
@@ -261,13 +261,13 @@ INSERT INTO path_attributes (
   key,
   kind,
   value,
-  num
+  numeric_value
 ) VALUES (
   sqlc.arg(path_pk),
   sqlc.arg(key),
   sqlc.arg(kind),
   sqlc.arg(value),
-  sqlc.narg(num)
+  sqlc.narg(numeric_value)
 );
 
 -- name: DeletePathAttributeKey :execresult
@@ -287,7 +287,7 @@ WHERE path_pk = sqlc.arg(path_pk)
 
 -- name: GetStoragePKWithSlug :one
 SELECT storage_pk
-FROM storage_resources
+FROM storages
 WHERE resource_kind = sqlc.arg(resource_kind)
   AND storage_id = sqlc.arg(storage_id)
   AND slug = CAST(sqlc.arg(slug) AS TEXT);
@@ -321,11 +321,11 @@ DELETE FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND registration_method <> 'manual'
   AND path <> sqlc.arg(keep)
-  AND (
-    path = sqlc.arg(path)
-    OR substr(sqlc.arg(path), -1) = '/'
-    AND substr(path, 1, length(sqlc.arg(path))) = sqlc.arg(path)
-  )
+  AND path >= sqlc.arg(path)
+  AND path < CASE
+    WHEN substr(sqlc.arg(path), -1) = '/' THEN substr(sqlc.arg(path), 1, length(sqlc.arg(path)) - 1) || '0'
+    ELSE sqlc.arg(path) || char(0)
+  END
 RETURNING path;
 
 -- name: CopyRegisteredPath :one
@@ -342,8 +342,8 @@ SELECT
   source.storage_pk,
   CAST(sqlc.arg(to_path) AS TEXT),
   source.description,
-  CAST(sqlc.arg(now) AS TEXT),
-  CAST(sqlc.arg(now) AS TEXT)
+  CAST(sqlc.arg(now) AS INTEGER),
+  CAST(sqlc.arg(now) AS INTEGER)
 FROM paths AS source
 WHERE source.storage_pk = sqlc.arg(storage_pk)
   AND source.path = sqlc.arg(from_path)
@@ -368,13 +368,13 @@ INSERT INTO path_attributes (
   key,
   kind,
   value,
-  num
+  numeric_value
 )
 SELECT
   sqlc.arg(to_path_pk),
   source.key,
   source.kind,
   source.value,
-  source.num
+  source.numeric_value
 FROM path_attributes AS source
 WHERE source.path_pk = sqlc.arg(from_path_pk);

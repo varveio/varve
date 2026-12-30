@@ -21,7 +21,7 @@ The [glossary](../glossary.md) has one line for each term, and the [OpenAPI sche
 
 ## Storage attributes and root paths
 
-A storage row holds its own container-level `attributes` map on `storage_resources`. Container attributes describe the storage itself, such as its role or publisher, and never inherit to paths.
+A storage row holds its own container-level `attributes` map on `storages`. Container attributes describe the storage itself, such as its role or publisher, and never inherit to paths.
 
 Container attributes stay separate from the root `""` path's tags and attributes. Running `varve storage edit --tag` continues to write inheriting tags on the root `""` path so they apply across the storage.
 
@@ -52,9 +52,9 @@ So a path can be registered before anything exists there, and what was written s
 Each observation records 16 inline fields on the registered path:
 
 - **State:** `observed_kind` and `observation_coverage` (`full` or `truncated`).
-- **Entry:** `entry_size_bytes`, `entry_allocated_bytes` and `entry_modified_at`.
-- **Subtree:** `subtree_file_count`, `subtree_size_bytes`, `subtree_allocated_bytes` and `subtree_newest_modified_at`.
-- **Freshness:** `evidence_started_at`, `observed_at` and `current_through`. Persisting `current_through` at publication time fixes the freshness cutoff for store reports instead of recomputing a hardcoded lag on every read.
+- **Entry:** `entry_size_bytes`, `entry_allocated_bytes` and `entry_last_modified_at`.
+- **Subtree:** `subtree_file_count`, `subtree_size_bytes`, `subtree_allocated_bytes` and `subtree_last_modified_at`.
+- **Freshness:** `observed_from`, `observed_at` and `current_through_at`. Persisting `current_through_at` at publication time fixes the freshness cutoff for store reports instead of recomputing a hardcoded lag on every read.
 - **Provenance:** `observation_source` (`live` or `inventory`), `observation_inventory_id` and `observation_version_stamp_sha256`.
 - **Details:** `observation_details`, a sparse JSON object omitted (`NULL`) when all counters are zero and the observation is not from a store report. It holds only non-default exclusion counts, missing-measurement counts and `from_report` provenance.
 
@@ -75,7 +75,7 @@ When an inventory is in use, a table grouped by one tag key counts each file onc
 Analyzing a Bucket's inventory in use (`varve inventory analyze`) persists four kinds of figures in the record:
 
 - **Own totals (`own_*`).** Direct file count, byte size, unsized count and newest modification time for objects not claimed by a deeper registered path, stored inline on `paths`.
-- **Own classes (`path_own_classes`).** The same own totals split by storage class, with billable bytes and minimum-size counts at the price list's minimums.
+- **Own classes (`path_storage_class_totals`).** The same own totals split by storage class, with billable bytes and minimum-size counts at the price list's minimums.
 - **Profiles (`path_profiles`).** One compressed subtree profile and layout-pattern summary per registered path, valid while the inventory in use matches the handle's `profiles_manifest_sha256`.
 - **Pattern rules (`path_pattern_rules`).** Learned pattern rules kept per path across inventory swaps so later analyses recount patterns without resampling.
 

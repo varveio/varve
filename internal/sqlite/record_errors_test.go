@@ -80,7 +80,7 @@ func TestRecordWriteFailurePreservesTags(t *testing.T) {
 				if _, err := store.db.ExecContext(ctx, "PRAGMA max_page_count = 1"); err != nil {
 					t.Fatal(err)
 				}
-				change = []storage.RegistrationWrite{{Path: "", Input: storage.RegisterPathInput{Tags: map[string]string{"owner": strings.Repeat("x", 1<<20)}}}}
+				change = []storage.RegistrationWrite{{Path: strings.Repeat("x", 1<<20)}}
 				_, failed = store.ApplyRegistrationsAtomically(ctx, id, change, now)
 				var sqliteErr *driver.Error
 				if !errors.As(failed, &sqliteErr) || sqliteErr.Code() != sqlite3.SQLITE_FULL {

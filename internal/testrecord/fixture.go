@@ -271,6 +271,7 @@ func (r *record) externalUnder(id extid.StorageID, prefix, location string, n, m
 			Coverage:          storage.InventoryCoverageFull,
 			FileCount:         new(int64(3)),
 			SizeBytes:         new(int64(30)),
+			ListingStartedAt:  new(at(minutes)),
 			ListingFinishedAt: at(minutes),
 			ManifestSHA256:    manifest(n),
 		},

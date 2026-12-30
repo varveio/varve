@@ -4,6 +4,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -301,7 +302,7 @@ func TestRefreshPathReplacesAnObservationTheWireCannotCarry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if _, err := db.ExecContext(t.Context(), `UPDATE paths SET observation_source = 'inventory', observation_inventory_id = NULL, observation_version_stamp_sha256 = ?, observed_at = '2000' || substr(observed_at, 5), current_through = '2000' || substr(current_through, 5) WHERE path = 'data'`, strings.Repeat("a", 64)); err != nil {
+	if _, err := db.ExecContext(t.Context(), `UPDATE paths SET observation_source = 'inventory', observation_inventory_id = NULL, observation_version_stamp_sha256 = ?, observed_at = 0, current_through_at = 0 WHERE path = 'data'`, bytes.Repeat([]byte{0xaa}, 32)); err != nil {
 		t.Fatal(err)
 	}
 

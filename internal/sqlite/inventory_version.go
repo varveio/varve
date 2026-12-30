@@ -30,7 +30,7 @@ func readObservationLineage(ctx context.Context, queries *sqlcgen.Queries, stora
 	if id == nil {
 		return storage.ObservationLineage{}, nil
 	}
-	return storage.NewObservationLineage(*id, row.ManifestSha256, row.ObservationLineageSha256), nil
+	return storage.NewObservationLineage(*id, digestOf(row.ManifestSha256), digestOf(row.ObservationLineageSha256)), nil
 }
 
 // materializeObservationLineage writes the active handle's current
@@ -54,10 +54,10 @@ func materializeLineage(ctx context.Context, queries *sqlcgen.Queries, storagePK
 	}
 	invID := l.InventoryID()
 	err := queries.MaterializeObservationLineage(ctx, sqlcgen.MaterializeObservationLineageParams{
-		ManifestSha256: l.Manifest(),
+		ManifestSha256: storedDigest(l.Manifest()),
 		StoragePk:      storagePK,
 		InventoryID:    invID[:],
-		LineageSha256:  l.Lineage(),
+		LineageSha256:  storedDigest(l.Lineage()),
 	})
 	return classify(err)
 }
@@ -70,7 +70,7 @@ func materializeLineage(ctx context.Context, queries *sqlcgen.Queries, storagePK
 // (storage.PathRead.Settle) and each registered path above it
 // (storage.InventoryVersionUpdate.SettleAncestors), all as from the
 // inventory at the new manifest; carries every other figure of the
-// replaced version to the new one in O(1) via inventory_handles's
+// replaced version to the new one in O(1) via inventory_selections's
 // observation_lineage_sha256 (prepareObservationLineage); keeps the stored
 // totals complete with those update counted (keepVersionFigures), or
 // clears those the new version may have changed (clearReplacedRange), or
@@ -92,7 +92,7 @@ func (store *Store) PublishInventoryVersion(ctx context.Context, id extid.Storag
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	queries := sqlcgen.New(tx)
+	queries := sqlcgen.New(newPreparedTx(tx))
 	storagePK, err := getStoragePK(ctx, queries, id)
 	if err != nil {
 		return storage.PathRefreshResult{}, err
@@ -239,7 +239,7 @@ func ancestorState(id extid.StorageID, path string, row sqlcgen.GetRegisteredPat
 }
 
 // prepareObservationLineage determines the observation_lineage_sha256 that
-// inventory_handles will hold after publishing update, and keeps the
+// inventory_selections will hold after publishing update, and keeps the
 // invariant of a saved figure's version: a figure that names the current
 // version of the inventory in use equals what a read of that version gives.
 //
@@ -303,21 +303,21 @@ func prepareObservationLineage(
 		return target, nil
 	case storage.LineagePinUnupdated:
 		if err := queries.PinPathFiguresToVersion(ctx, sqlcgen.PinPathFiguresToVersionParams{
-			ManifestSha256: update.Expected.ManifestSHA256,
+			ManifestSha256: storedDigest(update.Expected.ManifestSHA256),
 			StoragePk:      storagePK,
 			PathsJson:      jsonArgument(unupdated),
 			InventoryID:    update.Expected.InventoryID[:],
-			LineageSha256:  current.Lineage(),
+			LineageSha256:  storedDigest(current.Lineage()),
 		}); err != nil {
 			return "", classify(err)
 		}
 		return target, nil
 	case storage.LineageRebaseOutside:
 		if err := queries.RebasePathFiguresOutsideReplaced(ctx, sqlcgen.RebasePathFiguresOutsideReplacedParams{
-			ManifestSha256:         update.ManifestSHA256,
+			ManifestSha256:         storedDigest(update.ManifestSHA256),
 			StoragePk:              storagePK,
 			InventoryID:            update.Expected.InventoryID[:],
-			ExpectedManifestSha256: update.Expected.ManifestSHA256,
+			ExpectedManifestSha256: storedDigest(update.Expected.ManifestSHA256),
 			ReplacedPath:           replaced,
 			ResourceKind:           resourceKind(id),
 		}); err != nil {
@@ -351,7 +351,7 @@ func unupdatedAroundReplaced(
 		StoragePk:     storagePK,
 		PathsJson:     jsonArgument(exact),
 		InventoryID:   inventoryID[:],
-		LineageSha256: lineage,
+		LineageSha256: storedDigest(lineage),
 	})
 	if err != nil {
 		return nil, classify(err)
@@ -378,7 +378,7 @@ func unupdatedAroundReplaced(
 			LowerPath:     lower,
 			UpperPath:     upper,
 			InventoryID:   inventoryID[:],
-			LineageSha256: lineage,
+			LineageSha256: storedDigest(lineage),
 		})
 		if err != nil {
 			return nil, classify(err)
@@ -388,21 +388,22 @@ func unupdatedAroundReplaced(
 	return unupdated, nil
 }
 
-// writeInventoryVersion sets update's manifest, coverage, unread entries
-// and totals on the inventory and its manifest, with its observation
-// lineage and when that manifest was published, on the storage's handle,
-// which reads the unread entries from the inventory.
+// writeInventoryVersion sets update's manifest, when it was published,
+// coverage, unread entries and totals on the inventory, whose manifest the
+// storage's handle takes by its foreign key, and the observation lineage on
+// the handle.
 func writeInventoryVersion(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, update storage.InventoryVersionUpdate, lineage string) error {
 	totals := update.Totals
 	err := queries.SetInventoryVersion(ctx, sqlcgen.SetInventoryVersionParams{
-		ManifestSha256:    sql.NullString{String: update.ManifestSHA256, Valid: true},
+		ManifestSha256:    storedDigest(update.ManifestSHA256),
 		Coverage:          nullString(string(update.Coverage)),
 		UnreadEntriesOnly: nullInt64(update.UnreadEntriesOnly),
-		ObjectCount:       nullInt64(totals.ObjectCount),
-		TotalBytes:        nullInt64(totals.TotalBytes),
+		FileCount:         nullInt64(totals.ObjectCount),
+		SizeBytes:         nullInt64(totals.TotalBytes),
 		AllocatedBytes:    nullInt64(totals.AllocatedBytes),
 		UnsizedFiles:      totals.UnsizedFiles,
 		UnmeasuredEntries: totals.UnmeasuredEntries,
+		PublishedAt:       sql.NullInt64{Int64: storedTime(update.PublishedAt), Valid: true},
 		StoragePk:         storagePK,
 		InventoryID:       update.Expected.InventoryID[:],
 	})
@@ -410,10 +411,8 @@ func writeInventoryVersion(ctx context.Context, queries *sqlcgen.Queries, storag
 		return classify(err)
 	}
 
-	err = queries.SetInventoryHandleVersion(ctx, sqlcgen.SetInventoryHandleVersionParams{
-		ManifestSha256:           update.ManifestSHA256,
-		ObservationLineageSha256: nullString(lineage),
-		PublishedAt:              formatTime(update.PublishedAt),
+	err = queries.SetObservationLineage(ctx, sqlcgen.SetObservationLineageParams{
+		ObservationLineageSha256: storedDigest(lineage),
 		StoragePk:                storagePK,
 	})
 	return classify(err)

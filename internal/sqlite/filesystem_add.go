@@ -97,20 +97,11 @@ func (store *Store) AddFilesystem(ctx context.Context, addition storage.Filesyst
 // filesystemAtPlace reads the machine's Filesystem at locator with its root,
 // and whether there is one. A nil machinePK is the record's own machine.
 func filesystemAtPlace(ctx context.Context, queries *sqlcgen.Queries, machinePK *int64, locator string) (storage.Resource, bool, error) {
-	var row filesystemRow
-	var err error
-	if machinePK == nil {
-		var own sqlcgen.GetFilesystemByLocatorRow
-		own, err = queries.GetFilesystemByLocator(ctx, locator)
-		row = filesystemRow(own)
-	} else {
-		var other sqlcgen.GetFilesystemByMachineLocatorRow
-		other, err = queries.GetFilesystemByMachineLocator(ctx, sqlcgen.GetFilesystemByMachineLocatorParams{
-			MachinePk:      sql.NullInt64{Int64: *machinePK, Valid: true},
-			CurrentLocator: locator,
-		})
-		row = filesystemRow(other)
+	place := sqlcgen.GetFilesystemAtPlaceParams{FilesystemUri: locator}
+	if machinePK != nil {
+		place.MachinePk = storedInt(*machinePK)
 	}
+	row, err := queries.GetFilesystemAtPlace(ctx, place)
 	if errors.Is(err, sql.ErrNoRows) {
 		return storage.Resource{}, false, nil
 	}
@@ -118,7 +109,7 @@ func filesystemAtPlace(ctx context.Context, queries *sqlcgen.Queries, machinePK 
 		return storage.Resource{}, false, classify(err)
 	}
 
-	record, err := filesystemRecord(row)
+	record, err := filesystemRecord(filesystemRow(row))
 	if err != nil {
 		return storage.Resource{}, false, err
 	}
@@ -142,7 +133,8 @@ func filesystemByID(ctx context.Context, queries *sqlcgen.Queries, id extid.Payl
 }
 
 // recordRepeatedFilesystem writes what a repeat verified on the Filesystem it
-// found, its group and its marker, and returns its storage key. An addition
+// found, its group, its marker and the volume the marker is on, and returns
+// its storage key. An addition
 // with no group clears the recorded one on the record's own machine and keeps
 // it on another (storage.FilesystemAddition). An unchanged Filesystem keeps
 // its update time. A repeat with no group on another machine, the one with the
@@ -163,12 +155,20 @@ func recordRepeatedFilesystem(ctx context.Context, queries *sqlcgen.Queries, oth
 		return 0, err
 	}
 
+	// The Filesystem's own marker says that the volume now there is its volume.
+	volume := recorded.Filesystem.VolumeID
+	if ownMarker && addition.Record.VolumeID != nil {
+		volume = addition.Record.VolumeID
+	}
+	volumeKind, volumeValue := volumeIDColumns(volume)
 	_, err = queries.RecordRepeatedFilesystemAdd(ctx, sqlcgen.RecordRepeatedFilesystemAddParams{
-		BootVolumeGroup: group,
-		MarkerExpected:  sqliteBool(ownMarker),
-		UpdatedAt:       formatTime(addition.Now),
-		StorageID:       id.Payload[:],
-		CurrentLocator:  recorded.Filesystem.CurrentLocator,
+		BootVolumeGroup:         group,
+		MarkerRequired:          sqliteBool(ownMarker),
+		RegisteredVolumeIDKind:  volumeKind,
+		RegisteredVolumeIDValue: volumeValue,
+		UpdatedAt:               storedTime(addition.Now),
+		StorageID:               id.Payload[:],
+		FilesystemUri:           recorded.Filesystem.CurrentLocator,
 	})
 	if err != nil {
 		return 0, classify(err)
@@ -214,22 +214,23 @@ func insertNewFilesystem(ctx context.Context, queries *sqlcgen.Queries, other *i
 		return 0, err
 	}
 
-	kind, value := volumeIDColumns(record.VolumeID)
-	result, err := queries.InsertFilesystem(ctx, sqlcgen.InsertFilesystemParams{
-		StorageID:          record.ID[:],
-		Slug:               optionalText(record.Slug),
-		DeclaredLocator:    record.DeclaredLocator,
-		CurrentLocator:     record.CurrentLocator,
-		MachinePk:          sql.NullInt64{Int64: machinePK, Valid: true},
-		LiveListing:        sqliteBool(record.LiveListing),
-		InventoryRetention: string(cmp.Or(record.InventoryRetention, storage.RetentionTwo)),
-		MarkerExpected:     sqliteBool(record.MarkerExpected),
-		BootVolumeGroup:    group,
-		VolumeIDKind:       kind,
-		VolumeIDValue:      value,
-		Attributes:         encodedAttrs,
-		CreatedAt:          formatTime(record.CreatedAt),
-		UpdatedAt:          formatTime(record.UpdatedAt),
+	volumeKind, volumeValue := volumeIDColumns(record.VolumeID)
+	result, err := queries.InsertStorage(ctx, sqlcgen.InsertStorageParams{
+		StorageID:               record.ID[:],
+		Slug:                    optionalText(record.Slug),
+		Kind:                    kindMachineFilesystem,
+		CreatedAt:               storedTime(record.CreatedAt),
+		UpdatedAt:               storedTime(record.UpdatedAt),
+		LiveListing:             sqliteBool(record.LiveListing),
+		InventoryRetention:      string(cmp.Or(record.InventoryRetention, storage.RetentionTwo)),
+		Attributes:              encodedAttrs,
+		FilesystemUri:           storedText(record.CurrentLocator),
+		MachinePk:               storedInt(machinePK),
+		DisplayMountUri:         displayMountURI(record),
+		MarkerRequired:          storedInt(sqliteBool(record.MarkerExpected)),
+		BootVolumeGroup:         group,
+		RegisteredVolumeIDKind:  volumeKind,
+		RegisteredVolumeIDValue: volumeValue,
 	})
 	if err != nil && record.Slug == nil {
 		return 0, classify(err)
@@ -255,8 +256,8 @@ func insertFilesystemRoot(ctx context.Context, queries *sqlcgen.Queries, storage
 	err := queries.InsertEmptyRegisteredPath(ctx, sqlcgen.InsertEmptyRegisteredPathParams{
 		StoragePk:    storagePK,
 		Description:  description,
-		RegisteredAt: formatTime(addition.Record.CreatedAt),
-		UpdatedAt:    formatTime(addition.Record.UpdatedAt),
+		RegisteredAt: storedTime(addition.Record.CreatedAt),
+		UpdatedAt:    storedTime(addition.Record.UpdatedAt),
 	})
 	if err != nil {
 		return classify(err)

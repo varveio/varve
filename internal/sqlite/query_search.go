@@ -3,25 +3,7 @@
 
 package sqlite
 
-import (
-	"context"
-	"strings"
-
-	"github.com/varveio/varve/internal/apierr"
-	"github.com/varveio/varve/internal/sqlite/sqlcgen"
-)
-
-func guardSearchableText(ctx context.Context, queries *sqlcgen.Queries) error {
-	invalid, err := queries.SearchableTextHasNUL(ctx)
-	if err != nil {
-		return classify(err)
-	}
-	if invalid != 0 {
-		return apierr.New(apierr.CodeInternal, "stored searchable text is invalid", nil)
-	}
-
-	return nil
-}
+import "strings"
 
 func escapedLikePattern(term string) string {
 	term = strings.ReplaceAll(term, `\`, `\\`)

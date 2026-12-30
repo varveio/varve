@@ -83,14 +83,14 @@ SELECT
   p.observation_coverage,
   p.entry_size_bytes,
   p.entry_allocated_bytes,
-  p.entry_modified_at,
+  p.entry_last_modified_at,
   p.subtree_file_count,
   p.subtree_size_bytes,
   p.subtree_allocated_bytes,
-  p.subtree_newest_modified_at,
-  p.evidence_started_at,
+  p.subtree_last_modified_at,
+  p.observed_from,
   p.observed_at,
-  p.current_through,
+  p.current_through_at,
   p.observation_source,
   p.updated_at,
   p.observation_inventory_id,
@@ -107,8 +107,8 @@ SELECT
 FROM requested AS r
 JOIN paths AS p ON p.storage_pk = r.storage_pk
   AND p.path = r.path
-JOIN storage_resources AS s ON s.storage_pk = p.storage_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = p.storage_pk
+JOIN storages AS s ON s.storage_pk = p.storage_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = p.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk`)
 
 	rows, err := tx.QueryContext(ctx, statement.String(), arguments...)
@@ -147,14 +147,14 @@ func scanPathPageRecords(rows *sql.Rows) (_ []pagePathRecord, err error) {
 			&row.ObservationCoverage,
 			&row.EntrySizeBytes,
 			&row.EntryAllocatedBytes,
-			&row.EntryModifiedAt,
+			&row.EntryLastModifiedAt,
 			&row.SubtreeFileCount,
 			&row.SubtreeSizeBytes,
 			&row.SubtreeAllocatedBytes,
-			&row.SubtreeNewestModifiedAt,
-			&row.EvidenceStartedAt,
+			&row.SubtreeLastModifiedAt,
+			&row.ObservedFrom,
 			&row.ObservedAt,
-			&row.CurrentThrough,
+			&row.CurrentThroughAt,
 			&row.ObservationSource,
 			&row.UpdatedAt,
 			&row.ObservationInventoryID,
@@ -280,7 +280,7 @@ SELECT
   t.key,
   t.value
 FROM requested AS r
-JOIN storage_resources AS s ON s.storage_pk = r.storage_pk
+JOIN storages AS s ON s.storage_pk = r.storage_pk
 JOIN paths AS p ON p.storage_pk = s.storage_pk
   AND p.path = r.path
 JOIN path_tags AS t ON t.path_pk = p.path_pk

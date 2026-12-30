@@ -39,7 +39,7 @@ Open the database read-only. Joining the registration to its storage finds the s
 Joining the observation's inventory ID to the inventory row identifies the source of
 its figures.
 
-The tag and attribute need both the registration's storage and its path.
+The tag and the attribute join by the registration's key, `path_pk`.
 
 ```sh
 python3 - "$VARVE_HOME/db/varve.db" <<'PY'
@@ -50,12 +50,12 @@ import sys
 db = sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True)
 query = """
     SELECT s.slug, p.path, p.subtree_file_count, i.ownership,
-           t.value, a.value_json
+           t.value, a.value
     FROM paths AS p
-    JOIN storage_resources AS s USING (storage_pk)
-    JOIN inventories AS i ON i.id = p.observation_inventory_id
-    JOIN path_tags AS t USING (storage_pk, path)
-    JOIN path_attributes AS a USING (storage_pk, path)
+    JOIN storages AS s USING (storage_pk)
+    JOIN inventories AS i ON i.inventory_id = p.observation_inventory_id
+    JOIN path_tags AS t USING (path_pk)
+    JOIN path_attributes AS a USING (path_pk)
     WHERE p.path = 'mixed/' AND t.key = 'team' AND a.key = 'copies'
 """
 print(db.execute(query).fetchone())
@@ -66,8 +66,7 @@ PY
 
 The row is `('sample', 'mixed/', 3, 'received', 'lab', '2')`. `received` says
 that the files are Varve's copy. The final value is
-serialized JSON text. A JSON number and a JSON string containing the same digits have
-different stored representations.
+text. Its row's `kind` tells the number 2 (`n`) from the string `2` (`s`).
 
 The storage also has a root registration with an empty path. It has no machine because
 it is a Bucket. Compare the inventory ID in the storage selection with the source ID in
@@ -129,7 +128,7 @@ import sqlite3
 import sys
 
 db = sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True)
-query = "SELECT profile FROM path_profiles WHERE path = 'mixed/'"
+query = "SELECT profile FROM path_profiles JOIN paths USING (path_pk) WHERE path = 'mixed/'"
 sys.stdout.buffer.write(db.execute(query).fetchone()[0])
 PY
 ```

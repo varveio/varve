@@ -244,9 +244,9 @@ func TestRenameMachine(t *testing.T) {
 	// Varve wrote its machine's slug on one of its own folders, and a
 	// person wrote the same text under another key.
 	record.exec(t, `INSERT INTO path_tags (path_pk, key, value)
-SELECT p.path_pk, 'varve.machine_slug', 'devbox' FROM paths p JOIN storage_resources s USING (storage_pk) WHERE s.slug = 'work' AND p.path = ''`)
+SELECT p.path_pk, 'varve.machine_slug', 'devbox' FROM paths p JOIN storages s USING (storage_pk) WHERE s.slug = 'work' AND p.path = ''`)
 	record.exec(t, `INSERT INTO path_tags (path_pk, key, value)
-SELECT p.path_pk, 'host', 'devbox' FROM paths p JOIN storage_resources s USING (storage_pk) WHERE s.slug = 'work' AND p.path = ''`)
+SELECT p.path_pk, 'host', 'devbox' FROM paths p JOIN storages s USING (storage_pk) WHERE s.slug = 'work' AND p.path = ''`)
 
 	for slug, resource := range map[string]string{"work": "filesystem", "rig": "machine"} {
 		_, _, err := patchMachine(t, client, "devbox", `{"slug": "`+slug+`", "description": "not written"}`)
@@ -526,7 +526,7 @@ func TestListMachineMountsListsARecordedSystemMount(t *testing.T) {
 	}
 	placeWorkAt := func(from, to string) {
 		t.Helper()
-		record.exec(t, `UPDATE storage_resources SET current_locator = ? WHERE current_locator = ?`,
+		record.exec(t, `UPDATE storages SET filesystem_uri = ?, display_mount_uri = NULL WHERE filesystem_uri = ?`,
 			diskTestURI(to), diskTestURI(from))
 	}
 	tests := []struct {
@@ -620,7 +620,7 @@ func TestListMachineMountsListsARecordedFinderHiddenVolume(t *testing.T) {
 // place.
 func (record *machineRecord) placeFilesystem(t *testing.T, slug, place string) {
 	t.Helper()
-	record.exec(t, `UPDATE storage_resources SET current_locator = ? WHERE slug = ?`,
+	record.exec(t, `UPDATE storages SET filesystem_uri = ?, display_mount_uri = NULL WHERE slug = ?`,
 		(&url.URL{Scheme: "file", Path: place}).String(), slug)
 }
 
@@ -695,7 +695,7 @@ func TestCheckMachineFilesystemMarkers(t *testing.T) {
 	// a mount with no marker; inside is a folder inside a mount; other's
 	// top holds another Filesystem's marker; share is on a network mount
 	// and is never opened.
-	record.exec(t, `UPDATE storage_resources SET marker_expected = 1 WHERE slug <> 'plain'`)
+	record.exec(t, `UPDATE storages SET marker_required = 1 WHERE slug <> 'plain'`)
 	volumeRoot := filepath.VolumeName(places["inside"]) + string(filepath.Separator)
 	top := func(slug string) mounts.Location { return mounts.Location{Point: places[slug], Mount: slug} }
 	supplied := storage.Machine{

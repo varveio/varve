@@ -100,7 +100,7 @@ func (store *Store) addInventoryHandle(ctx context.Context, queries *sqlcgen.Que
 	if err != nil {
 		return err
 	}
-	row, err := queries.GetInventoryHandle(ctx, storagePK)
+	row, err := queries.GetInventorySelection(ctx, storagePK)
 	if err != nil {
 		return classify(err)
 	}
@@ -162,9 +162,7 @@ func addRoots(ctx context.Context, queries *sqlcgen.Queries, resources map[extid
 		if err != nil {
 			return err
 		}
-		if err := setRoot(resource, row.Description, row.UpdatedAt); err != nil {
-			return err
-		}
+		setRoot(resource, row.Description, row.UpdatedAt)
 	}
 
 	tags, err := queries.ListStorageRootTags(ctx)
@@ -232,9 +230,7 @@ func addRoot(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, 
 	case err != nil:
 		return classify(err)
 	}
-	if err := setRoot(resource, root.Description, root.UpdatedAt); err != nil {
-		return err
-	}
+	setRoot(resource, root.Description, root.UpdatedAt)
 
 	tags, err := queries.ListStorageRootTagsOf(ctx, sqlcgen.ListStorageRootTagsOfParams{ResourceKind: kind, StorageID: id.Payload[:]})
 	if err != nil {
@@ -247,17 +243,11 @@ func addRoot(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, 
 	return nil
 }
 
-func setRoot(resource *storage.Resource, description any, updatedAt string) error {
+func setRoot(resource *storage.Resource, description any, updatedAt int64) {
 	if value, ok := nullableString(description); ok {
 		resource.Description = &value
 	}
-	at, err := time.Parse(time.RFC3339Nano, updatedAt)
-	if err != nil {
-		return fmt.Errorf("parse root update time: %w", err)
-	}
-	resource.RootUpdatedAt = at
-
-	return nil
+	resource.RootUpdatedAt = timeOf(updatedAt)
 }
 
 // UpdateStorage finds the Filesystem or Bucket ref names and applies change
@@ -317,11 +307,11 @@ func (store *Store) updateStorageTransaction(ctx context.Context, ref storage.St
 	if err := checkReaderChange(ctx, queries, current, changed); err != nil {
 		return storage.Resource{}, err
 	}
-	if err := writeStorageChange(ctx, queries, current, changed, formatTime(now)); err != nil {
+	if err := writeStorageChange(ctx, queries, current, changed, storedTime(now)); err != nil {
 		return storage.Resource{}, err
 	}
 	if options.CopyAzurePricing != nil {
-		if err := writeAzureAccountPricing(ctx, queries, *changed.Bucket, formatTime(now), options.CopyAzurePricing); err != nil {
+		if err := writeAzureAccountPricing(ctx, queries, *changed.Bucket, storedTime(now), options.CopyAzurePricing); err != nil {
 			return storage.Resource{}, err
 		}
 	}
@@ -372,12 +362,12 @@ func checkReaderChange(ctx context.Context, queries *sqlcgen.Queries, current, c
 }
 
 // writeAzureAccountPricing updates the other containers of the account
-// through the binding writer used for the named container.
-func writeAzureAccountPricing(ctx context.Context, queries *sqlcgen.Queries, named storage.BucketRecord, stamp string, copyPricing storage.AzurePricingChange) error {
+// as the named container is changed.
+func writeAzureAccountPricing(ctx context.Context, queries *sqlcgen.Queries, named storage.BucketRecord, stamp int64, copyPricing storage.AzurePricingChange) error {
 	ids, err := queries.ListSiblingBucketIDs(ctx, sqlcgen.ListSiblingBucketIDsParams{
-		Provider:  string(named.Provider),
-		Namespace: named.Namespace,
-		StorageID: named.ID[:],
+		Protocol:        storedProtocol(named.Provider),
+		BucketNamespace: named.Namespace,
+		StorageID:       named.ID[:],
 	})
 	if err != nil {
 		return classify(err)
@@ -399,7 +389,7 @@ func writeAzureAccountPricing(ctx context.Context, queries *sqlcgen.Queries, nam
 		if storage.SameBucketSettings(sibling, changed) {
 			continue
 		}
-		if err := changeBucketBinding(ctx, queries, changed, stamp); err != nil {
+		if err := changeBucket(ctx, queries, changed, stamp); err != nil {
 			return err
 		}
 	}
@@ -467,7 +457,7 @@ func recordLookup(ctx context.Context, queries *sqlcgen.Queries) storage.RecordL
 			return *found.Filesystem, true, nil
 		},
 		FilesystemLocators: func() ([]string, error) {
-			locators, err := queries.ListFilesystemLocators(ctx)
+			locators, err := queries.ListFilesystemURIs(ctx)
 			return locators, classify(err)
 		},
 	}
@@ -480,7 +470,7 @@ func resolveStorageRef(ctx context.Context, queries *sqlcgen.Queries, ref storag
 		return *ref.ID, nil
 	}
 
-	row, err := queries.GetStorageResourceBySlug(ctx, ref.Slug)
+	row, err := queries.GetStorageOrMachineBySlug(ctx, ref.Slug)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && row.ResourceKind == "machine" {
 		return extid.StorageID{}, storage.ErrStorageNotFound
 	}
@@ -510,7 +500,7 @@ func readResource(ctx context.Context, queries *sqlcgen.Queries, id extid.Storag
 // its marker; a Bucket's settings and cloud account; and the root's
 // description and tags. Which storage it is, and a Filesystem's machine,
 // never change here.
-func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, changed storage.Resource, stamp string) error {
+func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, changed storage.Resource, stamp int64) error {
 	if err := storage.CheckStorageIdentity(current, changed); err != nil {
 		return err
 	}
@@ -551,7 +541,7 @@ func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, 
 		}
 	}
 	if current.Filesystem != nil && current.Filesystem.Remote != nil && !storage.SameRemoteFilesystemBinding(current.Filesystem.Remote, changed.Filesystem.Remote) {
-		if err := changeRemoteFilesystemBinding(ctx, queries, *changed.Filesystem, stamp); err != nil {
+		if err := changeRemoteFilesystem(ctx, queries, *changed.Filesystem, stamp); err != nil {
 			return err
 		}
 	}
@@ -561,7 +551,7 @@ func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, 
 		}
 	}
 	if current.Bucket != nil && (!storage.SameBucketSettings(*current.Bucket, *changed.Bucket) || current.Bucket.Reader != changed.Bucket.Reader) {
-		if err := changeBucketBinding(ctx, queries, *changed.Bucket, stamp); err != nil {
+		if err := changeBucket(ctx, queries, *changed.Bucket, stamp); err != nil {
 			return err
 		}
 	}
@@ -611,21 +601,24 @@ func decodeStorageAttributes(raw string) (map[string]storage.AttributeValue, err
 	return result, nil
 }
 
-// setFilesystemPlace writes a Filesystem's place, boot volume group and
-// marker requirement, only while it is still at the place current read.
-func setFilesystemPlace(ctx context.Context, queries *sqlcgen.Queries, current, changed storage.FilesystemRecord, stamp string) error {
+// setFilesystemPlace writes a Filesystem's place, boot volume group, volume
+// ID and marker requirement, only while it is still at the place current read.
+func setFilesystemPlace(ctx context.Context, queries *sqlcgen.Queries, current, changed storage.FilesystemRecord, stamp int64) error {
 	group, err := encodeBootVolumeGroup(changed.BootVolumeGroup)
 	if err != nil {
 		return err
 	}
+	volumeKind, volumeValue := volumeIDColumns(changed.VolumeID)
 	written, err := queries.SetFilesystemPlace(ctx, sqlcgen.SetFilesystemPlaceParams{
-		DeclaredLocator: changed.DeclaredLocator,
-		CurrentLocator:  changed.CurrentLocator,
-		MarkerExpected:  sqliteBool(changed.MarkerExpected),
-		BootVolumeGroup: group,
-		UpdatedAt:       stamp,
-		StorageID:       changed.ID[:],
-		PreviousLocator: current.CurrentLocator,
+		FilesystemUri:           changed.CurrentLocator,
+		DisplayMountUri:         displayMountURI(changed),
+		MarkerRequired:          storedInt(sqliteBool(changed.MarkerExpected)),
+		BootVolumeGroup:         group,
+		RegisteredVolumeIDKind:  volumeKind,
+		RegisteredVolumeIDValue: volumeValue,
+		UpdatedAt:               stamp,
+		StorageID:               changed.ID[:],
+		PreviousUri:             current.CurrentLocator,
 	})
 	if err != nil {
 		return classify(err)
@@ -642,12 +635,12 @@ func setFilesystemPlace(ctx context.Context, queries *sqlcgen.Queries, current, 
 // moving those folders' updated_at, so that no reader sees the old slug
 // beside the new. A Filesystem given its first slug gets the tag there. A slug another resource has is a
 // *storage.SlugConflictError.
-func renameStorage(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, slug, stamp string) error {
+func renameStorage(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, slug string, stamp int64) error {
 	if conflict, ok := slugConflict(ctx, queries, slug); ok {
 		return conflict
 	}
 	written, err := queries.RenameStorage(ctx, sqlcgen.RenameStorageParams{
-		Slug:         slug,
+		Slug:         storedText(slug),
 		UpdatedAt:    stamp,
 		ResourceKind: resourceKind(id),
 		StorageID:    id.Payload[:],
@@ -669,7 +662,7 @@ func renameStorage(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 
 // writeStorageRoot writes the root's description and tags where they
 // differ, moving the root's updated_at once.
-func writeStorageRoot(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, current, changed storage.Resource, stamp string) error {
+func writeStorageRoot(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, current, changed storage.Resource, stamp int64) error {
 	sameDescription := equalString(current.Description, changed.Description)
 	if sameDescription && maps.Equal(current.Tags, changed.Tags) {
 		return nil

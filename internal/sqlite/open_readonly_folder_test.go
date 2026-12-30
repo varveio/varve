@@ -331,10 +331,10 @@ func TestSnapshotCopyNamesTheTemporaryFolder(t *testing.T) {
 }
 
 // taggedPaths is how many paths taggedRecord registers.
-const taggedPaths = 64
+const taggedPaths = 256
 
 // taggedRecord returns a closed, checkpointed record whose paths each carry
-// one tag of several pages that starts with state (tagValues).
+// the longest tag, which starts with state (tagValues).
 func taggedRecord(t *testing.T, state string) string {
 	t.Helper()
 
@@ -346,7 +346,7 @@ func taggedRecord(t *testing.T, state string) string {
 	id := testFilesystem(t, store)
 	for i := range taggedPaths {
 		tags := map[string]string{"state": tagValue(state)}
-		registerTestPath(t, store, id, fmt.Sprintf("runs/%02d", i), storage.RegisterPathInput{Tags: tags}, time.Now())
+		registerTestPath(t, store, id, fmt.Sprintf("runs/%03d", i), storage.RegisterPathInput{Tags: tags}, time.Now())
 	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
@@ -356,7 +356,7 @@ func taggedRecord(t *testing.T, state string) string {
 
 // tagValue is state, padded to the same length for every state.
 func tagValue(state string) string {
-	return state + strings.Repeat(".", 9000-len(state))
+	return state + strings.Repeat(".", storage.MaxTagValueBytes-len(state))
 }
 
 // rewriteTags gives every tag of the record's paths state in one

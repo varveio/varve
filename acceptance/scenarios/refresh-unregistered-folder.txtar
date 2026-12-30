@@ -94,14 +94,14 @@ import sqlite3
 import sys
 
 root = Path(sys.argv[2]).resolve().as_uri()
-stamp = "2026-11-29T00:00:00Z"
+stamp = 1795910400000000  # 2026-11-29 in microseconds since 1970
 with sqlite3.connect(sys.argv[1]) as db:
     db.execute(
-        "INSERT INTO storage_resources (storage_id, slug, resource_kind, declared_locator,"
-        " current_locator, machine_pk, created_at, updated_at, live_listing)"
-        " SELECT ?, 'work', 'filesystem', ?, ?, machine_pk, ?, ?, 1"
-        " FROM machines WHERE name = 'devbox'",
-        (bytes(range(13, 25)), root, root, stamp, stamp),
+        "INSERT INTO storages (storage_id, slug, kind, filesystem_uri,"
+        " machine_pk, marker_required, created_at, updated_at, live_listing)"
+        " SELECT ?, 'work', 'machine_filesystem', ?, machine_pk, 0, ?, ?, 1"
+        " FROM machines WHERE slug = 'devbox'",
+        (bytes(range(13, 25)), root, stamp, stamp),
     )
 -- tree/notes/drafts/ready/start.txt --
 x

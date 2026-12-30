@@ -2,17 +2,16 @@ version: "2"
 sql:
   - engine: sqlite
     schema:
-      - migrations
+      - schema.gen.sql
       - sqlc_schema.sql
     queries:
       - queries/schema.sql
       - queries/storage.sql
       - queries/machines.sql
       - queries/paths.sql
-      - queries/search.sql
       - queries/refresh.sql
       - queries/cloud_accounts.sql
-      - queries/inventory_handles.sql
+      - queries/inventory_selections.sql
       - queries/inventory_use.sql
       - queries/inventories.sql
       - queries/inventory_delete.sql
@@ -32,7 +31,7 @@ sql:
         emit_empty_slices: true
   - engine: sqlite
     schema:
-      - migrations
+      - schema.gen.sql
       - sqlc_schema.sql
     queries: queries/children.sql
     gen:

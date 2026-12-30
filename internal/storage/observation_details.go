@@ -15,8 +15,8 @@ import (
 
 // ObservationDetails holds the non-default exclusion counts, subtree missing-
 // measurement counters, and report provenance stored in paths.observation_details
-// (SQL NULL when every field is zero, false, or nil). Shared by SQLite and
-// PostgreSQL adapters.
+// (SQL NULL when every field is zero, false, or nil). Shared by store
+// adapters.
 type ObservationDetails struct {
 	PermissionDeniedCount       int64  `json:"permission_denied_count,omitempty"`
 	NestedMountCount            int64  `json:"nested_mount_count,omitempty"`

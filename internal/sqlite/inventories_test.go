@@ -5,6 +5,7 @@ package sqlite
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,8 +35,8 @@ func insertTestInventory(t *testing.T, store *Store, storageID extid.StorageID, 
 }
 
 // settleTestInventory ends the active inventory id of storageID at its
-// first attempt in status, with no result and a listing error that only a
-// failed status keeps, and returns its ID.
+// first attempt in status, with a result that only a completed status keeps
+// and a listing error that only a failed one does, and returns its ID.
 func settleTestInventory(t *testing.T, store *Store, storageID extid.StorageID, id extid.Payload, status storage.InventoryStatus) extid.Payload {
 	t.Helper()
 	settleTestListing(t, store, storage.ListingSettlement{
@@ -45,6 +46,13 @@ func settleTestInventory(t *testing.T, store *Store, storageID extid.StorageID, 
 		Status:       status,
 		FinishedAt:   inventoryTestTime,
 		ListingError: &storage.InventoryError{Code: "LISTING_FAILED"},
+		Result: &storage.InventoryResult{
+			Coverage:          storage.InventoryCoverageFull,
+			FileCount:         new(int64(0)),
+			ListingStartedAt:  new(inventoryTestTime),
+			ListingFinishedAt: inventoryTestTime,
+			ManifestSHA256:    strings.Repeat("a", 64),
+		},
 	})
 	return id
 }

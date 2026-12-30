@@ -44,10 +44,11 @@ func TestRemoteFilesystemExternalEndToEnd(t *testing.T) {
 	ctx := context.Background()
 	rec := openV1Record(t)
 
-	extURI := "https://opendata.dwd.de/"
+	extURI := "https://opendata.dwd.de"
+	spelled := "HTTPS://OpenData.dwd.de:443/"
 	slug := apiv1.Slug("dwd")
 	added, err := rec.Client.AddStorageWithResponse(ctx, apiv1.CreateStorageRequest{
-		Filesystem: &apiv1.NewFilesystem{ExternalURI: &extURI},
+		Filesystem: &apiv1.NewFilesystem{ExternalURI: &spelled},
 		Slug:       &slug,
 	})
 	if err != nil {
@@ -108,7 +109,7 @@ func TestRemoteFilesystemExternalEndToEnd(t *testing.T) {
 			"version":      reader.MetadataVersion,
 			"published_at": "2026-11-12T09:00:05Z",
 			"origin":       map[string]any{"kind": "listing"},
-			"source":       map[string]any{"kind": "external", "uri": extURI},
+			"source":       map[string]any{"kind": "external", "uri": spelled},
 			"scope":        map[string]any{"kind": "whole"},
 			"coverage":     map[string]any{"complete": true, "stop_reason": "end_of_scope", "unreadable": 0, "exclusions": []string{}, "filters": []any{}},
 		})
@@ -330,7 +331,7 @@ func TestRemoteFilesystemHDFSAndWebHDFSListing(t *testing.T) {
 			"version":      reader.MetadataVersion,
 			"published_at": fsimageAt.Format(time.RFC3339),
 			"origin":       map[string]any{"kind": "hdfs-fsimage"},
-			"source":       map[string]any{"kind": "hdfs", "uri": "hdfs://analytics", "container": "analytics"},
+			"source":       map[string]any{"kind": "hdfs", "uri": "hdfs://Analytics/", "container": "Analytics"},
 			"scope":        map[string]any{"kind": "whole"},
 			"coverage":     map[string]any{"complete": true, "stop_reason": "end_of_scope", "unreadable": 0, "exclusions": []string{}, "filters": []any{}},
 		})

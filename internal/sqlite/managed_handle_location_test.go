@@ -30,21 +30,6 @@ func TestAManagedHandleReadsOnlyItsOwnFolder(t *testing.T) {
 	if handle, _, err := record.store.GetInventoryHandle(t.Context(), record.bucket); err != nil || handle.Location != want {
 		t.Fatalf("handle in use = %q, %v; want %q", handle.Location, err, want)
 	}
-
-	for _, stored := range []string{
-		"db",
-		"inventories/../db",
-		"inventories/../other",
-		"s3://bucket/key",
-		storage.ManagedListingLocation(record.holder, id),
-	} {
-		if _, err := record.store.db.ExecContext(t.Context(), "UPDATE inventory_handles SET location = ?", stored); err != nil {
-			t.Fatal(err)
-		}
-		if handle, _, err := record.store.GetInventoryHandle(t.Context(), record.bucket); err == nil {
-			t.Errorf("stored managed location %q read as %q, want an error", stored, handle.Location)
-		}
-	}
 }
 
 func TestAManagedHandleNeedsAnAbsoluteListingHome(t *testing.T) {

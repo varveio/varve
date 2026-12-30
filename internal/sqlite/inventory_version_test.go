@@ -290,8 +290,8 @@ func (record versionRecord) state(t *testing.T) string {
 	for _, query := range []string{
 		`SELECT * FROM paths ORDER BY path`,
 		`SELECT * FROM inventories ORDER BY inventory_pk`,
-		`SELECT * FROM inventory_handles ORDER BY storage_pk`,
-		`SELECT storage_pk, registration_generation FROM storage_resources ORDER BY storage_pk`,
+		`SELECT * FROM inventory_selections ORDER BY storage_pk`,
+		`SELECT storage_pk, registration_generation FROM storages ORDER BY storage_pk`,
 	} {
 		rows, err := record.store.db.QueryContext(t.Context(), query)
 		if err != nil {
@@ -327,27 +327,28 @@ func TestPublishInventoryVersionSettlesEveryFigureAtTheNewVersion(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	var manifest, handleManifest, handlePublished string
+	var manifest, handleManifest []byte
+	var published int64
 	var objects, bytes any
 	err := record.store.db.QueryRowContext(ctx, `
 SELECT
   i.manifest_sha256,
-  i.object_count,
-  i.total_bytes,
+  i.file_count,
+  i.size_bytes,
   h.manifest_sha256,
-  h.published_at
+  i.published_at
 FROM inventories AS i
-JOIN inventory_handles AS h
+JOIN inventory_selections AS h
   ON h.storage_pk = i.storage_pk
  AND h.inventory_pk = i.inventory_pk
-WHERE i.inventory_id = ?`, record.inventory[:]).Scan(&manifest, &objects, &bytes, &handleManifest, &handlePublished)
+WHERE i.inventory_id = ?`, record.inventory[:]).Scan(&manifest, &objects, &bytes, &handleManifest, &published)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if handlePublished != formatTime(record.walked) {
-		t.Errorf("the handle's published_at = %s, want the new manifest's, %s", handlePublished, formatTime(record.walked))
+	if published != storedTime(record.walked) {
+		t.Errorf("published_at = %d, want the new manifest's, %d", published, storedTime(record.walked))
 	}
-	if manifest != secondManifest || handleManifest != secondManifest {
+	if digestOf(manifest) != secondManifest || digestOf(handleManifest) != secondManifest {
 		t.Errorf("manifest = %s on the inventory and %s on its handle, want %s", manifest, handleManifest, secondManifest)
 	}
 	if objects != int64(13) || bytes != int64(130) {
@@ -409,7 +410,7 @@ func TestPublishInventoryVersionWritesUnreadEntriesWithCoverage(t *testing.T) {
 
 // TestPathsNameAnInventoryFigureVersionOnce: a path row holds one shared
 // lineage pair (observation_inventory_id, observation_version_stamp_sha256).
-// An inventory observation must have a non-null 64-char stamp (inventory ID
+// An inventory observation must have a non-null stamp (inventory ID
 // nullable); a live observation must have both columns NULL or both set.
 func TestPathsNameAnInventoryFigureVersionOnce(t *testing.T) {
 	ctx := t.Context()
@@ -428,7 +429,7 @@ func TestPathsNameAnInventoryFigureVersionOnce(t *testing.T) {
 		t.Fatal("a live figure with only observation_inventory_id was accepted")
 	}
 	// A live observation with a complete version pair is accepted.
-	if _, err := record.store.db.ExecContext(ctx, `UPDATE paths SET observation_inventory_id = ?, observation_version_stamp_sha256 = ? WHERE path = 'a/b'`, other[:], thirdManifest); err != nil {
+	if _, err := record.store.db.ExecContext(ctx, `UPDATE paths SET observation_inventory_id = ?, observation_version_stamp_sha256 = ? WHERE path = 'a/b'`, other[:], storedDigest(thirdManifest)); err != nil {
 		t.Fatalf("a live figure's version pair: %v", err)
 	}
 }
@@ -652,7 +653,8 @@ func TestPublishInventoryVersionObservationLineage(t *testing.T) {
 
 	rawPathState := func(t *testing.T, store *Store, path string) (run, ver string, gen int64) {
 		t.Helper()
-		var rawSource, rawStamp *string
+		var rawSource *string
+		var rawStamp []byte
 		if err := store.db.QueryRowContext(ctx,
 			`SELECT observation_source, observation_version_stamp_sha256, refresh_generation FROM paths WHERE path = ?`, path,
 		).Scan(&rawSource, &rawStamp, &gen); err != nil {
@@ -660,9 +662,9 @@ func TestPublishInventoryVersionObservationLineage(t *testing.T) {
 		}
 		if rawSource != nil && rawStamp != nil {
 			if *rawSource == string(storage.ObservationSourceInventory) {
-				run = *rawStamp
+				run = digestOf(rawStamp)
 			} else {
-				ver = *rawStamp
+				ver = digestOf(rawStamp)
 			}
 		}
 		return run, ver, gen
@@ -670,12 +672,13 @@ func TestPublishInventoryVersionObservationLineage(t *testing.T) {
 
 	rawHandleLineage := func(t *testing.T, store *Store) (manifest, lineage string) {
 		t.Helper()
+		var storedManifest, storedLineage []byte
 		if err := store.db.QueryRowContext(ctx,
-			`SELECT manifest_sha256, observation_lineage_sha256 FROM inventory_handles`,
-		).Scan(&manifest, &lineage); err != nil {
+			`SELECT manifest_sha256, observation_lineage_sha256 FROM inventory_selections`,
+		).Scan(&storedManifest, &storedLineage); err != nil {
 			t.Fatalf("SELECT handle lineage: %v", err)
 		}
-		return manifest, lineage
+		return digestOf(storedManifest), digestOf(storedLineage)
 	}
 
 	assertAllReadsReport := func(t *testing.T, store *Store, id extid.StorageID, path string, want storage.InventoryVersion) {

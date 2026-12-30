@@ -82,7 +82,7 @@ func TestListedAndGroupedQueriesCountTheSameAutomatic(t *testing.T) {
 	}
 	registerTestPath(t, record.store, record.id, "a/", storage.RegisterPathInput{Tags: map[string]string{"team": "keep"}}, record.listed)
 	execAll(t, record.store.db, "INSERT INTO path_tags (path_pk, key, value) SELECT path_pk, 'varve.kind', 'x' FROM paths WHERE path = 'v/'")
-	execAll(t, record.store.db, "INSERT INTO path_attributes (path_pk, key, kind, value, num) SELECT path_pk, 'varve.note', 'n', '1', 1.0 FROM paths WHERE path = 'v/'")
+	execAll(t, record.store.db, "INSERT INTO path_attributes (path_pk, key, kind, value, numeric_value) SELECT path_pk, 'varve.note', 'n', '1', 1.0 FROM paths WHERE path = 'v/'")
 	if got := queryLines(t, record.store.db, "SELECT path FROM paths WHERE registration_method <> 'manual' ORDER BY path"); len(got) != 4 {
 		t.Fatalf("automatic = %q, want a/z/, d/, t/ and v/", got)
 	}

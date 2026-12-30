@@ -5,7 +5,6 @@ package service
 
 import (
 	"crypto/rand"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -249,25 +248,6 @@ func TestInventoryReportsArtifactAvailability(t *testing.T) {
 		result := item["result"].(map[string]any)
 		if result["artifact_state"] != "available" {
 			t.Errorf("%s artifact_state = %v, want available", name, result["artifact_state"])
-		}
-	}
-
-	payload, err := extid.ParseInventoryID(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", record.home.DatabasePath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	for _, state := range []string{"archived", "deleted"} {
-		if _, err := db.ExecContext(t.Context(), "UPDATE inventories SET artifact_state = ? WHERE inventory_id = ?", state, payload.Payload[:]); err != nil {
-			t.Fatal(err)
-		}
-		result := record.Inventory(t, id)["result"].(map[string]any)
-		if result["artifact_state"] != state {
-			t.Errorf("get artifact_state = %v, want %s", result["artifact_state"], state)
 		}
 	}
 }

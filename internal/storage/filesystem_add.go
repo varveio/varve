@@ -72,8 +72,9 @@ type NewFilesystem struct {
 // update time to Now when it differs); a nil BootVolumeGroup clears the
 // recorded group on the record's own machine, whose mount table was read,
 // while on another machine nobody looked and the recorded group is kept.
-// A repeat that changes neither the group nor whether the marker is
-// expected leaves the Filesystem row and its update time unchanged (though
+// A repeat that finds the Filesystem's own marker replaces the recorded volume
+// ID with Record's, when that is known. A repeat that changes none of the
+// group, the volume ID and whether the marker is expected leaves the Filesystem row and its update time unchanged (though
 // it may still register Folder).
 type FilesystemAddition struct {
 	// Record is the new Filesystem, its ID, slug, place and times set.
@@ -333,7 +334,8 @@ func (s *Service) filesystemAddition(ctx context.Context, request NewFilesystem,
 // marker that is not the recorded Filesystem's own is MARKER_CONFLICT,
 // whether or not one is recorded; then a recorded Filesystem that requires
 // its marker and whose mount holds none is STORAGE_UNREACHABLE; then a
-// repeat is compared member by member. A new Filesystem has a slug only
+// marker to be written on another volume is INVALID_REQUEST; then a repeat
+// is compared member by member. A new Filesystem has a slug only
 // when the request states one.
 func (request NewFilesystem) judge(given FilesystemRecord, top TopMarker, recorded *Resource, named FilesystemByID, description *string, tags map[string]string, attributes map[string]AttributeValue) (bool, error) {
 	var at *FilesystemRecord
@@ -350,6 +352,11 @@ func (request NewFilesystem) judge(given FilesystemRecord, top TopMarker, record
 
 	if top.State == MarkerAbsent && at.MarkerExpected {
 		return false, markerMissingUnreachable(top, *at)
+	}
+	if request.WriteMarker && top.State == MarkerAbsent {
+		if err := refuseMarkerOnOtherVolume(*at, top, "filesystem.write_marker"); err != nil {
+			return false, err
+		}
 	}
 	if err := request.repeatConflict(given, description, tags, attributes, *recorded); err != nil {
 		return false, err

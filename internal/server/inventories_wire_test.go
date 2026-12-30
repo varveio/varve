@@ -300,7 +300,6 @@ func TestInventoryThatBreaksTheContractsRulesIsNotShown(t *testing.T) {
 		return record
 	}
 
-	activeExternal := external(storage.InventoryRunning)
 	activeInUse := storedInventory(storage.InventoryRunning)
 	activeInUse.InUse = true
 	failedInUse := storedInventory(storage.InventoryFailed)
@@ -325,16 +324,15 @@ func TestInventoryThatBreaksTheContractsRulesIsNotShown(t *testing.T) {
 	zeroAttempt.Attempt = &zero
 
 	for name, record := range map[string]storage.InventoryRecord{
-		"an external inventory that is active": activeExternal,
-		"an active inventory in use":           activeInUse,
-		"a failed inventory in use":            failedInUse,
-		"a digest that is not hex":             notHex,
-		"a negative size":                      negative,
-		"a listing of a prefix":                scoped,
-		"an anonymous Filesystem":              anonymousFilesystem,
-		"an anonymous external inventory":      anonymousExternal,
-		"a managed inventory without attempt":  noAttempt,
-		"a managed inventory at attempt 0":     zeroAttempt,
+		"an active inventory in use":          activeInUse,
+		"a failed inventory in use":           failedInUse,
+		"a digest that is not hex":            notHex,
+		"a negative size":                     negative,
+		"a listing of a prefix":               scoped,
+		"an anonymous Filesystem":             anonymousFilesystem,
+		"an anonymous external inventory":     anonymousExternal,
+		"a managed inventory without attempt": noAttempt,
+		"a managed inventory at attempt 0":    zeroAttempt,
 	} {
 		wantInternal(t, name, record)
 	}

@@ -6,7 +6,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"errors"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
@@ -14,29 +13,25 @@ import (
 )
 
 // encodeBootVolumeGroup is the column value of a group, NULL for none.
-func encodeBootVolumeGroup(group *storage.BootVolumeGroup) (any, error) {
+func encodeBootVolumeGroup(group *storage.BootVolumeGroup) (sql.NullString, error) {
 	if group == nil {
-		return nil, nil
+		return sql.NullString{}, nil
 	}
 	encoded, err := storage.EncodeBootVolumeGroup(*group)
 	if err != nil {
-		return nil, err
+		return sql.NullString{}, err
 	}
 
-	return string(encoded), nil
+	return storedText(string(encoded)), nil
 }
 
 // decodeBootVolumeGroup reads a column value, nil for NULL.
-func decodeBootVolumeGroup(value any) (*storage.BootVolumeGroup, error) {
-	if value == nil {
+func decodeBootVolumeGroup(value sql.NullString) (*storage.BootVolumeGroup, error) {
+	if !value.Valid {
 		return nil, nil
 	}
-	text, ok := nullableString(value)
-	if !ok {
-		return nil, errors.New("database contains an invalid boot volume group")
-	}
 
-	return storage.DecodeBootVolumeGroup([]byte(text))
+	return storage.DecodeBootVolumeGroup([]byte(value.String))
 }
 
 // checkPlacement runs a write's placement check over the machine's
@@ -68,7 +63,7 @@ func checkPlacement(ctx context.Context, queries *sqlcgen.Queries, machinePK *in
 		if err != nil {
 			return err
 		}
-		others = append(others, storage.FilesystemPlace{ID: id, Locator: row.CurrentLocator, BootVolumeGroup: group})
+		others = append(others, storage.FilesystemPlace{ID: id, Locator: row.FilesystemUri, BootVolumeGroup: group})
 	}
 
 	return check(others)

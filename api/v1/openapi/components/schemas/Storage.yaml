@@ -42,10 +42,11 @@ properties:
     readOnly: true
     description: >-
       Where the storage is, for showing: `file:///mnt/work`,
-      `hdfs://analytics`, `https://opendata.dwd.de/`,
+      `hdfs://analytics`, `https://opendata.dwd.de`,
       `s3://example-archive`, `gs://example-results`,
       `az://mediastore/images`. For a Bucket or remote/imported
-      Filesystem it is the address it was added by. It alone does not
+      Filesystem it is the address it was added by, in the one spelling
+      spec/api/addStorage.md gives it. It alone does not
       identify a Bucket: two S3 Buckets at different endpoints can show
       the same URI. It is the empty string for a Bucket whose protocol
       this server does not know.

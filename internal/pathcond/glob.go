@@ -9,7 +9,7 @@ import (
 )
 
 // GlobKind classifies a parsed attribute glob pattern (literal parts joined by
-// wildcards) for SQL predicate emission across SQLite and PostgreSQL stores.
+// wildcards) for SQL predicate emission across store adapters.
 type GlobKind uint8
 
 const (

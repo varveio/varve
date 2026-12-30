@@ -113,10 +113,10 @@ func insertMachine(ctx context.Context, queries *sqlcgen.Queries, record storage
 	}
 	params := sqlcgen.InsertMachineParams{
 		MachineID: record.ID[:],
-		Name:      record.Name,
+		Slug:      record.Name,
 		Tags:      string(encoded),
-		CreatedAt: formatTime(record.CreatedAt),
-		UpdatedAt: formatTime(record.UpdatedAt),
+		CreatedAt: storedTime(record.CreatedAt),
+		UpdatedAt: storedTime(record.UpdatedAt),
 	}
 	if record.Description != nil {
 		params.Description = sql.NullString{String: *record.Description, Valid: true}
@@ -178,7 +178,7 @@ func (store *Store) AddMachine(ctx context.Context, record storage.MachineRecord
 
 // renameMachine renames a machine. No Filesystem, row or tag changes.
 func renameMachine(ctx context.Context, queries *sqlcgen.Queries, current sqlcgen.GetRecordMachineRow, name string, now time.Time) error {
-	err := queries.RenameMachine(ctx, sqlcgen.RenameMachineParams{Name: name, UpdatedAt: formatTime(now), MachinePk: current.MachinePk})
+	err := queries.RenameMachine(ctx, sqlcgen.RenameMachineParams{Slug: name, UpdatedAt: storedTime(now), MachinePk: current.MachinePk})
 	if err != nil {
 		return nameConflict(ctx, queries, name, err)
 	}
@@ -213,14 +213,7 @@ func machineRecord(row sqlcgen.GetMachineByIDRow) (storage.MachineRecord, error)
 	}
 	var id extid.Payload
 	copy(id[:], row.MachineID)
-	createdAt, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
-	if err != nil {
-		return storage.MachineRecord{}, fmt.Errorf("parse machine creation time: %w", err)
-	}
-	updatedAt, err := time.Parse(time.RFC3339Nano, row.UpdatedAt)
-	if err != nil {
-		return storage.MachineRecord{}, fmt.Errorf("parse machine update time: %w", err)
-	}
+	updatedAt := timeOf(row.UpdatedAt)
 
 	var tags map[string]string
 	if err := json.Unmarshal([]byte(row.Tags), &tags); err != nil {
@@ -235,19 +228,29 @@ func machineRecord(row sqlcgen.GetMachineByIDRow) (storage.MachineRecord, error)
 		Description:     description,
 		Tags:            tags,
 		ID:              id,
-		Name:            row.Name,
+		Name:            row.Slug,
 		FilesystemCount: row.FilesystemCount,
-		CreatedAt:       createdAt,
+		CreatedAt:       timeOf(row.CreatedAt),
 		UpdatedAt:       updatedAt,
 	}, nil
 }
 
 // optionalText is a nullable TEXT argument.
-func optionalText(value *string) any {
+func optionalText(value *string) sql.NullString {
 	if value == nil {
-		return nil
+		return sql.NullString{}
 	}
-	return *value
+	return storedText(*value)
+}
+
+// storedText is a nullable TEXT argument that has a value.
+func storedText(value string) sql.NullString {
+	return sql.NullString{String: value, Valid: true}
+}
+
+// storedInt is a nullable INTEGER argument that has a value.
+func storedInt(value int64) sql.NullInt64 {
+	return sql.NullInt64{Int64: value, Valid: true}
 }
 
 // GetMachineBySlug finds one machine by its slug; none is
@@ -333,12 +336,12 @@ func commitMachineUpdate(ctx context.Context, tx *sql.Tx, queries *sqlcgen.Queri
 }
 
 func writeMachineUpdate(ctx context.Context, queries *sqlcgen.Queries, key sqlcgen.GetMachineKeyRow, update storage.MachineUpdate, now time.Time) error {
-	stamp := formatTime(now)
-	if update.Slug != nil && *update.Slug != key.Name {
+	stamp := storedTime(now)
+	if update.Slug != nil && *update.Slug != key.Slug {
 		if err := renameMachine(ctx, queries, sqlcgen.GetRecordMachineRow(key), *update.Slug, now); err != nil {
 			return err
 		}
-		if err := rewriteMachineSlugTags(ctx, queries, key.Name, *update.Slug, stamp); err != nil {
+		if err := rewriteMachineSlugTags(ctx, queries, key.Slug, *update.Slug, stamp); err != nil {
 			return err
 		}
 	}
@@ -364,7 +367,7 @@ func writeMachineUpdate(ctx context.Context, queries *sqlcgen.Queries, key sqlcg
 // rewriteMachineSlugTags gives every folder whose varve.machine_slug is the
 // old slug the new one, moving its updated_at, so that no reader sees the
 // old slug beside the new.
-func rewriteMachineSlugTags(ctx context.Context, queries *sqlcgen.Queries, old, slug, stamp string) error {
+func rewriteMachineSlugTags(ctx context.Context, queries *sqlcgen.Queries, old, slug string, stamp int64) error {
 	if err := queries.TouchMachineSlugTagPaths(ctx, sqlcgen.TouchMachineSlugTagPathsParams{UpdatedAt: stamp, OldSlug: old}); err != nil {
 		return classify(err)
 	}

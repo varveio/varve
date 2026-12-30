@@ -261,7 +261,7 @@ func TestPathRefreshRefusals(t *testing.T) {
 	other := record.begin(t, "scratch", "a/b")
 	results := []apiv1.PathReadResult{{Path: "a", Reached: true, Observation: folder(1, 1)}, {Path: "a/b", Reached: true, Observation: absent()}}
 	size, negative, zero := int64(1), int64(-1), int64(0)
-	year0 := apiv1.Timestamp{Time: time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)}
+	zeroTime := apiv1.Timestamp{Time: time.Time{}}
 	withObservation := func(observation *apiv1.PathReadObservation) []apiv1.PathReadResult {
 		return []apiv1.PathReadResult{{Path: "a", Reached: true, Observation: observation}, results[1]}
 	}
@@ -288,7 +288,7 @@ func TestPathRefreshRefusals(t *testing.T) {
 		{"a negative count", plan.PlanToken, plan.Paths, withObservation(&apiv1.PathReadObservation{Kind: apiv1.ObservedKindDirectory, Coverage: apiv1.CoverageFull, Subtree: &apiv1.SubtreeFacts{FileCount: negative, SizeBytes: &size}, Exclusions: &apiv1.Exclusions{}}), "INVALID_REQUEST", "results[0].observation.subtree.file_count"},
 		{"a negative exclusion", plan.PlanToken, plan.Paths, withObservation(&apiv1.PathReadObservation{Kind: apiv1.ObservedKindDirectory, Coverage: apiv1.CoverageFull, Subtree: &apiv1.SubtreeFacts{SizeBytes: &size}, Exclusions: &apiv1.Exclusions{IoError: negative}}), "INVALID_REQUEST", "results[0].observation.exclusions"},
 		{"unread entries beside full", plan.PlanToken, plan.Paths, withObservation(&apiv1.PathReadObservation{Kind: apiv1.ObservedKindDirectory, Coverage: apiv1.CoverageFull, UnreadEntriesOnly: &size, Subtree: &apiv1.SubtreeFacts{SizeBytes: &size}, Exclusions: &apiv1.Exclusions{}}), "INVALID_REQUEST", "results[0].observation.unread_entries_only"},
-		{"a time of the year 0", plan.PlanToken, plan.Paths, withObservation(&apiv1.PathReadObservation{Kind: apiv1.ObservedKindFile, Coverage: apiv1.CoverageFull, Entry: &apiv1.EntryFacts{SizeBytes: &zero, LastModifiedAt: &year0}}), "INVALID_REQUEST", "results[0].observation.entry.last_modified_at"},
+		{"the zero time", plan.PlanToken, plan.Paths, withObservation(&apiv1.PathReadObservation{Kind: apiv1.ObservedKindFile, Coverage: apiv1.CoverageFull, Entry: &apiv1.EntryFacts{SizeBytes: &zero, LastModifiedAt: &zeroTime}}), "INVALID_REQUEST", "results[0].observation.entry.last_modified_at"},
 	} {
 		_, err := record.publish(t, "a", apiv1.CompletePathRefreshRequest{PlanToken: test.plan, Paths: test.paths, Results: test.results})
 		if code, details := failure(t, err); code != test.code || details["field"] != test.field {

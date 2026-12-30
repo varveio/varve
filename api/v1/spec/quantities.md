@@ -72,7 +72,7 @@ A place that takes a duration may ask for more: `--max-duration` takes at least 
 | `now` | When the command ran; in a query, when the server read the first page |
 | `now-DURATION`, `now-1w` | That long before `now` |
 
-A time with no zone, as `2026-12-01T09:30:00` or `2026-12-01 09:30`, is refused. A time with seconds is written as RFC 3339, since Varve prints none.
+Every time is in the years 0001 to 9999 in UTC. A time with no zone, as `2026-12-01T09:30:00` or `2026-12-01 09:30`, is refused. A time with seconds is written as RFC 3339, since Varve prints none.
 
 A bound by a date never cuts the day in two, nor a bound by a minute the minute:
 

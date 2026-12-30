@@ -83,7 +83,7 @@ func (store *Store) RelinkPath(ctx context.Context, named storage.NamedStorage, 
 		return nil, err
 	}
 
-	if err := writeRelink(ctx, queries, storagePK, moves, formatTime(now), figures); err != nil {
+	if err := writeRelink(ctx, queries, storagePK, moves, storedTime(now), figures); err != nil {
 		return nil, err
 	}
 	if err := figures.finish(ctx, queries, storagePK); err != nil {
@@ -187,7 +187,7 @@ func refuseRegisteredTarget(ctx context.Context, queries *sqlcgen.Queries, stora
 // is neither above nor under its path, and has no row. A target has no
 // stored totals, its objects staying with the path above that holds
 // them, and each source gives its own to that path (relinkFigures).
-func writeRelink(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, moves []storage.RelinkMove, now string, figures *relinkFigures) error {
+func writeRelink(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, moves []storage.RelinkMove, now int64, figures *relinkFigures) error {
 	for _, move := range moves {
 		fromPK, err := queries.GetPathPK(ctx, sqlcgen.GetPathPKParams{StoragePk: storagePK, Path: move.From})
 		if err != nil {

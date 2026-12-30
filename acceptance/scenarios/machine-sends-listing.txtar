@@ -8,16 +8,20 @@
 cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
 cp $SCENARIO_HELPERS/where.sh where.sh
 
-# A disk already marked for another record, one too large to list, or no other
-# disk for the temporary folder.
+# A disk already marked for another record, or one too large to list.
 exec sh where.sh marker on-a-marked-disk
 exec sh mount-size.sh on-a-big-mount
-[!windows] exec sh other-disk.sh no-other-disk
-[!windows] cp stdout other-disk
 env HOSTPATH=$PATH
 env PATH=$WORK/bin
 [exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
 [exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+# No other disk for the temporary folder. This comes after the skips above,
+# since it makes that folder and only the end of the scenario removes it.
+[!windows] exec sh other-disk.sh no-other-disk
+[!windows] cp stdout other-disk
+env PATH=$WORK/bin
 [exec:no-other-disk] skip 'the system has no second disk for temporary files'
 env PATH=$HOSTPATH
 [!windows] capture ELSEWHERE other-disk

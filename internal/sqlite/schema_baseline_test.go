@@ -49,9 +49,9 @@ func queryLines(t *testing.T, db *sql.DB, query string) []string {
 }
 
 // TestFreshRecordIsAtLatestVersion opens a new record and verifies the v0.5
-// baseline layout: application_id = VRV1, user_version = 2, schema version 1,
+// baseline layout: application_id = VRV1, user_version = 3, schema version 1,
 // path_pk surrogate keying, Option C path_attributes, 16-column observations,
-// storage_resources.attributes, and clean inventories/inventory_handles parity.
+// storages.attributes, and clean inventories/inventory_selections parity.
 func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	path := freshRecord(t)
 	assertSchemaVersion(t, path, latestSchemaVersion)
@@ -63,13 +63,15 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	defer store.Close()
 
 	assertPragma(t, store.db, "application_id", "1448236593")
-	assertPragma(t, store.db, "user_version", "2")
+	assertPragma(t, store.db, "user_version", "3")
 
 	dropped := map[string][]string{
-		"machines":          {"slug"},
-		"storage_resources": {"inventory_id"},
+		"machines":       {"name"},
+		"cloud_accounts": {"display_name", "cloud_provider"},
+		"storages":       {"inventory_id", "declared_locator", "current_locator", "marker_expected"},
 		"inventories": {
 			"id",
+			"engine_phase",
 			"progress_phase",
 			"progress_entries_listed",
 			"progress_entries_retained",
@@ -77,16 +79,23 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 			"progress_allocated_bytes",
 			"progress_as_of",
 			"dataset_bytes",
+			"object_count",
+			"total_bytes",
+			"settled_at",
+			"requested_at",
+			"imported_at",
+			"observed_through",
 		},
 		"paths": {
 			"registration_pk",
 			"kind",
 			"coverage",
-			"entry_last_modified_at",
-			"subtree_last_modified_at",
+			"entry_modified_at",
+			"subtree_newest_modified_at",
 			"subtree_unsized_files",
 			"subtree_unmeasured_entries",
-			"observed_from",
+			"evidence_started_at",
+			"current_through",
 			"observation_from_report",
 			"permission_denied_count",
 			"nested_mount_count",
@@ -99,12 +108,12 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 			"version_manifest_sha256",
 		},
 		"path_tags":       {"storage_pk", "path"},
-		"path_attributes": {"storage_pk", "path", "value_json"},
+		"path_attributes": {"storage_pk", "path", "value_json", "num"},
 	}
 	for table, columns := range dropped {
 		for _, column := range columns {
 			var count int
-			err := store.db.QueryRow("SELECT count(*) FROM pragma_table_info(?) WHERE name = ?", table, column).Scan(&count)
+			err := store.db.QueryRow("SELECT count(*) FROM pragma_table_xinfo(?) WHERE name = ?", table, column).Scan(&count)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -115,37 +124,35 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	}
 
 	present := map[string][]string{
-		"storage_resources":          {"attributes", "registration_generation"},
-		"bucket_bindings":            {"reader"},
-		"remote_filesystem_bindings": {"storage_pk", "protocol", "uri", "settings", "reader"},
-		"inventories":                {"inventory_id", "origin", "commit_key", "committed_manifest_sha256", "imported_from", "report_format", "hierarchical_namespace", "unsized_files", "unmeasured_entries"},
-		"inventory_handles":          {"inventory_pk", "figures_manifest_sha256", "figures_registration_generation", "profiles_manifest_sha256", "observation_lineage_sha256"},
+		"storages":             {"kind", "resource_kind", "filesystem_uri", "protocol", "options", "reader", "attributes", "registration_generation"},
+		"inventories":          {"inventory_id", "origin", "commit_key", "committed_manifest_sha256", "imported_from", "report_format", "hierarchical_namespace", "unsized_files", "unmeasured_entries"},
+		"inventory_selections": {"inventory_pk", "figures_manifest_sha256", "figures_registration_generation", "profiles_manifest_sha256", "observation_lineage_sha256"},
 		"paths": {
 			"path_pk",
 			"observed_kind",
 			"observation_coverage",
 			"entry_size_bytes",
 			"entry_allocated_bytes",
-			"entry_modified_at",
+			"entry_last_modified_at",
 			"subtree_file_count",
 			"subtree_size_bytes",
 			"subtree_allocated_bytes",
-			"subtree_newest_modified_at",
-			"evidence_started_at",
+			"subtree_last_modified_at",
+			"observed_from",
 			"observed_at",
-			"current_through",
+			"current_through_at",
 			"observation_source",
 			"observation_inventory_id",
 			"observation_version_stamp_sha256",
 			"observation_details",
 		},
 		"path_tags":       {"path_pk", "key", "value"},
-		"path_attributes": {"path_pk", "key", "kind", "value", "num"},
+		"path_attributes": {"path_pk", "key", "kind", "value", "numeric_value"},
 	}
 	for table, columns := range present {
 		for _, column := range columns {
 			var count int
-			if err := store.db.QueryRow("SELECT count(*) FROM pragma_table_info(?) WHERE name = ?", table, column).Scan(&count); err != nil {
+			if err := store.db.QueryRow("SELECT count(*) FROM pragma_table_xinfo(?) WHERE name = ?", table, column).Scan(&count); err != nil {
 				t.Fatalf("%s.%s: %v", table, column, err)
 			}
 			if count != 1 {
@@ -155,16 +162,22 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	}
 
 	objects := map[string]string{
-		"remote_filesystem_bindings":     "table",
-		"paths":                          "table",
-		"path_tags":                      "table",
-		"path_attributes":                "table",
-		"path_tags_key_path_idx":         "index",
-		"path_attributes_scalar_key_idx": "index",
-		"path_attributes_key_value_idx":  "index",
-		"path_attributes_key_num_idx":    "index",
-		"path_tags_key_storage_path_idx": "",
-		"path_attributes_inventory_idx":  "",
+		"storages":                        "table",
+		"storage_resources":               "",
+		"bucket_bindings":                 "",
+		"remote_filesystem_bindings":      "",
+		"inventory_handles":               "",
+		"path_own_classes":                "",
+		"paths":                           "table",
+		"path_tags":                       "table",
+		"path_attributes":                 "table",
+		"path_tags_key_value_idx":         "index",
+		"path_attributes_one_value":       "trigger",
+		"path_attributes_key_value_idx":   "index",
+		"path_attributes_key_numeric_idx": "index",
+		"paths_automatic_idx":             "index",
+		"path_tags_key_storage_path_idx":  "",
+		"path_attributes_inventory_idx":   "",
 	}
 	for name, want := range objects {
 		var kind string
@@ -207,15 +220,15 @@ WHERE list."unique" = 1
 
 // TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes verifies every
 // table is STRICT and checks constraints on inventories, path_attributes
-// (Option C), storage_resources.attributes, and inventory_handles FK behavior.
+// (Option C), storages.attributes, and inventory_selections FK behavior.
 func TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes(t *testing.T) {
 	store := testStore(t)
 	id := testFilesystem(t, store)
 	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	registerTestPath(t, store, id, "runs/", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"owner": "ana"}}, now)
-	execAll(t, store.db, `INSERT INTO inventories (inventory_id, storage_pk, status, requested_at, attempt, auth_mode, ownership)
-SELECT X'000000000000000000000001', storage_pk, 'running', 't', 1, 'anonymous', 'managed'
-FROM storage_resources`)
+	execAll(t, store.db, `INSERT INTO inventories (inventory_id, storage_pk, status, created_at, attempt, auth_mode, ownership, finished_at, coverage, file_count, observed_from, observed_at, published_at, manifest_sha256)
+SELECT X'000000000000000000000001', storage_pk, 'completed', 0, 1, 'anonymous', 'managed', 0, 'full', 0, 0, 0, 0, X'`+strings.Repeat("a", 64)+`'
+FROM storages`)
 
 	rows, err := store.db.Query("SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'goose_db_version'")
 	if err != nil {
@@ -236,8 +249,8 @@ FROM storage_resources`)
 	if err := rows.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if tables != 14 {
-		t.Errorf("found %d tables, want 14", tables)
+	if tables != 12 {
+		t.Errorf("found %d tables, want 12", tables)
 	}
 
 	writes := []struct {
@@ -248,19 +261,19 @@ FROM storage_resources`)
 	}{
 		{
 			name:      "object count",
-			statement: "UPDATE inventories SET object_count = %s",
-			good:      []string{"NULL", "0", "1"},
-			bad:       []string{"-1"},
+			statement: "UPDATE inventories SET file_count = %s",
+			good:      []string{"0", "1"},
+			bad:       []string{"NULL", "-1"},
 		},
 		{
 			name:      "total bytes",
-			statement: "UPDATE inventories SET total_bytes = %s",
+			statement: "UPDATE inventories SET size_bytes = %s",
 			good:      []string{"NULL", "0", "1"},
 			bad:       []string{"-1"},
 		},
 		{
 			name:      "storage attributes",
-			statement: "UPDATE storage_resources SET attributes = %s",
+			statement: "UPDATE storages SET attributes = %s",
 			good:      []string{"'{}'", `'{"a":1}'`},
 			bad:       []string{"'[]'", "'null'", "'not json'"},
 		},
@@ -274,19 +287,19 @@ FROM storage_resources`)
 			name:      "attribute kind and num",
 			statement: "UPDATE path_attributes SET %s",
 			good: []string{
-				"kind = 's', value = '', num = NULL",
-				"kind = 'n', value = '1.5', num = 1.5",
-				"kind = 'b', value = 'true', num = NULL",
-				"kind = 'b', value = 'false', num = NULL",
-				"kind = 'm', value = 'tag1', num = NULL",
+				"kind = 's', value = '', numeric_value = NULL",
+				"kind = 'n', value = '1.5', numeric_value = 1.5",
+				"kind = 'b', value = 'true', numeric_value = NULL",
+				"kind = 'b', value = 'false', numeric_value = NULL",
+				"kind = 'm', value = 'tag1', numeric_value = NULL",
 			},
 			bad: []string{
-				"kind = 'x', value = 'a', num = NULL",
-				"kind = 'n', value = '1', num = NULL",
-				"kind = 's', value = '1', num = 1.0",
-				"kind = 'b', value = 'yes', num = NULL",
-				"kind = 'm', value = '', num = NULL",
-				"kind = 'm', value = '" + strings.Repeat("m", 1025) + "', num = NULL",
+				"kind = 'x', value = 'a', numeric_value = NULL",
+				"kind = 'n', value = '1', numeric_value = NULL",
+				"kind = 's', value = '1', numeric_value = 1.0",
+				"kind = 'b', value = 'yes', numeric_value = NULL",
+				"kind = 'm', value = '', numeric_value = NULL",
+				"kind = 'm', value = '" + strings.Repeat("m", 1025) + "', numeric_value = NULL",
 			},
 		},
 	}
@@ -311,20 +324,20 @@ FROM storage_resources`)
 		}
 	}
 
-	// Partial unique index refuses two scalar rows for the same (path_pk, key).
-	if err := acceptedThenUndone(context.Background(), store, `INSERT INTO path_attributes (path_pk, key, kind, value, num)
+	// A trigger refuses two scalar rows for the same (path_pk, key).
+	if err := acceptedThenUndone(context.Background(), store, `INSERT INTO path_attributes (path_pk, key, kind, value, numeric_value)
 		SELECT path_pk, 'owner', 's', 'bob', NULL FROM paths WHERE path = 'runs/'`); err == nil || !isConstraint(err) {
 		t.Fatalf("duplicate scalar row err = %v, want constraint error", err)
 	}
 
 	// Deleting an in-use inventory fails (ON DELETE NO ACTION), while deleting
-	// the owning storage cascades both inventory_handles and inventories.
-	execAll(t, store.db, `INSERT INTO inventory_handles (storage_pk, inventory_pk, location, published_at, manifest_sha256, attached_at)
-		SELECT storage_pk, inventory_pk, '/loc', 't', '`+strings.Repeat("a", 64)+`', 't' FROM inventories`)
+	// the owning storage cascades both inventory_selections and inventories.
+	execAll(t, store.db, `INSERT INTO inventory_selections (storage_pk, inventory_pk, manifest_sha256, put_in_use_at)
+		SELECT storage_pk, inventory_pk, manifest_sha256, 0 FROM inventories`)
 	if err := acceptedThenUndone(context.Background(), store, `DELETE FROM inventories`); err == nil || !isConstraint(err) {
 		t.Fatalf("deleting in-use inventory err = %v, want FK constraint error", err)
 	}
-	if err := acceptedThenUndone(context.Background(), store, `DELETE FROM storage_resources`); err != nil {
+	if err := acceptedThenUndone(context.Background(), store, `DELETE FROM storages`); err != nil {
 		t.Fatalf("deleting storage with in-use inventory failed: %v", err)
 	}
 }
@@ -353,9 +366,11 @@ func TestIDPayloadNamesOneMachineOrStorage(t *testing.T) {
 	)
 
 	const (
-		takenByStorage = "machine ID already in use by a storage"
-		takenByMachine = "storage ID already in use by a machine"
-		takenInStorage = "UNIQUE constraint failed: storage_resources.storage_id"
+		takenByStorage = "slug or id already in use by a storage"
+		takenByMachine = "slug or id already in use by a machine"
+		takenInStorage = "storage already present"
+		machineChanged = "or the machine id changed"
+		storageChanged = "a storage never changes its id, kind or identity"
 		textID         = "cannot store TEXT value in BLOB column"
 	)
 	writes := []struct {
@@ -365,16 +380,15 @@ func TestIDPayloadNamesOneMachineOrStorage(t *testing.T) {
 	}{
 		{"insert machine with Filesystem ID", machineInsert(filesystemID, "other"), takenByStorage},
 		{"insert machine with Bucket ID", machineInsert(bucketID, "other"), takenByStorage},
-		{"update machine to Bucket ID", "UPDATE machines SET machine_id = " + bucketID + " WHERE name = 'host'", takenByStorage},
+		{"update machine to Bucket ID", "UPDATE machines SET machine_id = " + bucketID + " WHERE slug = 'host'", machineChanged},
 		{"insert Filesystem with machine ID", filesystemInsert(machineID, "/b"), takenByMachine},
 		{"insert Bucket with machine ID", bucketInsert(machineID, "other"), takenByMachine},
-		{"update Bucket to machine ID", "UPDATE storage_resources SET storage_id = " + machineID + " WHERE slug = 'archive'", takenByMachine},
+		{"update Bucket to machine ID", "UPDATE storages SET storage_id = " + machineID + " WHERE slug = 'archive'", storageChanged},
 		{"insert Bucket with Filesystem ID", bucketInsert(filesystemID, "other"), takenInStorage},
 		{"insert Filesystem with Bucket ID", filesystemInsert(bucketID, "/b"), takenInStorage},
-		{"update Bucket to Filesystem ID", "UPDATE storage_resources SET storage_id = " + filesystemID + " WHERE slug = 'archive'", takenInStorage},
+		{"update Bucket to Filesystem ID", "UPDATE storages SET storage_id = " + filesystemID + " WHERE slug = 'archive'", storageChanged},
 		{"insert machine with text ID", machineInsert("'abcdefghijkl'", "other"), textID},
 		{"insert Bucket with text ID", bucketInsert("'abcdefghijkl'", "other"), textID},
-		{"update machine to text ID", "UPDATE machines SET machine_id = 'abcdefghijkl' WHERE name = 'host'", textID},
 	}
 	for _, write := range writes {
 		t.Run(write.name, func(t *testing.T) {
@@ -392,23 +406,21 @@ func TestIDPayloadNamesOneMachineOrStorage(t *testing.T) {
 	}
 
 	// A payload no other row holds is written.
-	execAll(t, store.db,
-		machineInsert(freeID, "other"),
-		"UPDATE storage_resources SET storage_id = X'00000000000000000000000a' WHERE slug = 'archive'",
-	)
+	execAll(t, store.db, machineInsert(freeID, "other"))
 }
 
 func machineInsert(id, name string) string {
-	return "INSERT INTO machines (machine_id, name, created_at, updated_at) VALUES (" + id + ", '" + name + "', 't', 't')"
+	return "INSERT INTO machines (machine_id, slug, created_at, updated_at) VALUES (" + id + ", '" + name + "', 0, 0)"
 }
 
-func filesystemInsert(id, locator string) string {
-	return "INSERT INTO storage_resources (storage_id, resource_kind, declared_locator, current_locator, machine_pk, created_at, updated_at) " +
-		"VALUES (" + id + ", 'filesystem', '" + locator + "', '" + locator + "', (SELECT machine_pk FROM machines WHERE name = 'host'), 't', 't')"
+func filesystemInsert(id, path string) string {
+	return "INSERT INTO storages (storage_id, kind, filesystem_uri, machine_pk, marker_required, created_at, updated_at) " +
+		"VALUES (" + id + ", 'machine_filesystem', 'file://" + path + "', (SELECT machine_pk FROM machines WHERE slug = 'host'), 0, 0, 0)"
 }
 
 func bucketInsert(id, slug string) string {
-	return "INSERT INTO storage_resources (storage_id, slug, resource_kind, created_at, updated_at) VALUES (" + id + ", '" + slug + "', 'bucket', 't', 't')"
+	return "INSERT INTO storages (storage_id, slug, kind, protocol, options, reader, bucket_namespace, bucket_name, anonymous, created_at, updated_at) " +
+		"VALUES (" + id + ", '" + slug + "', 'bucket', 's3', '{}', 'server', 'aws', '" + slug + "', 0, 0, 0)"
 }
 
 // TestTagAndInventoryFolderLookupsSeekTheirIndexes verifies SQLite uses the
@@ -423,7 +435,7 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 
 	// attributesOfEachPath seeks each path of a list, then that path's keys.
 	// The other order reads the list again for every path that has the key.
-	const attributesOfEachPath = "SEARCH p USING COVERING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path=?)\n" +
+	const attributesOfEachPath = "SEARCH p USING COVERING INDEX paths_storage_path_idx (storage_pk=? AND path=?)\n" +
 		"SEARCH attribute USING PRIMARY KEY (path_pk=? AND key=?)"
 
 	lookups := []struct {
@@ -431,13 +443,20 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 		query string
 		want  string
 	}{
-		{"query_tags.sql", "ListOwnContentsRows", "USING COVERING INDEX path_tags_key_path_idx (key=?)"},
+		{"query_tags.sql", "ListOwnContentsRows", "USING COVERING INDEX path_tags_key_value_idx (key=?)"},
 		{"inventory_attempt.sql", "SetInventoryFolderStatus", "USING COVERING INDEX path_attributes_key_value_idx (key=? AND value=? AND kind=?)"},
-		{"figures.sql", "ListOwnFiguresUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
-		{"figures.sql", "SumOwnFilesUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
-		{"figures.sql", "ListOwnClassesUnder", "SEARCH p USING COVERING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
+		{"figures.sql", "ListOwnFiguresUnder", "SEARCH paths USING INDEX paths_storage_path_idx (storage_pk=? AND path>? AND path<?)"},
+		{"figures.sql", "SumOwnFilesUnder", "SEARCH paths USING INDEX paths_storage_path_idx (storage_pk=? AND path>? AND path<?)"},
+		{"figures.sql", "ListStorageClassTotalsUnder", "SEARCH p USING COVERING INDEX paths_storage_path_idx (storage_pk=? AND path>? AND path<?)"},
 		{"query_attributes.sql", "ListAttributesOfKeys", "SCAN member VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
+		{"query_attributes.sql", "CountAttributeKeys", "SCAN matched VIRTUAL TABLE INDEX 1:\nSEARCH p USING COVERING INDEX paths_storage_path_idx (storage_pk=? AND path=?)\nSEARCH attribute USING PRIMARY KEY (path_pk=?)"},
+		{"figures.sql", "ListAutomaticPaths", "USING COVERING INDEX paths_automatic_idx (storage_pk=?)"},
 		{"query_attributes.sql", "CountAttributeFacets", "SCAN matched VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
+		{"query_attributes.sql", "ListAttributeSortKeys", "SEARCH p USING COVERING INDEX paths_storage_path_idx (storage_pk=?)\nSEARCH attribute USING PRIMARY KEY (path_pk=? AND key=?)\n"},
+		{"refresh.sql", "ListRefreshTargetPaths", "SEARCH paths USING INDEX paths_storage_path_idx (storage_pk=? AND path>? AND path<?)"},
+		{"paths.sql", "DeleteAutomaticAtOrUnder", "(storage_pk=? AND path>? AND path<?)"},
+		{"inventories.sql", "ListInventoryPage", "SCAN inventories USING INDEX inventories_created_idx"},
+		{"inventories.sql", "ListStorageInventoryPage", "SEARCH inventories USING INDEX inventories_storage_created_idx (storage_pk=?)"},
 		{"query_attributes.sql", "ListAttributeSortKeysOfPaths", "SCAN matched VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
 	}
 	for _, lookup := range lookups {
@@ -447,6 +466,17 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 				t.Fatalf("plan of %s:\n%s\nwant %q", lookup.query, plan, lookup.want)
 			}
 		})
+	}
+
+	// A page is read in the order of its index, a sort key a path in the
+	// order of the paths, and the paths of a status once.
+	for query, file := range map[string]string{"ListInventoryPage": "inventories.sql", "ListStorageInventoryPage": "inventories.sql", "ListAttributeSortKeys": "query_attributes.sql"} {
+		if plan := queryPlan(t, store, namedQuery(t, file, query)); strings.Contains(plan, "TEMP B-TREE") {
+			t.Errorf("plan of %s sorts:\n%s", query, plan)
+		}
+	}
+	if plan := queryPlan(t, store, namedQuery(t, "status.sql", "ReadStatusCounts")); strings.Count(plan, "SCAN p\n")+strings.Count(plan, "SCAN p USING") != 1 {
+		t.Errorf("plan of ReadStatusCounts reads the paths more than once:\n%s", plan)
 	}
 }
 
@@ -464,7 +494,8 @@ func namedQuery(t *testing.T, file, query string) string {
 	statement, _, _ := strings.Cut(rest, "-- name: ")
 	_, statement, _ = strings.Cut(statement, "\n")
 
-	return regexp.MustCompile(`sqlc\.(arg\(\w+\)|slice\('\w+'\))`).ReplaceAllString(statement, "?")
+	statement = regexp.MustCompile(`sqlc\.embed\((\w+)\)`).ReplaceAllString(statement, "$1.*")
+	return regexp.MustCompile(`sqlc\.(n?arg\(\w+\)|slice\('\w+'\))`).ReplaceAllString(statement, "?")
 }
 
 func queryPlan(t *testing.T, store *Store, statement string) string {
@@ -527,7 +558,7 @@ func TestInventoryDirectoryMayRecordNoSize(t *testing.T) {
 	}
 
 	// Asymmetric lineage nullability: inventory observation allows NULL
-	// observation_inventory_id with 64-char stamp, while live requires both or neither.
+	// observation_inventory_id with a stamp, while live requires both or neither.
 	if err := acceptedThenUndone(ctx, store, `UPDATE paths SET observation_inventory_id = NULL WHERE path = ''`); err != nil {
 		t.Errorf("inventory obs with NULL inventory_id refused: %v", err)
 	}
@@ -537,22 +568,26 @@ func TestInventoryDirectoryMayRecordNoSize(t *testing.T) {
 
 	// Each change is refused for the missing size alone: with a size, the
 	// same change is accepted.
-	for _, change := range []string{
-		`observation_source = 'live', observation_version_stamp_sha256 = NULL, observation_inventory_id = NULL`,
-		`observed_kind = 'prefix'`,
-		`observed_kind = 'object_and_prefix', entry_size_bytes = 1`,
+	// The kinds of a Bucket are for a path of one.
+	addTestBucket(t, store, storage.BucketRecord{ID: extid.Payload{2}, Slug: "archive", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": "region-1"}, CreatedAt: observedAt, UpdatedAt: observedAt})
+	bucketRoot := `observation_coverage = 'full', observation_source = 'inventory', observed_at = 0, current_through_at = 0, subtree_file_count = 2, observation_version_stamp_sha256 = X'` + strings.Repeat("aa", 32) + `', `
+	filesystem, bucket := `(SELECT storage_pk FROM storages WHERE kind <> 'bucket')`, `(SELECT storage_pk FROM storages WHERE kind = 'bucket')`
+	for _, change := range []struct{ storage, set string }{
+		{filesystem, `observation_source = 'live', observation_version_stamp_sha256 = NULL, observation_inventory_id = NULL`},
+		{bucket, bucketRoot + `observed_kind = 'prefix'`},
+		{bucket, bucketRoot + `observed_kind = 'object_and_prefix', entry_size_bytes = 1`},
 	} {
-		if _, err := store.db.ExecContext(ctx, `UPDATE paths SET `+change+` WHERE path = ''`); err == nil {
-			t.Errorf("schema accepted %s with no size", change)
+		if _, err := store.db.ExecContext(ctx, `UPDATE paths SET `+change.set+` WHERE path = '' AND storage_pk = `+change.storage); err == nil {
+			t.Errorf("schema accepted %s with no size", change.set)
 		}
-		if err := acceptedThenUndone(ctx, store, `UPDATE paths SET `+change+`, subtree_size_bytes = 1 WHERE path = ''`); err != nil {
-			t.Errorf("schema refused %s with a size: %v", change, err)
+		if err := acceptedThenUndone(ctx, store, `UPDATE paths SET `+change.set+`, subtree_size_bytes = 1 WHERE path = '' AND storage_pk = `+change.storage); err != nil {
+			t.Errorf("schema refused %s with a size: %v", change.set, err)
 		}
 	}
 
 	// A prefix with no known size is accepted when observation_details carries
 	// subtree_unsized_file_count > 0.
-	if err := acceptedThenUndone(ctx, store, `UPDATE paths SET observed_kind = 'prefix', observation_details = '{"subtree_unsized_file_count":2}' WHERE path = ''`); err != nil {
+	if err := acceptedThenUndone(ctx, store, `UPDATE paths SET `+bucketRoot+`observed_kind = 'prefix', observation_details = '{"subtree_unsized_file_count":2}' WHERE path = '' AND storage_pk = `+bucket); err != nil {
 		t.Errorf("schema refused prefix with subtree_unsized_file_count > 0: %v", err)
 	}
 }
@@ -645,7 +680,7 @@ func TestLeftOutCountsRoundTrip(t *testing.T) {
 // invariants end-to-end: scalar/set exclusion, singleton set preservation,
 // empty-string add refusal, non-canonical numeric query (@score:1.50),
 // prefix globs, --facet, CountAttributeKeys array_count, --sort @key on sets,
-// and storage_resources.attributes persistence.
+// and storages.attributes persistence.
 func TestOptionCAttributesFacetsAndStorageAttributes(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t)
@@ -1069,30 +1104,13 @@ func TestAttributeScalarSetExclusionAcrossMutations(t *testing.T) {
 	}, map[string]storage.AttributeValue{})
 }
 
-// TestRemoteFilesystemConstraintsAndRepeatInventoryHandle verifies the baseline
-// schema's CHECK constraints for remote Filesystems, remote_filesystem_bindings
-// invariants, and that repeating AddRemoteFilesystem returns InventoryHandle
-// when an inventory is in use.
-func TestRemoteFilesystemConstraintsAndRepeatInventoryHandle(t *testing.T) {
+// TestARepeatedRemoteFilesystemAddReturnsItsInventory adds a remote
+// Filesystem again when it has an inventory in use, and gets its inventory ID
+// and handle.
+func TestARepeatedRemoteFilesystemAddReturnsItsInventory(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t)
-	now := "2026-12-28T12:00:00.000000000Z"
-
-	badID := extid.Payload{3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 1}
-	for _, tc := range []struct {
-		name string
-		sql  string
-	}{
-		{"missing slug", `INSERT INTO storage_resources (storage_id, slug, resource_kind, created_at, updated_at) VALUES (?, NULL, 'filesystem', ?, ?)`},
-		{"non-null locator", `INSERT INTO storage_resources (storage_id, slug, resource_kind, declared_locator, current_locator, created_at, updated_at) VALUES (?, 'bad-loc', 'filesystem', 'file:///a', 'file:///a', ?, ?)`},
-		{"marker_expected=1", `INSERT INTO storage_resources (storage_id, slug, resource_kind, marker_expected, created_at, updated_at) VALUES (?, 'bad-mark', 'filesystem', 1, ?, ?)`},
-		{"volume_id set", `INSERT INTO storage_resources (storage_id, slug, resource_kind, volume_id_kind, volume_id_value, created_at, updated_at) VALUES (?, 'bad-vol', 'filesystem', 'uuid', '123', ?, ?)`},
-		{"boot_volume_group set", `INSERT INTO storage_resources (storage_id, slug, resource_kind, boot_volume_group, created_at, updated_at) VALUES (?, 'bad-bvg', 'filesystem', '{}', ?, ?)`},
-	} {
-		if _, err := store.db.ExecContext(ctx, tc.sql, badID[:], now, now); err == nil {
-			t.Errorf("CHECK constraint failed to reject remote filesystem with %s", tc.name)
-		}
-	}
+	now := storedTime(time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC))
 
 	hdfsID := extid.Payload{2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 1}
 	slugAnalytics := "analytics"
@@ -1120,18 +1138,18 @@ func TestRemoteFilesystemConstraintsAndRepeatInventoryHandle(t *testing.T) {
 	invID := extid.Payload{2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 5}
 	manifest := strings.Repeat("b", 64)
 	var storagePK int64
-	if err := store.db.QueryRowContext(ctx, `SELECT storage_pk FROM storage_resources WHERE storage_id = ?`, hdfsID[:]).Scan(&storagePK); err != nil {
+	if err := store.db.QueryRowContext(ctx, `SELECT storage_pk FROM storages WHERE storage_id = ?`, hdfsID[:]).Scan(&storagePK); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.db.ExecContext(ctx,
-		`INSERT INTO inventories (inventory_pk, inventory_id, storage_pk, status, imported_at, ownership, location, manifest_sha256, coverage, observed_from, observed_through, origin) VALUES (1, ?, ?, 'completed', ?, 'external', 'file:///tmp/hdfs-inv', ?, 'full', ?, ?, 'imported')`,
-		invID[:], storagePK, now, manifest, now, now,
+		`INSERT INTO inventories (inventory_pk, inventory_id, storage_pk, status, created_at, finished_at, published_at, ownership, location, manifest_sha256, coverage, file_count, observed_from, observed_at, origin) VALUES (1, ?1, ?2, 'completed', ?3, ?3, ?3, 'external', 'file:///tmp/hdfs-inv', ?4, 'full', 0, ?3, ?3, 'imported')`,
+		invID[:], storagePK, now, storedDigest(manifest),
 	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.db.ExecContext(ctx,
-		`INSERT INTO inventory_handles (storage_pk, inventory_pk, location, published_at, manifest_sha256, attached_at) VALUES (?, 1, 'file:///tmp/hdfs-inv', ?, ?, ?)`,
-		storagePK, now, manifest, now,
+		`INSERT INTO inventory_selections (storage_pk, inventory_pk, manifest_sha256, put_in_use_at) VALUES (?, 1, ?, ?)`,
+		storagePK, storedDigest(manifest), now,
 	); err != nil {
 		t.Fatal(err)
 	}

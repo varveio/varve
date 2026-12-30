@@ -26,7 +26,7 @@ func (store *Store) PublishNamedRefresh(ctx context.Context, id extid.StorageID,
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	queries := sqlcgen.New(tx)
+	queries := sqlcgen.New(newPreparedTx(tx))
 	inventory, err := usableInventory(ctx, queries, fence.InventoryID)
 	if err != nil {
 		return storage.PathRefreshResult{}, err

@@ -295,15 +295,16 @@ func TestNullsOfAnAdd(t *testing.T) {
 	}
 }
 
-// TestStoredTextIsStillEdited puts in the record a description and a tag that
-// no request may give now, as an earlier version stored them. Each is shown
-// and does not keep the rest of its thing from being edited. A request may
-// replace or remove it, and may not give it again.
+// TestStoredTextIsStillEdited puts in the record of a machine and of a cloud
+// account a tag that no request may give: the schema refuses such a tag of a
+// path, and such a description, and reads these tags as one JSON object. It is
+// shown and does not keep the rest of its thing from being edited. A request
+// may replace or remove it, and may not give it again.
 func TestStoredTextIsStillEdited(t *testing.T) {
 	const control = "holds U+0001: the only control characters it may hold are a line break and a tab"
-	for _, test := range []struct{ name, stored, description, tag string }{
-		{"a control character", "a\x01b", control, control},
-		{"too long", strings.Repeat("x", 5000), "is longer than 4096 UTF-8 bytes: it has 5000", "is longer than 2048 UTF-8 bytes: it has 5000"},
+	for _, test := range []struct{ name, stored, tag string }{
+		{"a control character", "a\x01b", control},
+		{"too long", strings.Repeat("x", 5000), "is longer than 2048 UTF-8 bytes: it has 5000"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			record := newMetadataRecord(t)
@@ -314,13 +315,14 @@ func TestStoredTextIsStillEdited(t *testing.T) {
 			}
 			text := `'` + test.stored + `'`
 			updateRecord(t, record.database,
-				`UPDATE paths SET description = `+text+` WHERE description = 'old'`,
-				`UPDATE path_tags SET value = `+text+` WHERE value = 'old'`,
-				`UPDATE machines SET description = `+text+`, tags = json_set(tags, '$.owner', `+text+`) WHERE description = 'old'`,
-				`UPDATE cloud_accounts SET description = `+text+`, tags = json_set(tags, '$.owner', `+text+`) WHERE description = 'old'`)
+				`UPDATE machines SET tags = json_set(tags, '$.owner', `+text+`) WHERE description = 'old'`,
+				`UPDATE cloud_accounts SET tags = json_set(tags, '$.owner', `+text+`) WHERE description = 'old'`)
 
 			stored := jsonText(t, test.stored)
 			for _, kind := range metadataKinds {
+				if kind.name != "machine" && kind.name != "cloud account" {
+					continue
+				}
 				want := func(body, description, tags string) {
 					t.Helper()
 					status, answer := record.serve(t, http.MethodPatch, kind.edit, body)
@@ -330,10 +332,8 @@ func TestStoredTextIsStillEdited(t *testing.T) {
 					wantJSON(t, kind.edited(answer)["description"], description)
 					wantJSON(t, kind.edited(answer)["tags"], tags)
 				}
-				want(`{"tags": {"team": "ops"}}`, stored, `{"owner": `+stored+`, "team": "ops"}`)
-				status, answer := record.serve(t, http.MethodPatch, kind.edit, `{"description": `+stored+`}`)
-				wantRefusal(t, "give a "+kind.name+" its description again", status, answer, invalid("description", test.description))
-				status, answer = record.serve(t, http.MethodPatch, kind.edit, `{"tags": {"owner": `+stored+`}}`)
+				want(`{"tags": {"team": "ops"}}`, `"old"`, `{"owner": `+stored+`, "team": "ops"}`)
+				status, answer := record.serve(t, http.MethodPatch, kind.edit, `{"tags": {"owner": `+stored+`}}`)
 				wantRefusal(t, "give a "+kind.name+" its tag again", status, answer, invalid("tags.owner", test.tag))
 				want(`{"description": "new"}`, `"new"`, `{"owner": `+stored+`, "team": "ops"}`)
 				want(`{"description": null, "tags": {"owner": null}}`, `null`, `{"team": "ops"}`)
@@ -343,8 +343,8 @@ func TestStoredTextIsStillEdited(t *testing.T) {
 }
 
 // TestATagFilterReadsAValueAsAWriteStoresIt gives a write and then each
-// filter the same text, and wants the path found; and it finds a value
-// stored before the rules by that value, which no write takes now.
+// filter the same text, and wants the path found; and it finds a value with
+// outer white space, which no write stores, by that value.
 func TestATagFilterReadsAValueAsAWriteStoresIt(t *testing.T) {
 	record := newMetadataRecord(t)
 	const edit = "/api/v1/storage/archive/path?path=atlas/"
@@ -380,11 +380,9 @@ func TestATagFilterReadsAValueAsAWriteStoresIt(t *testing.T) {
 		t.Errorf("filters by another value find %v, want %v", got, none)
 	}
 
-	for _, stored := range []string{"a\x01b", "a\r\nb", " a ", "a\rb"} {
-		updateRecord(t, record.database, `UPDATE path_tags SET value = '`+stored+`' WHERE key = 'note'`)
-		if got := found(stored); !maps.Equal(got, one) {
-			t.Errorf("filters by the stored %q find %v, want %v", stored, got, one)
-		}
+	updateRecord(t, record.database, `UPDATE path_tags SET value = ' a ' WHERE key = 'note'`)
+	if got := found(" a "); !maps.Equal(got, one) {
+		t.Errorf("filters by the stored value find %v, want %v", got, one)
 	}
 }
 
@@ -449,8 +447,8 @@ func TestAStoredCredentialNameIsStillEdited(t *testing.T) {
 			t.Fatal(err)
 		}
 		updateRecord(t, database,
-			`UPDATE bucket_bindings SET settings = replace(settings, 'lab-readonly', 'a' || char(0xfeff) || 'b')`,
-			`UPDATE cloud_accounts SET settings = replace(settings, 'lab-readonly', 'a' || char(0x85) || 'b')`)
+			`UPDATE storages SET options = replace(options, 'lab-readonly', 'a' || char(0xfeff) || 'b')`,
+			`UPDATE cloud_accounts SET account_settings = replace(account_settings, 'lab-readonly', 'a' || char(0x85) || 'b')`)
 
 		if store, err = sqlite.Open(t.Context(), database); err != nil {
 			t.Fatal(err)

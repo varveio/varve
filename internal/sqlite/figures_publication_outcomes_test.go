@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/varveio/varve/internal/extid"
@@ -33,9 +34,9 @@ func TestPublishFiguresRefusesToRegisterARegisteredFolder(t *testing.T) {
 
 			automatic, err := record.store.PublishFigures(t.Context(), publication)
 			var changed *storage.FiguresChangedError
-			wantErr := fmt.Sprintf("sqlite: registering %q changed 0 rows", folder)
-			if automatic != 0 || err == nil || err.Error() != wantErr || errors.As(err, &changed) {
-				t.Fatalf("PublishFigures = (%d, %v), want %q and no change error", automatic, err, wantErr)
+			wantErr := fmt.Sprintf("sqlite: registering %q automatically: ", folder)
+			if automatic != 0 || err == nil || !strings.HasPrefix(err.Error(), wantErr) || !strings.Contains(err.Error(), "path already registered") || errors.As(err, &changed) {
+				t.Fatalf("PublishFigures = (%d, %v), want %q, already registered and no change error", automatic, err, wantErr)
 			}
 			if after := rows.state(t); after != before {
 				t.Errorf("record after a refused publication:\n%s\nwant as before:\n%s", after, before)

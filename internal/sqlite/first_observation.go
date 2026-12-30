@@ -7,7 +7,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
@@ -43,20 +42,15 @@ func (store *Store) ClaimRegistrationObservation(ctx context.Context, id extid.S
 	if key != 0 && storage.RegistrationKey(row.PathPk) != key {
 		return storage.FirstObservationClaim{}, storage.ErrRegistrationGone
 	}
-	if row.ObservedAt != nil && !replace {
+	if row.ObservedAt.Valid && !replace {
 		return storage.FirstObservationClaim{}, storage.ErrAlreadyObserved
-	}
-	// The key identifies the registration; a malformed registered_at still
-	// makes the row one the claim refuses, as every reader of it does.
-	if _, valid := nullableTime(row.RegisteredAt); !valid {
-		return storage.FirstObservationClaim{}, errors.New("stored registration time is invalid")
 	}
 
 	claim := storage.FirstObservationClaim{
 		RegistrationKey: storage.RegistrationKey(row.PathPk),
 		Generation:      row.RefreshGeneration,
 	}
-	handle, err := queries.GetInventoryHandle(ctx, storagePK)
+	handle, err := queries.GetInventorySelection(ctx, storagePK)
 	if errors.Is(err, sql.ErrNoRows) {
 		return claim, nil
 	}
@@ -163,26 +157,14 @@ func (store *Store) publishRegistrationObservation(ctx context.Context, id extid
 // existingObservationFromRow reads the settlement fields of a path row's
 // current observation, with ObservedAt == nil when unobserved.
 func existingObservationFromRow(row sqlcgen.GetRegisteredPathRow) (storage.ExistingObservation, error) {
-	observedFrom, err := parseStoredTime(row.EvidenceStartedAt)
-	if err != nil {
-		return storage.ExistingObservation{}, fmt.Errorf("parse observation start time: %w", err)
-	}
-	observedAt, err := parseStoredTime(row.ObservedAt)
-	if err != nil {
-		return storage.ExistingObservation{}, fmt.Errorf("parse observation time: %w", err)
-	}
-	currentThrough, err := parseStoredTime(row.CurrentThrough)
-	if err != nil {
-		return storage.ExistingObservation{}, fmt.Errorf("parse observation current_through time: %w", err)
-	}
 	inventoryID, err := optionalInventoryIDAny(row.ObservationInventoryID)
 	if err != nil {
 		return storage.ExistingObservation{}, err
 	}
 	existing := storage.ExistingObservation{
-		ObservedFrom:   observedFrom,
-		ObservedAt:     observedAt,
-		CurrentThrough: currentThrough,
+		ObservedFrom:   nullTimeOf(row.ObservedFrom),
+		ObservedAt:     nullTimeOf(row.ObservedAt),
+		CurrentThrough: nullTimeOf(row.CurrentThroughAt),
 		InventoryID:    inventoryID,
 	}
 	if kind, ok := nullableString(row.ObservedKind); ok {
@@ -252,7 +234,7 @@ func requireClaimedRegistration(ctx context.Context, queries *sqlcgen.Queries, s
 // attached inventory of resource id, as read in listingHome, is still the
 // one claim selected against, or still none.
 func requireClaimedHandle(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, storagePK int64, claim storage.FirstObservationClaim, listingHome string) error {
-	row, err := queries.GetInventoryHandle(ctx, storagePK)
+	row, err := queries.GetInventorySelection(ctx, storagePK)
 	if errors.Is(err, sql.ErrNoRows) {
 		if !claim.MatchesHandle(nil) {
 			return storage.ErrInventoryHandleChanged
@@ -290,9 +272,9 @@ func firstObservationParams(storagePK int64, path string, generation int64, reco
 	params := sqlcgen.PublishFirstObservationParams{
 		ObservedKind:                  string(record.Kind),
 		ObservationCoverage:           string(record.Coverage),
-		EvidenceStartedAt:             nullableObservedFrom(record.ObservedFrom),
-		ObservedAt:                    formatTime(record.ObservedAt),
-		CurrentThrough:                formatTime(record.CurrentThrough()),
+		ObservedFrom:                  storedNullTime(record.ObservedFrom),
+		ObservedAt:                    storedNullTime(&record.ObservedAt),
+		CurrentThroughAt:              storedNullTime(new(record.CurrentThrough())),
 		ObservationSource:             string(record.Source),
 		ObservationInventoryID:        obsInvID,
 		ObservationVersionStampSha256: obsStamp,
@@ -304,13 +286,13 @@ func firstObservationParams(storagePK int64, path string, generation int64, reco
 	if record.Exact != nil {
 		params.EntrySizeBytes = nullableInt64Value(record.Exact.SizeBytes)
 		params.EntryAllocatedBytes = nullableInt64Value(record.Exact.AllocatedBytes)
-		params.EntryModifiedAt = nullableFormattedTime(record.Exact.ModifiedAt)
+		params.EntryLastModifiedAt = storedNullTime(record.Exact.ModifiedAt)
 	}
 	if record.Stats != nil {
 		params.SubtreeFileCount = record.Stats.Count
 		params.SubtreeSizeBytes = nullableInt64Value(record.Stats.SizeBytes)
 		params.SubtreeAllocatedBytes = nullableInt64Value(record.Stats.AllocatedBytes)
-		params.SubtreeNewestModifiedAt = nullableFormattedTime(record.Stats.ModifiedAt)
+		params.SubtreeLastModifiedAt = storedNullTime(record.Stats.ModifiedAt)
 	}
 	return params, nil
 }

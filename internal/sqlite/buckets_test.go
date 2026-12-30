@@ -5,12 +5,14 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"testing"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 func TestBucketRepositoryRefusesAnIdentityItsEndpointDoesNotGive(t *testing.T) {
@@ -88,11 +90,11 @@ func TestBucketRepositoryRefusesANameItsReadsWouldRefuse(t *testing.T) {
 	}
 }
 
-// TestStoredSettingsABucketCannotHave stores settings that are no settings
-// object, which the Bucket's read and its listing binding both refuse, and
-// settings a Bucket of its provider cannot have, which another binary may have
-// written: the Bucket is read without them and marked, so that this binary
-// neither lists it live nor writes it, and its inventory still binds.
+// TestStoredSettingsABucketCannotHave stores options and pricing settings of
+// the wrong type, which the Bucket's read and its listing binding both
+// refuse, and ones a Bucket of its provider cannot have, which another binary
+// may have written: the Bucket is read without them and marked, so that this
+// binary neither lists it live nor writes it, and its inventory still binds.
 func TestStoredSettingsABucketCannotHave(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t)
@@ -100,56 +102,58 @@ func TestStoredSettingsABucketCannotHave(t *testing.T) {
 	record := storage.BucketRecord{ID: extid.Payload{1}, Slug: "logs", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "logs", Options: map[string]string{"region": "us-east-1", "path_style": "false"}, LiveListing: true, CreatedAt: now, UpdatedAt: now}
 	addTestBucket(t, store, record)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: record.ID}}
-	put := func(provider storage.BucketProvider, namespace, settings string) {
+	put := func(protocol, namespace, options string, pricing any) {
 		t.Helper()
-		if _, err := store.db.ExecContext(ctx, "UPDATE bucket_bindings SET provider = ?, namespace = ?, settings = ?", provider, namespace, settings); err != nil {
+		teststorage.ChangeIdentity(t, store.db, fmt.Sprintf("UPDATE storages SET protocol = '%s', bucket_namespace = '%s'", protocol, namespace))
+		if _, err := store.db.ExecContext(ctx, "UPDATE storages SET options = ?, pricing_settings = ?", options, pricing); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	for _, settings := range []string{
-		`null`,
-		`[]`,
-		`"text"`,
-		`{"options":{"region":7}}`,
-		`{"options":["region"]}`,
-		`{"options":{"region":"us-east-1"},"pricing":[]}`,
+	for _, stored := range []struct {
+		options string
+		pricing any
+	}{
+		{`{"region":7}`, nil},
+		{`{"region":["us-east-1"]}`, nil},
+		{`{"region":"us-east-1"}`, `{"location":7}`},
 	} {
-		put(storage.BucketProviderS3, "aws", settings)
+		put("s3", "aws", stored.options, stored.pricing)
 		if _, err := store.GetBucketByID(ctx, record.ID); err == nil {
-			t.Errorf("GetBucketByID read settings %s", settings)
+			t.Errorf("GetBucketByID read options %s, pricing %v", stored.options, stored.pricing)
 		}
 		if _, err := store.InventoryListingBinding(ctx, id); err == nil {
-			t.Errorf("InventoryListingBinding read settings %s", settings)
+			t.Errorf("InventoryListingBinding read options %s, pricing %v", stored.options, stored.pricing)
 		}
 	}
 
 	s3 := map[string]string{"region": "us-east-1"}
 	for _, stored := range []struct {
-		provider  storage.BucketProvider
+		protocol  string
 		namespace string
-		settings  string
-		options   map[string]string
+		options   string
+		pricing   any
+		read      map[string]string
 	}{
-		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1"},"pricing":{"location_type":"region"}}`, s3},
-		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1"},"pricing":{"tier":"cold"}}`, s3},
-		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1","path_style":"yes"}}`, s3},
-		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1","jurisdiction":"eu"}}`, s3},
-		{storage.BucketProviderGCS, "gcs", `{"options":{"path_style":"false"}}`, nil},
-		{storage.BucketProviderGCS, "gcs", `{"pricing":{"location":"us"}}`, nil},
-		{storage.BucketProviderGCS, "gcs", `{"pricing":{"location_type":"region"}}`, nil},
-		{storage.BucketProviderGCS, "gcs", `{"pricing":{"location":"us","location_type":"multi-region","data_locations":["us-central1","us-east1"]}}`, nil},
+		{"s3", "aws", `{"region":"us-east-1"}`, `{"location_type":"region"}`, s3},
+		{"s3", "aws", `{"region":"us-east-1"}`, `{"tier":"cold"}`, s3},
+		{"s3", "aws", `{"region":"us-east-1","path_style":"yes"}`, nil, s3},
+		{"s3", "aws", `{"region":"us-east-1","jurisdiction":"eu"}`, nil, s3},
+		{"gcs", "gcs", `{"path_style":"false"}`, nil, nil},
+		{"gcs", "gcs", `{}`, `{"location":"us"}`, nil},
+		{"gcs", "gcs", `{}`, `{"location_type":"region"}`, nil},
+		{"gcs", "gcs", `{}`, `{"location":"us","location_type":"multi-region","data_locations":["us-central1","us-east1"]}`, nil},
 	} {
-		put(stored.provider, stored.namespace, stored.settings)
+		put(stored.protocol, stored.namespace, stored.options, stored.pricing)
 		read, err := store.GetBucketByID(ctx, record.ID)
-		if err != nil || !read.UnreadSettings || !maps.Equal(read.Options, stored.options) || !read.Pricing.IsZero() {
-			t.Errorf("GetBucketByID of %s settings %s = (%+v, %v), want it marked, with options %v alone", stored.provider, stored.settings, read, err, stored.options)
+		if err != nil || !read.UnreadSettings || !maps.Equal(read.Options, stored.read) || !read.Pricing.IsZero() {
+			t.Errorf("GetBucketByID of %s options %s, pricing %v = (%+v, %v), want it marked, with options %v alone", stored.protocol, stored.options, stored.pricing, read, err, stored.read)
 		}
 		if _, err := store.InventoryListingBinding(ctx, id); !storage.IsProviderNotListable(err) {
-			t.Errorf("InventoryListingBinding of %s settings %s = %v, want STORAGE_NOT_LISTABLE", stored.provider, stored.settings, err)
+			t.Errorf("InventoryListingBinding of %s options %s, pricing %v = %v, want STORAGE_NOT_LISTABLE", stored.protocol, stored.options, stored.pricing, err)
 		}
 		if _, err := store.InventoryAttachmentBinding(ctx, id); err != nil {
-			t.Errorf("InventoryAttachmentBinding of %s settings %s = %v", stored.provider, stored.settings, err)
+			t.Errorf("InventoryAttachmentBinding of %s options %s, pricing %v = %v", stored.protocol, stored.options, stored.pricing, err)
 		}
 	}
 
@@ -157,11 +161,11 @@ func TestStoredSettingsABucketCannotHave(t *testing.T) {
 	if err := addTestCloudAccount(ctx, store, account); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(ctx, "UPDATE cloud_accounts SET settings = 'null'"); err != nil {
+	if _, err := store.db.ExecContext(ctx, `UPDATE cloud_accounts SET account_settings = '{"aws_profile":7}'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.GetCloudAccountByID(ctx, account.ID); err == nil {
-		t.Error("GetCloudAccountByID read settings null")
+		t.Error("GetCloudAccountByID read a profile that is a number")
 	}
 }
 
@@ -183,7 +187,7 @@ func TestGCSRefreshRefusesAnUnreadableCloudAccount(t *testing.T) {
 		t.Fatalf("InventoryListingBinding() before = %v", err)
 	}
 
-	if _, err := store.db.ExecContext(ctx, "UPDATE cloud_accounts SET settings = ?", `{"aws_profile":7}`); err != nil {
+	if _, err := store.db.ExecContext(ctx, "UPDATE cloud_accounts SET account_settings = ?", `{"aws_profile":7}`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.InventoryListingBinding(ctx, id); err == nil {

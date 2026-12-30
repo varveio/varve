@@ -4,25 +4,25 @@
 package sqlite
 
 import (
+	"database/sql"
+
 	swathlocal "github.com/varveio/swath/source/local"
 
 	"github.com/varveio/varve/internal/storage"
 )
 
-func volumeIDColumns(id *storage.VolumeID) (kind, value any) {
+func volumeIDColumns(id *storage.VolumeID) (kind, value sql.NullString) {
 	if id == nil {
-		return nil, nil
+		return sql.NullString{}, sql.NullString{}
 	}
 
-	return string(id.Kind), id.Value
+	return storedText(string(id.Kind)), storedText(id.Value)
 }
 
-func volumeIDFromColumns(kind, value any) *storage.VolumeID {
-	name, knownKind := nullableString(kind)
-	uuid, knownValue := nullableString(value)
-	if !knownKind || !knownValue {
+func volumeIDFromColumns(kind, value sql.NullString) *storage.VolumeID {
+	if !kind.Valid || !value.Valid {
 		return nil
 	}
 
-	return &storage.VolumeID{Kind: swathlocal.VolumeIDKind(name), Value: uuid}
+	return &storage.VolumeID{Kind: swathlocal.VolumeIDKind(kind.String), Value: value.String}
 }

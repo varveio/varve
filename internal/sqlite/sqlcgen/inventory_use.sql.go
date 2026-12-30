@@ -23,21 +23,21 @@ func (q *Queries) ClearInventoryUseRefusal(ctx context.Context, inventoryID []by
 	return err
 }
 
-const deleteInventoryHandle = `-- name: DeleteInventoryHandle :exec
-DELETE FROM inventory_handles
+const deleteInventorySelection = `-- name: DeleteInventorySelection :exec
+DELETE FROM inventory_selections
 WHERE storage_pk = ?
 `
 
-func (q *Queries) DeleteInventoryHandle(ctx context.Context, storagePk int64) error {
-	_, err := q.db.ExecContext(ctx, deleteInventoryHandle, storagePk)
+func (q *Queries) DeleteInventorySelection(ctx context.Context, storagePk int64) error {
+	_, err := q.db.ExecContext(ctx, deleteInventorySelection, storagePk)
 	return err
 }
 
 const getStorageSelection = `-- name: GetStorageSelection :one
 SELECT
   i.inventory_id
-FROM storage_resources AS s
-LEFT JOIN inventory_handles AS h
+FROM storages AS s
+LEFT JOIN inventory_selections AS h
   ON h.storage_pk = s.storage_pk
 LEFT JOIN inventories AS i
   ON i.inventory_pk = h.inventory_pk

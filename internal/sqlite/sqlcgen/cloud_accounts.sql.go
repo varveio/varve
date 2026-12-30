@@ -25,11 +25,11 @@ func (q *Queries) DeleteCloudAccount(ctx context.Context, cloudAccountID []byte)
 
 const getCloudAccountByID = `-- name: GetCloudAccountByID :one
 SELECT
-  cloud_accounts.cloud_account_pk, cloud_accounts.cloud_account_id, cloud_accounts.slug, cloud_accounts.name, cloud_accounts.provider, cloud_accounts.provider_account_id, cloud_accounts.description, cloud_accounts.tags, cloud_accounts.settings, cloud_accounts.created_at, cloud_accounts.updated_at,
+  cloud_accounts.cloud_account_pk, cloud_accounts.cloud_account_id, cloud_accounts.slug, cloud_accounts.name, cloud_accounts.provider, cloud_accounts.provider_account_id, cloud_accounts.description, cloud_accounts.tags, cloud_accounts.account_settings, cloud_accounts.created_at, cloud_accounts.updated_at,
   (
     SELECT COUNT(*)
-    FROM bucket_bindings AS bindings
-    WHERE bindings.cloud_account_pk = cloud_accounts.cloud_account_pk
+    FROM storages
+    WHERE storages.cloud_account_pk = cloud_accounts.cloud_account_pk
   ) AS bucket_count
 FROM cloud_accounts
 WHERE cloud_account_id = ?
@@ -52,7 +52,7 @@ func (q *Queries) GetCloudAccountByID(ctx context.Context, cloudAccountID []byte
 		&i.CloudAccount.ProviderAccountID,
 		&i.CloudAccount.Description,
 		&i.CloudAccount.Tags,
-		&i.CloudAccount.Settings,
+		&i.CloudAccount.AccountSettings,
 		&i.CloudAccount.CreatedAt,
 		&i.CloudAccount.UpdatedAt,
 		&i.BucketCount,
@@ -62,14 +62,14 @@ func (q *Queries) GetCloudAccountByID(ctx context.Context, cloudAccountID []byte
 
 const getCloudAccountBySlug = `-- name: GetCloudAccountBySlug :one
 SELECT
-  cloud_accounts.cloud_account_pk, cloud_accounts.cloud_account_id, cloud_accounts.slug, cloud_accounts.name, cloud_accounts.provider, cloud_accounts.provider_account_id, cloud_accounts.description, cloud_accounts.tags, cloud_accounts.settings, cloud_accounts.created_at, cloud_accounts.updated_at,
+  cloud_accounts.cloud_account_pk, cloud_accounts.cloud_account_id, cloud_accounts.slug, cloud_accounts.name, cloud_accounts.provider, cloud_accounts.provider_account_id, cloud_accounts.description, cloud_accounts.tags, cloud_accounts.account_settings, cloud_accounts.created_at, cloud_accounts.updated_at,
   (
     SELECT COUNT(*)
-    FROM bucket_bindings AS bindings
-    WHERE bindings.cloud_account_pk = cloud_accounts.cloud_account_pk
+    FROM storages
+    WHERE storages.cloud_account_pk = cloud_accounts.cloud_account_pk
   ) AS bucket_count
 FROM cloud_accounts
-WHERE slug = ?
+WHERE cloud_accounts.slug = ?
 `
 
 type GetCloudAccountBySlugRow struct {
@@ -89,7 +89,7 @@ func (q *Queries) GetCloudAccountBySlug(ctx context.Context, slug string) (GetCl
 		&i.CloudAccount.ProviderAccountID,
 		&i.CloudAccount.Description,
 		&i.CloudAccount.Tags,
-		&i.CloudAccount.Settings,
+		&i.CloudAccount.AccountSettings,
 		&i.CloudAccount.CreatedAt,
 		&i.CloudAccount.UpdatedAt,
 		&i.BucketCount,
@@ -106,7 +106,7 @@ INSERT INTO cloud_accounts (
   provider_account_id,
   description,
   tags,
-  settings,
+  account_settings,
   created_at,
   updated_at
 ) VALUES (
@@ -128,12 +128,12 @@ type InsertCloudAccountParams struct {
 	Slug              string         `db:"slug"`
 	Name              string         `db:"name"`
 	Provider          string         `db:"provider"`
-	ProviderAccountID interface{}    `db:"provider_account_id"`
+	ProviderAccountID sql.NullString `db:"provider_account_id"`
 	Description       sql.NullString `db:"description"`
 	Tags              string         `db:"tags"`
-	Settings          string         `db:"settings"`
-	CreatedAt         string         `db:"created_at"`
-	UpdatedAt         string         `db:"updated_at"`
+	AccountSettings   string         `db:"account_settings"`
+	CreatedAt         int64          `db:"created_at"`
+	UpdatedAt         int64          `db:"updated_at"`
 }
 
 func (q *Queries) InsertCloudAccount(ctx context.Context, arg InsertCloudAccountParams) error {
@@ -145,7 +145,7 @@ func (q *Queries) InsertCloudAccount(ctx context.Context, arg InsertCloudAccount
 		arg.ProviderAccountID,
 		arg.Description,
 		arg.Tags,
-		arg.Settings,
+		arg.AccountSettings,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -154,14 +154,14 @@ func (q *Queries) InsertCloudAccount(ctx context.Context, arg InsertCloudAccount
 
 const listCloudAccounts = `-- name: ListCloudAccounts :many
 SELECT
-  cloud_accounts.cloud_account_pk, cloud_accounts.cloud_account_id, cloud_accounts.slug, cloud_accounts.name, cloud_accounts.provider, cloud_accounts.provider_account_id, cloud_accounts.description, cloud_accounts.tags, cloud_accounts.settings, cloud_accounts.created_at, cloud_accounts.updated_at,
+  cloud_accounts.cloud_account_pk, cloud_accounts.cloud_account_id, cloud_accounts.slug, cloud_accounts.name, cloud_accounts.provider, cloud_accounts.provider_account_id, cloud_accounts.description, cloud_accounts.tags, cloud_accounts.account_settings, cloud_accounts.created_at, cloud_accounts.updated_at,
   (
     SELECT COUNT(*)
-    FROM bucket_bindings AS bindings
-    WHERE bindings.cloud_account_pk = cloud_accounts.cloud_account_pk
+    FROM storages
+    WHERE storages.cloud_account_pk = cloud_accounts.cloud_account_pk
   ) AS bucket_count
 FROM cloud_accounts
-ORDER BY slug
+ORDER BY cloud_accounts.slug
 `
 
 type ListCloudAccountsRow struct {
@@ -187,7 +187,7 @@ func (q *Queries) ListCloudAccounts(ctx context.Context) ([]ListCloudAccountsRow
 			&i.CloudAccount.ProviderAccountID,
 			&i.CloudAccount.Description,
 			&i.CloudAccount.Tags,
-			&i.CloudAccount.Settings,
+			&i.CloudAccount.AccountSettings,
 			&i.CloudAccount.CreatedAt,
 			&i.CloudAccount.UpdatedAt,
 			&i.BucketCount,
@@ -213,7 +213,7 @@ SET
   description = ?3,
   tags = ?4,
   provider_account_id = ?5,
-  settings = ?6,
+  account_settings = ?6,
   updated_at = ?7
 WHERE cloud_account_id = ?8
 `
@@ -223,9 +223,9 @@ type SetCloudAccountParams struct {
 	Name              string         `db:"name"`
 	Description       sql.NullString `db:"description"`
 	Tags              string         `db:"tags"`
-	ProviderAccountID interface{}    `db:"provider_account_id"`
-	Settings          string         `db:"settings"`
-	UpdatedAt         string         `db:"updated_at"`
+	ProviderAccountID sql.NullString `db:"provider_account_id"`
+	AccountSettings   string         `db:"account_settings"`
+	UpdatedAt         int64          `db:"updated_at"`
 	CloudAccountID    []byte         `db:"cloud_account_id"`
 }
 
@@ -236,7 +236,7 @@ func (q *Queries) SetCloudAccount(ctx context.Context, arg SetCloudAccountParams
 		arg.Description,
 		arg.Tags,
 		arg.ProviderAccountID,
-		arg.Settings,
+		arg.AccountSettings,
 		arg.UpdatedAt,
 		arg.CloudAccountID,
 	)

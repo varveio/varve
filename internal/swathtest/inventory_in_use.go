@@ -74,7 +74,7 @@ func SeedGroupInventory(t *testing.T, backend server.Backend, selected extid.Sto
 // of id and puts it in use, in place of an earlier record of the same
 // listing, and returns the stored handle.
 func RecordInUse(ctx context.Context, store *sqlite.Store, id extid.StorageID, handle storage.InventoryHandleRecord) (storage.InventoryHandleRecord, error) {
-	return RecordResultInUse(ctx, store, id, handle, storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: handle.PublishedAt, ManifestSHA256: handle.ManifestSHA256})
+	return RecordResultInUse(ctx, store, id, handle, storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)), ListingStartedAt: new(handle.PublishedAt), ListingFinishedAt: handle.PublishedAt, ManifestSHA256: handle.ManifestSHA256})
 }
 
 // ResultOf is the result that a commit records of listing.

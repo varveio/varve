@@ -90,6 +90,11 @@ func openWritable(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
+	if version == 0 {
+		if err := enableIncrementalVacuum(ctx, db); err != nil {
+			return nil, errors.Join(err, db.Close())
+		}
+	}
 	if err := enableWAL(ctx, db); err != nil {
 		_ = db.Close()
 		return nil, err

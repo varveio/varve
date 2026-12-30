@@ -70,8 +70,12 @@ func TestTimeRefusesNonInstant(t *testing.T) {
 }
 
 func TestTimeRefusesYearRFC3339CannotWrite(t *testing.T) {
-	instant := Time{time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}
-	if encoded, err := json.Marshal(instant); err == nil {
-		t.Fatalf("encoded %s", encoded)
+	for _, at := range []time.Time{
+		time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(0, 12, 31, 23, 59, 59, 0, time.UTC),
+	} {
+		if encoded, err := json.Marshal(Time{at}); err == nil {
+			t.Errorf("encoded %s", encoded)
+		}
 	}
 }

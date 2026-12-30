@@ -21,11 +21,20 @@ For a local disk Filesystem, find the mount of the server's machine that holds `
 The Filesystem is already recorded when one on that machine has the mount's top as its `path`.
 For a Filesystem of another machine, `filesystem.path` is the mount's top, and the Filesystem is already recorded when one of that machine has it as its `path`.
 
-For an import-only external Filesystem (`filesystem.external_uri`), Varve checks that the URI carries a valid scheme with no embedded credentials, query string, or fragment, and never connects to it. Its identity is the pair `("external", filesystem.external_uri)`.
+For an import-only external Filesystem (`filesystem.external_uri`), Varve checks that the URI carries a valid scheme with no embedded credentials, query string, or fragment, and never connects to it. A `file` URI is a folder of a machine and gives `INVALID_REQUEST` with the field `filesystem.external_uri`. It is identified by its URI.
 
 The scheme of `uri` says a Bucket's or remote Filesystem's protocol, and the rest of it names the storage by the parts its protocol's address lists.
 A `uri` whose scheme no protocol of this server has, whose parts do not match, or that goes on to name a key or path is `INVALID_REQUEST` with the field `uri`. One `/` may end it.
-A remote Filesystem (such as `hdfs://NAMESERVICE`) is identified by `(protocol, uri)`.
+A remote Filesystem (such as `hdfs://NAMESERVICE`) is identified by its URI.
+
+One URI is one Filesystem. Adding a URI that is recorded import-only as a remote Filesystem, or the other way round, gives `STORAGE_CONFLICT` with the field `protocol`.
+
+The URI of a remote or import-only Filesystem has one spelling, and Varve stores it, looks it up and answers it in that form.
+Lowercase the scheme and host. Drop the scheme's own port: 80 for `http`, 443 for `https`, 21 for `ftp`, 8020 for `hdfs`.
+Drop every `/` at the end, so an empty path and `/` are the same.
+So `hdfs://analytics`, `HDFS://Analytics/` and `hdfs://analytics:8020` are one Filesystem, stored as the first.
+Keep the rest of the path as it was given, with its letter case, percent-encoding, dots and repeated slashes. Only the source knows whether two such spellings name one folder.
+A listing belongs to the Filesystem when the `source.uri` it records has the same form.
 
 A Bucket is one identity of three parts: its protocol, the scope in which that protocol keeps names unique, and its name. All three tell one Bucket of the record from another, and Varve looks a request up by all three.
 
@@ -62,7 +71,7 @@ Varve writes `description` and `tags` on the new storage, by the rules of [Descr
 ## A repeat is safe
 
 A successful request for an already recorded storage adds none. It answers 200 with `created: false`.
-The storage keeps its slug, options, pricing settings, description and tags, except for `marker_required` of a Filesystem of the server's machine and `boot_volume_group` of any Filesystem (see [The marker](#the-marker)).
+The storage keeps its slug, options, pricing settings, description and tags, except for `marker_required` and `volume_id` of a Filesystem of the server's machine and `boot_volume_group` of any Filesystem (see [The marker](#the-marker)).
 
 Varve validates the request before comparing it. On a repeat as on a new storage, it checks `cloud_account_id` first as [`Storage.cloud_account_id`](schemas/Storage.md#cloud_account_id) says.
 Under that rule, one that names no cloud account is `CLOUD_ACCOUNT_NOT_FOUND` and one that breaks the rule is `INVALID_REQUEST`.
@@ -70,7 +79,7 @@ Only a cloud account that the Bucket could belong to is compared with the one re
 
 Varve compares what a repeat gives with what is recorded and never applies it. A difference gives `STORAGE_CONFLICT`.
 The details name the storage and the first differing member (for example, `slug`, `options.region`, `tags.site`).
-Compare members in this order: `slug`, `description`, `live_listing`, `inventory_retention`, `cloud_account_id`, `anonymous`, `reader`, `options`, `pricing_settings`, `tags`.
+Compare members in this order: `protocol` of a remote or import-only Filesystem, `slug`, `description`, `live_listing`, `inventory_retention`, `cloud_account_id`, `anonymous`, `reader`, `options`, `pricing_settings`, `tags`.
 Compare the members of `options` by name, and those of `pricing_settings` in schema order.
 Compare the keys of `tags` in ascending byte order, so `tags.site` precedes `tags.team`.
 
@@ -199,6 +208,12 @@ Three operations look at it, each at the top of one mount and nowhere else.
 This operation checks the mount it adds. [`updateStorage`](updateStorage.md#moving-a-filesystem) checks the place a Filesystem is moved to. [`writeStorageMarker`](writeStorageMarker.md) checks a Filesystem's recorded place.
 A `.varveio-fs` anywhere else is an ordinary file.
 
+Three rules hold for every Filesystem, on the server's machine and on another:
+
+- Once Varve has written a Filesystem's marker or found it in place (`marker_required`), the marker is checked before every read of the disk, by the server or by the client that reads it. A disk without it is not read.
+- Varve never writes a marker onto a volume other than the recorded one (`volume_id`). A Filesystem of another machine has no recorded volume, so `storage add` there writes none for one that requires its marker already.
+- <a id="replace-a-disk"></a>A disk that replaces the recorded one is accepted on a person's word: mount it at the recorded path, write the Filesystem's ID alone on one line into the file `.varveio-fs` at its top, and add that path again. The add finds the marker, and on the server's machine records the new volume.
+
 A marker that names the Filesystem the request is about is correct. For this operation that is the Filesystem recorded at this very mount.
 For any other state that stops the write, Varve returns `MARKER_CONFLICT` and writes nothing to the record or to the disk.
 
@@ -233,13 +248,16 @@ On add, check the marker in this order:
 
 1. A marker that is present and is not that of the Filesystem recorded at this mount gives `MARKER_CONFLICT`, whether or not a Filesystem is recorded there.
 2. If the Filesystem recorded here requires its marker and the mount holds none, refuse with `STORAGE_UNREACHABLE` and the reason `marker_missing`. The mounted disk is not known to be the Filesystem's.
+3. If `write_marker` is true, the mount holds no marker, and the volume there has an ID that is not the recorded `volume_id`, refuse with `INVALID_REQUEST` and the field `filesystem.write_marker`. It is another disk, and a marker would make it the Filesystem's. The message names both volumes and says how [a disk is replaced](#replace-a-disk).
 
 Finding the recorded Filesystem's own marker in place makes that Filesystem require it from then on.
 An answered request that finds that marker writes `marker_required:
 true` in the record when it was false, whether or not `write_marker` was given.
-A repeat records what it observes anew about the disk: the marker found, and the boot volume group (`boot_volume_group`), a fact of the machine read at each add. `updated_at` moves when either changes.
-A marker that a repeat writes counts as one found.
-For a Filesystem of another machine the server observes neither. A repeat records what it gives, which the client read: the `filesystem.boot_volume_group`, and with its own marker as `filesystem.marker_id`, `marker_required: true`. Nothing makes that false again.
+A repeat records what it observes anew about the disk: the marker found, and the boot volume group (`boot_volume_group`), a fact of the machine read at each add.
+With the Filesystem's own marker it also records the ID of the volume there as `volume_id`, when the volume has one. Without that marker `volume_id` stays as it was.
+`updated_at` moves when any of these changes.
+A marker that this operation writes counts as one found.
+For a Filesystem of another machine the server observes none of them, and `volume_id` stays null. A repeat records what it gives, which the client read: the `filesystem.boot_volume_group`, and with its own marker as `filesystem.marker_id`, `marker_required: true`. Nothing makes that false again.
 The server cannot check a client that sends a listing or a reading of such a Filesystem: the client checks the marker before it reads ([*Reading storage on the client or the server*](../cli/one-command-one-operation.md#reading-storage-on-the-client-or-the-server)).
 A request that is refused, with whatever code, leaves `marker_required` as it was.
 

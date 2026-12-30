@@ -684,6 +684,120 @@ func TestMoveFilesystem(t *testing.T) {
 		`{"machine_id": "`+record.machineOf(t, id)+`", "storage_id": "`+id+`"}`)
 }
 
+// TestMoveFilesystemToAnotherVolume moves a Filesystem to mounts of volumes
+// with and without IDs. A known volume that is not its own is refused, with its
+// marker or without; an add repeated at its own place records a volume that
+// has its marker, and only that one.
+func TestMoveFilesystemToAnotherVolume(t *testing.T) {
+	record := newDiskRecord(t, "one", "two")
+	one, two := filepath.Join(record.dir, "one"), filepath.Join(record.dir, "two")
+	other := storage.VolumeID{Kind: testFilesystemVolumeID.Kind, Value: "0f0f0f0f-1111-4222-8333-444444444444"}
+	const wantOther = `{"kind":"fs_uuid","value":"0f0f0f0f-1111-4222-8333-444444444444"}`
+	add := body(`"slug": "work", ` + folder(one))
+	record.creates.noVolumeID = true
+	id := storageOf(record.add(t, add, http.StatusCreated))["id"].(string)
+	move := func(path string) string { return `{"filesystem": {"path": ` + quote(path) + `}}` }
+	work := func() map[string]any {
+		t.Helper()
+		_, stored := record.serve(t, http.MethodGet, "/api/v1/storage/work", "")
+		return stored
+	}
+	refusedMove := func(state string) {
+		t.Helper()
+		before := work()
+		failure := record.refused(t, http.MethodPatch, "/api/v1/storage/work", move(two), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.path"}`)
+		if message := failure["message"].(string); !strings.Contains(message, "whose volume is not the one recorded for the Filesystem work") || !strings.Contains(message, one) {
+			t.Errorf("%s: message = %q", state, message)
+		}
+		wantJSON(t, work(), jsonText(t, before))
+	}
+	volume := func(answer map[string]any) any { return answer["filesystem"].(map[string]any)["volume_id"] }
+
+	// The add saw no volume ID: a move records the one it finds.
+	wantJSON(t, volume(work()), `null`)
+	record.creates.volumeID = &testFilesystemVolumeID
+	wantJSON(t, volume(record.patchOK(t, "work", move(two))), wantFilesystemVolumeID)
+	wantJSON(t, volume(record.patchOK(t, "work", move(one))), wantFilesystemVolumeID)
+
+	// Another volume, and a repeat that finds no marker on it.
+	record.creates.volumeID = &other
+	refusedMove("without a marker")
+	wantJSON(t, volume(storageOf(record.add(t, add, http.StatusOK))), wantFilesystemVolumeID)
+
+	// The marker names work on both: only the repeat records the volume.
+	putMarker(t, two, id+"\n")
+	refusedMove("with its marker")
+	putMarker(t, one, id+"\n")
+	wantJSON(t, volume(storageOf(record.add(t, add, http.StatusOK))), wantOther)
+	wantJSON(t, volume(record.patchOK(t, "work", move(two))), wantOther)
+
+	// A volume whose ID is not known is not compared, and changes nothing.
+	record.creates.volumeID = nil
+	wantJSON(t, volume(record.patchOK(t, "work", move(one))), wantOther)
+	wantJSON(t, volume(storageOf(record.add(t, add, http.StatusOK))), wantOther)
+}
+
+// TestNoMarkerOnAnotherVolume mounts another disk where a Filesystem is
+// recorded and asks for its marker, by a repeated add and by
+// writeStorageMarker, with force and without. A marker written there would
+// make the next add record the other disk, so each is refused and names both
+// volumes. The marker that a person puts there replaces the disk.
+func TestNoMarkerOnAnotherVolume(t *testing.T) {
+	record := newDiskRecord(t, "one")
+	one := filepath.Join(record.dir, "one")
+	other := storage.VolumeID{Kind: testFilesystemVolumeID.Kind, Value: "0f0f0f0f-1111-4222-8333-444444444444"}
+	const wantOther = `{"kind":"fs_uuid","value":"0f0f0f0f-1111-4222-8333-444444444444"}`
+	add, addMarked := body(folder(one)), body(folder(one, `"write_marker": true`))
+	volume := func(answer map[string]any) any { return answer["filesystem"].(map[string]any)["volume_id"] }
+
+	record.creates.volumeID = &testFilesystemVolumeID
+	id := storageOf(record.add(t, body(`"slug": "work", `+folder(one)), http.StatusCreated))["id"].(string)
+
+	refused := func(target, request, details string) {
+		t.Helper()
+		failure := record.refused(t, http.MethodPost, target, request, http.StatusBadRequest, "INVALID_REQUEST", details)
+		for _, part := range []string{testFilesystemVolumeID.Value, other.Value, id, filepath.Join(one, ".varveio-fs")} {
+			if message := failure["message"].(string); !strings.Contains(message, part) {
+				t.Errorf("%s %s: message %q does not name %s", target, request, message, part)
+			}
+		}
+		if got := record.marker(t, one); got != "" {
+			t.Fatalf("%s %s wrote the marker %q", target, request, got)
+		}
+	}
+	record.creates.volumeID = &other
+	refused("/api/v1/storage", addMarked, `{"field": "filesystem.write_marker"}`)
+	refused("/api/v1/storage/work/marker", "", `{}`)
+	refused("/api/v1/storage/work/marker", `{"force": true}`, `{}`)
+	wantJSON(t, volume(storageOf(record.add(t, add, http.StatusOK))), wantFilesystemVolumeID)
+
+	putMarker(t, one, id+"\n")
+	wantJSON(t, volume(storageOf(record.add(t, addMarked, http.StatusOK))), wantOther)
+
+	// It requires its marker now, and force does not put it on a third disk.
+	removeMarker(t, one)
+	record.creates.volumeID = &testFilesystemVolumeID
+	refused("/api/v1/storage/work/marker", `{"force": true}`, `{}`)
+	record.creates.volumeID = &other
+	if status, answer := record.serve(t, http.MethodPost, "/api/v1/storage/work/marker", `{"force": true}`); status != http.StatusOK {
+		t.Fatalf("a marker on the recorded volume = %d %v", status, answer)
+	}
+}
+
+// TestAWrittenMarkerRecordsTheFirstVolume adds a Filesystem whose volume had
+// no ID, then repeats the add with a marker where the volume has one: the
+// written marker counts as one found, and the volume is recorded.
+func TestAWrittenMarkerRecordsTheFirstVolume(t *testing.T) {
+	record := newDiskRecord(t, "one")
+	one := filepath.Join(record.dir, "one")
+	record.creates.noVolumeID = true
+	record.add(t, body(folder(one)), http.StatusCreated)
+	record.creates.volumeID = &testFilesystemVolumeID
+	written := record.add(t, body(folder(one, `"write_marker": true`)), http.StatusOK)
+	wantJSON(t, storageOf(written)["filesystem"].(map[string]any)["volume_id"], wantFilesystemVolumeID)
+	wantJSON(t, written["marker"].(map[string]any)["outcome"], `"written"`)
+}
+
 // patchOK applies a patch and fails unless it is answered 200.
 func (record diskRecord) patchOK(t *testing.T, storageParam, patch string) map[string]any {
 	t.Helper()
@@ -702,7 +816,7 @@ func TestMoveFilesystemOffTheBootDataVolume(t *testing.T) {
 	data := storageOf(record.add(t, body(`"slug": "data", `+folder(record.path(t, "Data"))), http.StatusCreated))
 	id := data["id"].(string)
 	group := `{"root": "/", "firmlinks": [{"machine_path": "/Users", "filesystem_path": "Users"}]}`
-	if _, err := record.db(t).Exec(`UPDATE storage_resources SET boot_volume_group = ? WHERE storage_id = ?`, group, storageValue(t, id)); err != nil {
+	if _, err := record.db(t).Exec(`UPDATE storages SET boot_volume_group = ? WHERE storage_id = ?`, group, storageValue(t, id)); err != nil {
 		t.Fatal(err)
 	}
 	_, recorded := record.serve(t, http.MethodGet, "/api/v1/storage/"+id, "")

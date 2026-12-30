@@ -107,13 +107,6 @@ func (flavor recordPathFlavor) pathFromURL(location *url.URL) (string, error) {
 	return strings.ReplaceAll(path, "/", "\\"), nil
 }
 
-func existingDataSourceName(path string) string {
-	u := recordFileURL(path)
-	u.RawQuery = "mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)&_txlock=immediate"
-
-	return u.String()
-}
-
 // lockMigrations takes the record's migration lock. It opens the lock file
 // without following a symbolic link or waiting on a named pipe where the
 // platform can (noFollow, noWait), so a link put in its place after the

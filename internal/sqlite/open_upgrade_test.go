@@ -92,17 +92,21 @@ func TestOpenRefusesV04Records(t *testing.T) {
 	}
 }
 
-// TestOpenRefusesDevelopmentRecords opens records of development builds that
-// share the released baseline's version numbers but not its schema, or
-// carry a lower format version. Every open refuses them, says so, and leaves
-// the files as they were.
+// TestOpenRefusesDevelopmentRecords opens records of development builds,
+// which carry a lower format version, or the released one and other tables.
+// Every open refuses them, says so, and leaves the files as they were.
 func TestOpenRefusesDevelopmentRecords(t *testing.T) {
+	const unlike = "the tables of this record are not the ones Varve makes at schema version 1"
 	for _, tc := range []struct {
-		name   string
-		change string
+		name    string
+		change  string
+		refusal string
 	}{
-		{"an earlier draft of the baseline", "ALTER TABLE inventories RENAME COLUMN report_request_key TO not_yet_added"},
-		{"a lower format version", "PRAGMA user_version = 1"},
+		{"an earlier format version", "PRAGMA user_version = 2", "a development build of Varve wrote this record"},
+		{"a column of another name", "ALTER TABLE inventories RENAME COLUMN report_request_key TO not_yet_added", unlike},
+		{"an index less", "DROP INDEX inventories_created_idx", unlike},
+		{"a trigger less", "DROP TRIGGER paths_registration_insert", unlike},
+		{"a table more", "CREATE TABLE notes (note TEXT)", unlike},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assertOpenRefusesUnchanged(t, func(t *testing.T) string {
@@ -113,7 +117,7 @@ func TestOpenRefusesDevelopmentRecords(t *testing.T) {
 					t.Fatal(err)
 				}
 				return path
-			}, "a development build of Varve wrote this record")
+			}, tc.refusal)
 		})
 	}
 }
@@ -123,7 +127,7 @@ func TestOpenRefusesDevelopmentRecords(t *testing.T) {
 func TestOpenRefusesNewerUserVersion(t *testing.T) {
 	path := freshRecord(t)
 	db := rawDatabase(t, path)
-	execAll(t, db, "PRAGMA user_version = 3", "PRAGMA journal_mode = DELETE")
+	execAll(t, db, "PRAGMA user_version = 4", "PRAGMA journal_mode = DELETE")
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +137,7 @@ func TestOpenRefusesNewerUserVersion(t *testing.T) {
 		if store != nil {
 			store.Close()
 		}
-		wantUnavailable(t, err, "record format version 3 is newer than supported version 2")
+		wantUnavailable(t, err, "record format version 4 is newer than supported version 3")
 	}
 
 	store, exists, err := OpenReadOnly(t.Context(), path)
@@ -143,12 +147,12 @@ func TestOpenRefusesNewerUserVersion(t *testing.T) {
 	if !exists {
 		t.Error("OpenReadOnly reported no record")
 	}
-	wantUnavailable(t, err, "record format version 3 is newer than supported version 2")
+	wantUnavailable(t, err, "record format version 4 is newer than supported version 3")
 }
 
 // TestObservedFromRoundTripAndChooseRegistrationClearsIt verifies that a fresh
 // v0.5 record round-trips both dated ObservedFrom and nil ObservedFrom
-// (evidence_started_at) and current_through through every read path (single
+// (observed_from) and current_through_at through every read path (single
 // row, batch children, paged query, refresh targets) and first-observation
 // settlement, and that promoting an automatic registration to manual
 // (ChooseRegistration) clears all observation columns to NULL.
@@ -235,12 +239,12 @@ func TestObservedFromRoundTripAndChooseRegistrationClearsIt(t *testing.T) {
 	}
 	checkObs("GetRegisteredPath", "undated/", undatedRow.Observation, nil)
 
-	var undatedRaw sql.NullString
-	if err := store.db.QueryRowContext(ctx, "SELECT evidence_started_at FROM paths WHERE path = 'undated/'").Scan(&undatedRaw); err != nil {
+	var undatedRaw sql.NullInt64
+	if err := store.db.QueryRowContext(ctx, "SELECT observed_from FROM paths WHERE path = 'undated/'").Scan(&undatedRaw); err != nil {
 		t.Fatal(err)
 	}
 	if undatedRaw.Valid {
-		t.Errorf("raw evidence_started_at for undated/ = %q, want NULL", undatedRaw.String)
+		t.Errorf("raw observed_from for undated/ = %d, want NULL", undatedRaw.Int64)
 	}
 
 	children, err := store.ListRegistrationsForPaths(ctx, bucket, []string{"dated/", "undated/"})
@@ -334,8 +338,9 @@ func TestObservedFromRoundTripAndChooseRegistrationClearsIt(t *testing.T) {
 
 	// Promoting an automatic registration to manual (ChooseRegistration) clears all observation columns to NULL.
 	execAll(t, store.db,
-		"INSERT INTO paths (storage_pk, path, registered_at, updated_at, registration_method, observed_kind, observation_coverage, subtree_file_count, subtree_size_bytes, evidence_started_at, observed_at, current_through, observation_source) "+
-			"SELECT storage_pk, 'auto/', '"+formatTime(regAt)+"', '"+formatTime(regAt)+"', 'object_count', 'prefix', 'full', 3, 30, '"+formatTime(startAt)+"', '"+formatTime(endAt)+"', '"+formatTime(endAt)+"', 'live' FROM storage_resources WHERE resource_kind = 'bucket'",
+		fmt.Sprintf("INSERT INTO paths (storage_pk, path, registered_at, updated_at, registration_method, observed_kind, observation_coverage, subtree_file_count, subtree_size_bytes, observed_from, observed_at, current_through_at, observation_source) "+
+			"SELECT storage_pk, 'auto/', %[1]d, %[1]d, 'object_count', 'prefix', 'full', 3, 30, %[2]d, %[3]d, %[3]d, 'live' FROM storages WHERE resource_kind = 'bucket'",
+			storedTime(regAt), storedTime(startAt), storedTime(endAt)),
 	)
 	autoBefore, err := store.GetRegisteredPath(ctx, bucket.Owner(), "auto/")
 	if err != nil {
@@ -360,8 +365,8 @@ func TestObservedFromRoundTripAndChooseRegistrationClearsIt(t *testing.T) {
 	if !autoAfter.RegistrationMethod.Manual() || autoAfter.Observation != nil {
 		t.Fatalf("auto/ after ChooseRegistration = (method=%q, obs=%+v), want manual with nil observation", autoAfter.RegistrationMethod, autoAfter.Observation)
 	}
-	var autoRawFrom, autoRawAt, autoRawThrough sql.NullString
-	if err := store.db.QueryRowContext(ctx, "SELECT evidence_started_at, observed_at, current_through FROM paths WHERE path = 'auto/'").Scan(&autoRawFrom, &autoRawAt, &autoRawThrough); err != nil {
+	var autoRawFrom, autoRawAt, autoRawThrough sql.NullInt64
+	if err := store.db.QueryRowContext(ctx, "SELECT observed_from, observed_at, current_through_at FROM paths WHERE path = 'auto/'").Scan(&autoRawFrom, &autoRawAt, &autoRawThrough); err != nil {
 		t.Fatal(err)
 	}
 	if autoRawFrom.Valid || autoRawAt.Valid || autoRawThrough.Valid {

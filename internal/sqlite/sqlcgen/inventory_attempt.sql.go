@@ -26,9 +26,9 @@ type GetListingAttemptStateParams struct {
 }
 
 type GetListingAttemptStateRow struct {
-	Status            string         `db:"status"`
-	CancelRequestedAt sql.NullString `db:"cancel_requested_at"`
-	ObservedFrom      sql.NullString `db:"observed_from"`
+	Status            string        `db:"status"`
+	CancelRequestedAt sql.NullInt64 `db:"cancel_requested_at"`
+	ObservedFrom      sql.NullInt64 `db:"observed_from"`
 }
 
 // What the process that carries an attempt reads of it while it runs:
@@ -46,7 +46,7 @@ const requestListingCancel = `-- name: RequestListingCancel :execrows
 UPDATE inventories
 SET
   status = 'canceling',
-  engine_phase = CASE WHEN status = 'pending' THEN NULL ELSE engine_phase END,
+  stage = CASE WHEN status = 'pending' THEN NULL ELSE stage END,
   cancel_requested_at = ?1
 WHERE inventory_id = ?2
   AND ownership = 'managed'
@@ -54,8 +54,8 @@ WHERE inventory_id = ?2
 `
 
 type RequestListingCancelParams struct {
-	CancelRequestedAt sql.NullString `db:"cancel_requested_at"`
-	InventoryID       []byte         `db:"inventory_id"`
+	CancelRequestedAt sql.NullInt64 `db:"cancel_requested_at"`
+	InventoryID       []byte        `db:"inventory_id"`
 }
 
 // A pending or running managed inventory is asked to stop: it becomes
@@ -76,7 +76,7 @@ SET
   attempt = attempt + 1,
   attempt_started_at = NULL,
   cancel_requested_at = NULL,
-  settled_at = NULL,
+  finished_at = NULL,
   interruption_reason = NULL,
   listing_error = NULL,
   observed_from = CASE

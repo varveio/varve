@@ -6,6 +6,7 @@ package testrecord
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -32,6 +33,92 @@ var filesystemRules = []rule{
 	{"PlacementCheckElsewhere", testFilesystemPlacementCheckElsewhere, core},
 	{"OnePathFormOfAMachine", testFilesystemOnePathFormOfAMachine, core},
 	{"DriveNamedPlaceOfTheHost", testFilesystemDriveNamedPlaceOfTheHost, core},
+	{"RepeatRecordsAVolume", testFilesystemRepeatRecordsAVolume, core},
+	{"OneRemoteAddress", testFilesystemOneRemoteAddress, core},
+}
+
+// testFilesystemRepeatRecordsAVolume repeats an add with a volume ID that is
+// not the recorded one: it is recorded when the marker found is the
+// Filesystem's own, and a repeat that sees no ID or finds no marker leaves the
+// recorded one, with its update time.
+func testFilesystemRepeatRecordsAVolume(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	first := storage.VolumeID{Kind: "fs_uuid", Value: "11111111-1111-4111-8111-111111111111"}
+	second := storage.VolumeID{Kind: "fs_uuid", Value: "22222222-2222-4222-8222-222222222222"}
+	addition := r.filesystemAddition("file:///mnt/a", new("disk"))
+	addition.Record.VolumeID = &first
+	if _, err := r.store.AddFilesystem(r.ctx(), addition); err != nil {
+		t.Fatalf("AddFilesystem = %v", err)
+	}
+
+	for minute, test := range []struct {
+		name      string
+		volume    *storage.VolumeID
+		ownMarker bool
+		want      storage.VolumeID
+		updated   int
+	}{
+		{"NoMarker", &second, false, first, 0},
+		{"OwnMarker", &second, true, second, 2},
+		{"OwnMarkerAgain", &second, true, second, 2},
+		{"OwnMarkerNoVolumeID", nil, true, second, 2},
+	} {
+		repeat := r.filesystemAddition("file:///mnt/a", nil)
+		repeat.Record.VolumeID = test.volume
+		repeat.Now = at(minute + 1)
+		repeat.Judge = func(*storage.Resource, storage.FilesystemByID) (bool, error) { return test.ownMarker, nil }
+		added, err := r.store.AddFilesystem(r.ctx(), repeat)
+		if err != nil {
+			t.Fatalf("%s: repeated AddFilesystem = %v", test.name, err)
+		}
+		got := *added.Resource.Filesystem
+		if got.VolumeID == nil || *got.VolumeID != test.want || !got.UpdatedAt.Equal(at(test.updated)) {
+			t.Errorf("%s: repeated AddFilesystem = %s, want volume %v updated at minute %d", test.name, format(got), test.want, test.updated)
+		}
+	}
+}
+
+// testFilesystemOneRemoteAddress adds an import-only Filesystem at the
+// address of one read over a protocol, and the other way round: the one
+// recorded there is found and given to Repeat, whose refusal writes nothing.
+func testFilesystemOneRemoteAddress(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	r.addRemoteFilesystem("hdfs://analytics", "analytics")
+	add := func(protocol, uri string, repeat func(storage.Resource) error) (storage.Resource, bool, error) {
+		return r.store.AddRemoteFilesystem(r.ctx(), storage.RemoteFilesystemAddition{
+			Record: storage.FilesystemRecord{
+				ID:                 r.payload('f'),
+				Slug:               new("copied"),
+				InventoryRetention: storage.RetentionTwo,
+				Remote:             &storage.RemoteFilesystemBinding{Protocol: protocol, URI: uri, Reader: storage.ReaderServer},
+				CreatedAt:          base,
+				UpdatedAt:          base,
+			},
+			Repeat: repeat,
+		})
+	}
+
+	refusal := errors.New("another protocol")
+	var found []string
+	refuse := func(recorded storage.Resource) error {
+		found = append(found, recorded.Filesystem.Remote.Protocol)
+		return refusal
+	}
+	if _, _, err := add(storage.ExternalFilesystemProtocolName, "hdfs://analytics", refuse); !errors.Is(err, refusal) {
+		t.Errorf("import-only add of an HDFS address = %v, want what Repeat answered", err)
+	}
+	if _, created, err := add(storage.ExternalFilesystemProtocolName, "hdfs://archive", nil); err != nil || !created {
+		t.Fatalf("import-only add of a free address = (%t, %v), want it created", created, err)
+	}
+	if _, _, err := add("hdfs", "hdfs://archive", refuse); !errors.Is(err, refusal) {
+		t.Errorf("HDFS add of an import-only address = %v, want what Repeat answered", err)
+	}
+	if want := []string{"hdfs", storage.ExternalFilesystemProtocolName}; !slices.Equal(found, want) {
+		t.Errorf("Repeat was given %v, want %v", found, want)
+	}
+	if filesystems, err := r.store.ListFilesystems(r.ctx()); err != nil || len(filesystems) != 2 {
+		t.Errorf("ListFilesystems = %d, %v, want 2", len(filesystems), err)
+	}
 }
 
 // testFilesystemReadsOfNone reads Filesystems the record does not hold: by

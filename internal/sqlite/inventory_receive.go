@@ -52,11 +52,11 @@ func (store *Store) InsertReceivedInventory(ctx context.Context, row storage.Ext
 	}
 	params.Ownership = string(storage.InventoryReceived)
 	params.Origin = string(row.Origin)
-	params.CommitKey = nullString(row.CommitKey)
+	params.CommitKey = storedDigest(row.CommitKey)
 	params.ImportedFrom = nullString(row.ImportedFrom)
 	params.Location = sql.NullString{}
 	inserted, err := queries.InsertImportedInventory(ctx, params)
-	if isUniqueViolation(err) {
+	if isRecordedInventory(err) {
 		recorded, found, findErr := findCommittedInventory(ctx, queries, row.StorageID, row.CommitKey)
 		if findErr != nil || !found {
 			return storage.InventoryRecord{}, false, errors.Join(classify(err), findErr)
@@ -85,7 +85,7 @@ func findCommittedInventory(ctx context.Context, queries *sqlcgen.Queries, id ex
 	}
 	found, err := queries.GetCommittedInventory(ctx, sqlcgen.GetCommittedInventoryParams{
 		StoragePk: storagePK,
-		CommitKey: nullString(commitKey),
+		CommitKey: storedDigest(commitKey),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return storage.InventoryRecord{}, false, nil
@@ -122,7 +122,7 @@ func (store *Store) putReceivedInventoryInUse(ctx context.Context, use storage.I
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	queries := sqlcgen.New(tx)
+	queries := sqlcgen.New(newPreparedTx(tx))
 	if _, err := getStoragePK(ctx, queries, use.StorageID); err != nil {
 		return storage.InventoryUseResult{}, nil, err
 	}

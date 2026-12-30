@@ -46,7 +46,7 @@ import sqlite3
 import sys
 
 record = sqlite3.connect(sys.argv[1])
-record.execute("UPDATE inventories SET object_count = ?", (int(sys.argv[2]),))
+record.execute("UPDATE inventories SET file_count = ?", (int(sys.argv[2]),))
 record.commit()
 -- want/logs.txt --
 Inventory as of @STAMP@ · @AGE@

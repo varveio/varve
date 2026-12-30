@@ -16,7 +16,7 @@ import (
 // when the top of its mount held none, and records that the Filesystem
 // requires it. The add's row is committed first; then a second write
 // transaction reads the Filesystem again, requires it to be still at the
-// place the add read, creates the file and records the requirement, so no
+// place the add read and to have no other volume recorded, creates the file and records the requirement, so no
 // move or other write of the record runs between the check and the record.
 // Whatever fails between the two transactions, the next request recovers:
 // a crash before the file leaves a Filesystem that requires no marker,
@@ -46,6 +46,9 @@ func (s *Service) writeAddedMarker(ctx context.Context, added FilesystemAdded, m
 
 		filesystem := *current.Filesystem
 		filesystem.MarkerExpected = true
+		if filesystem.VolumeID == nil {
+			filesystem.VolumeID = mounted.top.VolumeID
+		}
 		current.Filesystem = &filesystem
 		return current, nil
 	}, UpdateStorageOptions{})
@@ -90,8 +93,39 @@ func (s *Service) markAddedPlace(ctx context.Context, current Resource, mounted 
 		}
 	}
 
+	if DifferentVolumeID(current.Filesystem.VolumeID, mounted.top.VolumeID) {
+		return MarkerWrite{
+			Path:    markerPath(mounted.top.Directory),
+			Outcome: MarkerWriteFailed,
+			Err:     MarkerNotWritable(mounted.top, errors.New("another volume was recorded for the Filesystem while it was added")),
+		}
+	}
+
 	return s.createMarker(ctx, *current.Filesystem, mounted.top, named)
 }
+
+// refuseMarkerOnOtherVolume is INVALID_REQUEST, naming field when it is not
+// empty, where the volume at top is not the one recorded for record. A
+// marker created there would make another disk the Filesystem's: the next
+// add would find the marker and record that disk's volume. Only a marker
+// that was on the disk before a request says that the disk replaces the
+// recorded one.
+func refuseMarkerOnOtherVolume(record FilesystemRecord, top TopMarker, field string) error {
+	if !DifferentVolumeID(record.VolumeID, top.VolumeID) {
+		return nil
+	}
+
+	var details map[string]any
+	if field != "" {
+		details = map[string]any{"field": field}
+	}
+	return apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf(
+		"no marker is written at %s: the volume mounted there is %s, and the one recorded for the Filesystem %s is %s. Mount that disk; or, to use this one in its place, write the line %s alone into the file %s, then add it again at the same path",
+		top.Directory, volumeName(*top.VolumeID), filesystemName(record), volumeName(*record.VolumeID), filesystemStorageID(record.ID), markerPath(top.Directory)), details)
+}
+
+// volumeName is a volume ID as a message shows it.
+func volumeName(id VolumeID) string { return string(id.Kind) + " " + id.Value }
 
 // createMarker creates the marker of record at top, exclusively, on the
 // mount top was read on. A file that is there first, whatever it is, is
@@ -151,6 +185,8 @@ func foundMarkerRefusal(found TopMarker, record FilesystemRecord, named Filesyst
 // STORAGE_UNREACHABLE (not_a_mount); then the marker there decides, as for
 // a move, but for a Filesystem that requires its marker and whose place
 // holds none: that is STORAGE_UNREACHABLE (marker_missing) unless force.
+// A known volume that is not the recorded one is INVALID_REQUEST, force or
+// not, and nothing is written (refuseMarkerOnOtherVolume).
 // A file that cannot be created is MARKER_CONFLICT (not_writable) and
 // leaves the Filesystem as it was. The file is created before the
 // transaction commits; a commit that then fails leaves the Filesystem's own
@@ -221,6 +257,9 @@ func (s *Service) markRecordedPlace(ctx context.Context, current Resource, recor
 	}
 	if filesystem.MarkerExpected && !force {
 		return MarkerWrite{}, markerMissingUnreachable(top, filesystem)
+	}
+	if err := refuseMarkerOnOtherVolume(filesystem, top, ""); err != nil {
+		return MarkerWrite{}, err
 	}
 
 	write := s.createMarker(ctx, filesystem, top, record.Filesystem)

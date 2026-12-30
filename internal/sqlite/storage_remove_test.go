@@ -52,7 +52,7 @@ func newRemovalRecord(t *testing.T) removalRecord {
 		Attempt:    1,
 		Status:     storage.InventoryCompleted,
 		FinishedAt: inventoryTestTime,
-		Result:     &storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: &count, ListingFinishedAt: inventoryTestTime, ManifestSHA256: strings.Repeat("a", 64)},
+		Result:     &storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: &count, ListingStartedAt: new(inventoryTestTime), ListingFinishedAt: inventoryTestTime, ManifestSHA256: strings.Repeat("a", 64)},
 		Use:        &use,
 	})
 	settleTestInventory(t, store, bucket, insertTestInventory(t, store, bucket, 2), storage.InventoryFailed)
@@ -104,8 +104,8 @@ func (record removalRecord) paths(t *testing.T, id extid.StorageID) []string {
 	rows, err := record.store.db.QueryContext(context.Background(), `
 		SELECT path
 		FROM paths
-		JOIN storage_resources USING (storage_pk)
-		WHERE storage_resources.storage_id = ?
+		JOIN storages USING (storage_pk)
+		WHERE storages.storage_id = ?
 		ORDER BY path`, id.Payload[:])
 	if err != nil {
 		t.Fatal(err)
@@ -145,8 +145,8 @@ func (record removalRecord) selectedInventory(t *testing.T, id extid.StorageID) 
 	err := record.store.db.QueryRowContext(context.Background(), `
 		SELECT EXISTS (
 			SELECT 1
-			FROM inventory_handles AS h
-			JOIN storage_resources AS s
+			FROM inventory_selections AS h
+			JOIN storages AS s
 				ON s.storage_pk = h.storage_pk
 			WHERE s.storage_id = ?
 		)`, id.Payload[:]).Scan(&selected)
@@ -181,7 +181,7 @@ func TestRemoveStorageWithItsSelectedInventory(t *testing.T) {
 	if _, err := record.store.GetResource(context.Background(), record.bucket); !errors.Is(err, storage.ErrBucketNotFound) {
 		t.Fatalf("read after removal: %v", err)
 	}
-	for _, table := range []string{"inventories", "inventory_handles", "bucket_bindings"} {
+	for _, table := range []string{"inventories", "inventory_selections"} {
 		if got := record.count(t, table); got != 0 {
 			t.Fatalf("%s holds %d rows", table, got)
 		}
@@ -264,8 +264,8 @@ func (record removalRecord) tagged(t *testing.T, id extid.StorageID, path, key, 
 			SELECT 1
 			FROM path_tags
 			JOIN paths USING (path_pk)
-			JOIN storage_resources USING (storage_pk)
-			WHERE storage_resources.storage_id = ?
+			JOIN storages USING (storage_pk)
+			WHERE storages.storage_id = ?
 				AND paths.path = ?
 				AND path_tags.key = ?
 				AND path_tags.value = ?

@@ -50,16 +50,15 @@ func (q *Queries) DeleteReservedPathsAtOrUnder(ctx context.Context, arg DeleteRe
 	return err
 }
 
-const deleteStorageResource = `-- name: DeleteStorageResource :execrows
-DELETE FROM storage_resources
+const deleteStorage = `-- name: DeleteStorage :execrows
+DELETE FROM storages
 WHERE storage_pk = ?1
 `
 
-// The storage's paths, with their tags and attributes, its inventories,
-// its inventory handle and a Bucket's binding go with it by their
-// foreign keys.
-func (q *Queries) DeleteStorageResource(ctx context.Context, storagePk int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteStorageResource, storagePk)
+// The storage's paths, with their tags and attributes, its inventories and
+// its inventory handle go with it by their foreign keys.
+func (q *Queries) DeleteStorage(ctx context.Context, storagePk int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteStorage, storagePk)
 	if err != nil {
 		return 0, err
 	}
@@ -84,603 +83,476 @@ func (q *Queries) DeleteStorageRootTag(ctx context.Context, arg DeleteStorageRoo
 
 const getBucketByID = `-- name: GetBucketByID :one
 SELECT
-  resources.storage_id,
+  storages.storage_pk, storages.storage_id, storages.slug, storages.kind, storages.resource_kind, storages.created_at, storages.updated_at, storages.live_listing, storages.inventory_retention, storages.registration_generation, storages.attributes, storages.filesystem_uri, storages.machine_pk, storages.display_mount_uri, storages.marker_required, storages.boot_volume_group, storages.registered_volume_id_kind, storages.registered_volume_id_value, storages.protocol, storages.options, storages.reader, storages.bucket_namespace, storages.bucket_name, storages.anonymous, storages.cloud_account_pk, storages.pricing_settings,
   in_use.inventory_id,
-  CAST(resources.slug AS TEXT) AS slug,
-  bindings.provider,
-  bindings.namespace,
-  bindings.bucket_name,
-  bindings.settings,
-  bindings.reader,
+  in_use.hierarchical_namespace,
   accounts.cloud_account_id,
-  accounts.settings AS cloud_account_settings,
-  resources.live_listing,
-  resources.inventory_retention,
-  resources.attributes,
-  resources.created_at,
-  resources.updated_at,
-  in_use.hierarchical_namespace
-FROM storage_resources AS resources
-JOIN bucket_bindings AS bindings USING (storage_pk)
-LEFT JOIN cloud_accounts AS accounts
-  ON accounts.cloud_account_pk = bindings.cloud_account_pk
-LEFT JOIN inventory_handles AS h
-  ON h.storage_pk = resources.storage_pk
-LEFT JOIN inventories AS in_use
-  ON in_use.inventory_pk = h.inventory_pk
-WHERE resources.resource_kind = 'bucket'
-  AND resources.storage_id = ?
+  accounts.account_settings
+FROM storages
+LEFT JOIN cloud_accounts AS accounts ON accounts.cloud_account_pk = storages.cloud_account_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
+WHERE storages.kind = 'bucket'
+  AND storages.storage_id = ?1
 `
 
 type GetBucketByIDRow struct {
-	StorageID             []byte         `db:"storage_id"`
+	Storage               Storage        `db:"storage"`
 	InventoryID           []byte         `db:"inventory_id"`
-	Slug                  string         `db:"slug"`
-	Provider              string         `db:"provider"`
-	Namespace             string         `db:"namespace"`
-	BucketName            string         `db:"bucket_name"`
-	Settings              string         `db:"settings"`
-	Reader                string         `db:"reader"`
-	CloudAccountID        []byte         `db:"cloud_account_id"`
-	CloudAccountSettings  sql.NullString `db:"cloud_account_settings"`
-	LiveListing           int64          `db:"live_listing"`
-	InventoryRetention    string         `db:"inventory_retention"`
-	Attributes            string         `db:"attributes"`
-	CreatedAt             string         `db:"created_at"`
-	UpdatedAt             string         `db:"updated_at"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
+	CloudAccountID        []byte         `db:"cloud_account_id"`
+	AccountSettings       sql.NullString `db:"account_settings"`
 }
 
 func (q *Queries) GetBucketByID(ctx context.Context, storageID []byte) (GetBucketByIDRow, error) {
 	row := q.db.QueryRowContext(ctx, getBucketByID, storageID)
 	var i GetBucketByIDRow
 	err := row.Scan(
-		&i.StorageID,
+		&i.Storage.StoragePk,
+		&i.Storage.StorageID,
+		&i.Storage.Slug,
+		&i.Storage.Kind,
+		&i.Storage.ResourceKind,
+		&i.Storage.CreatedAt,
+		&i.Storage.UpdatedAt,
+		&i.Storage.LiveListing,
+		&i.Storage.InventoryRetention,
+		&i.Storage.RegistrationGeneration,
+		&i.Storage.Attributes,
+		&i.Storage.FilesystemUri,
+		&i.Storage.MachinePk,
+		&i.Storage.DisplayMountUri,
+		&i.Storage.MarkerRequired,
+		&i.Storage.BootVolumeGroup,
+		&i.Storage.RegisteredVolumeIDKind,
+		&i.Storage.RegisteredVolumeIDValue,
+		&i.Storage.Protocol,
+		&i.Storage.Options,
+		&i.Storage.Reader,
+		&i.Storage.BucketNamespace,
+		&i.Storage.BucketName,
+		&i.Storage.Anonymous,
+		&i.Storage.CloudAccountPk,
+		&i.Storage.PricingSettings,
 		&i.InventoryID,
-		&i.Slug,
-		&i.Provider,
-		&i.Namespace,
-		&i.BucketName,
-		&i.Settings,
-		&i.Reader,
-		&i.CloudAccountID,
-		&i.CloudAccountSettings,
-		&i.LiveListing,
-		&i.InventoryRetention,
-		&i.Attributes,
-		&i.CreatedAt,
-		&i.UpdatedAt,
 		&i.HierarchicalNamespace,
+		&i.CloudAccountID,
+		&i.AccountSettings,
 	)
 	return i, err
 }
 
 const getBucketByIdentity = `-- name: GetBucketByIdentity :one
 SELECT
-  resources.storage_id,
+  storages.storage_pk, storages.storage_id, storages.slug, storages.kind, storages.resource_kind, storages.created_at, storages.updated_at, storages.live_listing, storages.inventory_retention, storages.registration_generation, storages.attributes, storages.filesystem_uri, storages.machine_pk, storages.display_mount_uri, storages.marker_required, storages.boot_volume_group, storages.registered_volume_id_kind, storages.registered_volume_id_value, storages.protocol, storages.options, storages.reader, storages.bucket_namespace, storages.bucket_name, storages.anonymous, storages.cloud_account_pk, storages.pricing_settings,
   in_use.inventory_id,
-  CAST(resources.slug AS TEXT) AS slug,
-  bindings.provider,
-  bindings.namespace,
-  bindings.bucket_name,
-  bindings.settings,
-  bindings.reader,
+  in_use.hierarchical_namespace,
   accounts.cloud_account_id,
-  accounts.settings AS cloud_account_settings,
-  resources.live_listing,
-  resources.inventory_retention,
-  resources.attributes,
-  resources.created_at,
-  resources.updated_at,
-  in_use.hierarchical_namespace
-FROM storage_resources AS resources
-JOIN bucket_bindings AS bindings USING (storage_pk)
-LEFT JOIN cloud_accounts AS accounts
-  ON accounts.cloud_account_pk = bindings.cloud_account_pk
-LEFT JOIN inventory_handles AS h
-  ON h.storage_pk = resources.storage_pk
-LEFT JOIN inventories AS in_use
-  ON in_use.inventory_pk = h.inventory_pk
-WHERE resources.resource_kind = 'bucket'
-  AND bindings.provider = ?1
-  AND bindings.namespace = ?2
-  AND bindings.bucket_name = ?3
+  accounts.account_settings
+FROM storages
+LEFT JOIN cloud_accounts AS accounts ON accounts.cloud_account_pk = storages.cloud_account_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
+WHERE storages.kind = 'bucket'
+  AND storages.protocol = CAST(?1 AS TEXT)
+  AND storages.bucket_namespace = CAST(?2 AS TEXT)
+  AND storages.bucket_name = CAST(?3 AS TEXT)
 `
 
 type GetBucketByIdentityParams struct {
-	Provider   string `db:"provider"`
-	Namespace  string `db:"namespace"`
-	BucketName string `db:"bucket_name"`
+	Protocol        string `db:"protocol"`
+	BucketNamespace string `db:"bucket_namespace"`
+	BucketName      string `db:"bucket_name"`
 }
 
 type GetBucketByIdentityRow struct {
-	StorageID             []byte         `db:"storage_id"`
+	Storage               Storage        `db:"storage"`
 	InventoryID           []byte         `db:"inventory_id"`
-	Slug                  string         `db:"slug"`
-	Provider              string         `db:"provider"`
-	Namespace             string         `db:"namespace"`
-	BucketName            string         `db:"bucket_name"`
-	Settings              string         `db:"settings"`
-	Reader                string         `db:"reader"`
-	CloudAccountID        []byte         `db:"cloud_account_id"`
-	CloudAccountSettings  sql.NullString `db:"cloud_account_settings"`
-	LiveListing           int64          `db:"live_listing"`
-	InventoryRetention    string         `db:"inventory_retention"`
-	Attributes            string         `db:"attributes"`
-	CreatedAt             string         `db:"created_at"`
-	UpdatedAt             string         `db:"updated_at"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
+	CloudAccountID        []byte         `db:"cloud_account_id"`
+	AccountSettings       sql.NullString `db:"account_settings"`
 }
 
 func (q *Queries) GetBucketByIdentity(ctx context.Context, arg GetBucketByIdentityParams) (GetBucketByIdentityRow, error) {
-	row := q.db.QueryRowContext(ctx, getBucketByIdentity, arg.Provider, arg.Namespace, arg.BucketName)
+	row := q.db.QueryRowContext(ctx, getBucketByIdentity, arg.Protocol, arg.BucketNamespace, arg.BucketName)
 	var i GetBucketByIdentityRow
 	err := row.Scan(
-		&i.StorageID,
+		&i.Storage.StoragePk,
+		&i.Storage.StorageID,
+		&i.Storage.Slug,
+		&i.Storage.Kind,
+		&i.Storage.ResourceKind,
+		&i.Storage.CreatedAt,
+		&i.Storage.UpdatedAt,
+		&i.Storage.LiveListing,
+		&i.Storage.InventoryRetention,
+		&i.Storage.RegistrationGeneration,
+		&i.Storage.Attributes,
+		&i.Storage.FilesystemUri,
+		&i.Storage.MachinePk,
+		&i.Storage.DisplayMountUri,
+		&i.Storage.MarkerRequired,
+		&i.Storage.BootVolumeGroup,
+		&i.Storage.RegisteredVolumeIDKind,
+		&i.Storage.RegisteredVolumeIDValue,
+		&i.Storage.Protocol,
+		&i.Storage.Options,
+		&i.Storage.Reader,
+		&i.Storage.BucketNamespace,
+		&i.Storage.BucketName,
+		&i.Storage.Anonymous,
+		&i.Storage.CloudAccountPk,
+		&i.Storage.PricingSettings,
 		&i.InventoryID,
-		&i.Slug,
-		&i.Provider,
-		&i.Namespace,
-		&i.BucketName,
-		&i.Settings,
-		&i.Reader,
-		&i.CloudAccountID,
-		&i.CloudAccountSettings,
-		&i.LiveListing,
-		&i.InventoryRetention,
-		&i.Attributes,
-		&i.CreatedAt,
-		&i.UpdatedAt,
 		&i.HierarchicalNamespace,
+		&i.CloudAccountID,
+		&i.AccountSettings,
 	)
 	return i, err
 }
 
 const getBucketBySlug = `-- name: GetBucketBySlug :one
 SELECT
-  resources.storage_id,
+  storages.storage_pk, storages.storage_id, storages.slug, storages.kind, storages.resource_kind, storages.created_at, storages.updated_at, storages.live_listing, storages.inventory_retention, storages.registration_generation, storages.attributes, storages.filesystem_uri, storages.machine_pk, storages.display_mount_uri, storages.marker_required, storages.boot_volume_group, storages.registered_volume_id_kind, storages.registered_volume_id_value, storages.protocol, storages.options, storages.reader, storages.bucket_namespace, storages.bucket_name, storages.anonymous, storages.cloud_account_pk, storages.pricing_settings,
   in_use.inventory_id,
-  CAST(resources.slug AS TEXT) AS slug,
-  bindings.provider,
-  bindings.namespace,
-  bindings.bucket_name,
-  bindings.settings,
-  bindings.reader,
+  in_use.hierarchical_namespace,
   accounts.cloud_account_id,
-  accounts.settings AS cloud_account_settings,
-  resources.live_listing,
-  resources.inventory_retention,
-  resources.attributes,
-  resources.created_at,
-  resources.updated_at,
-  in_use.hierarchical_namespace
-FROM storage_resources AS resources
-JOIN bucket_bindings AS bindings USING (storage_pk)
-LEFT JOIN cloud_accounts AS accounts
-  ON accounts.cloud_account_pk = bindings.cloud_account_pk
-LEFT JOIN inventory_handles AS h
-  ON h.storage_pk = resources.storage_pk
-LEFT JOIN inventories AS in_use
-  ON in_use.inventory_pk = h.inventory_pk
-WHERE resources.resource_kind = 'bucket'
-  AND resources.slug = ?
+  accounts.account_settings
+FROM storages
+LEFT JOIN cloud_accounts AS accounts ON accounts.cloud_account_pk = storages.cloud_account_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
+WHERE storages.kind = 'bucket'
+  AND storages.slug = CAST(?1 AS TEXT)
 `
 
 type GetBucketBySlugRow struct {
-	StorageID             []byte         `db:"storage_id"`
+	Storage               Storage        `db:"storage"`
 	InventoryID           []byte         `db:"inventory_id"`
-	Slug                  string         `db:"slug"`
-	Provider              string         `db:"provider"`
-	Namespace             string         `db:"namespace"`
-	BucketName            string         `db:"bucket_name"`
-	Settings              string         `db:"settings"`
-	Reader                string         `db:"reader"`
-	CloudAccountID        []byte         `db:"cloud_account_id"`
-	CloudAccountSettings  sql.NullString `db:"cloud_account_settings"`
-	LiveListing           int64          `db:"live_listing"`
-	InventoryRetention    string         `db:"inventory_retention"`
-	Attributes            string         `db:"attributes"`
-	CreatedAt             string         `db:"created_at"`
-	UpdatedAt             string         `db:"updated_at"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
+	CloudAccountID        []byte         `db:"cloud_account_id"`
+	AccountSettings       sql.NullString `db:"account_settings"`
 }
 
-func (q *Queries) GetBucketBySlug(ctx context.Context, slug interface{}) (GetBucketBySlugRow, error) {
+func (q *Queries) GetBucketBySlug(ctx context.Context, slug string) (GetBucketBySlugRow, error) {
 	row := q.db.QueryRowContext(ctx, getBucketBySlug, slug)
 	var i GetBucketBySlugRow
 	err := row.Scan(
-		&i.StorageID,
+		&i.Storage.StoragePk,
+		&i.Storage.StorageID,
+		&i.Storage.Slug,
+		&i.Storage.Kind,
+		&i.Storage.ResourceKind,
+		&i.Storage.CreatedAt,
+		&i.Storage.UpdatedAt,
+		&i.Storage.LiveListing,
+		&i.Storage.InventoryRetention,
+		&i.Storage.RegistrationGeneration,
+		&i.Storage.Attributes,
+		&i.Storage.FilesystemUri,
+		&i.Storage.MachinePk,
+		&i.Storage.DisplayMountUri,
+		&i.Storage.MarkerRequired,
+		&i.Storage.BootVolumeGroup,
+		&i.Storage.RegisteredVolumeIDKind,
+		&i.Storage.RegisteredVolumeIDValue,
+		&i.Storage.Protocol,
+		&i.Storage.Options,
+		&i.Storage.Reader,
+		&i.Storage.BucketNamespace,
+		&i.Storage.BucketName,
+		&i.Storage.Anonymous,
+		&i.Storage.CloudAccountPk,
+		&i.Storage.PricingSettings,
 		&i.InventoryID,
-		&i.Slug,
-		&i.Provider,
-		&i.Namespace,
-		&i.BucketName,
-		&i.Settings,
-		&i.Reader,
-		&i.CloudAccountID,
-		&i.CloudAccountSettings,
-		&i.LiveListing,
-		&i.InventoryRetention,
-		&i.Attributes,
-		&i.CreatedAt,
-		&i.UpdatedAt,
 		&i.HierarchicalNamespace,
+		&i.CloudAccountID,
+		&i.AccountSettings,
+	)
+	return i, err
+}
+
+const getFilesystemAtPlace = `-- name: GetFilesystemAtPlace :one
+SELECT
+  storages.storage_pk, storages.storage_id, storages.slug, storages.kind, storages.resource_kind, storages.created_at, storages.updated_at, storages.live_listing, storages.inventory_retention, storages.registration_generation, storages.attributes, storages.filesystem_uri, storages.machine_pk, storages.display_mount_uri, storages.marker_required, storages.boot_volume_group, storages.registered_volume_id_kind, storages.registered_volume_id_value, storages.protocol, storages.options, storages.reader, storages.bucket_namespace, storages.bucket_name, storages.anonymous, storages.cloud_account_pk, storages.pricing_settings,
+  in_use.inventory_id,
+  machines.machine_id,
+  machines.slug AS machine_slug,
+  CAST(COALESCE(storages.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine
+FROM storages
+LEFT JOIN machines ON machines.machine_pk = storages.machine_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
+WHERE storages.kind = 'machine_filesystem'
+  AND storages.machine_pk = COALESCE(?1, (SELECT record_machine.machine_pk FROM record_machine))
+  AND storages.filesystem_uri = CAST(?2 AS TEXT)
+`
+
+type GetFilesystemAtPlaceParams struct {
+	MachinePk     sql.NullInt64 `db:"machine_pk"`
+	FilesystemUri string        `db:"filesystem_uri"`
+}
+
+type GetFilesystemAtPlaceRow struct {
+	Storage         Storage        `db:"storage"`
+	InventoryID     []byte         `db:"inventory_id"`
+	MachineID       []byte         `db:"machine_id"`
+	MachineSlug     sql.NullString `db:"machine_slug"`
+	OnRecordMachine int64          `db:"on_record_machine"`
+}
+
+// The Filesystem at a place of the machine with the key given, or without
+// one of the record's own machine.
+func (q *Queries) GetFilesystemAtPlace(ctx context.Context, arg GetFilesystemAtPlaceParams) (GetFilesystemAtPlaceRow, error) {
+	row := q.db.QueryRowContext(ctx, getFilesystemAtPlace, arg.MachinePk, arg.FilesystemUri)
+	var i GetFilesystemAtPlaceRow
+	err := row.Scan(
+		&i.Storage.StoragePk,
+		&i.Storage.StorageID,
+		&i.Storage.Slug,
+		&i.Storage.Kind,
+		&i.Storage.ResourceKind,
+		&i.Storage.CreatedAt,
+		&i.Storage.UpdatedAt,
+		&i.Storage.LiveListing,
+		&i.Storage.InventoryRetention,
+		&i.Storage.RegistrationGeneration,
+		&i.Storage.Attributes,
+		&i.Storage.FilesystemUri,
+		&i.Storage.MachinePk,
+		&i.Storage.DisplayMountUri,
+		&i.Storage.MarkerRequired,
+		&i.Storage.BootVolumeGroup,
+		&i.Storage.RegisteredVolumeIDKind,
+		&i.Storage.RegisteredVolumeIDValue,
+		&i.Storage.Protocol,
+		&i.Storage.Options,
+		&i.Storage.Reader,
+		&i.Storage.BucketNamespace,
+		&i.Storage.BucketName,
+		&i.Storage.Anonymous,
+		&i.Storage.CloudAccountPk,
+		&i.Storage.PricingSettings,
+		&i.InventoryID,
+		&i.MachineID,
+		&i.MachineSlug,
+		&i.OnRecordMachine,
 	)
 	return i, err
 }
 
 const getFilesystemByID = `-- name: GetFilesystemByID :one
 SELECT
-  fs.storage_id,
+  storages.storage_pk, storages.storage_id, storages.slug, storages.kind, storages.resource_kind, storages.created_at, storages.updated_at, storages.live_listing, storages.inventory_retention, storages.registration_generation, storages.attributes, storages.filesystem_uri, storages.machine_pk, storages.display_mount_uri, storages.marker_required, storages.boot_volume_group, storages.registered_volume_id_kind, storages.registered_volume_id_value, storages.protocol, storages.options, storages.reader, storages.bucket_namespace, storages.bucket_name, storages.anonymous, storages.cloud_account_pk, storages.pricing_settings,
   in_use.inventory_id,
-  fs.slug,
-  fs.declared_locator,
-  fs.current_locator,
   machines.machine_id,
-  machines.name AS machine_name,
-  CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
-  rfb.protocol AS remote_protocol,
-  rfb.uri AS remote_uri,
-  rfb.settings AS remote_settings,
-  rfb.reader AS remote_reader,
-  fs.live_listing,
-  fs.inventory_retention,
-  fs.marker_expected,
-  fs.boot_volume_group,
-  fs.volume_id_kind,
-  fs.volume_id_value,
-  fs.attributes,
-  fs.created_at,
-  fs.updated_at
-FROM storage_resources AS fs
-LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
-LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+  machines.slug AS machine_slug,
+  CAST(COALESCE(storages.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine
+FROM storages
+LEFT JOIN machines ON machines.machine_pk = storages.machine_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
-WHERE fs.resource_kind = 'filesystem'
-  AND fs.storage_id = ?
+WHERE storages.kind <> 'bucket'
+  AND storages.storage_id = ?1
 `
 
 type GetFilesystemByIDRow struct {
-	StorageID          []byte         `db:"storage_id"`
-	InventoryID        []byte         `db:"inventory_id"`
-	Slug               interface{}    `db:"slug"`
-	DeclaredLocator    interface{}    `db:"declared_locator"`
-	CurrentLocator     interface{}    `db:"current_locator"`
-	MachineID          []byte         `db:"machine_id"`
-	MachineName        sql.NullString `db:"machine_name"`
-	OnRecordMachine    int64          `db:"on_record_machine"`
-	RemoteProtocol     sql.NullString `db:"remote_protocol"`
-	RemoteUri          sql.NullString `db:"remote_uri"`
-	RemoteSettings     sql.NullString `db:"remote_settings"`
-	RemoteReader       sql.NullString `db:"remote_reader"`
-	LiveListing        int64          `db:"live_listing"`
-	InventoryRetention string         `db:"inventory_retention"`
-	MarkerExpected     int64          `db:"marker_expected"`
-	BootVolumeGroup    interface{}    `db:"boot_volume_group"`
-	VolumeIDKind       interface{}    `db:"volume_id_kind"`
-	VolumeIDValue      interface{}    `db:"volume_id_value"`
-	Attributes         string         `db:"attributes"`
-	CreatedAt          string         `db:"created_at"`
-	UpdatedAt          string         `db:"updated_at"`
+	Storage         Storage        `db:"storage"`
+	InventoryID     []byte         `db:"inventory_id"`
+	MachineID       []byte         `db:"machine_id"`
+	MachineSlug     sql.NullString `db:"machine_slug"`
+	OnRecordMachine int64          `db:"on_record_machine"`
 }
 
 func (q *Queries) GetFilesystemByID(ctx context.Context, storageID []byte) (GetFilesystemByIDRow, error) {
 	row := q.db.QueryRowContext(ctx, getFilesystemByID, storageID)
 	var i GetFilesystemByIDRow
 	err := row.Scan(
-		&i.StorageID,
+		&i.Storage.StoragePk,
+		&i.Storage.StorageID,
+		&i.Storage.Slug,
+		&i.Storage.Kind,
+		&i.Storage.ResourceKind,
+		&i.Storage.CreatedAt,
+		&i.Storage.UpdatedAt,
+		&i.Storage.LiveListing,
+		&i.Storage.InventoryRetention,
+		&i.Storage.RegistrationGeneration,
+		&i.Storage.Attributes,
+		&i.Storage.FilesystemUri,
+		&i.Storage.MachinePk,
+		&i.Storage.DisplayMountUri,
+		&i.Storage.MarkerRequired,
+		&i.Storage.BootVolumeGroup,
+		&i.Storage.RegisteredVolumeIDKind,
+		&i.Storage.RegisteredVolumeIDValue,
+		&i.Storage.Protocol,
+		&i.Storage.Options,
+		&i.Storage.Reader,
+		&i.Storage.BucketNamespace,
+		&i.Storage.BucketName,
+		&i.Storage.Anonymous,
+		&i.Storage.CloudAccountPk,
+		&i.Storage.PricingSettings,
 		&i.InventoryID,
-		&i.Slug,
-		&i.DeclaredLocator,
-		&i.CurrentLocator,
 		&i.MachineID,
-		&i.MachineName,
+		&i.MachineSlug,
 		&i.OnRecordMachine,
-		&i.RemoteProtocol,
-		&i.RemoteUri,
-		&i.RemoteSettings,
-		&i.RemoteReader,
-		&i.LiveListing,
-		&i.InventoryRetention,
-		&i.MarkerExpected,
-		&i.BootVolumeGroup,
-		&i.VolumeIDKind,
-		&i.VolumeIDValue,
-		&i.Attributes,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getFilesystemByLocator = `-- name: GetFilesystemByLocator :one
-SELECT
-  fs.storage_id,
-  in_use.inventory_id,
-  fs.slug,
-  fs.declared_locator,
-  fs.current_locator,
-  machines.machine_id,
-  machines.name AS machine_name,
-  CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
-  rfb.protocol AS remote_protocol,
-  rfb.uri AS remote_uri,
-  rfb.settings AS remote_settings,
-  rfb.reader AS remote_reader,
-  fs.live_listing,
-  fs.inventory_retention,
-  fs.marker_expected,
-  fs.boot_volume_group,
-  fs.volume_id_kind,
-  fs.volume_id_value,
-  fs.attributes,
-  fs.created_at,
-  fs.updated_at
-FROM storage_resources AS fs
-LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
-LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
-LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
-WHERE fs.resource_kind = 'filesystem'
-  AND fs.machine_pk = (SELECT machine_pk FROM record_machine)
-  AND fs.current_locator = CAST(?1 AS TEXT)
-`
-
-type GetFilesystemByLocatorRow struct {
-	StorageID          []byte         `db:"storage_id"`
-	InventoryID        []byte         `db:"inventory_id"`
-	Slug               interface{}    `db:"slug"`
-	DeclaredLocator    interface{}    `db:"declared_locator"`
-	CurrentLocator     interface{}    `db:"current_locator"`
-	MachineID          []byte         `db:"machine_id"`
-	MachineName        sql.NullString `db:"machine_name"`
-	OnRecordMachine    int64          `db:"on_record_machine"`
-	RemoteProtocol     sql.NullString `db:"remote_protocol"`
-	RemoteUri          sql.NullString `db:"remote_uri"`
-	RemoteSettings     sql.NullString `db:"remote_settings"`
-	RemoteReader       sql.NullString `db:"remote_reader"`
-	LiveListing        int64          `db:"live_listing"`
-	InventoryRetention string         `db:"inventory_retention"`
-	MarkerExpected     int64          `db:"marker_expected"`
-	BootVolumeGroup    interface{}    `db:"boot_volume_group"`
-	VolumeIDKind       interface{}    `db:"volume_id_kind"`
-	VolumeIDValue      interface{}    `db:"volume_id_value"`
-	Attributes         string         `db:"attributes"`
-	CreatedAt          string         `db:"created_at"`
-	UpdatedAt          string         `db:"updated_at"`
-}
-
-func (q *Queries) GetFilesystemByLocator(ctx context.Context, currentLocator string) (GetFilesystemByLocatorRow, error) {
-	row := q.db.QueryRowContext(ctx, getFilesystemByLocator, currentLocator)
-	var i GetFilesystemByLocatorRow
-	err := row.Scan(
-		&i.StorageID,
-		&i.InventoryID,
-		&i.Slug,
-		&i.DeclaredLocator,
-		&i.CurrentLocator,
-		&i.MachineID,
-		&i.MachineName,
-		&i.OnRecordMachine,
-		&i.RemoteProtocol,
-		&i.RemoteUri,
-		&i.RemoteSettings,
-		&i.RemoteReader,
-		&i.LiveListing,
-		&i.InventoryRetention,
-		&i.MarkerExpected,
-		&i.BootVolumeGroup,
-		&i.VolumeIDKind,
-		&i.VolumeIDValue,
-		&i.Attributes,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getFilesystemByMachineLocator = `-- name: GetFilesystemByMachineLocator :one
-SELECT
-  fs.storage_id,
-  in_use.inventory_id,
-  fs.slug,
-  fs.declared_locator,
-  fs.current_locator,
-  machines.machine_id,
-  machines.name AS machine_name,
-  CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
-  rfb.protocol AS remote_protocol,
-  rfb.uri AS remote_uri,
-  rfb.settings AS remote_settings,
-  rfb.reader AS remote_reader,
-  fs.live_listing,
-  fs.inventory_retention,
-  fs.marker_expected,
-  fs.boot_volume_group,
-  fs.volume_id_kind,
-  fs.volume_id_value,
-  fs.attributes,
-  fs.created_at,
-  fs.updated_at
-FROM storage_resources AS fs
-LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
-LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
-LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
-WHERE fs.resource_kind = 'filesystem'
-  AND fs.machine_pk = ?1
-  AND fs.current_locator = CAST(?2 AS TEXT)
-`
-
-type GetFilesystemByMachineLocatorParams struct {
-	MachinePk      sql.NullInt64 `db:"machine_pk"`
-	CurrentLocator string        `db:"current_locator"`
-}
-
-type GetFilesystemByMachineLocatorRow struct {
-	StorageID          []byte         `db:"storage_id"`
-	InventoryID        []byte         `db:"inventory_id"`
-	Slug               interface{}    `db:"slug"`
-	DeclaredLocator    interface{}    `db:"declared_locator"`
-	CurrentLocator     interface{}    `db:"current_locator"`
-	MachineID          []byte         `db:"machine_id"`
-	MachineName        sql.NullString `db:"machine_name"`
-	OnRecordMachine    int64          `db:"on_record_machine"`
-	RemoteProtocol     sql.NullString `db:"remote_protocol"`
-	RemoteUri          sql.NullString `db:"remote_uri"`
-	RemoteSettings     sql.NullString `db:"remote_settings"`
-	RemoteReader       sql.NullString `db:"remote_reader"`
-	LiveListing        int64          `db:"live_listing"`
-	InventoryRetention string         `db:"inventory_retention"`
-	MarkerExpected     int64          `db:"marker_expected"`
-	BootVolumeGroup    interface{}    `db:"boot_volume_group"`
-	VolumeIDKind       interface{}    `db:"volume_id_kind"`
-	VolumeIDValue      interface{}    `db:"volume_id_value"`
-	Attributes         string         `db:"attributes"`
-	CreatedAt          string         `db:"created_at"`
-	UpdatedAt          string         `db:"updated_at"`
-}
-
-func (q *Queries) GetFilesystemByMachineLocator(ctx context.Context, arg GetFilesystemByMachineLocatorParams) (GetFilesystemByMachineLocatorRow, error) {
-	row := q.db.QueryRowContext(ctx, getFilesystemByMachineLocator, arg.MachinePk, arg.CurrentLocator)
-	var i GetFilesystemByMachineLocatorRow
-	err := row.Scan(
-		&i.StorageID,
-		&i.InventoryID,
-		&i.Slug,
-		&i.DeclaredLocator,
-		&i.CurrentLocator,
-		&i.MachineID,
-		&i.MachineName,
-		&i.OnRecordMachine,
-		&i.RemoteProtocol,
-		&i.RemoteUri,
-		&i.RemoteSettings,
-		&i.RemoteReader,
-		&i.LiveListing,
-		&i.InventoryRetention,
-		&i.MarkerExpected,
-		&i.BootVolumeGroup,
-		&i.VolumeIDKind,
-		&i.VolumeIDValue,
-		&i.Attributes,
-		&i.CreatedAt,
-		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const getFilesystemBySlug = `-- name: GetFilesystemBySlug :one
 SELECT
-  fs.storage_id,
+  storages.storage_pk, storages.storage_id, storages.slug, storages.kind, storages.resource_kind, storages.created_at, storages.updated_at, storages.live_listing, storages.inventory_retention, storages.registration_generation, storages.attributes, storages.filesystem_uri, storages.machine_pk, storages.display_mount_uri, storages.marker_required, storages.boot_volume_group, storages.registered_volume_id_kind, storages.registered_volume_id_value, storages.protocol, storages.options, storages.reader, storages.bucket_namespace, storages.bucket_name, storages.anonymous, storages.cloud_account_pk, storages.pricing_settings,
   in_use.inventory_id,
-  fs.slug,
-  fs.declared_locator,
-  fs.current_locator,
   machines.machine_id,
-  machines.name AS machine_name,
-  CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
-  rfb.protocol AS remote_protocol,
-  rfb.uri AS remote_uri,
-  rfb.settings AS remote_settings,
-  rfb.reader AS remote_reader,
-  fs.live_listing,
-  fs.inventory_retention,
-  fs.marker_expected,
-  fs.boot_volume_group,
-  fs.volume_id_kind,
-  fs.volume_id_value,
-  fs.attributes,
-  fs.created_at,
-  fs.updated_at
-FROM storage_resources AS fs
-LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
-LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+  machines.slug AS machine_slug,
+  CAST(COALESCE(storages.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine
+FROM storages
+LEFT JOIN machines ON machines.machine_pk = storages.machine_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
-WHERE fs.resource_kind = 'filesystem'
-  AND fs.slug = ?
+WHERE storages.kind <> 'bucket'
+  AND storages.slug = CAST(?1 AS TEXT)
 `
 
 type GetFilesystemBySlugRow struct {
-	StorageID          []byte         `db:"storage_id"`
-	InventoryID        []byte         `db:"inventory_id"`
-	Slug               interface{}    `db:"slug"`
-	DeclaredLocator    interface{}    `db:"declared_locator"`
-	CurrentLocator     interface{}    `db:"current_locator"`
-	MachineID          []byte         `db:"machine_id"`
-	MachineName        sql.NullString `db:"machine_name"`
-	OnRecordMachine    int64          `db:"on_record_machine"`
-	RemoteProtocol     sql.NullString `db:"remote_protocol"`
-	RemoteUri          sql.NullString `db:"remote_uri"`
-	RemoteSettings     sql.NullString `db:"remote_settings"`
-	RemoteReader       sql.NullString `db:"remote_reader"`
-	LiveListing        int64          `db:"live_listing"`
-	InventoryRetention string         `db:"inventory_retention"`
-	MarkerExpected     int64          `db:"marker_expected"`
-	BootVolumeGroup    interface{}    `db:"boot_volume_group"`
-	VolumeIDKind       interface{}    `db:"volume_id_kind"`
-	VolumeIDValue      interface{}    `db:"volume_id_value"`
-	Attributes         string         `db:"attributes"`
-	CreatedAt          string         `db:"created_at"`
-	UpdatedAt          string         `db:"updated_at"`
+	Storage         Storage        `db:"storage"`
+	InventoryID     []byte         `db:"inventory_id"`
+	MachineID       []byte         `db:"machine_id"`
+	MachineSlug     sql.NullString `db:"machine_slug"`
+	OnRecordMachine int64          `db:"on_record_machine"`
 }
 
-func (q *Queries) GetFilesystemBySlug(ctx context.Context, slug interface{}) (GetFilesystemBySlugRow, error) {
+func (q *Queries) GetFilesystemBySlug(ctx context.Context, slug string) (GetFilesystemBySlugRow, error) {
 	row := q.db.QueryRowContext(ctx, getFilesystemBySlug, slug)
 	var i GetFilesystemBySlugRow
 	err := row.Scan(
-		&i.StorageID,
+		&i.Storage.StoragePk,
+		&i.Storage.StorageID,
+		&i.Storage.Slug,
+		&i.Storage.Kind,
+		&i.Storage.ResourceKind,
+		&i.Storage.CreatedAt,
+		&i.Storage.UpdatedAt,
+		&i.Storage.LiveListing,
+		&i.Storage.InventoryRetention,
+		&i.Storage.RegistrationGeneration,
+		&i.Storage.Attributes,
+		&i.Storage.FilesystemUri,
+		&i.Storage.MachinePk,
+		&i.Storage.DisplayMountUri,
+		&i.Storage.MarkerRequired,
+		&i.Storage.BootVolumeGroup,
+		&i.Storage.RegisteredVolumeIDKind,
+		&i.Storage.RegisteredVolumeIDValue,
+		&i.Storage.Protocol,
+		&i.Storage.Options,
+		&i.Storage.Reader,
+		&i.Storage.BucketNamespace,
+		&i.Storage.BucketName,
+		&i.Storage.Anonymous,
+		&i.Storage.CloudAccountPk,
+		&i.Storage.PricingSettings,
 		&i.InventoryID,
-		&i.Slug,
-		&i.DeclaredLocator,
-		&i.CurrentLocator,
 		&i.MachineID,
-		&i.MachineName,
+		&i.MachineSlug,
 		&i.OnRecordMachine,
-		&i.RemoteProtocol,
-		&i.RemoteUri,
-		&i.RemoteSettings,
-		&i.RemoteReader,
-		&i.LiveListing,
-		&i.InventoryRetention,
-		&i.MarkerExpected,
-		&i.BootVolumeGroup,
-		&i.VolumeIDKind,
-		&i.VolumeIDValue,
-		&i.Attributes,
-		&i.CreatedAt,
-		&i.UpdatedAt,
 	)
 	return i, err
 }
 
-const getRemoteFilesystemIDByIdentity = `-- name: GetRemoteFilesystemIDByIdentity :one
+const getRemoteFilesystemAtPlace = `-- name: GetRemoteFilesystemAtPlace :one
 SELECT
-  fs.storage_id
-FROM remote_filesystem_bindings AS rfb
-JOIN storage_resources AS fs ON fs.storage_pk = rfb.storage_pk
-WHERE fs.resource_kind = 'filesystem'
-  AND rfb.protocol = CAST(?1 AS TEXT)
-  AND rfb.uri = CAST(?2 AS TEXT)
+  storages.storage_pk, storages.storage_id, storages.slug, storages.kind, storages.resource_kind, storages.created_at, storages.updated_at, storages.live_listing, storages.inventory_retention, storages.registration_generation, storages.attributes, storages.filesystem_uri, storages.machine_pk, storages.display_mount_uri, storages.marker_required, storages.boot_volume_group, storages.registered_volume_id_kind, storages.registered_volume_id_value, storages.protocol, storages.options, storages.reader, storages.bucket_namespace, storages.bucket_name, storages.anonymous, storages.cloud_account_pk, storages.pricing_settings,
+  in_use.inventory_id,
+  machines.machine_id,
+  machines.slug AS machine_slug,
+  CAST(COALESCE(storages.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine
+FROM storages
+LEFT JOIN machines ON machines.machine_pk = storages.machine_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
+WHERE storages.kind = 'remote_filesystem'
+  AND storages.filesystem_uri = CAST(?1 AS TEXT)
 `
 
-type GetRemoteFilesystemIDByIdentityParams struct {
-	Protocol string `db:"protocol"`
-	Uri      string `db:"uri"`
+type GetRemoteFilesystemAtPlaceRow struct {
+	Storage         Storage        `db:"storage"`
+	InventoryID     []byte         `db:"inventory_id"`
+	MachineID       []byte         `db:"machine_id"`
+	MachineSlug     sql.NullString `db:"machine_slug"`
+	OnRecordMachine int64          `db:"on_record_machine"`
 }
 
-func (q *Queries) GetRemoteFilesystemIDByIdentity(ctx context.Context, arg GetRemoteFilesystemIDByIdentityParams) ([]byte, error) {
-	row := q.db.QueryRowContext(ctx, getRemoteFilesystemIDByIdentity, arg.Protocol, arg.Uri)
-	var storage_id []byte
-	err := row.Scan(&storage_id)
-	return storage_id, err
+func (q *Queries) GetRemoteFilesystemAtPlace(ctx context.Context, filesystemUri string) (GetRemoteFilesystemAtPlaceRow, error) {
+	row := q.db.QueryRowContext(ctx, getRemoteFilesystemAtPlace, filesystemUri)
+	var i GetRemoteFilesystemAtPlaceRow
+	err := row.Scan(
+		&i.Storage.StoragePk,
+		&i.Storage.StorageID,
+		&i.Storage.Slug,
+		&i.Storage.Kind,
+		&i.Storage.ResourceKind,
+		&i.Storage.CreatedAt,
+		&i.Storage.UpdatedAt,
+		&i.Storage.LiveListing,
+		&i.Storage.InventoryRetention,
+		&i.Storage.RegistrationGeneration,
+		&i.Storage.Attributes,
+		&i.Storage.FilesystemUri,
+		&i.Storage.MachinePk,
+		&i.Storage.DisplayMountUri,
+		&i.Storage.MarkerRequired,
+		&i.Storage.BootVolumeGroup,
+		&i.Storage.RegisteredVolumeIDKind,
+		&i.Storage.RegisteredVolumeIDValue,
+		&i.Storage.Protocol,
+		&i.Storage.Options,
+		&i.Storage.Reader,
+		&i.Storage.BucketNamespace,
+		&i.Storage.BucketName,
+		&i.Storage.Anonymous,
+		&i.Storage.CloudAccountPk,
+		&i.Storage.PricingSettings,
+		&i.InventoryID,
+		&i.MachineID,
+		&i.MachineSlug,
+		&i.OnRecordMachine,
+	)
+	return i, err
+}
+
+const getStorageOrMachineBySlug = `-- name: GetStorageOrMachineBySlug :one
+SELECT
+  CAST(resource_kind AS TEXT) AS resource_kind,
+  storage_id
+FROM storages
+WHERE storages.slug = CAST(?1 AS TEXT)
+UNION ALL
+SELECT
+  'machine' AS resource_kind,
+  machine_id AS storage_id
+FROM machines
+WHERE machines.slug = CAST(?1 AS TEXT)
+`
+
+type GetStorageOrMachineBySlugRow struct {
+	ResourceKind string `db:"resource_kind"`
+	StorageID    []byte `db:"storage_id"`
+}
+
+func (q *Queries) GetStorageOrMachineBySlug(ctx context.Context, slug string) (GetStorageOrMachineBySlugRow, error) {
+	row := q.db.QueryRowContext(ctx, getStorageOrMachineBySlug, slug)
+	var i GetStorageOrMachineBySlugRow
+	err := row.Scan(&i.ResourceKind, &i.StorageID)
+	return i, err
 }
 
 const getStoragePK = `-- name: GetStoragePK :one
 SELECT storage_pk
-FROM storage_resources
+FROM storages
 WHERE resource_kind = ?
   AND storage_id = ?
 `
@@ -697,37 +569,11 @@ func (q *Queries) GetStoragePK(ctx context.Context, arg GetStoragePKParams) (int
 	return storage_pk, err
 }
 
-const getStorageResourceBySlug = `-- name: GetStorageResourceBySlug :one
-SELECT
-  resource_kind,
-  storage_id
-FROM storage_resources
-WHERE storage_resources.slug = ?1
-UNION ALL
-SELECT
-  'machine' AS resource_kind,
-  machine_id AS storage_id
-FROM machines
-WHERE name = ?1
-`
-
-type GetStorageResourceBySlugRow struct {
-	ResourceKind string `db:"resource_kind"`
-	StorageID    []byte `db:"storage_id"`
-}
-
-func (q *Queries) GetStorageResourceBySlug(ctx context.Context, slug interface{}) (GetStorageResourceBySlugRow, error) {
-	row := q.db.QueryRowContext(ctx, getStorageResourceBySlug, slug)
-	var i GetStorageResourceBySlugRow
-	err := row.Scan(&i.ResourceKind, &i.StorageID)
-	return i, err
-}
-
 const getStorageRoot = `-- name: GetStorageRoot :one
 SELECT
   roots.description,
   roots.updated_at
-FROM storage_resources AS resources
+FROM storages AS resources
 JOIN paths AS roots
   ON roots.storage_pk = resources.storage_pk
   AND roots.path = ''
@@ -742,7 +588,7 @@ type GetStorageRootParams struct {
 
 type GetStorageRootRow struct {
 	Description interface{} `db:"description"`
-	UpdatedAt   string      `db:"updated_at"`
+	UpdatedAt   int64       `db:"updated_at"`
 }
 
 func (q *Queries) GetStorageRoot(ctx context.Context, arg GetStorageRootParams) (GetStorageRootRow, error) {
@@ -752,118 +598,34 @@ func (q *Queries) GetStorageRoot(ctx context.Context, arg GetStorageRootParams) 
 	return i, err
 }
 
-const insertBucketBinding = `-- name: InsertBucketBinding :exec
-INSERT INTO bucket_bindings (
-  storage_pk,
-  provider,
-  namespace,
-  bucket_name,
-  cloud_account_pk,
-  settings,
-  reader
-) VALUES (
-  ?1,
-  ?2,
-  ?3,
-  ?4,
-  ?5,
-  ?6,
-  ?7
-)
-`
-
-type InsertBucketBindingParams struct {
-	StoragePk      int64       `db:"storage_pk"`
-	Provider       string      `db:"provider"`
-	Namespace      string      `db:"namespace"`
-	BucketName     string      `db:"bucket_name"`
-	CloudAccountPk interface{} `db:"cloud_account_pk"`
-	Settings       string      `db:"settings"`
-	Reader         string      `db:"reader"`
-}
-
-func (q *Queries) InsertBucketBinding(ctx context.Context, arg InsertBucketBindingParams) error {
-	_, err := q.db.ExecContext(ctx, insertBucketBinding,
-		arg.StoragePk,
-		arg.Provider,
-		arg.Namespace,
-		arg.BucketName,
-		arg.CloudAccountPk,
-		arg.Settings,
-		arg.Reader,
-	)
-	return err
-}
-
-const insertBucketResource = `-- name: InsertBucketResource :execresult
-INSERT INTO storage_resources (
+const insertStorage = `-- name: InsertStorage :execresult
+INSERT INTO storages (
   storage_id,
   slug,
-  resource_kind,
-  declared_locator,
-  current_locator,
+  kind,
+  created_at,
+  updated_at,
   live_listing,
   inventory_retention,
   attributes,
-  created_at,
-  updated_at
-) VALUES (
-  ?1,
-  ?2,
-  'bucket',
-  NULL,
-  NULL,
-  ?3,
-  ?4,
-  ?5,
-  ?6,
-  ?7
-)
-`
-
-type InsertBucketResourceParams struct {
-	StorageID          []byte      `db:"storage_id"`
-	Slug               interface{} `db:"slug"`
-	LiveListing        int64       `db:"live_listing"`
-	InventoryRetention string      `db:"inventory_retention"`
-	Attributes         string      `db:"attributes"`
-	CreatedAt          string      `db:"created_at"`
-	UpdatedAt          string      `db:"updated_at"`
-}
-
-func (q *Queries) InsertBucketResource(ctx context.Context, arg InsertBucketResourceParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, insertBucketResource,
-		arg.StorageID,
-		arg.Slug,
-		arg.LiveListing,
-		arg.InventoryRetention,
-		arg.Attributes,
-		arg.CreatedAt,
-		arg.UpdatedAt,
-	)
-}
-
-const insertFilesystem = `-- name: InsertFilesystem :execresult
-INSERT INTO storage_resources (
-  storage_id,
-  slug,
-  resource_kind,
-  declared_locator,
-  current_locator,
+  filesystem_uri,
   machine_pk,
-  live_listing,
-  inventory_retention,
-  marker_expected,
+  display_mount_uri,
+  marker_required,
   boot_volume_group,
-  volume_id_kind,
-  volume_id_value,
-  attributes,
-  created_at,
-  updated_at
+  registered_volume_id_kind,
+  registered_volume_id_value,
+  protocol,
+  options,
+  reader,
+  bucket_namespace,
+  bucket_name,
+  anonymous,
+  cloud_account_pk,
+  pricing_settings
 ) VALUES (
   ?1,
   ?2,
-  'filesystem',
   ?3,
   ?4,
   ?5,
@@ -875,130 +637,71 @@ INSERT INTO storage_resources (
   ?11,
   ?12,
   ?13,
-  ?14
+  ?14,
+  ?15,
+  ?16,
+  ?17,
+  ?18,
+  ?19,
+  ?20,
+  ?21,
+  ?22,
+  ?23
 )
 `
 
-type InsertFilesystemParams struct {
-	StorageID          []byte        `db:"storage_id"`
-	Slug               interface{}   `db:"slug"`
-	DeclaredLocator    interface{}   `db:"declared_locator"`
-	CurrentLocator     interface{}   `db:"current_locator"`
-	MachinePk          sql.NullInt64 `db:"machine_pk"`
-	LiveListing        int64         `db:"live_listing"`
-	InventoryRetention string        `db:"inventory_retention"`
-	MarkerExpected     int64         `db:"marker_expected"`
-	BootVolumeGroup    interface{}   `db:"boot_volume_group"`
-	VolumeIDKind       interface{}   `db:"volume_id_kind"`
-	VolumeIDValue      interface{}   `db:"volume_id_value"`
-	Attributes         string        `db:"attributes"`
-	CreatedAt          string        `db:"created_at"`
-	UpdatedAt          string        `db:"updated_at"`
+type InsertStorageParams struct {
+	StorageID               []byte         `db:"storage_id"`
+	Slug                    sql.NullString `db:"slug"`
+	Kind                    string         `db:"kind"`
+	CreatedAt               int64          `db:"created_at"`
+	UpdatedAt               int64          `db:"updated_at"`
+	LiveListing             int64          `db:"live_listing"`
+	InventoryRetention      string         `db:"inventory_retention"`
+	Attributes              string         `db:"attributes"`
+	FilesystemUri           sql.NullString `db:"filesystem_uri"`
+	MachinePk               sql.NullInt64  `db:"machine_pk"`
+	DisplayMountUri         sql.NullString `db:"display_mount_uri"`
+	MarkerRequired          sql.NullInt64  `db:"marker_required"`
+	BootVolumeGroup         sql.NullString `db:"boot_volume_group"`
+	RegisteredVolumeIDKind  sql.NullString `db:"registered_volume_id_kind"`
+	RegisteredVolumeIDValue sql.NullString `db:"registered_volume_id_value"`
+	Protocol                sql.NullString `db:"protocol"`
+	Options                 sql.NullString `db:"options"`
+	Reader                  sql.NullString `db:"reader"`
+	BucketNamespace         sql.NullString `db:"bucket_namespace"`
+	BucketName              sql.NullString `db:"bucket_name"`
+	Anonymous               sql.NullInt64  `db:"anonymous"`
+	CloudAccountPk          sql.NullInt64  `db:"cloud_account_pk"`
+	PricingSettings         sql.NullString `db:"pricing_settings"`
 }
 
-func (q *Queries) InsertFilesystem(ctx context.Context, arg InsertFilesystemParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, insertFilesystem,
+// A new storage. Which columns a kind has, the storages table says.
+func (q *Queries) InsertStorage(ctx context.Context, arg InsertStorageParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, insertStorage,
 		arg.StorageID,
 		arg.Slug,
-		arg.DeclaredLocator,
-		arg.CurrentLocator,
+		arg.Kind,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.LiveListing,
+		arg.InventoryRetention,
+		arg.Attributes,
+		arg.FilesystemUri,
 		arg.MachinePk,
-		arg.LiveListing,
-		arg.InventoryRetention,
-		arg.MarkerExpected,
+		arg.DisplayMountUri,
+		arg.MarkerRequired,
 		arg.BootVolumeGroup,
-		arg.VolumeIDKind,
-		arg.VolumeIDValue,
-		arg.Attributes,
-		arg.CreatedAt,
-		arg.UpdatedAt,
-	)
-}
-
-const insertRemoteFilesystemBinding = `-- name: InsertRemoteFilesystemBinding :exec
-INSERT INTO remote_filesystem_bindings (
-  storage_pk,
-  protocol,
-  uri,
-  settings,
-  reader
-) VALUES (
-  ?1,
-  ?2,
-  ?3,
-  ?4,
-  ?5
-)
-`
-
-type InsertRemoteFilesystemBindingParams struct {
-	StoragePk int64  `db:"storage_pk"`
-	Protocol  string `db:"protocol"`
-	Uri       string `db:"uri"`
-	Settings  string `db:"settings"`
-	Reader    string `db:"reader"`
-}
-
-func (q *Queries) InsertRemoteFilesystemBinding(ctx context.Context, arg InsertRemoteFilesystemBindingParams) error {
-	_, err := q.db.ExecContext(ctx, insertRemoteFilesystemBinding,
-		arg.StoragePk,
+		arg.RegisteredVolumeIDKind,
+		arg.RegisteredVolumeIDValue,
 		arg.Protocol,
-		arg.Uri,
-		arg.Settings,
+		arg.Options,
 		arg.Reader,
-	)
-	return err
-}
-
-const insertRemoteFilesystemResource = `-- name: InsertRemoteFilesystemResource :execresult
-INSERT INTO storage_resources (
-  storage_id,
-  slug,
-  resource_kind,
-  declared_locator,
-  current_locator,
-  machine_pk,
-  live_listing,
-  inventory_retention,
-  marker_expected,
-  attributes,
-  created_at,
-  updated_at
-) VALUES (
-  ?1,
-  ?2,
-  'filesystem',
-  NULL,
-  NULL,
-  NULL,
-  ?3,
-  ?4,
-  0,
-  ?5,
-  ?6,
-  ?7
-)
-`
-
-type InsertRemoteFilesystemResourceParams struct {
-	StorageID          []byte      `db:"storage_id"`
-	Slug               interface{} `db:"slug"`
-	LiveListing        int64       `db:"live_listing"`
-	InventoryRetention string      `db:"inventory_retention"`
-	Attributes         string      `db:"attributes"`
-	CreatedAt          string      `db:"created_at"`
-	UpdatedAt          string      `db:"updated_at"`
-}
-
-func (q *Queries) InsertRemoteFilesystemResource(ctx context.Context, arg InsertRemoteFilesystemResourceParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, insertRemoteFilesystemResource,
-		arg.StorageID,
-		arg.Slug,
-		arg.LiveListing,
-		arg.InventoryRetention,
-		arg.Attributes,
-		arg.CreatedAt,
-		arg.UpdatedAt,
+		arg.BucketNamespace,
+		arg.BucketName,
+		arg.Anonymous,
+		arg.CloudAccountPk,
+		arg.PricingSettings,
 	)
 }
 
@@ -1027,51 +730,25 @@ func (q *Queries) InsertStorageRootTag(ctx context.Context, arg InsertStorageRoo
 
 const listBuckets = `-- name: ListBuckets :many
 SELECT
-  resources.storage_id,
+  storages.storage_pk, storages.storage_id, storages.slug, storages.kind, storages.resource_kind, storages.created_at, storages.updated_at, storages.live_listing, storages.inventory_retention, storages.registration_generation, storages.attributes, storages.filesystem_uri, storages.machine_pk, storages.display_mount_uri, storages.marker_required, storages.boot_volume_group, storages.registered_volume_id_kind, storages.registered_volume_id_value, storages.protocol, storages.options, storages.reader, storages.bucket_namespace, storages.bucket_name, storages.anonymous, storages.cloud_account_pk, storages.pricing_settings,
   in_use.inventory_id,
-  CAST(resources.slug AS TEXT) AS slug,
-  bindings.provider,
-  bindings.namespace,
-  bindings.bucket_name,
-  bindings.settings,
-  bindings.reader,
+  in_use.hierarchical_namespace,
   accounts.cloud_account_id,
-  accounts.settings AS cloud_account_settings,
-  resources.live_listing,
-  resources.inventory_retention,
-  resources.attributes,
-  resources.created_at,
-  resources.updated_at,
-  in_use.hierarchical_namespace
-FROM storage_resources AS resources
-JOIN bucket_bindings AS bindings USING (storage_pk)
-LEFT JOIN cloud_accounts AS accounts
-  ON accounts.cloud_account_pk = bindings.cloud_account_pk
-LEFT JOIN inventory_handles AS h
-  ON h.storage_pk = resources.storage_pk
-LEFT JOIN inventories AS in_use
-  ON in_use.inventory_pk = h.inventory_pk
-WHERE resources.resource_kind = 'bucket'
-ORDER BY resources.slug
+  accounts.account_settings
+FROM storages
+LEFT JOIN cloud_accounts AS accounts ON accounts.cloud_account_pk = storages.cloud_account_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
+WHERE storages.kind = 'bucket'
+ORDER BY storages.slug
 `
 
 type ListBucketsRow struct {
-	StorageID             []byte         `db:"storage_id"`
+	Storage               Storage        `db:"storage"`
 	InventoryID           []byte         `db:"inventory_id"`
-	Slug                  string         `db:"slug"`
-	Provider              string         `db:"provider"`
-	Namespace             string         `db:"namespace"`
-	BucketName            string         `db:"bucket_name"`
-	Settings              string         `db:"settings"`
-	Reader                string         `db:"reader"`
-	CloudAccountID        []byte         `db:"cloud_account_id"`
-	CloudAccountSettings  sql.NullString `db:"cloud_account_settings"`
-	LiveListing           int64          `db:"live_listing"`
-	InventoryRetention    string         `db:"inventory_retention"`
-	Attributes            string         `db:"attributes"`
-	CreatedAt             string         `db:"created_at"`
-	UpdatedAt             string         `db:"updated_at"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
+	CloudAccountID        []byte         `db:"cloud_account_id"`
+	AccountSettings       sql.NullString `db:"account_settings"`
 }
 
 func (q *Queries) ListBuckets(ctx context.Context) ([]ListBucketsRow, error) {
@@ -1084,22 +761,36 @@ func (q *Queries) ListBuckets(ctx context.Context) ([]ListBucketsRow, error) {
 	for rows.Next() {
 		var i ListBucketsRow
 		if err := rows.Scan(
-			&i.StorageID,
+			&i.Storage.StoragePk,
+			&i.Storage.StorageID,
+			&i.Storage.Slug,
+			&i.Storage.Kind,
+			&i.Storage.ResourceKind,
+			&i.Storage.CreatedAt,
+			&i.Storage.UpdatedAt,
+			&i.Storage.LiveListing,
+			&i.Storage.InventoryRetention,
+			&i.Storage.RegistrationGeneration,
+			&i.Storage.Attributes,
+			&i.Storage.FilesystemUri,
+			&i.Storage.MachinePk,
+			&i.Storage.DisplayMountUri,
+			&i.Storage.MarkerRequired,
+			&i.Storage.BootVolumeGroup,
+			&i.Storage.RegisteredVolumeIDKind,
+			&i.Storage.RegisteredVolumeIDValue,
+			&i.Storage.Protocol,
+			&i.Storage.Options,
+			&i.Storage.Reader,
+			&i.Storage.BucketNamespace,
+			&i.Storage.BucketName,
+			&i.Storage.Anonymous,
+			&i.Storage.CloudAccountPk,
+			&i.Storage.PricingSettings,
 			&i.InventoryID,
-			&i.Slug,
-			&i.Provider,
-			&i.Namespace,
-			&i.BucketName,
-			&i.Settings,
-			&i.Reader,
-			&i.CloudAccountID,
-			&i.CloudAccountSettings,
-			&i.LiveListing,
-			&i.InventoryRetention,
-			&i.Attributes,
-			&i.CreatedAt,
-			&i.UpdatedAt,
 			&i.HierarchicalNamespace,
+			&i.CloudAccountID,
+			&i.AccountSettings,
 		); err != nil {
 			return nil, err
 		}
@@ -1114,52 +805,21 @@ func (q *Queries) ListBuckets(ctx context.Context) ([]ListBucketsRow, error) {
 	return items, nil
 }
 
-const listFilesystemLocators = `-- name: ListFilesystemLocators :many
-SELECT CAST(current_locator AS TEXT) AS current_locator
-FROM storage_resources
-WHERE resource_kind = 'filesystem'
-  AND machine_pk = (SELECT machine_pk FROM record_machine)
-ORDER BY current_locator
-`
-
-func (q *Queries) ListFilesystemLocators(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listFilesystemLocators)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var current_locator string
-		if err := rows.Scan(&current_locator); err != nil {
-			return nil, err
-		}
-		items = append(items, current_locator)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listFilesystemPlaces = `-- name: ListFilesystemPlaces :many
 SELECT
-  fs.storage_id,
-  CAST(fs.current_locator AS TEXT) AS current_locator,
-  fs.boot_volume_group
-FROM storage_resources AS fs
-WHERE fs.resource_kind = 'filesystem'
-  AND fs.machine_pk = COALESCE(?1, (SELECT record_machine.machine_pk FROM record_machine))
-ORDER BY fs.storage_id
+  storages.storage_id,
+  CAST(storages.filesystem_uri AS TEXT) AS filesystem_uri,
+  storages.boot_volume_group
+FROM storages
+WHERE storages.kind = 'machine_filesystem'
+  AND storages.machine_pk = COALESCE(?1, (SELECT record_machine.machine_pk FROM record_machine))
+ORDER BY storages.storage_id
 `
 
 type ListFilesystemPlacesRow struct {
-	StorageID       []byte      `db:"storage_id"`
-	CurrentLocator  string      `db:"current_locator"`
-	BootVolumeGroup interface{} `db:"boot_volume_group"`
+	StorageID       []byte         `db:"storage_id"`
+	FilesystemUri   string         `db:"filesystem_uri"`
+	BootVolumeGroup sql.NullString `db:"boot_volume_group"`
 }
 
 // The Filesystems of the machine with the key given, or without one of the
@@ -1173,10 +833,42 @@ func (q *Queries) ListFilesystemPlaces(ctx context.Context, machinePk sql.NullIn
 	items := []ListFilesystemPlacesRow{}
 	for rows.Next() {
 		var i ListFilesystemPlacesRow
-		if err := rows.Scan(&i.StorageID, &i.CurrentLocator, &i.BootVolumeGroup); err != nil {
+		if err := rows.Scan(&i.StorageID, &i.FilesystemUri, &i.BootVolumeGroup); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFilesystemURIs = `-- name: ListFilesystemURIs :many
+SELECT CAST(filesystem_uri AS TEXT) AS filesystem_uri
+FROM storages
+WHERE kind = 'machine_filesystem'
+  AND machine_pk = (SELECT machine_pk FROM record_machine)
+ORDER BY filesystem_uri
+`
+
+// Where each Filesystem of the record's own machine is.
+func (q *Queries) ListFilesystemURIs(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listFilesystemURIs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var filesystem_uri string
+		if err := rows.Scan(&filesystem_uri); err != nil {
+			return nil, err
+		}
+		items = append(items, filesystem_uri)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1189,60 +881,27 @@ func (q *Queries) ListFilesystemPlaces(ctx context.Context, machinePk sql.NullIn
 
 const listFilesystems = `-- name: ListFilesystems :many
 SELECT
-  fs.storage_id,
+  storages.storage_pk, storages.storage_id, storages.slug, storages.kind, storages.resource_kind, storages.created_at, storages.updated_at, storages.live_listing, storages.inventory_retention, storages.registration_generation, storages.attributes, storages.filesystem_uri, storages.machine_pk, storages.display_mount_uri, storages.marker_required, storages.boot_volume_group, storages.registered_volume_id_kind, storages.registered_volume_id_value, storages.protocol, storages.options, storages.reader, storages.bucket_namespace, storages.bucket_name, storages.anonymous, storages.cloud_account_pk, storages.pricing_settings,
   in_use.inventory_id,
-  fs.slug,
-  fs.declared_locator,
-  fs.current_locator,
   machines.machine_id,
-  machines.name AS machine_name,
-  CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
-  rfb.protocol AS remote_protocol,
-  rfb.uri AS remote_uri,
-  rfb.settings AS remote_settings,
-  rfb.reader AS remote_reader,
-  fs.live_listing,
-  fs.inventory_retention,
-  fs.marker_expected,
-  fs.boot_volume_group,
-  fs.volume_id_kind,
-  fs.volume_id_value,
-  fs.attributes,
-  fs.created_at,
-  fs.updated_at
-FROM storage_resources AS fs
-LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
-LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+  machines.slug AS machine_slug,
+  CAST(COALESCE(storages.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine
+FROM storages
+LEFT JOIN machines ON machines.machine_pk = storages.machine_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
-WHERE fs.resource_kind = 'filesystem'
+WHERE storages.kind <> 'bucket'
 ORDER BY
-  fs.slug,
-  fs.storage_id
+  storages.slug,
+  storages.storage_id
 `
 
 type ListFilesystemsRow struct {
-	StorageID          []byte         `db:"storage_id"`
-	InventoryID        []byte         `db:"inventory_id"`
-	Slug               interface{}    `db:"slug"`
-	DeclaredLocator    interface{}    `db:"declared_locator"`
-	CurrentLocator     interface{}    `db:"current_locator"`
-	MachineID          []byte         `db:"machine_id"`
-	MachineName        sql.NullString `db:"machine_name"`
-	OnRecordMachine    int64          `db:"on_record_machine"`
-	RemoteProtocol     sql.NullString `db:"remote_protocol"`
-	RemoteUri          sql.NullString `db:"remote_uri"`
-	RemoteSettings     sql.NullString `db:"remote_settings"`
-	RemoteReader       sql.NullString `db:"remote_reader"`
-	LiveListing        int64          `db:"live_listing"`
-	InventoryRetention string         `db:"inventory_retention"`
-	MarkerExpected     int64          `db:"marker_expected"`
-	BootVolumeGroup    interface{}    `db:"boot_volume_group"`
-	VolumeIDKind       interface{}    `db:"volume_id_kind"`
-	VolumeIDValue      interface{}    `db:"volume_id_value"`
-	Attributes         string         `db:"attributes"`
-	CreatedAt          string         `db:"created_at"`
-	UpdatedAt          string         `db:"updated_at"`
+	Storage         Storage        `db:"storage"`
+	InventoryID     []byte         `db:"inventory_id"`
+	MachineID       []byte         `db:"machine_id"`
+	MachineSlug     sql.NullString `db:"machine_slug"`
+	OnRecordMachine int64          `db:"on_record_machine"`
 }
 
 func (q *Queries) ListFilesystems(ctx context.Context) ([]ListFilesystemsRow, error) {
@@ -1255,67 +914,37 @@ func (q *Queries) ListFilesystems(ctx context.Context) ([]ListFilesystemsRow, er
 	for rows.Next() {
 		var i ListFilesystemsRow
 		if err := rows.Scan(
-			&i.StorageID,
+			&i.Storage.StoragePk,
+			&i.Storage.StorageID,
+			&i.Storage.Slug,
+			&i.Storage.Kind,
+			&i.Storage.ResourceKind,
+			&i.Storage.CreatedAt,
+			&i.Storage.UpdatedAt,
+			&i.Storage.LiveListing,
+			&i.Storage.InventoryRetention,
+			&i.Storage.RegistrationGeneration,
+			&i.Storage.Attributes,
+			&i.Storage.FilesystemUri,
+			&i.Storage.MachinePk,
+			&i.Storage.DisplayMountUri,
+			&i.Storage.MarkerRequired,
+			&i.Storage.BootVolumeGroup,
+			&i.Storage.RegisteredVolumeIDKind,
+			&i.Storage.RegisteredVolumeIDValue,
+			&i.Storage.Protocol,
+			&i.Storage.Options,
+			&i.Storage.Reader,
+			&i.Storage.BucketNamespace,
+			&i.Storage.BucketName,
+			&i.Storage.Anonymous,
+			&i.Storage.CloudAccountPk,
+			&i.Storage.PricingSettings,
 			&i.InventoryID,
-			&i.Slug,
-			&i.DeclaredLocator,
-			&i.CurrentLocator,
 			&i.MachineID,
-			&i.MachineName,
+			&i.MachineSlug,
 			&i.OnRecordMachine,
-			&i.RemoteProtocol,
-			&i.RemoteUri,
-			&i.RemoteSettings,
-			&i.RemoteReader,
-			&i.LiveListing,
-			&i.InventoryRetention,
-			&i.MarkerExpected,
-			&i.BootVolumeGroup,
-			&i.VolumeIDKind,
-			&i.VolumeIDValue,
-			&i.Attributes,
-			&i.CreatedAt,
-			&i.UpdatedAt,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRecordMachineFilesystemPlaces = `-- name: ListRecordMachineFilesystemPlaces :many
-SELECT
-  storage_id,
-  CAST(current_locator AS TEXT) AS current_locator,
-  boot_volume_group
-FROM storage_resources
-WHERE resource_kind = 'filesystem'
-  AND machine_pk = (SELECT machine_pk FROM record_machine)
-`
-
-type ListRecordMachineFilesystemPlacesRow struct {
-	StorageID       []byte      `db:"storage_id"`
-	CurrentLocator  string      `db:"current_locator"`
-	BootVolumeGroup interface{} `db:"boot_volume_group"`
-}
-
-func (q *Queries) ListRecordMachineFilesystemPlaces(ctx context.Context) ([]ListRecordMachineFilesystemPlacesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRecordMachineFilesystemPlaces)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListRecordMachineFilesystemPlacesRow{}
-	for rows.Next() {
-		var i ListRecordMachineFilesystemPlacesRow
-		if err := rows.Scan(&i.StorageID, &i.CurrentLocator, &i.BootVolumeGroup); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1330,23 +959,24 @@ func (q *Queries) ListRecordMachineFilesystemPlaces(ctx context.Context) ([]List
 }
 
 const listSiblingBucketIDs = `-- name: ListSiblingBucketIDs :many
-SELECT resources.storage_id
-FROM storage_resources AS resources
-JOIN bucket_bindings AS bindings USING (storage_pk)
-WHERE bindings.provider = ?
-  AND bindings.namespace = ?
-  AND resources.storage_id <> ?
-ORDER BY bindings.bucket_name
+SELECT storage_id
+FROM storages
+WHERE kind = 'bucket'
+  AND protocol = CAST(?1 AS TEXT)
+  AND bucket_namespace = CAST(?2 AS TEXT)
+  AND storage_id <> ?3
+ORDER BY bucket_name
 `
 
 type ListSiblingBucketIDsParams struct {
-	Provider  string `db:"provider"`
-	Namespace string `db:"namespace"`
-	StorageID []byte `db:"storage_id"`
+	Protocol        string `db:"protocol"`
+	BucketNamespace string `db:"bucket_namespace"`
+	StorageID       []byte `db:"storage_id"`
 }
 
+// The other Buckets of a protocol in one namespace.
 func (q *Queries) ListSiblingBucketIDs(ctx context.Context, arg ListSiblingBucketIDsParams) ([][]byte, error) {
-	rows, err := q.db.QueryContext(ctx, listSiblingBucketIDs, arg.Provider, arg.Namespace, arg.StorageID)
+	rows, err := q.db.QueryContext(ctx, listSiblingBucketIDs, arg.Protocol, arg.BucketNamespace, arg.StorageID)
 	if err != nil {
 		return nil, err
 	}
@@ -1504,61 +1134,13 @@ func (q *Queries) ListStoragePathsWritten(ctx context.Context, arg ListStoragePa
 	return items, nil
 }
 
-const listStorageResources = `-- name: ListStorageResources :many
-SELECT
-  storage_pk,
-  resource_kind,
-  storage_id,
-  EXISTS (
-    SELECT 1
-    FROM remote_filesystem_bindings AS remote
-    WHERE remote.storage_pk = storage_resources.storage_pk
-  ) AS remote
-FROM storage_resources
-`
-
-type ListStorageResourcesRow struct {
-	StoragePk    int64  `db:"storage_pk"`
-	ResourceKind string `db:"resource_kind"`
-	StorageID    []byte `db:"storage_id"`
-	Remote       bool   `db:"remote"`
-}
-
-func (q *Queries) ListStorageResources(ctx context.Context) ([]ListStorageResourcesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listStorageResources)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListStorageResourcesRow{}
-	for rows.Next() {
-		var i ListStorageResourcesRow
-		if err := rows.Scan(
-			&i.StoragePk,
-			&i.ResourceKind,
-			&i.StorageID,
-			&i.Remote,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listStorageRootTags = `-- name: ListStorageRootTags :many
 SELECT
-  resources.resource_kind,
+  CAST(resources.resource_kind AS TEXT) AS resource_kind,
   resources.storage_id,
   tags.key,
   tags.value
-FROM storage_resources AS resources
+FROM storages AS resources
 JOIN paths AS roots
   ON roots.storage_pk = resources.storage_pk
   AND roots.path = ''
@@ -1605,7 +1187,7 @@ const listStorageRootTagsOf = `-- name: ListStorageRootTagsOf :many
 SELECT
   tags.key,
   tags.value
-FROM storage_resources AS resources
+FROM storages AS resources
 JOIN paths AS roots
   ON roots.storage_pk = resources.storage_pk
   AND roots.path = ''
@@ -1650,11 +1232,11 @@ func (q *Queries) ListStorageRootTagsOf(ctx context.Context, arg ListStorageRoot
 
 const listStorageRoots = `-- name: ListStorageRoots :many
 SELECT
-  resources.resource_kind,
+  CAST(resources.resource_kind AS TEXT) AS resource_kind,
   resources.storage_id,
   roots.description,
   roots.updated_at
-FROM storage_resources AS resources
+FROM storages AS resources
 JOIN paths AS roots
   ON roots.storage_pk = resources.storage_pk
   AND roots.path = ''
@@ -1664,7 +1246,7 @@ type ListStorageRootsRow struct {
 	ResourceKind string      `db:"resource_kind"`
 	StorageID    []byte      `db:"storage_id"`
 	Description  interface{} `db:"description"`
-	UpdatedAt    string      `db:"updated_at"`
+	UpdatedAt    int64       `db:"updated_at"`
 }
 
 func (q *Queries) ListStorageRoots(ctx context.Context) ([]ListStorageRootsRow, error) {
@@ -1695,41 +1277,93 @@ func (q *Queries) ListStorageRoots(ctx context.Context) ([]ListStorageRootsRow, 
 	return items, nil
 }
 
+const listStorages = `-- name: ListStorages :many
+SELECT
+  storage_pk,
+  kind,
+  CAST(resource_kind AS TEXT) AS resource_kind,
+  storage_id
+FROM storages
+`
+
+type ListStoragesRow struct {
+	StoragePk    int64  `db:"storage_pk"`
+	Kind         string `db:"kind"`
+	ResourceKind string `db:"resource_kind"`
+	StorageID    []byte `db:"storage_id"`
+}
+
+func (q *Queries) ListStorages(ctx context.Context) ([]ListStoragesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStorages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStoragesRow{}
+	for rows.Next() {
+		var i ListStoragesRow
+		if err := rows.Scan(
+			&i.StoragePk,
+			&i.Kind,
+			&i.ResourceKind,
+			&i.StorageID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recordRepeatedFilesystemAdd = `-- name: RecordRepeatedFilesystemAdd :execresult
-UPDATE storage_resources
+UPDATE storages
 SET
   boot_volume_group = ?1,
-  marker_expected = MAX(marker_expected, ?2),
-  updated_at = ?3
-WHERE resource_kind = 'filesystem'
-  AND storage_id = ?4
-  AND current_locator = ?5
+  marker_required = MAX(marker_required, CAST(?2 AS INTEGER)),
+  registered_volume_id_kind = ?3,
+  registered_volume_id_value = ?4,
+  updated_at = ?5
+WHERE kind = 'machine_filesystem'
+  AND storage_id = ?6
+  AND filesystem_uri = CAST(?7 AS TEXT)
   AND (
     boot_volume_group IS NOT ?1
-    OR marker_expected < ?2
+    OR marker_required < CAST(?2 AS INTEGER)
+    OR registered_volume_id_kind IS NOT ?3
+    OR registered_volume_id_value IS NOT ?4
   )
 `
 
 type RecordRepeatedFilesystemAddParams struct {
-	BootVolumeGroup interface{} `db:"boot_volume_group"`
-	MarkerExpected  interface{} `db:"marker_expected"`
-	UpdatedAt       string      `db:"updated_at"`
-	StorageID       []byte      `db:"storage_id"`
-	CurrentLocator  interface{} `db:"current_locator"`
+	BootVolumeGroup         sql.NullString `db:"boot_volume_group"`
+	MarkerRequired          int64          `db:"marker_required"`
+	RegisteredVolumeIDKind  sql.NullString `db:"registered_volume_id_kind"`
+	RegisteredVolumeIDValue sql.NullString `db:"registered_volume_id_value"`
+	UpdatedAt               int64          `db:"updated_at"`
+	StorageID               []byte         `db:"storage_id"`
+	FilesystemUri           string         `db:"filesystem_uri"`
 }
 
 func (q *Queries) RecordRepeatedFilesystemAdd(ctx context.Context, arg RecordRepeatedFilesystemAddParams) (sql.Result, error) {
 	return q.db.ExecContext(ctx, recordRepeatedFilesystemAdd,
 		arg.BootVolumeGroup,
-		arg.MarkerExpected,
+		arg.MarkerRequired,
+		arg.RegisteredVolumeIDKind,
+		arg.RegisteredVolumeIDValue,
 		arg.UpdatedAt,
 		arg.StorageID,
-		arg.CurrentLocator,
+		arg.FilesystemUri,
 	)
 }
 
 const renameStorage = `-- name: RenameStorage :execrows
-UPDATE storage_resources
+UPDATE storages
 SET
   slug = ?1,
   updated_at = ?2
@@ -1738,10 +1372,10 @@ WHERE resource_kind = ?3
 `
 
 type RenameStorageParams struct {
-	Slug         interface{} `db:"slug"`
-	UpdatedAt    string      `db:"updated_at"`
-	ResourceKind string      `db:"resource_kind"`
-	StorageID    []byte      `db:"storage_id"`
+	Slug         sql.NullString `db:"slug"`
+	UpdatedAt    int64          `db:"updated_at"`
+	ResourceKind string         `db:"resource_kind"`
+	StorageID    []byte         `db:"storage_id"`
 }
 
 func (q *Queries) RenameStorage(ctx context.Context, arg RenameStorageParams) (int64, error) {
@@ -1786,32 +1420,37 @@ func (q *Queries) RewriteStorageSlugTags(ctx context.Context, arg RewriteStorage
 	return err
 }
 
-const setBucketBinding = `-- name: SetBucketBinding :execrows
-UPDATE bucket_bindings
+const setBucketSettings = `-- name: SetBucketSettings :execrows
+UPDATE storages
 SET
   cloud_account_pk = ?1,
-  settings = ?2,
-  reader = ?3
-WHERE storage_pk = (
-  SELECT storage_pk
-  FROM storage_resources
-  WHERE resource_kind = 'bucket'
-    AND storage_id = ?4
-)
+  options = ?2,
+  pricing_settings = ?3,
+  anonymous = ?4,
+  reader = ?5,
+  updated_at = ?6
+WHERE kind = 'bucket'
+  AND storage_id = ?7
 `
 
-type SetBucketBindingParams struct {
-	CloudAccountPk interface{} `db:"cloud_account_pk"`
-	Settings       string      `db:"settings"`
-	Reader         string      `db:"reader"`
-	StorageID      []byte      `db:"storage_id"`
+type SetBucketSettingsParams struct {
+	CloudAccountPk  sql.NullInt64  `db:"cloud_account_pk"`
+	Options         sql.NullString `db:"options"`
+	PricingSettings sql.NullString `db:"pricing_settings"`
+	Anonymous       sql.NullInt64  `db:"anonymous"`
+	Reader          sql.NullString `db:"reader"`
+	UpdatedAt       int64          `db:"updated_at"`
+	StorageID       []byte         `db:"storage_id"`
 }
 
-func (q *Queries) SetBucketBinding(ctx context.Context, arg SetBucketBindingParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setBucketBinding,
+func (q *Queries) SetBucketSettings(ctx context.Context, arg SetBucketSettingsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setBucketSettings,
 		arg.CloudAccountPk,
-		arg.Settings,
+		arg.Options,
+		arg.PricingSettings,
+		arg.Anonymous,
 		arg.Reader,
+		arg.UpdatedAt,
 		arg.StorageID,
 	)
 	if err != nil {
@@ -1821,37 +1460,43 @@ func (q *Queries) SetBucketBinding(ctx context.Context, arg SetBucketBindingPara
 }
 
 const setFilesystemPlace = `-- name: SetFilesystemPlace :execrows
-UPDATE storage_resources
+UPDATE storages
 SET
-  declared_locator = ?1,
-  current_locator = ?2,
-  marker_expected = ?3,
+  filesystem_uri = CAST(?1 AS TEXT),
+  display_mount_uri = ?2,
+  marker_required = ?3,
   boot_volume_group = ?4,
-  updated_at = ?5
-WHERE resource_kind = 'filesystem'
-  AND storage_id = ?6
-  AND current_locator = ?7
+  registered_volume_id_kind = ?5,
+  registered_volume_id_value = ?6,
+  updated_at = ?7
+WHERE kind = 'machine_filesystem'
+  AND storage_id = ?8
+  AND filesystem_uri = CAST(?9 AS TEXT)
 `
 
 type SetFilesystemPlaceParams struct {
-	DeclaredLocator interface{} `db:"declared_locator"`
-	CurrentLocator  interface{} `db:"current_locator"`
-	MarkerExpected  int64       `db:"marker_expected"`
-	BootVolumeGroup interface{} `db:"boot_volume_group"`
-	UpdatedAt       string      `db:"updated_at"`
-	StorageID       []byte      `db:"storage_id"`
-	PreviousLocator interface{} `db:"previous_locator"`
+	FilesystemUri           string         `db:"filesystem_uri"`
+	DisplayMountUri         sql.NullString `db:"display_mount_uri"`
+	MarkerRequired          sql.NullInt64  `db:"marker_required"`
+	BootVolumeGroup         sql.NullString `db:"boot_volume_group"`
+	RegisteredVolumeIDKind  sql.NullString `db:"registered_volume_id_kind"`
+	RegisteredVolumeIDValue sql.NullString `db:"registered_volume_id_value"`
+	UpdatedAt               int64          `db:"updated_at"`
+	StorageID               []byte         `db:"storage_id"`
+	PreviousUri             string         `db:"previous_uri"`
 }
 
 func (q *Queries) SetFilesystemPlace(ctx context.Context, arg SetFilesystemPlaceParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setFilesystemPlace,
-		arg.DeclaredLocator,
-		arg.CurrentLocator,
-		arg.MarkerExpected,
+		arg.FilesystemUri,
+		arg.DisplayMountUri,
+		arg.MarkerRequired,
 		arg.BootVolumeGroup,
+		arg.RegisteredVolumeIDKind,
+		arg.RegisteredVolumeIDValue,
 		arg.UpdatedAt,
 		arg.StorageID,
-		arg.PreviousLocator,
+		arg.PreviousUri,
 	)
 	if err != nil {
 		return 0, err
@@ -1859,27 +1504,30 @@ func (q *Queries) SetFilesystemPlace(ctx context.Context, arg SetFilesystemPlace
 	return result.RowsAffected()
 }
 
-const setRemoteFilesystemBinding = `-- name: SetRemoteFilesystemBinding :execrows
-UPDATE remote_filesystem_bindings
+const setRemoteFilesystemOptions = `-- name: SetRemoteFilesystemOptions :execrows
+UPDATE storages
 SET
-  settings = ?1,
-  reader = ?2
-WHERE storage_pk = (
-  SELECT storage_pk
-  FROM storage_resources
-  WHERE resource_kind = 'filesystem'
-    AND storage_id = ?3
-)
+  options = ?1,
+  reader = ?2,
+  updated_at = ?3
+WHERE kind = 'remote_filesystem'
+  AND storage_id = ?4
 `
 
-type SetRemoteFilesystemBindingParams struct {
-	Settings  string `db:"settings"`
-	Reader    string `db:"reader"`
-	StorageID []byte `db:"storage_id"`
+type SetRemoteFilesystemOptionsParams struct {
+	Options   sql.NullString `db:"options"`
+	Reader    sql.NullString `db:"reader"`
+	UpdatedAt int64          `db:"updated_at"`
+	StorageID []byte         `db:"storage_id"`
 }
 
-func (q *Queries) SetRemoteFilesystemBinding(ctx context.Context, arg SetRemoteFilesystemBindingParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setRemoteFilesystemBinding, arg.Settings, arg.Reader, arg.StorageID)
+func (q *Queries) SetRemoteFilesystemOptions(ctx context.Context, arg SetRemoteFilesystemOptionsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setRemoteFilesystemOptions,
+		arg.Options,
+		arg.Reader,
+		arg.UpdatedAt,
+		arg.StorageID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -1887,7 +1535,7 @@ func (q *Queries) SetRemoteFilesystemBinding(ctx context.Context, arg SetRemoteF
 }
 
 const setStorageAttributes = `-- name: SetStorageAttributes :exec
-UPDATE storage_resources
+UPDATE storages
 SET
   attributes = ?1,
   updated_at = ?2
@@ -1898,7 +1546,7 @@ WHERE resource_kind = ?3
 
 type SetStorageAttributesParams struct {
 	Attributes   string `db:"attributes"`
-	UpdatedAt    string `db:"updated_at"`
+	UpdatedAt    int64  `db:"updated_at"`
 	ResourceKind string `db:"resource_kind"`
 	StorageID    []byte `db:"storage_id"`
 }
@@ -1914,7 +1562,7 @@ func (q *Queries) SetStorageAttributes(ctx context.Context, arg SetStorageAttrib
 }
 
 const setStorageInventoryRetention = `-- name: SetStorageInventoryRetention :exec
-UPDATE storage_resources
+UPDATE storages
 SET
   inventory_retention = ?1,
   updated_at = ?2
@@ -1925,7 +1573,7 @@ WHERE resource_kind = ?3
 
 type SetStorageInventoryRetentionParams struct {
 	InventoryRetention string `db:"inventory_retention"`
-	UpdatedAt          string `db:"updated_at"`
+	UpdatedAt          int64  `db:"updated_at"`
 	ResourceKind       string `db:"resource_kind"`
 	StorageID          []byte `db:"storage_id"`
 }
@@ -1941,7 +1589,7 @@ func (q *Queries) SetStorageInventoryRetention(ctx context.Context, arg SetStora
 }
 
 const setStorageLiveListing = `-- name: SetStorageLiveListing :exec
-UPDATE storage_resources
+UPDATE storages
 SET
   live_listing = ?1,
   updated_at = ?2
@@ -1952,7 +1600,7 @@ WHERE resource_kind = ?3
 
 type SetStorageLiveListingParams struct {
 	LiveListing  int64  `db:"live_listing"`
-	UpdatedAt    string `db:"updated_at"`
+	UpdatedAt    int64  `db:"updated_at"`
 	ResourceKind string `db:"resource_kind"`
 	StorageID    []byte `db:"storage_id"`
 }
@@ -1978,7 +1626,7 @@ WHERE storage_pk = ?3
 
 type SetStorageRootParams struct {
 	Description interface{} `db:"description"`
-	UpdatedAt   string      `db:"updated_at"`
+	UpdatedAt   int64       `db:"updated_at"`
 	StoragePk   int64       `db:"storage_pk"`
 }
 
@@ -2016,40 +1664,6 @@ func (q *Queries) SetStorageRootTag(ctx context.Context, arg SetStorageRootTagPa
 	return err
 }
 
-const touchBucket = `-- name: TouchBucket :exec
-UPDATE storage_resources
-SET updated_at = ?1
-WHERE resource_kind = 'bucket'
-  AND storage_id = ?2
-`
-
-type TouchBucketParams struct {
-	UpdatedAt string `db:"updated_at"`
-	StorageID []byte `db:"storage_id"`
-}
-
-func (q *Queries) TouchBucket(ctx context.Context, arg TouchBucketParams) error {
-	_, err := q.db.ExecContext(ctx, touchBucket, arg.UpdatedAt, arg.StorageID)
-	return err
-}
-
-const touchFilesystem = `-- name: TouchFilesystem :exec
-UPDATE storage_resources
-SET updated_at = ?1
-WHERE resource_kind = 'filesystem'
-  AND storage_id = ?2
-`
-
-type TouchFilesystemParams struct {
-	UpdatedAt string `db:"updated_at"`
-	StorageID []byte `db:"storage_id"`
-}
-
-func (q *Queries) TouchFilesystem(ctx context.Context, arg TouchFilesystemParams) error {
-	_, err := q.db.ExecContext(ctx, touchFilesystem, arg.UpdatedAt, arg.StorageID)
-	return err
-}
-
 const touchStorageSlugTagPaths = `-- name: TouchStorageSlugTagPaths :exec
 UPDATE paths
 SET
@@ -2071,7 +1685,7 @@ AND NOT EXISTS (
 `
 
 type TouchStorageSlugTagPathsParams struct {
-	UpdatedAt string `db:"updated_at"`
+	UpdatedAt int64  `db:"updated_at"`
 	StorageID string `db:"storage_id"`
 	NewSlug   string `db:"new_slug"`
 }

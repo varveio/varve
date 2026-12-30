@@ -29,7 +29,7 @@ func atAnotherMinimum(publication storage.FiguresPublication, path string) stora
 // each path that has own totals, complete or not.
 func (record figuresRecord) ownTotals(t *testing.T) []string {
 	t.Helper()
-	return queryLines(t, record.store.db, "SELECT path || ' ' || own_file_count || ' ' || own_size_bytes || ' ' || own_newest_files FROM paths WHERE own_coverage IS NOT NULL ORDER BY path")
+	return queryLines(t, record.store.db, "SELECT path || ' ' || own_file_count || ' ' || own_size_bytes || ' ' || own_newest_files FROM paths WHERE own_file_count IS NOT NULL ORDER BY path")
 }
 
 func (record figuresRecord) registered(t *testing.T) []string {

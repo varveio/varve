@@ -24,18 +24,18 @@ WHERE inventories.storage_pk = ?1
   AND inventories.inventory_id <> ?4
   AND NOT EXISTS (
     SELECT 1
-    FROM inventory_handles AS h
+    FROM inventory_selections AS h
     WHERE h.storage_pk = inventories.storage_pk
       AND h.inventory_pk = inventories.inventory_pk
   )
   AND NOT EXISTS (
     SELECT 1
-    FROM storage_resources
-    WHERE storage_resources.storage_pk = inventories.storage_pk
+    FROM storages
+    WHERE storages.storage_pk = inventories.storage_pk
       AND (
-        storage_resources.inventory_retention = 'all'
+        storages.inventory_retention = 'all'
         OR (
-          storage_resources.inventory_retention = 'two'
+          storages.inventory_retention = 'two'
           AND inventories.inventory_id IS ?5
         )
       )
@@ -117,7 +117,7 @@ WHERE inventories.inventory_pk IN (
       AND copies.ownership = 'received'
       AND NOT EXISTS (
         SELECT 1
-        FROM inventory_handles AS h
+        FROM inventory_selections AS h
         WHERE h.storage_pk = copies.storage_pk
           AND h.inventory_pk = copies.inventory_pk
       )
@@ -170,50 +170,46 @@ func (q *Queries) DeleteSurplusReceivedInventories(ctx context.Context, arg Dele
 
 const getOwnStorageFacts = `-- name: GetOwnStorageFacts :one
 SELECT
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
-  CAST(coalesce(storage_resources.slug, '') AS TEXT) AS slug,
+  storages.kind,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
+  CAST(coalesce(storages.slug, '') AS TEXT) AS slug,
   in_use.inventory_id,
-  bucket_bindings.provider,
-  remote_filesystem_bindings.protocol AS remote_protocol,
-  machines.name AS machine_slug
-FROM storage_resources
-LEFT JOIN inventory_handles AS h
-  ON h.storage_pk = storage_resources.storage_pk
+  storages.protocol,
+  machines.slug AS machine_slug
+FROM storages
+LEFT JOIN inventory_selections AS h
+  ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use
   ON in_use.inventory_pk = h.inventory_pk
-LEFT JOIN bucket_bindings
-  ON bucket_bindings.storage_pk = storage_resources.storage_pk
-LEFT JOIN remote_filesystem_bindings
-  ON remote_filesystem_bindings.storage_pk = storage_resources.storage_pk
 LEFT JOIN machines
-  ON machines.machine_pk = storage_resources.machine_pk
-WHERE storage_resources.storage_pk = ?1
+  ON machines.machine_pk = storages.machine_pk
+WHERE storages.storage_pk = ?1
 `
 
 type GetOwnStorageFactsRow struct {
-	ResourceKind   string         `db:"resource_kind"`
-	StorageID      []byte         `db:"storage_id"`
-	Slug           string         `db:"slug"`
-	InventoryID    []byte         `db:"inventory_id"`
-	Provider       sql.NullString `db:"provider"`
-	RemoteProtocol sql.NullString `db:"remote_protocol"`
-	MachineSlug    sql.NullString `db:"machine_slug"`
+	Kind         string         `db:"kind"`
+	ResourceKind string         `db:"resource_kind"`
+	StorageID    []byte         `db:"storage_id"`
+	Slug         string         `db:"slug"`
+	InventoryID  []byte         `db:"inventory_id"`
+	Protocol     sql.NullString `db:"protocol"`
+	MachineSlug  sql.NullString `db:"machine_slug"`
 }
 
 // What Varve writes on a storage's own folder in its record, and the
 // inventory the storage has in use: its ID, slug and kind, a Bucket's
-// provider and a Filesystem's machine or remote protocol.
+// or a remote Filesystem's protocol and a Filesystem's machine.
 func (q *Queries) GetOwnStorageFacts(ctx context.Context, storagePk int64) (GetOwnStorageFactsRow, error) {
 	row := q.db.QueryRowContext(ctx, getOwnStorageFacts, storagePk)
 	var i GetOwnStorageFactsRow
 	err := row.Scan(
+		&i.Kind,
 		&i.ResourceKind,
 		&i.StorageID,
 		&i.Slug,
 		&i.InventoryID,
-		&i.Provider,
-		&i.RemoteProtocol,
+		&i.Protocol,
 		&i.MachineSlug,
 	)
 	return i, err

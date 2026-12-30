@@ -1,43 +1,46 @@
 -- name: GetFilesystemRefreshTarget :one
 SELECT
   s.storage_pk,
-  s.current_locator,
+  s.kind,
+  s.filesystem_uri,
   CASE
     WHEN s.machine_pk IS NULL THEN NULL
     WHEN s.machine_pk = (SELECT machine_pk FROM record_machine) THEN NULL
     ELSE COALESCE(machines.machine_id, X'')
   END AS other_machine_id,
-  rfb.protocol AS remote_protocol,
-  rfb.uri AS remote_uri,
-  rfb.settings AS remote_settings,
-  rfb.reader AS remote_reader
-FROM storage_resources AS s
+  s.protocol,
+  s.options,
+  s.reader
+FROM storages AS s
 LEFT JOIN machines ON machines.machine_pk = s.machine_pk
-LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = s.storage_pk
-WHERE s.resource_kind = 'filesystem'
+WHERE s.kind <> 'bucket'
   AND s.storage_id = ?;
 
 -- name: GetBucketRefreshTarget :one
 SELECT
   s.storage_pk,
-  b.provider,
-  b.namespace,
-  b.bucket_name,
-  b.settings,
-  a.settings AS cloud_account_settings
-FROM storage_resources AS s
-JOIN bucket_bindings AS b ON b.storage_pk = s.storage_pk
-LEFT JOIN cloud_accounts AS a ON a.cloud_account_pk = b.cloud_account_pk
-WHERE s.resource_kind = 'bucket'
+  s.protocol,
+  s.bucket_namespace,
+  s.bucket_name,
+  s.options,
+  s.pricing_settings,
+  s.anonymous,
+  a.account_settings
+FROM storages AS s
+LEFT JOIN cloud_accounts AS a ON a.cloud_account_pk = s.cloud_account_pk
+WHERE s.kind = 'bucket'
   AND s.storage_id = ?;
 
 -- name: ListRefreshTargetPaths :many
+-- The path and what is under it: of a Filesystem, what begins with it and a
+-- '/'; of a Bucket, what begins with a path that ends in '/'. Every one is in
+-- one range of the index of paths. A BLOB is above every text.
 SELECT
   path_pk,
   path,
-  evidence_started_at,
+  observed_from,
   observed_at,
-  current_through,
+  current_through_at,
   observed_kind,
   observation_coverage,
   registered_at,
@@ -47,20 +50,18 @@ SELECT
   observation_details
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path >= sqlc.arg(path)
+  AND path < CASE
+    WHEN sqlc.arg(path) = '' THEN X''
+    WHEN sqlc.arg(resource_kind) = 'filesystem' THEN sqlc.arg(path) || '0'
+    WHEN substr(sqlc.arg(path), -1) = '/' THEN substr(sqlc.arg(path), 1, length(sqlc.arg(path)) - 1) || '0'
+    ELSE sqlc.arg(path) || char(0)
+  END
   AND (
-    path = sqlc.arg(path)
-    OR sqlc.arg(resource_kind) = 'filesystem'
-      AND (
-        sqlc.arg(path) = ''
-        OR path >= sqlc.arg(path) || '/'
-          AND path < sqlc.arg(path) || '0'
-      )
-    OR sqlc.arg(resource_kind) = 'bucket'
-      AND (
-        sqlc.arg(path) = ''
-        OR substr(sqlc.arg(path), -1) = '/'
-          AND substr(path, 1, length(sqlc.arg(path))) = sqlc.arg(path)
-      )
+    sqlc.arg(resource_kind) = 'bucket'
+    OR sqlc.arg(path) = ''
+    OR path = sqlc.arg(path)
+    OR path >= sqlc.arg(path) || '/'
   )
 ORDER BY path COLLATE BINARY;
 
@@ -71,14 +72,14 @@ SET
   observation_coverage = sqlc.arg(observation_coverage),
   entry_size_bytes = sqlc.narg(entry_size_bytes),
   entry_allocated_bytes = sqlc.narg(entry_allocated_bytes),
-  entry_modified_at = sqlc.narg(entry_modified_at),
+  entry_last_modified_at = sqlc.narg(entry_last_modified_at),
   subtree_file_count = sqlc.narg(subtree_file_count),
   subtree_size_bytes = sqlc.narg(subtree_size_bytes),
   subtree_allocated_bytes = sqlc.narg(subtree_allocated_bytes),
-  subtree_newest_modified_at = sqlc.narg(subtree_newest_modified_at),
-  evidence_started_at = sqlc.narg(evidence_started_at),
+  subtree_last_modified_at = sqlc.narg(subtree_last_modified_at),
+  observed_from = sqlc.narg(observed_from),
   observed_at = sqlc.arg(observed_at),
-  current_through = sqlc.arg(current_through),
+  current_through_at = sqlc.arg(current_through_at),
   observation_source = sqlc.arg(observation_source),
   observation_inventory_id = sqlc.narg(observation_inventory_id),
   observation_version_stamp_sha256 = sqlc.narg(observation_version_stamp_sha256),
@@ -97,15 +98,15 @@ SELECT
   i.inventory_id,
   i.status,
   i.observed_from,
-  i.observed_through,
+  i.observed_at,
   i.report_format,
   i.coverage,
-  i.object_count,
-  i.total_bytes,
+  i.file_count,
+  i.size_bytes,
   i.allocated_bytes,
   i.unsized_files,
   i.unmeasured_entries
-FROM inventory_handles AS h
+FROM inventory_selections AS h
 JOIN inventories AS i
   ON i.inventory_pk = h.inventory_pk
 WHERE h.storage_pk = ?;
@@ -117,14 +118,14 @@ SET
   observation_coverage = sqlc.arg(observation_coverage),
   entry_size_bytes = sqlc.narg(entry_size_bytes),
   entry_allocated_bytes = sqlc.narg(entry_allocated_bytes),
-  entry_modified_at = sqlc.narg(entry_modified_at),
+  entry_last_modified_at = sqlc.narg(entry_last_modified_at),
   subtree_file_count = sqlc.narg(subtree_file_count),
   subtree_size_bytes = sqlc.narg(subtree_size_bytes),
   subtree_allocated_bytes = sqlc.narg(subtree_allocated_bytes),
-  subtree_newest_modified_at = sqlc.narg(subtree_newest_modified_at),
-  evidence_started_at = sqlc.narg(evidence_started_at),
+  subtree_last_modified_at = sqlc.narg(subtree_last_modified_at),
+  observed_from = sqlc.narg(observed_from),
   observed_at = sqlc.arg(observed_at),
-  current_through = sqlc.arg(current_through),
+  current_through_at = sqlc.arg(current_through_at),
   observation_source = sqlc.arg(observation_source),
   observation_inventory_id = sqlc.narg(observation_inventory_id),
   observation_version_stamp_sha256 = sqlc.narg(observation_version_stamp_sha256),
@@ -210,23 +211,24 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   );
 
 -- name: SetInventoryVersion :exec
+-- Publishes a version of the inventory. The storage's inventory_selections row
+-- that has it in use takes the new manifest with it, by its foreign key.
 UPDATE inventories
 SET
   manifest_sha256 = sqlc.arg(manifest_sha256),
+  published_at = sqlc.arg(published_at),
   coverage = sqlc.arg(coverage),
   unread_entries_only = sqlc.narg(unread_entries_only),
-  object_count = sqlc.narg(object_count),
-  total_bytes = sqlc.narg(total_bytes),
+  file_count = sqlc.narg(file_count),
+  size_bytes = sqlc.narg(size_bytes),
   allocated_bytes = sqlc.narg(allocated_bytes),
   unsized_files = sqlc.arg(unsized_files),
   unmeasured_entries = sqlc.arg(unmeasured_entries)
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND inventory_id = sqlc.arg(inventory_id);
 
--- name: SetInventoryHandleVersion :exec
-UPDATE inventory_handles
+-- name: SetObservationLineage :exec
+UPDATE inventory_selections
 SET
-  manifest_sha256 = sqlc.arg(manifest_sha256),
-  observation_lineage_sha256 = sqlc.arg(observation_lineage_sha256),
-  published_at = sqlc.arg(published_at)
+  observation_lineage_sha256 = sqlc.arg(observation_lineage_sha256)
 WHERE storage_pk = sqlc.arg(storage_pk);

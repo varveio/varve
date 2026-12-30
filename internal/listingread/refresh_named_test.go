@@ -6,10 +6,10 @@
 package listingread_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -81,7 +81,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 		{
 			name: "replaced",
 			apply: func(t *testing.T, _ context.Context, record namedRecord, _ *sqlite.Store) {
-				record.Exec(t, `UPDATE inventories SET manifest_sha256 = ? WHERE inventory_id = ?`, strings.Repeat("b", 64), record.Scoped)
+				record.Exec(t, `UPDATE inventories SET manifest_sha256 = ? WHERE inventory_id = ?`, bytes.Repeat([]byte{0xbb}, 32), record.Scoped)
 			},
 			check: func(t *testing.T, record namedRecord, _ storage.PathRefreshResult, err error, before map[string]string) {
 				var refusal *apierr.Error

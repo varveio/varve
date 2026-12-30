@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -276,6 +277,8 @@ func TestExistingStorageWithAliasSlugRemainsReachableByID(t *testing.T) {
 		LiveListing:        true,
 		InventoryRetention: storage.RetentionTwo,
 		Reader:             storage.ReaderServer,
+		CreatedAt:          time.Unix(0, 0),
+		UpdatedAt:          time.Unix(0, 0),
 	}
 	if _, _, err := store.AddBucket(ctx, storage.BucketAddition{
 		Record: record,

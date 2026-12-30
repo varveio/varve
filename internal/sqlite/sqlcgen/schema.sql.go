@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
 
 const listCatalogObjects = `-- name: ListCatalogObjects :many
@@ -34,6 +35,40 @@ func (q *Queries) ListCatalogObjects(ctx context.Context, versionTable string) (
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSchemaStatements = `-- name: ListSchemaStatements :many
+SELECT sql
+FROM main.sqlite_schema
+WHERE sql IS NOT NULL
+  AND substr(name, 1, 7) <> 'sqlite_'
+  AND lower(name) <> ?1
+ORDER BY
+  type,
+  name
+`
+
+func (q *Queries) ListSchemaStatements(ctx context.Context, versionTable string) ([]sql.NullString, error) {
+	rows, err := q.db.QueryContext(ctx, listSchemaStatements, versionTable)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []sql.NullString{}
+	for rows.Next() {
+		var sql sql.NullString
+		if err := rows.Scan(&sql); err != nil {
+			return nil, err
+		}
+		items = append(items, sql)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

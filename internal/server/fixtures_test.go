@@ -649,8 +649,10 @@ type markerCreates struct {
 	before    func(directory string)
 	afterRead func(directory string)
 
-	// volumeID substitutes a known identity for the host probe's result.
-	volumeID *storage.VolumeID
+	// volumeID substitutes a known identity for the host probe's result, and
+	// noVolumeID none, as of a volume that has none.
+	volumeID   *storage.VolumeID
+	noVolumeID bool
 }
 
 // stagedDisk is the server's marker reader and writer with markerCreates in
@@ -662,7 +664,7 @@ type stagedDisk struct {
 
 func (disk stagedDisk) ReadTop(ctx context.Context, directory string) (storage.TopMarker, error) {
 	top, err := disk.MarkerDisk.ReadTop(ctx, directory)
-	if err == nil && top.Top() && disk.creates.volumeID != nil {
+	if err == nil && top.Top() && (disk.creates.volumeID != nil || disk.creates.noVolumeID) {
 		top.VolumeID = disk.creates.volumeID
 	}
 	if disk.creates.afterRead != nil {

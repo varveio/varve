@@ -47,8 +47,30 @@ type inventorySource struct {
 	// name that URI.
 	namespaced bool
 	// exactURI is true for import-only external filesystems, whose manifest
-	// source.uri must match uri verbatim.
+	// source.uri must be uri.
 	exactURI bool
+	// tree is true for remote and import-only Filesystems, whose uri is
+	// canonical and is compared with an address in any spelling of it
+	// (storage.CanonicalRemoteURI).
+	tree bool
+}
+
+// listedURI is a manifest's source.uri as it is compared with uri.
+func (source inventorySource) listedURI(uri string) string {
+	if source.tree {
+		return storage.CanonicalRemoteURI(uri)
+	}
+	return uri
+}
+
+// sameContainer reports whether a manifest's source.container is this
+// source's: a remote Filesystem's is the host of its address.
+func (source inventorySource) sameContainer(container string) bool {
+	if source.tree && source.container != "" {
+		scheme, _, _ := strings.Cut(source.uri, "://")
+		return storage.CanonicalRemoteURI(scheme+"://"+container) == source.uri
+	}
+	return container == source.container
 }
 
 // bucketInventorySource is a Bucket's, as its protocol describes the listings
@@ -102,6 +124,7 @@ func remoteFilesystemInventorySource(remote storage.RemoteFilesystemBinding) (in
 			resource: "Filesystem",
 			uri:      remote.URI,
 			exactURI: true,
+			tree:     true,
 		}, nil
 	}
 	container := strings.TrimPrefix(remote.URI, protocol.Scheme+"://")
@@ -112,6 +135,7 @@ func remoteFilesystemInventorySource(remote storage.RemoteFilesystemBinding) (in
 		resource:   "Filesystem",
 		uri:        remote.URI,
 		namespaced: true,
+		tree:       true,
 	}, nil
 }
 
@@ -281,14 +305,14 @@ func (source inventorySource) remoteTreeScope(metadata reader.Metadata) string {
 	if metadata.Source == nil || metadata.Source.URI == nil {
 		return prefix
 	}
-	uri, base := *metadata.Source.URI, source.uri
+	uri, base := source.listedURI(*metadata.Source.URI), source.uri
 	if source.exactURI {
 		if uri == base {
 			return prefix
 		}
 		return ""
 	}
-	if base != "" && (uri == base || uri == base+"/" || uri == base+"/"+prefix || uri == base+"/"+prefix+"/") {
+	if base != "" && (uri == base || uri == base+"/"+prefix) {
 		return prefix
 	}
 	return ""
@@ -382,6 +406,10 @@ func (source inventorySource) acceptSource(metadata reader.Metadata) error {
 	if metadata.Source != nil {
 		info = *metadata.Source
 	}
+	var uri string
+	if info.URI != nil {
+		uri = source.listedURI(*info.URI)
+	}
 	switch {
 	case info.Kind == nil:
 		return missingMember("source.kind")
@@ -389,16 +417,16 @@ func (source inventorySource) acceptSource(metadata reader.Metadata) error {
 		return refuseInventory("source.kind %q, not %q", *info.Kind, source.kind)
 	case info.Container == nil && source.container != "":
 		return missingMember("source.container")
-	case info.Container != nil && *info.Container != source.container:
+	case info.Container != nil && !source.sameContainer(*info.Container):
 		return refuseInventory("source.container %q, not %q", *info.Container, source.container)
 	case source.root == "" && !source.namespaced && !source.exactURI:
 		return nil
 	case info.URI == nil || *info.URI == "":
 		return missingMember("source.uri")
-	case source.exactURI && *info.URI != source.uri:
+	case source.exactURI && uri != source.uri:
 		return refuseInventory("source.uri %q, not %q", *info.URI, source.uri)
-	case source.namespaced && strings.TrimSuffix(*info.URI, "/") != source.uri &&
-		(wholeScope(metadata.Scope) || !strings.HasPrefix(*info.URI, source.uri+"/")):
+	case source.namespaced && strings.TrimSuffix(uri, "/") != source.uri &&
+		(wholeScope(metadata.Scope) || !strings.HasPrefix(uri, source.uri+"/")):
 		return refuseInventory("source.uri %q, not %q", *info.URI, source.uri)
 	case source.root != "" && !sameRoot(source.root, *info.URI):
 		return refuseInventory("source.uri %q, not %q", *info.URI, source.root)

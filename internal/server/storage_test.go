@@ -590,7 +590,7 @@ func TestACloudAccountWithAnUnknownSettingIsReadAndNotChanged(t *testing.T) {
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	stored := updateRecord(t, database, `UPDATE cloud_accounts SET settings = '{"aws_profile": "lab", "role_session":  "nightly"}'`)
+	stored := updateRecord(t, database, `UPDATE cloud_accounts SET account_settings = '{"aws_profile": "lab", "role_session":  "nightly"}'`)
 
 	store, err = sqlite.Open(ctx, database)
 	if err != nil {
@@ -666,9 +666,9 @@ func unknownProviderRecord(t *testing.T) Backend {
 func giveUnknownProviders(t *testing.T, database string) string {
 	t.Helper()
 	return updateRecord(t, database,
-		`UPDATE bucket_bindings SET provider = 'r2', settings = '{"jurisdiction":  "eu"}' WHERE bucket_name = 'example-archive'`,
-		`UPDATE bucket_bindings SET settings = substr(settings, 1, length(settings) - 1) || ', "checksum": "crc64"}' WHERE bucket_name = 'example-logs'`,
-		`UPDATE cloud_accounts SET provider = 'oci', settings = '{"tenancy":  "ocid1.tenancy.oc1..example"}'`,
+		`UPDATE storages SET protocol = 'r2', options = '{"jurisdiction":  "eu"}' WHERE bucket_name = 'example-archive'`,
+		`UPDATE storages SET options = substr(options, 1, length(options) - 1) || ', "checksum": "crc64"}' WHERE bucket_name = 'example-logs'`,
+		`UPDATE cloud_accounts SET provider = 'oci', account_settings = '{"tenancy":  "ocid1.tenancy.oc1..example"}'`,
 	)
 }
 
@@ -682,11 +682,7 @@ func updateRecord(t *testing.T, database string, statements ...string) string {
 	}
 	defer db.Close()
 
-	for _, statement := range statements {
-		if _, err := db.ExecContext(t.Context(), statement); err != nil {
-			t.Fatal(err)
-		}
-	}
+	teststorage.ChangeIdentity(t, db, statements...)
 	return storedSettings(t, database)
 }
 
@@ -701,7 +697,7 @@ func storedSettings(t *testing.T, database string) string {
 	defer db.Close()
 
 	var settings string
-	query := `SELECT group_concat(settings, ' | ') FROM (SELECT settings FROM bucket_bindings UNION ALL SELECT settings FROM cloud_accounts)`
+	query := `SELECT group_concat(settings, ' | ') FROM (SELECT options AS settings FROM storages UNION ALL SELECT account_settings FROM cloud_accounts)`
 	if err := db.QueryRowContext(t.Context(), query).Scan(&settings); err != nil {
 		t.Fatal(err)
 	}

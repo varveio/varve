@@ -188,7 +188,7 @@ func TestABucketAddressHoldsNoUser(t *testing.T) {
 func TestABucketKeepsAnEndpointItCannotRead(t *testing.T) {
 	const endpoint = "https://store.example/a%25b"
 	record := storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: endpoint, Name: "archive"}
-	if err := storage.DecodeBucketSettings(&record, []byte(`{"options":{"region":"us-east-1","endpoint_url":"`+endpoint+`","path_style":"true"}}`)); err != nil {
+	if err := storage.DecodeBucketSettings(&record, storage.StoredBucketSettings{Options: []byte(`{"region":"us-east-1","endpoint_url":"` + endpoint + `","path_style":"true"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if !record.UnreadSettings || record.Endpoint() != endpoint {
@@ -197,7 +197,7 @@ func TestABucketKeepsAnEndpointItCannotRead(t *testing.T) {
 
 	// Cloud Storage has no endpoint of its own to keep.
 	record = storage.BucketRecord{Provider: storage.BucketProviderGCS, Namespace: "gcs", Name: "archive"}
-	if err := storage.DecodeBucketSettings(&record, []byte(`{"options":{"endpoint_url":"https://store.example"}}`)); err != nil {
+	if err := storage.DecodeBucketSettings(&record, storage.StoredBucketSettings{Options: []byte(`{"endpoint_url":"https://store.example"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if !record.UnreadSettings || len(record.Options) != 0 {

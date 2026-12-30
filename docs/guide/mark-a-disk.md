@@ -46,6 +46,16 @@ If the disk later moves, use its new mount point in
 `varve storage edit work --path /mnt/work2`. Varve verifies the marker
 there before saving the new mount.
 
+## Replace the disk
+
+When a new disk takes the place of the old one for good, Varve refuses it:
+it has no marker, and Varve never writes one onto another volume than the
+one it recorded. Mount it at the same path, then:
+
+1. Run `varve storage show work` and copy the ID on its `ID:` line.
+2. Write that ID, alone on one line, into the file `.varveio-fs` at the top of the new disk.
+3. Run `varve storage add` with the path of the mount.
+
 ## Next
 
 For a first look at the disk, [browse a folder](browse-a-folder.md).

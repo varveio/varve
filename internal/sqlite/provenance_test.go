@@ -28,14 +28,14 @@ func TestObservationProvenanceIsWrittenAndCleared(t *testing.T) {
 	assertProvenance(t, store, id, storage.ObservationSourceLive, "")
 
 	for _, statement := range []string{
-		`UPDATE paths SET observation_source = 'live', observation_run = '` + run + `'`,
-		`UPDATE paths SET observation_source = 'inventory', observation_run = NULL`,
-		`UPDATE paths SET observation_source = NULL, observation_run = '` + run + `'`,
-		`UPDATE paths SET observation_source = 'inventory', observation_run = 'short'`,
-		`UPDATE paths SET observation_source = 'cache', observation_run = NULL`,
+		`UPDATE paths SET observation_source = 'live', observation_version_stamp_sha256 = X'` + run + `'`,
+		`UPDATE paths SET observation_source = 'inventory', observation_version_stamp_sha256 = NULL`,
+		`UPDATE paths SET observation_source = NULL, observation_version_stamp_sha256 = X'` + run + `'`,
+		`UPDATE paths SET observation_source = 'inventory', observation_version_stamp_sha256 = X'aa'`,
+		`UPDATE paths SET observation_source = 'cache', observation_version_stamp_sha256 = NULL`,
 	} {
-		if _, err := store.db.ExecContext(ctx, statement); err == nil {
-			t.Fatalf("schema accepted %s", statement)
+		if _, err := store.db.ExecContext(ctx, statement); err == nil || !isConstraint(err) {
+			t.Fatalf("%s = %v, want the schema to refuse it", statement, err)
 		}
 	}
 }

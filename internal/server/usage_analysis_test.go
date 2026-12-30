@@ -540,7 +540,7 @@ func filesystemAnalysisClient(t *testing.T, listing usageFilesystem) (*apiv1.Cli
 	manifest := strings.Repeat("a", 64)
 	_, _, err := record.store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
 		ID: inventory, StorageID: record.id, Location: t.TempDir(), ImportedAt: finished,
-		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: finished, ManifestSHA256: manifest},
+		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)), ListingStartedAt: new(finished), ListingFinishedAt: finished, ManifestSHA256: manifest},
 	})
 	if err != nil {
 		t.Fatal(err)

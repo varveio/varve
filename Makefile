@@ -81,6 +81,7 @@ generate: ui-deps
 	go run ./internal/storage/optiongen api/v1/cli/commands
 	go run ./internal/contracttool bundle --tree api/v1 --out api/v1
 	go generate ./internal/apiv1 ./internal/cli ./internal/server
+	go run ./internal/sqlite/schemagen internal/sqlite/schema.gen.sql
 	go tool sqlc generate -f internal/sqlite/sqlc.yaml
 	npm run generate:api:v1 --prefix ui
 
@@ -95,7 +96,7 @@ generate-check:
 	go run ./internal/cli/helpgen -reference api/v1/cli.yaml api/v1/openapi.yaml "$$scratch" && \
 	diff -r "$$scratch" docs/reference
 	$(MAKE) --no-print-directory generate
-	git diff --exit-code --name-only HEAD -- internal/apiv1/api.gen.go internal/cli/help.gen.go internal/server/bound_operations.gen.go api/v1/protocols.json api/v1/report-formats.json internal/sqlite/sqlcgen internal/sqlite/childsqlc ui/src/api/v1.gen.ts ui/src/api/vocabulary.gen.ts ui/src/api/optionFlags.gen.ts
+	git diff --exit-code --name-only HEAD -- internal/apiv1/api.gen.go internal/cli/help.gen.go internal/server/bound_operations.gen.go api/v1/protocols.json api/v1/report-formats.json internal/sqlite/schema.gen.sql internal/sqlite/sqlcgen internal/sqlite/childsqlc ui/src/api/v1.gen.ts ui/src/api/vocabulary.gen.ts ui/src/api/optionFlags.gen.ts
 	! git status --porcelain --untracked-files=all -- docs/reference | grep .
 
 ## check: the completed-slice gate from CONTRIBUTING.md

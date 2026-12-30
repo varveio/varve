@@ -8,7 +8,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/varveio/varve/internal/extid"
@@ -52,15 +51,8 @@ func (store *Store) ReadStatus(ctx context.Context, request storage.StatusReques
 		return storage.StatusSnapshot{}, classify(err)
 	}
 	for _, row := range observations {
-		latest, err := parseStoredTime(row.LatestCurrentThrough)
-		if err != nil {
-			return storage.StatusSnapshot{}, fmt.Errorf("parse status observation time: %w", err)
-		}
-		listed, err := parseNullTime(row.ObservedThrough)
-		if err != nil {
-			return storage.StatusSnapshot{}, fmt.Errorf("parse status inventory time: %w", err)
-		}
-		listed = storage.CurrentThroughPtr(listed, row.ReportFormat.Valid)
+		latest := new(timeOf(row.LatestCurrentThrough))
+		listed := storage.CurrentThroughPtr(nullTimeOf(row.ObservedAt), row.ReportFormat.Valid)
 		if storage.CompareTimes(latest, listed) != storage.TimeLater {
 			continue
 		}
@@ -225,7 +217,7 @@ func statusMachineFilesystems(ctx context.Context, queries *sqlcgen.Queries, id 
 		if err != nil {
 			return storagepath.Machine{}, nil, err
 		}
-		filesystems[index] = storage.MachineFilesystemFromLocator(row.CurrentLocator, own, group)
+		filesystems[index] = storage.MachineFilesystemFromLocator(row.FilesystemUri, own, group)
 	}
 
 	return storagepath.NewMachine(filesystems), rows, nil

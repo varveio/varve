@@ -101,20 +101,19 @@ import sqlite3
 import sys
 
 root = Path(sys.argv[2]).resolve().as_uri()
-now = "2026-11-29T00:00:00Z"
-path_time = "2026-11-29T00:00:00.000000000Z"
+now = 1795910400000000  # 2026-11-29 in microseconds since 1970
 db = sqlite3.connect(sys.argv[1])
 with db:
     storage = db.execute(
-        "INSERT INTO storage_resources (storage_id, slug, resource_kind, declared_locator,"
-        " current_locator, machine_pk, created_at, updated_at, live_listing)"
-        " SELECT ?, 'work', 'filesystem', ?, ?, machine_pk, ?, ?, 0"
-        " FROM machines WHERE name = 'devbox'",
-        (bytes(range(13, 25)), root, root, now, now),
+        "INSERT INTO storages (storage_id, slug, kind, filesystem_uri,"
+        " machine_pk, marker_required, created_at, updated_at, live_listing)"
+        " SELECT ?, 'work', 'machine_filesystem', ?, machine_pk, 0, ?, ?, 0"
+        " FROM machines WHERE slug = 'devbox'",
+        (bytes(range(13, 25)), root, now, now),
     ).lastrowid
     db.execute(
         "INSERT INTO paths (storage_pk, path, registered_at, updated_at) VALUES (?, '', ?, ?)",
-        (storage, path_time, path_time),
+        (storage, now, now),
     )
 db.close()
 -- provider.py --

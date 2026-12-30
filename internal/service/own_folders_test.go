@@ -752,7 +752,7 @@ func TestARenameBeforeTheFolderWriteKeepsTheNewSlug(t *testing.T) {
 	renamed := false
 	rename := func() {
 		// The rename's own write, slug only: the test stands in for it.
-		if _, err := db.Exec("UPDATE storage_resources SET slug = 'renamed-filesystem' WHERE storage_id = ?", target.Payload[:]); err != nil {
+		if _, err := db.Exec("UPDATE storages SET slug = 'renamed-filesystem' WHERE storage_id = ?", target.Payload[:]); err != nil {
 			t.Error(err)
 		}
 		renamed = true

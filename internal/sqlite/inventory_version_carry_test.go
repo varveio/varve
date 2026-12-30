@@ -4,7 +4,6 @@
 package sqlite
 
 import (
-	"database/sql"
 	"fmt"
 	"strings"
 	"testing"
@@ -294,12 +293,12 @@ func TestPublishInventoryVersionCarryFollowsABucketsKeys(t *testing.T) {
 	}
 	// Verify untouched outside rows still hold secondManifest (the lineage) on disk.
 	for _, outside := range []string{"p", "pp/", "p-old/", "q/"} {
-		var raw sql.NullString
+		var raw []byte
 		if err := store.db.QueryRowContext(ctx, "SELECT observation_version_stamp_sha256 FROM paths WHERE path = ?", outside).Scan(&raw); err != nil {
 			t.Fatalf("SELECT observation_version_stamp_sha256 for %q: %v", outside, err)
 		}
-		if !raw.Valid || raw.String != secondManifest {
-			t.Errorf("raw observation_version_stamp_sha256 for %q = %+v, want lineage %s (untouched on disk)", outside, raw, secondManifest)
+		if digestOf(raw) != secondManifest {
+			t.Errorf("raw observation_version_stamp_sha256 for %q = %x, want lineage %s (untouched on disk)", outside, raw, secondManifest)
 		}
 	}
 }

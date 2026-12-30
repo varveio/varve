@@ -83,10 +83,10 @@ func inventoryWire(record storage.InventoryRecord, home string, probe bool) (api
 	if status.Active() {
 		inventory.Supervised = record.Supervised
 	}
-	if managed && status == storage.InventoryInterrupted {
+	if status == storage.InventoryInterrupted {
 		reason := apiv1.InventoryInterruptionReason(record.InterruptionReason)
 		inventory.InterruptionReason = &reason
-		if !record.IsReport() {
+		if managed && !record.IsReport() {
 			if reason := apiv1.InventoryResumeReason(record.ResumeReason); reason.Valid() {
 				inventory.ResumeReason = &reason
 				inventory.Resumable = probe && record.ResumeReason != storage.InventoryResumeMissing
@@ -134,8 +134,6 @@ func checkInventoryRow(record storage.InventoryRecord) error {
 		return invalidInventoryRow(record, "an unknown ownership")
 	case managed != (record.Origin == storage.OriginServer), !managed && !imported && (!received || record.Origin != storage.OriginClient):
 		return invalidInventoryRow(record, "an origin that its ownership does not have")
-	case !managed && record.Status != storage.InventoryCompleted:
-		return invalidInventoryRow(record, "an external or received inventory that is not completed")
 	case record.InUse && record.Status != storage.InventoryCompleted:
 		return invalidInventoryRow(record, "an inventory in use that is not completed")
 	case record.ScopePrefix != nil && (*record.ScopePrefix == "" || received && !imported || managed && (record.InUse || record.StorageID.Type == extid.Bucket)):
@@ -203,6 +201,7 @@ func resultWire(record storage.InventoryRecord) (*apiv1.InventoryResult, error) 
 		AllocatedBytes:    result.AllocatedBytes,
 		UnmeasuredEntries: result.UnmeasuredEntries,
 		CurrentThrough:    timestamp(result.CurrentThrough()),
+		ArtifactState:     new(apiv1.InventoryResultArtifactStateAvailable),
 		ManifestDigest:    digest,
 	}
 	if result.FromReport() {
@@ -213,9 +212,6 @@ func resultWire(record storage.InventoryRecord) (*apiv1.InventoryResult, error) 
 	}
 	if result.SizesSummed() {
 		shown.UnsizedFiles = &result.UnsizedFiles
-	}
-	if state := apiv1.InventoryResultArtifactState(result.ArtifactState); state.Valid() {
-		shown.ArtifactState = &state
 	}
 	return shown, nil
 }

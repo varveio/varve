@@ -224,8 +224,8 @@ type StoredObservationProvenance struct {
 }
 
 // EncodeObservationProvenance maps record's source-specific provenance fields
-// to the unified (InventoryID, VersionStamp) column pair stored in SQLite and
-// PostgreSQL.
+// to the unified (InventoryID, VersionStamp) column pair that store adapters
+// store.
 func EncodeObservationProvenance(record ObservationRecord) StoredObservationProvenance {
 	if record.Source == ObservationSourceInventory {
 		var id *extid.Payload

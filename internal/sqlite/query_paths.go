@@ -39,7 +39,7 @@ const allocatedBytesExpression = `CASE
 // shown_bytes sorts and filters by: the space on disk of a file or folder of
 // a machine's Filesystem, and the length of a Bucket's object or key prefix
 // and of a file or folder of a remote or imported Filesystem; null without
-// one. The kind tells a Bucket's row apart, and the binding a remote
+// one. The kind tells a Bucket's row apart, and its storage's kind a remote
 // Filesystem's.
 const shownBytesExpression = `CASE
     WHEN observed_kind = 'object' THEN entry_size_bytes
@@ -48,8 +48,9 @@ const shownBytesExpression = `CASE
     WHEN observed_kind = 'directory' AND subtree_allocated_bytes IS NOT NULL THEN subtree_allocated_bytes
     WHEN observed_kind IN ('file', 'directory') AND EXISTS (
       SELECT 1
-      FROM remote_filesystem_bindings AS remote
-      WHERE remote.storage_pk = paths.storage_pk
+      FROM storages
+      WHERE storages.storage_pk = paths.storage_pk
+        AND storages.kind = 'remote_filesystem'
     ) THEN CASE observed_kind WHEN 'file' THEN entry_size_bytes ELSE subtree_size_bytes END
   END`
 
@@ -270,7 +271,7 @@ func loadGroupAttributes(ctx context.Context, tx *sql.Tx, resource selectedStora
 	}
 	byMember := make(map[string][]storage.AttributeRow)
 	for _, row := range rows {
-		num, err := nullableFloat64(row.Num)
+		num, err := nullableFloat64(row.NumericValue)
 		if err != nil {
 			return fmt.Errorf("decode attribute %q of %q: %w", row.Key, row.Path, err)
 		}
@@ -495,7 +496,7 @@ func inventoryInUse(ctx context.Context, tx *sql.Tx, resources []selectedStorage
 			return nil, err
 		}
 		selection := storage.GroupInventory{Bucket: &bucket}
-		handleRow, err := queries.GetInventoryHandle(ctx, rowInUse.StoragePk)
+		handleRow, err := queries.GetInventorySelection(ctx, rowInUse.StoragePk)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			if selection.Handle.InventoryID, err = optionalInventoryID(rowInUse.InventoryID); err != nil {
@@ -532,7 +533,7 @@ func inventoryInUse(ctx context.Context, tx *sql.Tx, resources []selectedStorage
 // its binding and every path registered in the snapshot, each a possible
 // owner of a file; read false for one with no handle to read.
 func filesystemInUse(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, id extid.StorageID, listingHome string) (storage.GroupInventory, bool, error) {
-	row, err := queries.GetInventoryHandle(ctx, storagePK)
+	row, err := queries.GetInventorySelection(ctx, storagePK)
 	if errors.Is(err, sql.ErrNoRows) {
 		return storage.GroupInventory{}, false, nil
 	}

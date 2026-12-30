@@ -3,32 +3,28 @@ INSERT INTO inventories (
   inventory_id,
   storage_pk,
   status,
-  engine_phase,
+  stage,
   location,
   attempt,
-  requested_at,
+  created_at,
   auth_mode,
   ownership,
   origin,
   report_format,
-  report_request_key,
-  launch_options,
-  resupply
+  report_request_key
 ) VALUES (
   sqlc.arg(inventory_id),
   sqlc.arg(storage_pk),
   sqlc.arg(status),
-  sqlc.narg(engine_phase),
+  sqlc.narg(stage),
   sqlc.narg(location),
   sqlc.narg(attempt),
-  sqlc.narg(requested_at),
+  sqlc.arg(created_at),
   sqlc.narg(auth_mode),
   'managed',
   'server',
   sqlc.narg(report_format),
-  sqlc.narg(report_request_key),
-  sqlc.arg(launch_options),
-  sqlc.arg(resupply)
+  sqlc.narg(report_request_key)
 )
 RETURNING
   *;
@@ -41,7 +37,7 @@ INSERT INTO inventories (
   storage_pk,
   status,
   scope_prefix,
-  imported_at,
+  created_at,
   ownership,
   origin,
   commit_key,
@@ -50,22 +46,19 @@ INSERT INTO inventories (
   location,
   snapshot,
   storage_match,
-  settled_at,
-  launch_options,
-  resupply,
+  finished_at,
   coverage,
   unread_entries_only,
-  object_count,
-  total_bytes,
+  file_count,
+  size_bytes,
   allocated_bytes,
   unsized_files,
   unmeasured_entries,
   observed_from,
-  observed_through,
+  observed_at,
   report_format,
   hierarchical_namespace,
   manifest_sha256,
-  artifact_state,
   use_error,
   use_error_details
 ) VALUES (
@@ -73,7 +66,7 @@ INSERT INTO inventories (
   sqlc.arg(storage_pk),
   'completed',
   sqlc.arg(scope_prefix),
-  sqlc.arg(imported_at),
+  sqlc.arg(created_at),
   sqlc.arg(ownership),
   sqlc.arg(origin),
   sqlc.narg(commit_key),
@@ -82,22 +75,19 @@ INSERT INTO inventories (
   sqlc.arg(location),
   sqlc.arg(snapshot),
   sqlc.narg(storage_match),
-  sqlc.arg(settled_at),
-  '[]',
-  '[]',
+  sqlc.arg(finished_at),
   sqlc.arg(coverage),
   sqlc.narg(unread_entries_only),
-  sqlc.arg(object_count),
-  sqlc.arg(total_bytes),
+  sqlc.arg(file_count),
+  sqlc.arg(size_bytes),
   sqlc.narg(allocated_bytes),
   sqlc.arg(unsized_files),
   sqlc.arg(unmeasured_entries),
   sqlc.arg(observed_from),
-  sqlc.arg(observed_through),
+  sqlc.arg(observed_at),
   sqlc.narg(report_format),
   sqlc.narg(hierarchical_namespace),
   sqlc.arg(manifest_sha256),
-  sqlc.arg(artifact_state),
   sqlc.arg(use_error),
   sqlc.narg(use_error_details)
 )
@@ -129,20 +119,19 @@ FROM inventories
 WHERE storage_pk = ?
   AND status = 'completed'
   AND ownership = 'managed'
-  AND manifest_sha256 IS NOT NULL
 ORDER BY inventory_pk DESC;
 
 -- name: GetInventoryByID :one
 -- One inventory, with its storage and whether that storage has it in use.
 SELECT
   sqlc.embed(inventories),
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
   CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
-JOIN storage_resources
-  ON storage_resources.storage_pk = inventories.storage_pk
-LEFT JOIN inventory_handles AS h
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
+LEFT JOIN inventory_selections AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE inventories.inventory_id = sqlc.arg(inventory_id);
 
@@ -152,32 +141,58 @@ WHERE inventories.inventory_id = sqlc.arg(inventory_id);
 -- takes every inventory.
 SELECT
   sqlc.embed(inventories),
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
   CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
-JOIN storage_resources
-  ON storage_resources.storage_pk = inventories.storage_pk
-LEFT JOIN inventory_handles AS h
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
+LEFT JOIN inventory_selections AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE (
-    sqlc.narg(storage_pk) IS NULL
-    OR inventories.storage_pk = sqlc.narg(storage_pk)
+    sqlc.narg(status) IS NULL
+    OR instr(',' || sqlc.narg(status) || ',', ',' || inventories.status || ',') > 0
   )
+  AND (
+    sqlc.narg(after_created_at) IS NULL
+    OR inventories.created_at < sqlc.narg(after_created_at)
+    OR (
+      inventories.created_at = sqlc.narg(after_created_at)
+      AND inventories.inventory_id < sqlc.narg(after_id)
+    )
+  )
+ORDER BY
+  inventories.created_at DESC,
+  inventories.inventory_id DESC
+LIMIT sqlc.arg(page_limit);
+
+-- name: ListStorageInventoryPage :many
+-- ListInventoryPage of one storage, by the index that begins with it.
+SELECT
+  sqlc.embed(inventories),
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
+  CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
+FROM inventories
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
+LEFT JOIN inventory_selections AS h
+  ON h.storage_pk = inventories.storage_pk
+WHERE inventories.storage_pk = sqlc.arg(storage_pk)
   AND (
     sqlc.narg(status) IS NULL
     OR instr(',' || sqlc.narg(status) || ',', ',' || inventories.status || ',') > 0
   )
   AND (
     sqlc.narg(after_created_at) IS NULL
-    OR coalesce(inventories.requested_at, inventories.imported_at) < sqlc.narg(after_created_at)
+    OR inventories.created_at < sqlc.narg(after_created_at)
     OR (
-      coalesce(inventories.requested_at, inventories.imported_at) = sqlc.narg(after_created_at)
+      inventories.created_at = sqlc.narg(after_created_at)
       AND inventories.inventory_id < sqlc.narg(after_id)
     )
   )
 ORDER BY
-  coalesce(inventories.requested_at, inventories.imported_at) DESC,
+  inventories.created_at DESC,
   inventories.inventory_id DESC
 LIMIT sqlc.arg(page_limit);
 
@@ -201,13 +216,13 @@ WHERE (
 -- at most one (inventories_live_idx).
 SELECT
   sqlc.embed(inventories),
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
   CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
-JOIN storage_resources
-  ON storage_resources.storage_pk = inventories.storage_pk
-LEFT JOIN inventory_handles AS h
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
+LEFT JOIN inventory_selections AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE inventories.storage_pk = sqlc.arg(storage_pk)
   AND inventories.status IN ('pending', 'running', 'canceling');
@@ -217,13 +232,13 @@ WHERE inventories.storage_pk = sqlc.arg(storage_pk)
 -- its storage: those a reader asks whether a process still carries.
 SELECT
   sqlc.embed(inventories),
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
   CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
-JOIN storage_resources
-  ON storage_resources.storage_pk = inventories.storage_pk
-LEFT JOIN inventory_handles AS h
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
+LEFT JOIN inventory_selections AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE inventories.ownership = 'managed'
   AND inventories.status IN ('pending', 'running', 'canceling')
@@ -231,12 +246,11 @@ ORDER BY inventories.inventory_pk;
 
 -- name: MarkInventoryStarting :execrows
 UPDATE inventories
-SET engine_phase = 'starting'
+SET stage = 'starting'
 WHERE inventory_id = sqlc.arg(inventory_id)
   AND attempt = CAST(sqlc.arg(attempt) AS INTEGER)
   AND ownership = 'managed'
-  AND status = 'pending'
-  AND (engine_phase IS NULL OR engine_phase = 'requested');
+  AND status = 'pending';
 
 -- name: StartInventoryAttempt :execrows
 -- A pending inventory's attempt begins: it becomes running, once, and
@@ -244,7 +258,7 @@ WHERE inventory_id = sqlc.arg(inventory_id)
 UPDATE inventories
 SET
   status = 'running',
-  engine_phase = NULL,
+  stage = NULL,
   attempt_started_at = sqlc.arg(attempt_started_at)
 WHERE inventory_id = sqlc.arg(inventory_id)
   AND attempt = CAST(sqlc.arg(attempt) AS INTEGER)
@@ -259,15 +273,14 @@ WHERE inventory_id = sqlc.arg(inventory_id)
 UPDATE inventories
 SET
   status = sqlc.arg(status),
-  engine_phase = NULL,
-  settled_at = sqlc.arg(settled_at),
+  stage = NULL,
+  finished_at = sqlc.arg(finished_at),
   interruption_reason = sqlc.narg(interruption_reason),
   listing_error = sqlc.narg(listing_error),
   coverage = sqlc.narg(coverage),
   unread_entries_only = sqlc.narg(unread_entries_only),
-  artifact_state = CASE WHEN sqlc.arg(status) = 'completed' THEN 'available' END,
-  object_count = sqlc.narg(object_count),
-  total_bytes = sqlc.narg(total_bytes),
+  file_count = sqlc.narg(file_count),
+  size_bytes = sqlc.narg(size_bytes),
   allocated_bytes = sqlc.narg(allocated_bytes),
   unsized_files = sqlc.arg(unsized_files),
   unmeasured_entries = sqlc.arg(unmeasured_entries),
@@ -275,7 +288,7 @@ SET
     WHEN sqlc.arg(status) = 'interrupted' THEN observed_from
     ELSE sqlc.narg(observed_from)
   END,
-  observed_through = sqlc.narg(observed_through),
+  observed_at = sqlc.narg(observed_at),
   report_format = coalesce(sqlc.narg(report_format), report_format),
   report_request_key = NULL,
   storage_match = sqlc.narg(storage_match),

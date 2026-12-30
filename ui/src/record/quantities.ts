@@ -68,7 +68,7 @@ export function isDurationForm(text: string) {
 export const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const MINUTE = /^([0-9]{4}-[0-9]{2}-[0-9]{2}) ((?:[01][0-9]|2[0-3]):[0-5][0-9]) UTC$/;
 const INSTANT = /^([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]((?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9])(?:\.([0-9]{1,9}))?(?:[Zz]|([+-])([01][0-9]|2[0-3]):([0-5][0-9]))$/;
-const [YEAR_0, YEAR_10000] = [BigInt(Date.parse("0000-01-01T00:00:00Z")) * 1_000_000n, 253_402_300_800_000_000_000n];
+const [YEAR_1, YEAR_10000] = [BigInt(Date.parse("0001-01-01T00:00:00Z")) * 1_000_000n, 253_402_300_800_000_000_000n];
 
 /** secondOf is a UTC date and time of day in nanoseconds since 1970, or nothing for a day that is none, as `2026-02-29`. */
 function secondOf(date: string, time: string): bigint | undefined {
@@ -81,7 +81,7 @@ function secondOf(date: string, time: string): bigint | undefined {
  * `now-DURATION`, which are marked `relative`.
  */
 export function parseTime(text: string, now: bigint): QuantitySpan & { relative: boolean } | undefined {
-  const span = (low: bigint, length: bigint, relative: boolean) => low < YEAR_0 || low >= YEAR_10000 ? undefined
+  const span = (low: bigint, length: bigint, relative: boolean) => low < YEAR_1 || low >= YEAR_10000 ? undefined
     : { low, high: low + length >= YEAR_10000 ? undefined : low + length, relative };
   if (text === "now") return span(now, 1n, true);
   if (text.startsWith("now-")) {

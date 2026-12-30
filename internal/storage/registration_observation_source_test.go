@@ -67,7 +67,7 @@ func TestRegistrationKeepsOneLiveDeadline(t *testing.T) {
 		inventory := extid.Payload{0xee}
 		if _, _, err := bucket.store.InsertExternalInventory(ctx, storage.ExternalInventory{
 			ID: inventory, StorageID: bucket.id, Location: attached.Location, ImportedAt: bucket.now,
-			Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: attached.PublishedAt, ManifestSHA256: attached.ManifestSHA256},
+			Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)), ListingStartedAt: new(attached.PublishedAt), ListingFinishedAt: attached.PublishedAt, ManifestSHA256: attached.ManifestSHA256},
 		}); err != nil {
 			return err
 		}

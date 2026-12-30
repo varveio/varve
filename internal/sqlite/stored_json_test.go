@@ -131,6 +131,7 @@ WHERE pt.path = 'x/'`).Scan(&profileBytes, &patternsBytes, &rulesBytes)
 		Expected:       storage.InventoryVersion{InventoryID: record.inventory, ManifestSHA256: firstManifest},
 		ManifestSHA256: secondManifest,
 		PublishedAt:    walked,
+		Totals:         storage.InventoryTotals{ObjectCount: new(int64(0))},
 		Coverage:       storage.InventoryCoverageFull,
 		Read: storage.PathRead{
 			StorageID: record.id,
@@ -147,7 +148,7 @@ WHERE pt.path = 'x/'`).Scan(&profileBytes, &patternsBytes, &rulesBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := queryLines(t, record.store.db, "SELECT profiles_manifest_sha256 FROM inventory_handles"); len(got) != 1 || got[0] != secondManifest {
+	if got := queryLines(t, record.store.db, "SELECT lower(hex(profiles_manifest_sha256)) FROM inventory_selections"); len(got) != 1 || got[0] != secondManifest {
 		t.Fatalf("the profiles are at %q, want x/'s carried to the new version", got)
 	}
 	wantProfile(t, record, "x/", figures.Profile)

@@ -84,8 +84,12 @@ The checks come in this order, and the first that fails decides the answer:
    For `recorded_elsewhere` the details name the Filesystem the marker names, not the one being moved.
    With no marker, refuse a Filesystem that requires its marker with `MARKER_CONFLICT` and the reason `missing`.
    With no marker, move a Filesystem that requires none on the caller's word.
+6. If the volume at the new mount has an ID, and it is not the Filesystem's recorded `volume_id`, refuse with `INVALID_REQUEST` and the field `filesystem.path`, whatever marker is there. It is another disk.
+   When either ID is not known, nothing is compared.
+   A disk that replaces the recorded one is added at the recorded path instead ([*Replace a disk*](addStorage.md#replace-a-disk)).
 
 A move also reads the boot volume group at the new mount, and records it as `boot_volume_group` in place of the one recorded before, or null when that mount has none.
+It records the ID of the volume there as `volume_id` when the Filesystem had none.
 
 ## Varve's folders for inventories
 

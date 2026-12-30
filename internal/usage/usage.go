@@ -65,6 +65,7 @@ import (
 
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storagepath"
 )
 
@@ -362,10 +363,9 @@ func (batch entryBatch) LastModified(i int) (int64, bool) {
 	return modified.UnixMicro(), true
 }
 
-// datable reports whether RFC 3339 can carry a time: its year is 1 to 9999.
+// datable reports whether a time is one: observation.Recordable.
 func datable(at time.Time) bool {
-	year := at.UTC().Year()
-	return year >= 1 && year <= 9999
+	return observation.Recordable(at)
 }
 
 func (batch entryBatch) StorageClass(i int) ([]byte, bool) {

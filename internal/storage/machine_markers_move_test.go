@@ -49,11 +49,11 @@ func TestTheMarkerReportChecksThePlaceItScreened(t *testing.T) {
 		}
 		defer db.Close()
 
-		changed, err := db.Exec(`UPDATE storage_resources
-SET declared_locator = ?,
-    current_locator = ?
-WHERE current_locator = ?`,
-			nativeFixtureURI(nativeFixturePath(t, "/share")), nativeFixtureURI(nativeFixturePath(t, "/share")), nativeFixtureURI(nativeFixturePath(t, "/before")))
+		changed, err := db.Exec(`UPDATE storages
+SET filesystem_uri = ?,
+    display_mount_uri = NULL
+WHERE filesystem_uri = ?`,
+			nativeFixtureURI(nativeFixturePath(t, "/share")), nativeFixtureURI(nativeFixturePath(t, "/before")))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -58,7 +58,7 @@ func TestOpenPolicySchemaAndModes(t *testing.T) {
 		}
 		tables = append(tables, name)
 	}
-	want := []string{"bucket_bindings", "cloud_accounts", "goose_db_version", "inventories", "inventory_handles", "machines", "path_attributes", "path_own_classes", "path_pattern_rules", "path_profiles", "path_tags", "paths", "record_machine", "remote_filesystem_bindings", "storage_resources"}
+	want := []string{"cloud_accounts", "goose_db_version", "inventories", "inventory_selections", "machines", "path_attributes", "path_pattern_rules", "path_profiles", "path_storage_class_totals", "path_tags", "paths", "record_machine", "storages"}
 	if !reflect.DeepEqual(tables, want) {
 		t.Fatalf("tables = %v, want %v", tables, want)
 	}
@@ -156,11 +156,11 @@ func TestOpenReadAfterMigrationLockReturnsCurrentReadOnly(t *testing.T) {
 	assertStoreReadOnly(t, store)
 }
 
-func TestOpenExistingMigrationDatabaseMissingDoesNotCreateDatabase(t *testing.T) {
+func TestMigrateExistingDatabaseMissingDoesNotCreateDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.db")
-	db, err := openExistingMigrationDatabase(context.Background(), path)
+	db, err := migrateExistingDatabase(context.Background(), path)
 	if err == nil || db != nil {
-		t.Fatalf("openExistingMigrationDatabase = (%v, %v), want missing-database error", db, err)
+		t.Fatalf("migrateExistingDatabase = (%v, %v), want missing-database error", db, err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("existing-only migration open created database: %v", err)
@@ -200,7 +200,7 @@ func TestAttributeTableAndValueCorruptionAreExplicit(t *testing.T) {
 	if _, err := store.GetRegisteredPath(ctx, id.Owner(), "runs/"); err == nil || !strings.Contains(err.Error(), "unknown attribute kind") {
 		t.Fatalf("corrupt kind read error = %v", err)
 	}
-	if _, err := store.db.ExecContext(ctx, "UPDATE path_attributes SET kind = 'n', value = '9007199254740992', num = 9007199254740992.0 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'runs/')"); err != nil {
+	if _, err := store.db.ExecContext(ctx, "UPDATE path_attributes SET kind = 'n', value = '9007199254740992', numeric_value = 9007199254740992.0 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'runs/')"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.GetRegisteredPath(ctx, id.Owner(), "runs/"); err == nil || !strings.Contains(err.Error(), "invalid numeric attribute") {
@@ -290,12 +290,12 @@ func TestEveryPathInsertRecordsRegistrationTime(t *testing.T) {
 	assertStamp := func(path string, want time.Time) {
 		t.Helper()
 
-		var got string
-		if err := store.db.QueryRowContext(ctx, "SELECT registered_at FROM paths WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE storage_id = ?) AND path = ?", id.Payload[:], path).Scan(&got); err != nil {
+		var got int64
+		if err := store.db.QueryRowContext(ctx, "SELECT registered_at FROM paths WHERE storage_pk = (SELECT storage_pk FROM storages WHERE storage_id = ?) AND path = ?", id.Payload[:], path).Scan(&got); err != nil {
 			t.Fatal(err)
 		}
-		if got != formatTime(want) {
-			t.Fatalf("%q registered_at stamp = %q, want %q", path, got, formatTime(want))
+		if got != storedTime(want) {
+			t.Fatalf("%q registered_at stamp = %d, want %d", path, got, storedTime(want))
 		}
 	}
 
@@ -334,7 +334,7 @@ func TestEveryPathInsertRecordsRegistrationTime(t *testing.T) {
 		assertStamp(operation.path, operation.at)
 	}
 
-	if _, err := store.db.ExecContext(ctx, "DELETE FROM paths WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE storage_id = ?) AND path = ?", id.Payload[:], "explicit"); err != nil {
+	if _, err := store.db.ExecContext(ctx, "DELETE FROM paths WHERE storage_pk = (SELECT storage_pk FROM storages WHERE storage_id = ?) AND path = ?", id.Payload[:], "explicit"); err != nil {
 		t.Fatal(err)
 	}
 	reregisteredAt := rootTime.Add(time.Hour)
@@ -344,33 +344,6 @@ func TestEveryPathInsertRecordsRegistrationTime(t *testing.T) {
 		t.Fatalf("re-registration registered_at = (%v, %v), want %v", reregistered.RegisteredAt, err, reregisteredAt)
 	}
 	assertStamp("explicit", reregisteredAt)
-}
-
-func TestGetRegisteredPathRejectsInvalidObservationDecode(t *testing.T) {
-	store := testStore(t)
-	id := testFilesystem(t, store)
-	var storagePK int64
-	if err := store.db.QueryRow("SELECT storage_pk FROM storage_resources WHERE storage_id = ?", id.Payload[:]).Scan(&storagePK); err != nil {
-		t.Fatal(err)
-	}
-	_, err := store.db.Exec(`UPDATE paths
-SET
-  observed_kind = 'directory',
-  observation_coverage = 'full',
-  observation_source = 'live',
-  subtree_file_count = 1,
-  subtree_size_bytes = 1,
-  subtree_allocated_bytes = 1,
-  observed_at = 'not-a-time',
-  current_through = 'not-a-time'
-WHERE storage_pk = ?
-  AND path = ''`, storagePK)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.GetRegisteredPath(context.Background(), id.Owner(), ""); err == nil || err.Error() != "database contains incomplete prefix observation" {
-		t.Fatalf("corrupt observation error = %v", err)
-	}
 }
 
 func TestPathObservationRepositoryRejectsFileWithoutExactFacts(t *testing.T) {
@@ -420,8 +393,8 @@ func TestPathObservationRepositoryRejectsFileKindForBucket(t *testing.T) {
 func assertRepositoryRejectsCrossResourceObservation(t *testing.T, store *Store, id extid.StorageID, path string, invalidKind reconcile.Kind, observedAt time.Time) {
 	t.Helper()
 
-	// Object facts carry no allocated bytes, so SQLite alone would accept them
-	// and only the Go kind guard rejects an object on a Filesystem.
+	// Object facts carry no allocated bytes, so only its kind refuses an object
+	// on a Filesystem.
 	exact := fileFacts(1)
 	if invalidKind == reconcile.KindObject {
 		exact.AllocatedBytes = nil
@@ -441,28 +414,16 @@ func assertRepositoryRejectsCrossResourceObservation(t *testing.T, store *Store,
 		t.Fatal("publish accepted observation kind from the other resource type")
 	}
 
-	result, err := store.db.Exec(`UPDATE paths
+	_, err = store.db.Exec(`UPDATE paths
 SET observed_kind = ?,
     observation_coverage = 'full',
     observation_source = 'live',
     entry_size_bytes = 1,
-    entry_allocated_bytes = CASE WHEN ? = 'file' THEN 1 END,
-    observed_at = ?,
-    current_through = ?
-WHERE storage_pk = (
-  SELECT storage_pk
-  FROM storage_resources
-  WHERE resource_kind = ? AND storage_id = ?
-) AND path = ?`, invalidKind, invalidKind, formatTime(observedAt), formatTime(observedAt), resourceKind(id), id.Payload[:], path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	changed, err := result.RowsAffected()
-	if err != nil || changed != 1 {
-		t.Fatalf("direct invalid observation update = (%d, %v)", changed, err)
-	}
-	if _, err := store.GetRegisteredPath(context.Background(), id.Owner(), path); err == nil {
-		t.Fatal("read accepted observation kind from the other resource type")
+    observed_at = 1,
+    current_through_at = 1
+WHERE path = ?`, invalidKind, path)
+	if err == nil || !strings.Contains(err.Error(), "the storage has no such kind of path") {
+		t.Fatalf("direct invalid observation update = %v, want it refused", err)
 	}
 }
 
@@ -567,18 +528,16 @@ func TestWriterContentionReturnsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`INSERT INTO storage_resources (
-  storage_id,
+	if _, err := tx.Exec(`INSERT INTO machines (
+  machine_id,
   slug,
-  resource_kind,
   created_at,
   updated_at
 ) VALUES (
   ?,
   'held',
-  'bucket',
-  '2026-08-13T00:00:00.000000000Z',
-  '2026-08-13T00:00:00.000000000Z'
+  0,
+  0
 )`, make([]byte, 12)); err != nil {
 		t.Fatal(err)
 	}

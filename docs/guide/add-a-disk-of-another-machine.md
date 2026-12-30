@@ -88,7 +88,7 @@ its top and no file among the first 1,000. A marker prevents both. See
 ## Replace the disk
 
 When a new disk takes the place of the old one for good, Varve refuses it:
-it has no marker, and Varve never marks it by itself. Mount it at the same
+it has no marker, and Varve never marks another disk by itself. Mount it at the same
 path, then on that machine:
 
 1. Run `varve storage show scratch` and copy the ID on its `ID:` line.

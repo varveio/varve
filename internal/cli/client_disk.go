@@ -165,9 +165,9 @@ func itsDisk(path string) step {
 }
 
 // replaceStep is the step for named, whose disk holds no marker because another
-// disk took its place for good. Varve never writes the marker of a Filesystem
-// that requires one onto a disk that lacks it: a person says that it is the
-// Filesystem's disk now, by writing it there.
+// disk took its place for good. Varve never writes a marker onto a volume other
+// than the recorded one: a person says that it is the Filesystem's disk now, by
+// writing it there.
 func replaceStep(h host, named apiv1.Storage) step {
 	return step{"to use another disk in its place", fmt.Sprintf("write the line %s alone into the file %s at its top, then run %s",
 		named.ID, storage.MarkerFileName, h.commandLine(programName+" storage add", named.Filesystem.Path))}

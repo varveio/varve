@@ -51,22 +51,22 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 			t.Fatal(err)
 		}
 	}
-	read(`SELECT path, coalesce(own_file_count, -1), coalesce(own_size_bytes, -1), coalesce(own_unsized_files, -1), coalesce(own_last_modified_at, ''), coalesce(own_newest_files, -1) FROM paths WHERE own_coverage IS NOT NULL`, func(r *sql.Rows) (string, string) {
-		var path, newest string
-		var files, size, unsized, at int64
+	read(`SELECT path, coalesce(own_file_count, -1), coalesce(own_size_bytes, -1), coalesce(own_unsized_files, -1), coalesce(own_last_modified_at, 0), coalesce(own_newest_files, -1) FROM paths WHERE own_file_count IS NOT NULL`, func(r *sql.Rows) (string, string) {
+		var path string
+		var files, size, unsized, newest, at int64
 		if err := r.Scan(&path, &files, &size, &unsized, &newest, &at); err != nil {
 			t.Fatal(err)
 		}
-		return "own " + path, fmt.Sprintf("%d %d %d %s %d", files, size, unsized, newest, at)
+		return "own " + path, fmt.Sprintf("%d %d %d %d %d", files, size, unsized, newest, at)
 	})
-	read(`SELECT p.path, p.registration_method FROM paths AS p JOIN storage_resources AS s USING (storage_pk) WHERE s.slug = 'lake'`, func(r *sql.Rows) (string, string) {
+	read(`SELECT p.path, p.registration_method FROM paths AS p JOIN storages AS s USING (storage_pk) WHERE s.slug = 'lake'`, func(r *sql.Rows) (string, string) {
 		var path, method string
 		if err := r.Scan(&path, &method); err != nil {
 			t.Fatal(err)
 		}
 		return "path " + path, method
 	})
-	read(`SELECT p.path, c.storage_class, c.object_count, c.size_bytes, c.unsized_objects, c.billable_bytes, c.objects_at_minimum, c.minimum_bytes FROM path_own_classes AS c JOIN paths AS p USING (path_pk)`, func(r *sql.Rows) (string, string) {
+	read(`SELECT p.path, c.storage_class, c.file_count, c.size_bytes, c.unsized_files, c.billable_bytes, c.files_at_minimum, c.class_minimum_bytes FROM path_storage_class_totals AS c JOIN paths AS p USING (path_pk)`, func(r *sql.Rows) (string, string) {
 		var path, class string
 		var values [6]int64
 		if err := r.Scan(&path, &class, &values[0], &values[1], &values[2], &values[3], &values[4], &values[5]); err != nil {
@@ -74,7 +74,7 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "class " + path + " " + class, fmt.Sprint(values)
 	})
-	read(`SELECT p.path, h.profiles_manifest_sha256 = h.manifest_sha256, f.profile, coalesce(f.patterns, x'') FROM path_profiles AS f JOIN paths AS p USING (path_pk) JOIN inventory_handles AS h USING (storage_pk)`, func(r *sql.Rows) (string, string) {
+	read(`SELECT p.path, h.profiles_manifest_sha256 = h.manifest_sha256, f.profile, coalesce(f.patterns, x'') FROM path_profiles AS f JOIN paths AS p USING (path_pk) JOIN inventory_selections AS h USING (storage_pk)`, func(r *sql.Rows) (string, string) {
 		var path string
 		var current bool
 		var profile, layouts []byte
@@ -104,7 +104,7 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "rules " + path, fmt.Sprintf("%x", sha256.Sum256(rules))
 	})
-	read(`SELECT 'complete', coalesce(h.figures_manifest_sha256 = h.manifest_sha256 AND h.figures_registration_generation = s.registration_generation, 0) FROM inventory_handles AS h JOIN storage_resources AS s USING (storage_pk)`, func(r *sql.Rows) (string, string) {
+	read(`SELECT 'complete', coalesce(h.figures_manifest_sha256 = h.manifest_sha256 AND h.figures_registration_generation = s.registration_generation, 0) FROM inventory_selections AS h JOIN storages AS s USING (storage_pk)`, func(r *sql.Rows) (string, string) {
 		var key string
 		var complete bool
 		if err := r.Scan(&key, &complete); err != nil {

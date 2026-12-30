@@ -2,7 +2,7 @@
 """Convert the record of a Varve 0.4 release candidate for Varve 0.5.
 
 Reads a Varve SQLite record of schema versions 6..12 (PRAGMA user_version = 0)
-and writes a new one at the 0.5 baseline schema (PRAGMA user_version = 2,
+and writes a new one at the 0.5 baseline schema (PRAGMA user_version = 3,
 goose_db_version = 1). v0.4.0-rc.1 and v0.4.0-rc.2 wrote version 6, and later
 development builds 7..12. It converts no record of 0.3.0 or earlier.
 
@@ -35,7 +35,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
-from typing import Any, Optional, Union
+from typing import Any, Callable, Iterable, Optional, Union
 from urllib.parse import quote
 
 
@@ -43,7 +43,7 @@ SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
 
 
 VARVE_APPLICATION_ID = 1448236593  # 0x56525631 ('VRV1')
-V05_USER_VERSION = 2
+V05_USER_VERSION = 3
 V05_SCHEMA_VERSION = 1
 MIN_LEGACY_SCHEMA_VERSION = 6
 MAX_LEGACY_SCHEMA_VERSION = 12
@@ -58,8 +58,14 @@ MAX_DESCRIPTION_BYTES = 4096
 MAX_ATTR_STRING_BYTES = 2048
 MAX_ATTR_MEMBER_BYTES = 1024
 MAX_STORAGE_CLASS_BYTES = 256
+# White_Space of Unicode, in a class of re; str.isspace also takes U+001C to U+001F.
+WHITE_SPACE = r"\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
 MAX_SAFE_INTEGER = 9007199254740991  # 2^53 - 1
 MAX_PREFLIGHT_ERRORS = 25
+# Begins the answer for a time or digest that is none.
+REFUSED = "\0refused: "
+# What a store report shows is current through 48 hours before its time; in microseconds.
+REPORT_LAG = 48 * 60 * 60 * 1_000_000
 
 GOOSE_VERSION_TABLE_SQL = (
     "CREATE TABLE goose_db_version (\n"
@@ -70,71 +76,98 @@ GOOSE_VERSION_TABLE_SQL = (
     "\t)"
 )
 
-# The bucket_bindings reshaping of legacy 00008_bucket_options.sql, without the
-# -> and ->> operators, which SQLite has only from 3.38.
-BUCKET_OPTIONS_UPDATE_SQL = """
-UPDATE bucket_bindings
-SET
-  settings = json_patch(
-    CASE provider
-      WHEN 's3' THEN json_remove(
-        settings,
-        '$.region',
-        '$.endpoint_url',
-        '$.use_path_style',
-        '$.aws_profile'
-      )
-      WHEN 'gcs' THEN json_remove(
-        settings,
-        '$.region',
-        '$.location_type',
-        '$.dual_regions'
-      )
-      WHEN 'azblob' THEN json_remove(
-        settings,
-        '$.region',
-        '$.account_kind',
-        '$.redundancy'
-      )
-    END,
-    json_object(
-      'options', json(
-        CASE
-          WHEN provider = 's3' THEN json_object(
-            'region', json_extract(settings, '$.region'),
-            'endpoint_url', json_extract(settings, '$.endpoint_url'),
-            'path_style', CASE json_extract(settings, '$.use_path_style')
-              WHEN 1 THEN 'true'
-              WHEN 0 THEN 'false'
-            END,
-            'profile', json_extract(settings, '$.aws_profile')
-          )
-        END
-      ),
-      'pricing', json(
-        CASE
-          WHEN provider = 'gcs' AND json_type(settings, '$.region') IS NOT NULL THEN json_object(
-            'location', json_extract(settings, '$.region'),
-            'location_type', json_extract(settings, '$.location_type'),
-            'data_locations', json_extract(settings, '$.dual_regions')
-          )
-          WHEN provider = 'azblob' AND json_type(settings, '$.region') IS NOT NULL THEN json_object(
-            'region', json_extract(settings, '$.region'),
-            'account_kind', json_extract(settings, '$.account_kind'),
-            'redundancy', json_extract(settings, '$.redundancy')
-          )
-        END
-      )
-    )
-  )
-WHERE provider IN ('s3', 'gcs', 'azblob')
-  AND json_type(settings, '$.options') IS NULL
-  AND json_type(settings, '$.pricing') IS NULL
-"""
+# The name of each protocol by the provider code an older record stores; any
+# other is stored as it is.
+PROTOCOL_OF_PROVIDER = {"azblob": "azure_blob"}
+
+# The settings a Bucket had before they were split into options and pricing, by
+# provider: the old name, whether it became an option or a pricing setting, and
+# its new name.
+OLD_BUCKET_SETTINGS = {
+    "s3": [
+        ("region", "options", "region"),
+        ("endpoint_url", "options", "endpoint_url"),
+        ("use_path_style", "options", "path_style"),
+        ("aws_profile", "options", "profile"),
+    ],
+    "gcs": [
+        ("region", "pricing", "location"),
+        ("location_type", "pricing", "location_type"),
+        ("dual_regions", "pricing", "data_locations"),
+    ],
+    "azblob": [
+        ("region", "pricing", "region"),
+        ("account_kind", "pricing", "account_kind"),
+        ("redundancy", "pricing", "redundancy"),
+    ],
+}
 
 
 class MigrationError(Exception):
     """Actionable failure that stops migration cleanly."""
+
+
+def violations(errors: list[str], total: int) -> str:
+    """List the first errors of total, and how many more there are."""
+    details = "\n".join(f"  - {err}" for err in errors)
+    if total > len(errors):
+        details += f"\n  ... and {total - len(errors)} more violation(s)"
+    return details
+
+
+class RowWriter:
+    """Inserts rows, and names each that the new schema refuses.
+
+    The new schema is what checks them: its CHECKs, unique indexes, foreign keys
+    and the triggers that refuse. All refused rows of one table are reported
+    together. A later table is not written then: its rows would be refused for
+    want of those.
+    """
+
+    def __init__(self, dst: sqlite3.Connection) -> None:
+        self.dst = dst
+        self.table = ""
+        self.errors: list[str] = []
+        self.total = 0
+
+    def write(
+        self, table: str, sql: str, rows: Iterable[Any], name: Callable[[Any], str]
+    ) -> None:
+        if table != self.table:
+            self.finish()
+            self.table = table
+        written: Any = None
+
+        def each() -> Any:
+            nonlocal written
+            for written in rows:
+                yield written
+
+        remaining = each()
+        while True:
+            try:
+                self.dst.executemany(sql, remaining)
+                return
+            except sqlite3.IntegrityError as exc:
+                # The generator goes on after the refused row.
+                self.total += 1
+                if len(self.errors) < MAX_PREFLIGHT_ERRORS:
+                    reasons = [
+                        value.removeprefix(REFUSED)
+                        for value in dict.fromkeys(written)
+                        if isinstance(value, str) and value.startswith(REFUSED)
+                    ]
+                    self.errors.append(
+                        ": ".join([table, name(written), str(exc), *reasons])
+                    )
+
+    def finish(self) -> None:
+        if self.total:
+            raise MigrationError(
+                f"the new schema refuses {self.total} row(s) of this record "
+                "(no output database was created):\n"
+                + violations(self.errors, self.total)
+            )
 
 
 def default_schema_path() -> Path:
@@ -307,7 +340,7 @@ def canonical_number(val: Union[int, float]) -> tuple[str, float]:
 
 
 def decode_attribute_json(value_json: str) -> list[tuple[str, str, Optional[float]]]:
-    """Decode legacy value_json into Option C (kind, value, num) tuples."""
+    """Decode legacy value_json into Option C (kind, value, numeric_value) tuples."""
     try:
         decoded = json.loads(value_json)
     except json.JSONDecodeError as exc:
@@ -354,12 +387,105 @@ def decode_attribute_json(value_json: str) -> list[tuple[str, str, Optional[floa
     raise ValueError(f"unsupported attribute JSON type: {type(decoded).__name__}")
 
 
-def subtract_48h(ts: str) -> str:
-    """Subtract 48 hours from a fixed UTC RFC3339 timestamp, keeping subseconds."""
-    if len(ts) < 20 or ts[10] != "T" or not ts.endswith("Z"):
-        raise MigrationError(f"unexpected timestamp format: {ts!r}")
-    dt = datetime.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S") - timedelta(hours=48)
-    return dt.strftime("%Y-%m-%dT%H:%M:%S") + ts[19:]
+def instant(text: Optional[str]) -> Optional[int]:
+    """The microseconds since the Unix epoch of a UTC RFC 3339 timestamp.
+
+    Older records hold nanoseconds; Varve cuts an instant to the microsecond.
+    """
+    if text is None:
+        return None
+    match = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z", text)
+    if match is None:
+        raise ValueError(f"unexpected timestamp format: {text!r}")
+    seconds = instant_of(match[1]) - datetime(1970, 1, 1)
+    return seconds // timedelta(microseconds=1) + int((match[2] or "").ljust(6, "0")[:6])
+
+
+def instant_of(text: str) -> datetime:
+    """The second that text names, which a day or year that is none refuses."""
+    try:
+        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S")
+    except ValueError as exc:
+        raise ValueError(f"unexpected timestamp format: {text!r}: {exc}") from exc
+
+
+def digest(text: Optional[str]) -> Optional[bytes]:
+    """The 32 bytes of a SHA-256 in hexadecimal digits."""
+    if text is None:
+        return None
+    if re.fullmatch(r"[0-9a-f]{64}", text) is None:
+        raise ValueError(f"unexpected SHA-256 format: {text!r}")
+    return bytes.fromhex(text)
+
+
+def bucket_settings(
+    provider: str, text: str
+) -> tuple[str, str, Optional[str], int]:
+    """The protocol, options, pricing settings and anonymous of a Bucket.
+
+    An older record holds the last three in one object, and one from before
+    00008 has no options or pricing in it but a setting for each.
+    """
+    settings = {k: v for k, v in json.loads(text).items() if v is not None}
+    anonymous = settings.pop("anonymous", False)
+    split: dict[str, dict[str, Any]] = {
+        "options": settings.pop("options", {}),
+        "pricing": settings.pop("pricing", {}),
+    }
+    for old, group, name in OLD_BUCKET_SETTINGS.get(provider, []):
+        if old in settings:
+            value = settings.pop(old)
+            if old == "use_path_style":
+                value = "true" if value else "false"
+            split[group].setdefault(name, value)
+    # One that this script does not know is kept, and Varve reports it.
+    split["options"].update(settings)
+
+    def encoded(value: dict[str, Any]) -> str:
+        return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+    return (
+        PROTOCOL_OF_PROVIDER.get(provider, provider),
+        encoded(split["options"]),
+        encoded(split["pricing"]) if split["pricing"] else None,
+        int(anonymous),
+    )
+
+
+def register_encodings(src: sqlite3.Connection) -> list[str]:
+    """Give src's queries the functions of this script that turn an old value into
+    the new one, and return what clean_text and clean_tags refuse.
+
+    SQLite reports only that a function failed, not why. A time or digest that
+    is none does not fail: its answer is a text, which no column of either type
+    takes, so RowWriter names its table and row and gives the reason in it.
+    """
+    refused: list[str] = []
+
+    def reporting(convert: Any) -> Any:
+        def converted(text: Any) -> Any:
+            try:
+                return convert(text)
+            except (TypeError, ValueError) as exc:
+                refused.append(str(exc))
+                raise
+
+        return converted
+
+    def answering(convert: Any) -> Any:
+        def converted(text: Any) -> Any:
+            try:
+                return convert(text)
+            except (TypeError, ValueError) as exc:
+                return f"{REFUSED}{exc}"
+
+        return converted
+
+    src.create_function("instant", 1, answering(instant), deterministic=True)
+    src.create_function("digest", 1, answering(digest), deterministic=True)
+    src.create_function("clean_text", 1, reporting(clean_text), deterministic=True)
+    src.create_function("clean_tags", 1, reporting(clean_tags), deterministic=True)
+    return refused
 
 
 def build_observation_details(
@@ -462,6 +588,27 @@ def check_dest_absent(dest_path: Path) -> None:
             )
 
 
+def clean_text(value: Optional[str]) -> Optional[str]:
+    """Return a description or tag value as Varve 0.5 stores it.
+
+    It has no outer white space, and each CRLF is a line break.
+    """
+    if value is None:
+        return None
+    return re.sub(
+        rf"\A[{WHITE_SPACE}]+|[{WHITE_SPACE}]+\Z", "", value.replace("\r\n", "\n")
+    )
+
+
+def clean_tags(tags: str) -> str:
+    """Return a JSON object of tags with each value as clean_text."""
+    return json.dumps(
+        {key: clean_text(value) for key, value in json.loads(tags).items()},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
 def refused_metadata(
     src: sqlite3.Connection, storage_labels: dict[int, str]
 ) -> list[str]:
@@ -470,17 +617,31 @@ def refused_metadata(
     The rules are those of api/v1/spec/api/tags-and-descriptions.md and of the
     contract's AWSProfile. The keys of path_tags are measured elsewhere.
     A problem says where a value is and does not repeat it. Text is checked as
-    Varve 0.5 would store it, without outer white space and with each CRLF as a
-    line break; the conversion itself copies it as it is.
+    the conversion stores it (clean_text).
     """
     problems: list[str] = []
-    # White_Space of Unicode; str.isspace also takes U+001C to U+001F.
-    space = r"\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+
+    # Each of these is a JSON object, which the checks below read.
+    for table, name, column in (
+        ("machines", "name", "tags"),
+        ("cloud_accounts", "slug", "tags"),
+        ("cloud_accounts", "slug", "settings"),
+        ("bucket_bindings", "bucket_name", "settings"),
+    ):
+        for label, text in src.execute(f"SELECT {name}, {column} FROM {table}"):
+            try:
+                valid = isinstance(json.loads(text), dict)
+            except (TypeError, ValueError):
+                valid = False
+            if not valid:
+                problems.append(f"{table}: {label}: {column} is not a JSON object")
+    if problems:
+        return problems
 
     def check_text(where: str, value: Optional[str], limit: int) -> None:
         if value is None:
             return
-        text = re.sub(rf"\A[{space}]+|[{space}]+\Z", "", value.replace("\r\n", "\n"))
+        text = clean_text(value)
         control = re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", text)
         if not text:
             problems.append(f"{where} is empty or only white space")
@@ -498,7 +659,7 @@ def refused_metadata(
         for name in ("aws_profile", "profile", "token_env"):
             value = settings.get(name)
             if value is not None and not re.fullmatch(
-                rf"[^{space}\x00-\x1f\x7f-\x9f\ufeff]{{1,128}}", value
+                rf"[^{WHITE_SPACE}\x00-\x1f\x7f-\x9f\ufeff]{{1,128}}", value
             ):
                 problems.append(
                     f"{where} {name} is not 1 to 128 characters without white "
@@ -618,6 +779,42 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
             f"(storage_pk={spk}) has no matching inventories row for storage_resources.inventory_id"
         )
 
+    # An inventory in use is completed, at the manifest it is in use at.
+    for (spk,) in src.execute(
+        """
+        SELECT h.storage_pk
+        FROM inventory_handles h
+        JOIN storage_resources sr ON sr.storage_pk = h.storage_pk
+        JOIN inventories i ON i.storage_pk = sr.storage_pk AND i.id = sr.inventory_id
+        WHERE i.status <> 'completed' OR i.manifest_sha256 IS NOT h.manifest_sha256
+        """
+    ):
+        add_error(
+            f"inventory_handles: storage {storage_labels.get(spk, spk)} "
+            f"(storage_pk={spk}) has an inventory in use that is not completed "
+            "or is at another manifest"
+        )
+
+    # The new schema keeps the root of each storage registered.
+    for (spk,) in src.execute(
+        """
+        SELECT storage_pk FROM storage_resources AS s
+        WHERE NOT EXISTS (SELECT 1 FROM paths WHERE storage_pk = s.storage_pk AND path = '')
+        """
+    ):
+        add_error(
+            f"storage_resources: storage {storage_labels.get(spk, spk)} "
+            f"(storage_pk={spk}) has no registration of its root"
+        )
+
+    # No path holds a NUL byte.
+    for spk, path in src.execute(
+        "SELECT storage_pk, path FROM paths WHERE instr(CAST(path AS BLOB), x'00') > 0"
+    ):
+        add_error(
+            f"paths: storage={storage_labels.get(spk, spk)} path={path!r}: contains NUL byte"
+        )
+
     # Check path_tags keys (<= 128 B); refused_metadata checks the values.
     for spk, path, key in src.execute(
         "SELECT storage_pk, path, key FROM path_tags"
@@ -638,6 +835,11 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
             add_error(
                 f"path_attributes: storage={storage_labels.get(spk, spk)} path={path!r} "
                 f"key={key!r}: key is {key_bytes} UTF-8 bytes (max {MAX_KEY_BYTES})"
+            )
+        if "\x00" in key:
+            add_error(
+                f"path_attributes: storage={storage_labels.get(spk, spk)} path={path!r} "
+                f"key={key!r}: contains NUL byte"
             )
         try:
             decode_attribute_json(value_json)
@@ -671,10 +873,7 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
             f"preflight failed with {total_errors} violation(s) "
             f"(no output database was created):"
         )
-        details = "\n".join(f"  - {err}" for err in errors)
-        if total_errors > len(errors):
-            details += f"\n  ... and {total_errors - len(errors)} more violation(s)"
-        raise MigrationError(f"{header}\n{details}")
+        raise MigrationError(f"{header}\n{violations(errors, total_errors)}")
 
     return schema_version
 
@@ -732,6 +931,8 @@ def migrate_database(
                 dst.create_function(
                     "octet_length", 1, octet_length, deterministic=True
                 )
+            # Taken only while the file has no table, as in a record varve creates.
+            dst.execute("PRAGMA auto_vacuum = INCREMENTAL")
             dst.execute("PRAGMA journal_mode = DELETE")
             dst.execute("PRAGMA foreign_keys = ON")
             for pragma in ddl["pragmas"]:
@@ -741,8 +942,23 @@ def migrate_database(
             for stmt in ddl["tables"]:
                 dst.execute(stmt)
             dst.execute(GOOSE_VERSION_TABLE_SQL)
+            # The unique indexes and the triggers that refuse check the rows as
+            # they are written; a foreign key needs one of the indexes. The other
+            # indexes and the triggers that write come after the rows, so that
+            # migration never bumps registration_generation or promotes automatic
+            # rows.
+            unique = [s for s in ddl["indexes"] if re.search(r"^\s*CREATE\s+UNIQUE\s", s, re.M)]
+            refusing = [s for s in ddl["triggers"] if "RAISE(" in s]
+            for stmt in unique + refusing:
+                dst.execute(stmt)
 
-            counts = copy_all_tables(src, dst)
+            refused = register_encodings(src)
+            try:
+                counts = copy_all_tables(src, dst)
+            except sqlite3.OperationalError as exc:
+                if refused:
+                    raise MigrationError(f"{source_path}: {refused[0]}") from exc
+                raise
 
             # Initialize goose_db_version matching Goose's applied v1 state.
             dst.executemany(
@@ -750,12 +966,9 @@ def migrate_database(
                 [(0, 1), (V05_SCHEMA_VERSION, 1)],
             )
 
-            # Build indexes and install triggers after bulk copy so migration
-            # never bumps registration_generation or promotes automatic rows.
-            for stmt in ddl["indexes"]:
-                dst.execute(stmt)
-            for stmt in ddl["triggers"]:
-                dst.execute(stmt)
+            for stmt in ddl["indexes"] + ddl["triggers"]:
+                if stmt not in unique and stmt not in refusing:
+                    dst.execute(stmt)
 
             dst.execute("COMMIT")
 
@@ -828,22 +1041,47 @@ def copy_all_tables(
 ) -> dict[str, int]:
     """Copy every domain table losslessly in topological FK order."""
     counts: dict[str, int] = {}
+    writer = RowWriter(dst)
+    labels = {
+        spk: slug or locator
+        for spk, slug, locator in src.execute(
+            "SELECT storage_pk, slug, declared_locator FROM storage_resources"
+        )
+    }
+    path_key_map: dict[tuple[int, str], int] = {}
+
+    def slug_of(row: Any) -> str:
+        return str(row[2])
+
+    def path_of(row: Any) -> str:
+        # Seeks the row's path_pk, for the one row that is refused.
+        for (spk, path), path_pk in path_key_map.items():
+            if path_pk == row[0]:
+                return f"storage={labels.get(spk, spk)} path={path!r}"
+        return f"path_pk={row[0]}"
+
+    def key_of(row: Any) -> str:
+        return f"{path_of(row)} key={row[1]!r}"
 
     # 1. machines
     rows = src.execute(
         """
-        SELECT machine_pk, machine_id, name, description, tags, created_at, updated_at
+        SELECT
+          machine_pk, machine_id, name, clean_text(description), clean_tags(tags),
+          instant(created_at), instant(updated_at)
         FROM machines
         ORDER BY machine_pk
         """
     ).fetchall()
-    dst.executemany(
+    writer.write(
+        "machines",
         """
         INSERT INTO machines (
-          machine_pk, machine_id, name, description, tags, created_at, updated_at
+          machine_pk, machine_id, slug, description, tags, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
         rows,
+        slug_of,
     )
     counts["machines"] = len(rows)
 
@@ -851,9 +1089,11 @@ def copy_all_tables(
     rows = src.execute(
         "SELECT singleton, machine_pk FROM record_machine"
     ).fetchall()
-    dst.executemany(
+    writer.write(
+        "record_machine",
         "INSERT INTO record_machine (singleton, machine_pk) VALUES (?, ?)",
         rows,
+        lambda row: f"machine_pk={row[1]}",
     )
     counts["record_machine"] = len(rows)
 
@@ -862,88 +1102,117 @@ def copy_all_tables(
         """
         SELECT
           cloud_account_pk, cloud_account_id, slug, name, provider,
-          provider_account_id, description, tags, settings, created_at, updated_at
+          provider_account_id, clean_text(description), clean_tags(tags), settings,
+          instant(created_at), instant(updated_at)
         FROM cloud_accounts
         ORDER BY cloud_account_pk
         """
     ).fetchall()
-    dst.executemany(
+    writer.write(
+        "cloud_accounts",
         """
         INSERT INTO cloud_accounts (
           cloud_account_pk, cloud_account_id, slug, name, provider,
-          provider_account_id, description, tags, settings, created_at, updated_at
+          provider_account_id, description, tags, account_settings, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         rows,
+        slug_of,
     )
     counts["cloud_accounts"] = len(rows)
 
-    # 4. storage_resources (sets attributes = '{}', drops inventory_id)
-    rows = src.execute(
-        """
-        SELECT
-          storage_pk, storage_id, slug, resource_kind, declared_locator,
-          current_locator, created_at, updated_at, machine_pk, live_listing,
-          marker_expected, boot_volume_group, volume_id_kind, volume_id_value,
-          inventory_retention, registration_generation
-        FROM storage_resources
-        ORDER BY storage_pk
-        """
-    ).fetchall()
-    dst.executemany(
-        """
-        INSERT INTO storage_resources (
-          storage_pk, storage_id, slug, resource_kind, declared_locator,
-          current_locator, created_at, updated_at, machine_pk, live_listing,
-          marker_expected, boot_volume_group, volume_id_kind, volume_id_value,
-          inventory_retention, registration_generation, attributes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')
-        """,
-        rows,
+    # 4. storages, one row of storage_resources and its row of bucket_bindings
+    # (storage_resources.inventory_id is dropped). Records before 00012 have no
+    # attributes of a storage.
+    attributes_expr = (
+        "s.attributes"
+        if "attributes" in table_columns(src, "storage_resources")
+        else "'{}'"
     )
-    counts["storage_resources"] = len(rows)
-
-    # 5. bucket_bindings (default reader = 'server' pre-00007; reshape settings pre-00008)
-    bb_cols = table_columns(src, "bucket_bindings")
-    reader_expr = "reader" if "reader" in bb_cols else "'server'"
     rows = src.execute(
         f"""
         SELECT
-          storage_pk, provider, namespace, bucket_name,
-          cloud_account_pk, settings, {reader_expr}
-        FROM bucket_bindings
+          storage_pk, storage_id, nullif(slug, ''),
+          nullif(declared_locator, current_locator),
+          current_locator, instant(created_at), instant(updated_at), machine_pk,
+          live_listing, marker_expected, boot_volume_group, volume_id_kind,
+          volume_id_value, inventory_retention, registration_generation,
+          {attributes_expr}
+        FROM storage_resources AS s
+        WHERE resource_kind = 'filesystem'
         ORDER BY storage_pk
         """
     ).fetchall()
-    dst.executemany(
+    writer.write(
+        "storages",
         """
-        INSERT INTO bucket_bindings (
-          storage_pk, provider, namespace, bucket_name,
-          cloud_account_pk, settings, reader
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO storages (
+          storage_pk, storage_id, slug, kind, display_mount_uri,
+          filesystem_uri, created_at, updated_at, machine_pk,
+          live_listing, marker_required, boot_volume_group, registered_volume_id_kind,
+          registered_volume_id_value, inventory_retention, registration_generation,
+          attributes
+        ) VALUES (
+          ?, ?, ?, 'machine_filesystem', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        )
         """,
         rows,
+        lambda row: str(row[2] or row[4]),
     )
-    dst.execute(BUCKET_OPTIONS_UPDATE_SQL)
-    counts["bucket_bindings"] = len(rows)
+    counts["filesystems"] = len(rows)
 
-    # 6. inventories (id -> inventory_id; drops 7 dead progress_*/dataset_bytes cols)
+    # A record from before 00007 has no reader: the server read each Bucket.
+    reader_expr = (
+        "b.reader" if "reader" in table_columns(src, "bucket_bindings") else "'server'"
+    )
+    rows = src.execute(
+        f"""
+        SELECT
+          s.storage_pk, s.storage_id, s.slug, instant(s.created_at),
+          instant(s.updated_at), s.live_listing, s.inventory_retention,
+          s.registration_generation, b.namespace, b.bucket_name,
+          b.cloud_account_pk, {reader_expr}, {attributes_expr}, b.provider,
+          b.settings
+        FROM storage_resources AS s
+        JOIN bucket_bindings AS b ON b.storage_pk = s.storage_pk
+        ORDER BY s.storage_pk
+        """
+    ).fetchall()
+    writer.write(
+        "storages",
+        """
+        INSERT INTO storages (
+          kind, storage_pk, storage_id, slug, created_at, updated_at, live_listing,
+          inventory_retention, registration_generation, bucket_namespace, bucket_name,
+          cloud_account_pk, reader, attributes, protocol, options,
+          pricing_settings, anonymous
+        ) VALUES ('bucket', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        [
+            row[:-2] + bucket_settings(provider=row[-2], text=row[-1])
+            for row in rows
+        ],
+        slug_of,
+    )
+    counts["buckets"] = len(rows)
+
+    # 5. inventories (id -> inventory_id; drops 7 dead progress_*/dataset_bytes cols)
     inv_cols = table_columns(src, "inventories")
     origin_expr = (
-        "origin"
+        "i.origin"
         if "origin" in inv_cols
-        else "CASE ownership WHEN 'external' THEN 'imported' ELSE 'server' END"
+        else "CASE i.ownership WHEN 'external' THEN 'imported' ELSE 'server' END"
     )
-    commit_key_expr = "commit_key" if "commit_key" in inv_cols else "NULL"
+    commit_key_expr = "i.commit_key" if "commit_key" in inv_cols else "NULL"
     committed_manifest_expr = (
-        "committed_manifest_sha256"
+        "i.committed_manifest_sha256"
         if "committed_manifest_sha256" in inv_cols
-        else "CASE ownership WHEN 'external' THEN manifest_sha256 END"
+        else "CASE i.ownership WHEN 'external' THEN i.manifest_sha256 END"
     )
-    imported_from_expr = "imported_from" if "imported_from" in inv_cols else "NULL"
-    report_format_expr = "report_format" if "report_format" in inv_cols else "NULL"
+    imported_from_expr = "i.imported_from" if "imported_from" in inv_cols else "NULL"
+    report_format_expr = "i.report_format" if "report_format" in inv_cols else "NULL"
     hns_expr = (
-        "hierarchical_namespace"
+        "i.hierarchical_namespace"
         if "hierarchical_namespace" in inv_cols
         else "NULL"
     )
@@ -951,47 +1220,58 @@ def copy_all_tables(
     rows = src.execute(
         f"""
         SELECT
-          inventory_pk, id, storage_pk, interruption_reason, status, engine_phase,
-          scope_prefix, auth_mode, attempt, requested_at, imported_at, ownership,
-          location, snapshot, storage_match, attempt_started_at, settled_at,
-          cancel_requested_at, launch_options, resupply, listing_error, coverage,
-          object_count, total_bytes, allocated_bytes, unsized_files,
-          unmeasured_entries, observed_from, observed_through, unread_entries_only,
-          manifest_sha256, volume_id_kind, volume_id_value, artifact_state,
-          use_error, use_error_details,
+          i.inventory_pk, i.id, i.storage_pk, i.interruption_reason, i.status,
+          CASE i.engine_phase WHEN 'starting' THEN 'starting' END,
+          i.scope_prefix, i.auth_mode, i.attempt,
+          instant(coalesce(i.requested_at, i.imported_at)), i.ownership,
+          i.location, i.snapshot, i.storage_match, instant(i.attempt_started_at), instant(i.settled_at),
+          instant(i.cancel_requested_at), i.listing_error, i.coverage,
+          i.object_count, i.total_bytes, i.allocated_bytes, i.unsized_files,
+          i.unmeasured_entries, instant(i.observed_from), instant(i.observed_through), i.unread_entries_only,
+          digest(i.manifest_sha256), i.volume_id_kind, i.volume_id_value,
+          i.use_error, i.use_error_details,
           {origin_expr},
-          {commit_key_expr},
-          {committed_manifest_expr},
+          digest({commit_key_expr}),
+          digest({committed_manifest_expr}),
           {imported_from_expr},
           {report_format_expr},
-          {hns_expr}
-        FROM inventories
-        ORDER BY inventory_pk
+          {hns_expr},
+          instant(h.published_at),
+          h.filesystem_total_bytes, h.filesystem_free_bytes,
+          h.filesystem_available_bytes, instant(h.filesystem_measured_at)
+        FROM inventories AS i
+        JOIN storage_resources AS s ON s.storage_pk = i.storage_pk
+        LEFT JOIN inventory_handles AS h
+          ON h.storage_pk = i.storage_pk AND s.inventory_id = i.id
+        ORDER BY i.inventory_pk
         """
     ).fetchall()
-    dst.executemany(
+    writer.write(
+        "inventories",
         """
         INSERT INTO inventories (
           inventory_pk, inventory_id, storage_pk, interruption_reason, status,
-          engine_phase, scope_prefix, auth_mode, attempt, requested_at,
-          imported_at, ownership, location, snapshot, storage_match,
-          attempt_started_at, settled_at, cancel_requested_at, launch_options,
-          resupply, listing_error, coverage, object_count, total_bytes,
+          stage, scope_prefix, auth_mode, attempt, created_at,
+          ownership, location, snapshot, storage_match,
+          attempt_started_at, finished_at, cancel_requested_at,
+          listing_error, coverage, file_count, size_bytes,
           allocated_bytes, unsized_files, unmeasured_entries, observed_from,
-          observed_through, unread_entries_only, manifest_sha256, volume_id_kind,
-          volume_id_value, artifact_state, use_error, use_error_details, origin,
+          observed_at, unread_entries_only, manifest_sha256, volume_id_kind,
+          volume_id_value, use_error, use_error_details, origin,
           commit_key, committed_manifest_sha256, imported_from, report_format,
-          hierarchical_namespace
+          hierarchical_namespace, published_at, filesystem_total_bytes,
+          filesystem_free_bytes, filesystem_available_bytes, filesystem_measured_at
         ) VALUES (
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         )
         """,
         rows,
+        lambda row: f"storage={labels.get(row[2], row[2])} inventory_pk={row[0]}",
     )
     counts["inventories"] = len(rows)
 
-    # 7. inventory_handles (resolves inventory_pk via storage_resources.inventory_id)
+    # 6. inventory_selections (resolves inventory_pk via storage_resources.inventory_id)
     ih_cols = table_columns(src, "inventory_handles")
     lineage_expr = (
         "h.observation_lineage_sha256"
@@ -1003,48 +1283,39 @@ def copy_all_tables(
         SELECT
           h.storage_pk,
           i.inventory_pk,
-          h.location,
-          h.published_at,
-          h.manifest_sha256,
-          h.attached_at,
-          h.snapshot,
-          h.filesystem_total_bytes,
-          h.filesystem_free_bytes,
-          h.filesystem_available_bytes,
-          h.filesystem_measured_at,
-          h.figures_manifest_sha256,
+          digest(h.manifest_sha256),
+          instant(h.attached_at),
+          digest(h.figures_manifest_sha256),
           h.figures_registration_generation,
-          h.profiles_manifest_sha256,
-          {lineage_expr}
+          digest(h.profiles_manifest_sha256),
+          digest({lineage_expr})
         FROM inventory_handles h
         JOIN storage_resources sr ON sr.storage_pk = h.storage_pk
         JOIN inventories i ON i.storage_pk = sr.storage_pk AND i.id = sr.inventory_id
         ORDER BY h.storage_pk
         """
     ).fetchall()
-    dst.executemany(
+    writer.write(
+        "inventory_selections",
         """
-        INSERT INTO inventory_handles (
-          storage_pk, inventory_pk, location, published_at, manifest_sha256,
-          attached_at, snapshot, filesystem_total_bytes,
-          filesystem_free_bytes, filesystem_available_bytes,
-          filesystem_measured_at, figures_manifest_sha256,
-          figures_registration_generation, profiles_manifest_sha256,
-          observation_lineage_sha256
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO inventory_selections (
+          storage_pk, inventory_pk, manifest_sha256, put_in_use_at,
+          figures_manifest_sha256, figures_registration_generation,
+          profiles_manifest_sha256, observation_lineage_sha256
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         rows,
+        lambda row: f"storage={labels.get(row[0], row[0])}",
     )
-    counts["inventory_handles"] = len(rows)
+    counts["inventory_selections"] = len(rows)
 
-    # 8. paths (path_pk = registration_pk, 23..25 obs cols -> 16 v0.5 cols)
+    # 7. paths (path_pk = registration_pk, 23..25 obs cols -> 16 v0.5 cols)
     path_cols = table_columns(src, "paths")
     has_from_report = "observation_from_report" in path_cols
     has_observed_from = "observed_from" in path_cols
     from_report_expr = "observation_from_report" if has_from_report else "0"
     observed_from_expr = "observed_from" if has_observed_from else "NULL"
 
-    path_key_map: dict[tuple[int, str], int] = {}
     max_path_pk = 0
     path_batch: list[tuple[Any, ...]] = []
     path_insert_sql = """
@@ -1052,35 +1323,35 @@ def copy_all_tables(
           path_pk, storage_pk, path, description, registration_method,
           registered_at, updated_at, refresh_generation, varve_home,
           own_file_count, own_size_bytes, own_unsized_files,
-          own_last_modified_at, own_newest_files, own_coverage,
+          own_last_modified_at, own_newest_files,
           observed_kind, observation_coverage,
-          entry_size_bytes, entry_allocated_bytes, entry_modified_at,
+          entry_size_bytes, entry_allocated_bytes, entry_last_modified_at,
           subtree_file_count, subtree_size_bytes, subtree_allocated_bytes,
-          subtree_newest_modified_at,
-          evidence_started_at, observed_at, current_through,
+          subtree_last_modified_at,
+          observed_from, observed_at, current_through_at,
           observation_source, observation_inventory_id,
           observation_version_stamp_sha256, observation_details
         ) VALUES (
           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         )
     """
 
     path_cursor = src.execute(
         f"""
         SELECT
-          registration_pk, storage_pk, path, description, registration_method,
-          registered_at, updated_at, refresh_generation, varve_home,
+          registration_pk, storage_pk, path, clean_text(description), registration_method,
+          instant(registered_at), instant(updated_at), refresh_generation, varve_home,
           own_file_count, own_size_bytes, own_unsized_files,
-          own_last_modified_at, own_newest_files, own_coverage,
+          instant(own_last_modified_at), own_newest_files,
           kind, coverage,
-          entry_size_bytes, entry_allocated_bytes, entry_last_modified_at,
+          entry_size_bytes, entry_allocated_bytes, instant(entry_last_modified_at),
           subtree_file_count, subtree_size_bytes, subtree_allocated_bytes,
-          subtree_last_modified_at,
-          {observed_from_expr}, observed_at, {from_report_expr},
+          instant(subtree_last_modified_at),
+          instant({observed_from_expr}), instant(observed_at), {from_report_expr},
           observation_source,
           coalesce(observation_inventory_id, version_inventory_id),
-          coalesce(observation_run, version_manifest_sha256),
+          digest(coalesce(observation_run, version_manifest_sha256)),
           permission_denied_count, nested_mount_count, symlink_count,
           over_budget_count, io_error_count, unread_entries_only,
           subtree_unsized_files, subtree_unmeasured_entries
@@ -1094,7 +1365,7 @@ def copy_all_tables(
         (
             reg_pk, storage_pk, path, description, reg_method,
             registered_at, updated_at, refresh_gen, varve_home,
-            own_files, own_size, own_unsized, own_last_mod, own_newest, own_cov,
+            own_files, own_size, own_unsized, own_last_mod, own_newest,
             kind, coverage,
             entry_size, entry_alloc, entry_mod,
             sub_files, sub_size, sub_alloc, sub_mod,
@@ -1113,7 +1384,9 @@ def copy_all_tables(
             current_through = None
             obs_details = None
         else:
-            current_through = subtract_48h(obs_at) if from_report else obs_at
+            current_through = obs_at
+            if from_report and isinstance(obs_at, int):
+                current_through = obs_at - REPORT_LAG
             if has_observed_from:
                 evidence_started_at = obs_from
             else:
@@ -1134,7 +1407,7 @@ def copy_all_tables(
             (
                 reg_pk, storage_pk, path, description, reg_method,
                 registered_at, updated_at, refresh_gen, varve_home,
-                own_files, own_size, own_unsized, own_last_mod, own_newest, own_cov,
+                own_files, own_size, own_unsized, own_last_mod, own_newest,
                 kind, coverage,
                 entry_size, entry_alloc, entry_mod,
                 sub_files, sub_size, sub_alloc, sub_mod,
@@ -1144,11 +1417,11 @@ def copy_all_tables(
         )
         path_count += 1
         if len(path_batch) >= 5000:
-            dst.executemany(path_insert_sql, path_batch)
+            writer.write("paths", path_insert_sql, path_batch, path_of)
             path_batch.clear()
 
     if path_batch:
-        dst.executemany(path_insert_sql, path_batch)
+        writer.write("paths", path_insert_sql, path_batch, path_of)
         path_batch.clear()
     counts["paths"] = path_count
 
@@ -1169,21 +1442,23 @@ def copy_all_tables(
                 (high_water,),
             )
 
-    # 9. path_tags (re-keyed to path_pk, inserted in PK order for WITHOUT ROWID)
+    # 8. path_tags (re-keyed to path_pk, inserted in PK order for WITHOUT ROWID)
     tag_rows: list[tuple[int, str, str]] = []
     for spk, path, key, value in src.execute(
         "SELECT storage_pk, path, key, value FROM path_tags"
     ):
-        tag_rows.append((path_key_map[(spk, path)], key, value))
+        tag_rows.append((path_key_map[(spk, path)], key, clean_text(value)))
     tag_rows.sort()
-    dst.executemany(
+    writer.write(
+        "path_tags",
         "INSERT INTO path_tags (path_pk, key, value) VALUES (?, ?, ?)",
         tag_rows,
+        key_of,
     )
     counts["path_tags"] = len(tag_rows)
     tag_rows.clear()
 
-    # 10. path_attributes (re-keyed to path_pk, decoded into Option C rows)
+    # 9. path_attributes (re-keyed to path_pk, decoded into Option C rows)
     attr_rows: list[tuple[int, str, str, str, float | None]] = []
     for spk, path, key, value_json in src.execute(
         "SELECT storage_pk, path, key, value_json FROM path_attributes"
@@ -1193,17 +1468,19 @@ def copy_all_tables(
             attr_rows.append((path_pk, key, kind, value, num))
     # Sort by PK (path_pk, key, value) for tight WITHOUT ROWID B-tree packing.
     attr_rows.sort(key=lambda r: (r[0], r[1], r[3]))
-    dst.executemany(
+    writer.write(
+        "path_attributes",
         """
-        INSERT INTO path_attributes (path_pk, key, kind, value, num)
+        INSERT INTO path_attributes (path_pk, key, kind, value, numeric_value)
         VALUES (?, ?, ?, ?, ?)
         """,
         attr_rows,
+        key_of,
     )
     counts["path_attributes"] = len(attr_rows)
     attr_rows.clear()
 
-    # 11. path_own_classes (re-keyed to path_pk)
+    # 10. path_storage_class_totals (re-keyed to path_pk)
     class_rows: list[tuple[Any, ...]] = []
     for (
         spk, path, storage_class, obj_cnt, size_bytes,
@@ -1229,45 +1506,49 @@ def copy_all_tables(
             )
         )
     class_rows.sort(key=lambda r: (r[0], r[1]))
-    dst.executemany(
+    writer.write(
+        "path_storage_class_totals",
         """
-        INSERT INTO path_own_classes (
-          path_pk, storage_class, object_count, size_bytes,
-          unsized_objects, billable_bytes, objects_at_minimum, minimum_bytes
+        INSERT INTO path_storage_class_totals (
+          path_pk, storage_class, file_count, size_bytes,
+          unsized_files, billable_bytes, files_at_minimum, class_minimum_bytes
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         class_rows,
+        lambda row: f"{path_of(row)} storage_class={row[1]!r}",
     )
-    counts["path_own_classes"] = len(class_rows)
+    counts["path_storage_class_totals"] = len(class_rows)
     class_rows.clear()
 
-    # 12. path_profiles (re-keyed to path_pk, streamed in batches to cap memory)
+    # 11. path_profiles (re-keyed to path_pk, streamed in batches to cap memory)
     profile_insert_sql = """
         INSERT INTO path_profiles (
-          path_pk, inventory_id, profile_version, producer, profile, patterns
-        ) VALUES (?, ?, ?, ?, ?, ?)
+          path_pk, profile_version, producer, profile, patterns
+        ) VALUES (?, ?, ?, ?, ?)
     """
     profile_batch: list[tuple[Any, ...]] = []
     profile_count = 0
-    for spk, path, inv_id, prof_ver, producer, profile, patterns in src.execute(
+    for spk, path, prof_ver, producer, profile, patterns in src.execute(
         """
-        SELECT storage_pk, path, inventory_id, profile_version, producer, profile, patterns
-        FROM path_profiles
+        SELECT p.storage_pk, p.path, p.profile_version, p.producer, p.profile, p.patterns
+        FROM path_profiles AS p
+        JOIN storage_resources AS s
+          ON s.storage_pk = p.storage_pk AND s.inventory_id = p.inventory_id
         """
     ):
         profile_batch.append(
-            (path_key_map[(spk, path)], inv_id, prof_ver, producer, profile, patterns)
+            (path_key_map[(spk, path)], prof_ver, producer, profile, patterns)
         )
         profile_count += 1
         if len(profile_batch) >= 1000:
-            dst.executemany(profile_insert_sql, profile_batch)
+            writer.write("path_profiles", profile_insert_sql, profile_batch, path_of)
             profile_batch.clear()
     if profile_batch:
-        dst.executemany(profile_insert_sql, profile_batch)
+        writer.write("path_profiles", profile_insert_sql, profile_batch, path_of)
         profile_batch.clear()
     counts["path_profiles"] = profile_count
 
-    # 13. path_pattern_rules (re-keyed to path_pk)
+    # 12. path_pattern_rules (re-keyed to path_pk)
     rules_insert_sql = """
         INSERT INTO path_pattern_rules (path_pk, rules_format, rules)
         VALUES (?, ?, ?)
@@ -1280,12 +1561,13 @@ def copy_all_tables(
         rules_batch.append((path_key_map[(spk, path)], rules_format, rules))
         rules_count += 1
         if len(rules_batch) >= 1000:
-            dst.executemany(rules_insert_sql, rules_batch)
+            writer.write("path_pattern_rules", rules_insert_sql, rules_batch, path_of)
             rules_batch.clear()
     if rules_batch:
-        dst.executemany(rules_insert_sql, rules_batch)
+        writer.write("path_pattern_rules", rules_insert_sql, rules_batch, path_of)
         rules_batch.clear()
     counts["path_pattern_rules"] = rules_count
+    writer.finish()
 
     return counts
 
@@ -1331,6 +1613,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
     except MigrationError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except sqlite3.Error as exc:
+        print(f"error: {args.source}: SQLite stopped: {exc}", file=sys.stderr)
         return 1
 
     src_bytes = result["source_bytes"]

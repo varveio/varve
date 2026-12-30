@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storagepath"
@@ -45,23 +46,27 @@ type PathList struct {
 	Limit            int
 }
 
-// PathPosition is a place in the requested order. Time values use the
-// record's fixed-width UTC representation, which sorts chronologically.
+// PathPosition is a place in the requested order.
 type PathPosition struct {
 	Path   string        `json:"p"`
 	Number *int64        `json:"n,omitempty"`
-	Time   *string       `json:"t,omitempty"`
+	Time   *time.Time    `json:"t,omitempty"`
 	Tags   []TagSortPair `json:"g,omitempty"`
+}
+
+// IsInstant reports whether the sort's value is a time.
+func (sort PathSort) IsInstant() bool {
+	return sort == PathSortRegisteredAt || sort == PathSortObservedAt || sort == PathSortLastModifiedAt
 }
 
 // ValidPosition reports whether a cursor carries the requested sort's value type.
 func (list PathList) ValidPosition(key PathPosition) bool {
-	switch list.Sort {
-	case "", PathSortPath:
+	switch {
+	case list.Sort == "" || list.Sort == PathSortPath:
 		return key.Number == nil && key.Time == nil && len(key.Tags) == 0
-	case PathSortRegisteredAt, PathSortObservedAt, PathSortLastModifiedAt:
+	case list.Sort.IsInstant():
 		return key.Number == nil && len(key.Tags) == 0
-	case PathSortTags:
+	case list.Sort == PathSortTags:
 		return key.Number == nil && key.Time == nil
 	default:
 		return key.Time == nil && len(key.Tags) == 0
@@ -87,7 +92,7 @@ func (list PathList) ComparePositions(left, right PathPosition) int {
 	case left.Number != nil && right.Number != nil:
 		order = cmp.Compare(*left.Number, *right.Number)
 	case left.Time != nil && right.Time != nil:
-		order = cmp.Compare(*left.Time, *right.Time)
+		order = left.Time.Compare(*right.Time)
 	case len(left.Tags) != 0 && len(right.Tags) != 0:
 		order = CompareTagSortPairs(left.Tags, right.Tags)
 	}

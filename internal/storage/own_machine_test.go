@@ -6,6 +6,7 @@ package storage_test
 import (
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
@@ -19,10 +20,10 @@ var testOwnMachine = storage.OwnMachine{ID: extid.Payload{0xfe, 0x01}, Name: "te
 // it as an importer does when the record has none.
 func ensureMachine(t *testing.T, db *sql.DB, name string) int64 {
 	t.Helper()
-	stamp := "2026-11-03T12:00:00.000000000Z"
+	stamp := time.Now().UnixMicro()
 	if _, err := db.Exec(`INSERT INTO machines (
   machine_id,
-  name,
+  slug,
   created_at,
   updated_at
 )
@@ -31,11 +32,11 @@ SELECT
   ?,
   ?,
   ?
-WHERE NOT EXISTS (SELECT 1 FROM machines WHERE name = ?)`, name, stamp, stamp, name); err != nil {
+WHERE NOT EXISTS (SELECT 1 FROM machines WHERE slug = ?)`, name, stamp, stamp, name); err != nil {
 		t.Fatal(err)
 	}
 	var machinePK int64
-	if err := db.QueryRow(`SELECT machine_pk FROM machines WHERE name = ?`, name).Scan(&machinePK); err != nil {
+	if err := db.QueryRow(`SELECT machine_pk FROM machines WHERE slug = ?`, name).Scan(&machinePK); err != nil {
 		t.Fatal(err)
 	}
 
@@ -54,7 +55,7 @@ func moveToMachine(t *testing.T, database string, id extid.Payload, name string)
 	defer db.Close()
 
 	machinePK := ensureMachine(t, db, name)
-	if _, err := db.Exec(`UPDATE storage_resources SET machine_pk = ? WHERE resource_kind = 'filesystem' AND storage_id = ?`, machinePK, id[:]); err != nil {
+	if _, err := db.Exec(`UPDATE storages SET machine_pk = ? WHERE storage_id = ?`, machinePK, id[:]); err != nil {
 		t.Fatal(err)
 	}
 }

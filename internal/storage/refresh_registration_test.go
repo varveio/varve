@@ -276,7 +276,7 @@ func importedListing(id extid.StorageID, inventoryID extid.Payload, listed time.
 		StorageID:  id,
 		Location:   "/listings/" + manifest[:2],
 		ImportedAt: listed,
-		Result:     storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &listed, ListingFinishedAt: listed, ManifestSHA256: manifest},
+		Result:     storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &listed, FileCount: new(int64(0)), ListingFinishedAt: listed, ManifestSHA256: manifest},
 	}
 }
 

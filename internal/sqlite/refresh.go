@@ -7,8 +7,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
@@ -20,19 +18,13 @@ import (
 // observation's kind, coverage and source, and the inventory its observation
 // names.
 func refreshTargetTimes(row sqlcgen.ListRefreshTargetPathsRow) (storage.RegisteredPathState, error) {
-	state := storage.RegisteredPathState{Path: row.Path, Automatic: storage.RegistrationMethod(row.RegistrationMethod).Automatic()}
-	var err error
-	if state.ObservedFrom, err = parseStoredTime(row.EvidenceStartedAt); err != nil {
-		return storage.RegisteredPathState{}, fmt.Errorf("parse observation start time: %w", err)
-	}
-	if state.ObservedAt, err = parseStoredTime(row.ObservedAt); err != nil {
-		return storage.RegisteredPathState{}, fmt.Errorf("parse observation time: %w", err)
-	}
-	if state.CurrentThrough, err = parseStoredTime(row.CurrentThrough); err != nil {
-		return storage.RegisteredPathState{}, fmt.Errorf("parse observation current_through time: %w", err)
-	}
-	if state.RegisteredAt, err = time.Parse(time.RFC3339Nano, row.RegisteredAt); err != nil {
-		return storage.RegisteredPathState{}, fmt.Errorf("parse registration time: %w", err)
+	state := storage.RegisteredPathState{
+		Path:           row.Path,
+		Automatic:      storage.RegistrationMethod(row.RegistrationMethod).Automatic(),
+		ObservedFrom:   nullTimeOf(row.ObservedFrom),
+		ObservedAt:     nullTimeOf(row.ObservedAt),
+		CurrentThrough: nullTimeOf(row.CurrentThroughAt),
+		RegisteredAt:   timeOf(row.RegisteredAt),
 	}
 	if kind, ok := nullableString(row.ObservedKind); ok {
 		state.Kind = observation.Kind(kind)
@@ -43,6 +35,7 @@ func refreshTargetTimes(row sqlcgen.ListRefreshTargetPathsRow) (storage.Register
 	if source, ok := nullableString(row.ObservationSource); ok {
 		state.Source = storage.ObservationSource(source)
 	}
+	var err error
 	if state.InventoryID, err = optionalInventoryIDAny(row.ObservationInventoryID); err != nil {
 		return storage.RegisteredPathState{}, err
 	}
@@ -53,27 +46,6 @@ func refreshTargetTimes(row sqlcgen.ListRefreshTargetPathsRow) (storage.Register
 		}
 	}
 	return state, nil
-}
-
-// parseStoredTime reads a nullable time column the driver returns as text.
-func parseStoredTime(value any) (*time.Time, error) {
-	var text string
-	switch stored := value.(type) {
-	case nil:
-		return nil, nil
-	case string:
-		text = stored
-	case []byte:
-		text = string(stored)
-	default:
-		return nil, fmt.Errorf("unexpected time column type %T", value)
-	}
-
-	parsed, err := time.Parse(time.RFC3339Nano, text)
-	if err != nil {
-		return nil, err
-	}
-	return &parsed, nil
 }
 
 // inventoryRefreshTarget is the resource a refresh from its inventory is
@@ -90,15 +62,14 @@ func inventoryRefreshTarget(ctx context.Context, queries *sqlcgen.Queries, id ex
 	if err != nil {
 		return storage.RefreshBinding{}, err
 	}
-	if target.RemoteProtocol.Valid {
+	if target.Kind == kindRemoteFilesystem {
 		return remoteFilesystemRefreshBinding(target)
 	}
 	_, elsewhere, err := otherMachineID(target.OtherMachineID)
 	if err != nil {
 		return storage.RefreshBinding{}, err
 	}
-	locator, _ := nullableString(target.CurrentLocator)
-	binding, err := storage.NewFilesystemRefreshBinding(locator)
+	binding, err := storage.NewFilesystemRefreshBinding(target.FilesystemUri.String)
 	if elsewhere {
 		binding = binding.OnAnotherMachine()
 	}
@@ -106,7 +77,7 @@ func inventoryRefreshTarget(ctx context.Context, queries *sqlcgen.Queries, id ex
 }
 
 func remoteFilesystemRefreshBinding(target sqlcgen.GetFilesystemRefreshTargetRow) (storage.RefreshBinding, error) {
-	binding, err := decodeRemoteFilesystemBinding(target.RemoteProtocol, target.RemoteUri, target.RemoteSettings, target.RemoteReader)
+	binding, err := remoteFilesystemBinding(target.Protocol, target.FilesystemUri, target.Options, target.Reader)
 	if err != nil {
 		return storage.RefreshBinding{}, err
 	}
@@ -143,7 +114,7 @@ func refreshTarget(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 		if err != nil {
 			return storage.RefreshBinding{}, err
 		}
-		if target.RemoteProtocol.Valid {
+		if target.Kind == kindRemoteFilesystem {
 			return remoteFilesystemRefreshBinding(target)
 		}
 		machine, elsewhere, err := otherMachineID(target.OtherMachineID)
@@ -153,17 +124,15 @@ func refreshTarget(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 		if elsewhere {
 			return storage.RefreshBinding{}, &storage.OtherMachineError{FilesystemID: id.Payload, MachineID: machine}
 		}
-		locator, _ := nullableString(target.CurrentLocator)
-		binding, err := storage.NewFilesystemRefreshBinding(locator)
-		return binding, err
+		return storage.NewFilesystemRefreshBinding(target.FilesystemUri.String)
 	case extid.Bucket:
 		target, err := queries.GetBucketRefreshTarget(ctx, id.Payload[:])
 		if err != nil {
 			return storage.RefreshBinding{}, err
 		}
-		provider := storage.BucketProvider(target.Provider)
-		record := storage.BucketRecord{Provider: provider, Namespace: target.Namespace, Name: target.BucketName}
-		decodeErr := storage.DecodeBucketSettings(&record, []byte(target.Settings))
+		provider := providerOf(target.Protocol.String)
+		record := storage.BucketRecord{Provider: provider, Namespace: target.BucketNamespace.String, Name: target.BucketName.String}
+		decodeErr := storage.DecodeBucketSettings(&record, bucketSettings(target.Options, target.PricingSettings, target.Anonymous))
 		// A provider not known is refused as that, whatever its settings
 		// hold.
 		if err := record.CheckListable(id, live); err != nil {
@@ -174,8 +143,8 @@ func refreshTarget(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 		}
 		// The linked account's settings must read for S3 and GCS, though
 		// only S3 uses them; an Azure container's are not read.
-		if provider != storage.BucketProviderAzure && target.CloudAccountSettings.Valid {
-			account, _, err := storage.DecodeCloudAccountSettings([]byte(target.CloudAccountSettings.String))
+		if provider != storage.BucketProviderAzure && target.AccountSettings.Valid {
+			account, _, err := storage.DecodeCloudAccountSettings([]byte(target.AccountSettings.String))
 			if err != nil {
 				return storage.RefreshBinding{}, err
 			}

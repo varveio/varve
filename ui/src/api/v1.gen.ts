@@ -1490,7 +1490,7 @@ export interface components {
         Timestamp: string;
         /**
          * Format: date-time
-         * @description An instant in a request: an RFC 3339 date-time with `Z` or a numeric offset, `T` and `Z` in either case, and up to nine fractional digits or none, read as the instant it names in UTC; `2026-11-01T02:00:00+02:00` is `2026-11-01T00:00:00.000000000Z`. Anything else is refused with `INVALID_REQUEST`: more than nine fractional digits, so that no instant is rounded; a leap second (`:60`); and an instant whose year in UTC is outside 0000 to 9999.
+         * @description An instant in a request: an RFC 3339 date-time with `Z` or a numeric offset, `T` and `Z` in either case, and up to nine fractional digits or none, read as the instant it names in UTC; `2026-11-01T02:00:00+02:00` is `2026-11-01T00:00:00.000000000Z`. Anything else is refused with `INVALID_REQUEST`: more than nine fractional digits, so that no instant is rounded; a leap second (`:60`); and an instant whose year in UTC is outside 0001 to 9999.
          * @example 2026-11-01T00:00:00Z
          */
         TimestampInput: string;
@@ -4915,7 +4915,7 @@ export interface components {
             /** @description The storage's slug. A Bucket always has one; null for a Filesystem that has none (`Slug`). */
             slug: (components["schemas"]["Slug"] | components["schemas"]["NullValue"]) | null;
             kind: components["schemas"]["StorageKind"];
-            /** @description Where the storage is, for showing: `file:///mnt/work`, `hdfs://analytics`, `https://opendata.dwd.de/`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. For a Bucket or remote/imported Filesystem it is the address it was added by. It alone does not identify a Bucket: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know. */
+            /** @description Where the storage is, for showing: `file:///mnt/work`, `hdfs://analytics`, `https://opendata.dwd.de`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. For a Bucket or remote/imported Filesystem it is the address it was added by, in the one spelling spec/api/addStorage.md gives it. It alone does not identify a Bucket: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know. */
             readonly uri: string;
             /** @description Free text about the storage; null when there is none. */
             description: string | null;
@@ -5307,7 +5307,7 @@ export interface components {
             readonly marker_required: boolean;
             /** @description Null except on the Filesystem of a Mac's boot disk. */
             readonly boot_volume_group?: (components["schemas"]["BootVolumeGroup"] | components["schemas"]["NullValue"]) | null;
-            /** @description The volume ID observed when the Filesystem was added, or null when unknown. */
+            /** @description The ID of the Filesystem's volume, or null when unknown: the one observed when it was added or first moved, or by a later repeat of the add that found its marker (*The marker* in spec/api/addStorage.md). */
             readonly volume_id?: (components["schemas"]["FilesystemVolumeID"] | components["schemas"]["NullValue"]) | null;
         };
         /**
@@ -5422,7 +5422,7 @@ export interface components {
             refresh?: boolean;
         };
         /**
-         * @description A folder on the server's machine whose Filesystem is to be added; with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read; or, with `external_uri`, an import-only external filesystem identified by its canonical URI. Exactly one of `path` and `external_uri` is required.
+         * @description A folder on the server's machine whose Filesystem is to be added; with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read; or, with `external_uri`, an import-only external filesystem identified by its URI. Exactly one of `path` and `external_uri` is required.
          * @example {
          *       "path": "/mnt/work/atlas"
          *     }
@@ -5430,7 +5430,7 @@ export interface components {
         NewFilesystem: {
             /** @description An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md). Mutually exclusive with `external_uri`. */
             path?: string;
-            /** @description The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker`, `marker_id` and `boot_volume_group`. */
+            /** @description The URI of an import-only external filesystem (such as `https://opendata.dwd.de/`), recorded in the one spelling spec/api/addStorage.md gives an address. Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. A `file` URI is refused: it is a folder of a machine. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` is the same address. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker`, `marker_id` and `boot_volume_group`. */
             external_uri?: string;
             /** @description The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`. */
             machine_id?: components["schemas"]["MachineID"];

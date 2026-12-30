@@ -55,7 +55,7 @@ func markedListerRecord(t *testing.T, record *listerRecord) (*listerRecord, *ato
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`UPDATE storage_resources SET marker_expected = 1 WHERE storage_id = ?`, id.Payload[:]); err != nil {
+	if _, err := db.Exec(`UPDATE storages SET marker_required = 1 WHERE storage_id = ?`, id.Payload[:]); err != nil {
 		t.Fatal(err)
 	}
 

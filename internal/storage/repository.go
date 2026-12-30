@@ -115,7 +115,8 @@ type RemoteFilesystemBinding struct {
 	// protocol such as "hdfs", or ExternalFilesystemProtocolName ("external").
 	Protocol string
 	// URI is the canonical URI of the remote or imported filesystem, such as
-	// "hdfs://analytics" or "https://opendata.dwd.de/".
+	// "hdfs://analytics" or "https://opendata.dwd.de", in the one spelling
+	// CanonicalRemoteURI gives it.
 	URI string
 	// Options holds non-secret protocol options persisted in settings JSON.
 	Options map[string]string
@@ -142,8 +143,8 @@ type FilesystemRecord struct {
 	// Only those Filesystems are found by containment, refresh, or have
 	// their marker written. Always false for a remote or imported Filesystem.
 	OnRecordMachine bool
-	// Remote is non-nil for a remote or imported Filesystem (machine_pk IS NULL,
-	// backed by remote_filesystem_bindings).
+	// Remote is non-nil for a remote or imported Filesystem (kind
+	// remote_filesystem).
 	Remote *RemoteFilesystemBinding
 	// LiveListing records whether varve may list the tree live.
 	LiveListing bool

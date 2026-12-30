@@ -103,7 +103,7 @@ func (record *listerRecord) useLatestRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.ExecContext(t.Context(), "UPDATE storage_resources SET inventory_retention = 'latest' WHERE slug = 'work'"); err != nil {
+	if _, err := db.ExecContext(t.Context(), "UPDATE storages SET inventory_retention = 'latest' WHERE slug = 'work'"); err != nil {
 		t.Fatal(err)
 	}
 }

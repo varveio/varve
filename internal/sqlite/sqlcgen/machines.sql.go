@@ -13,14 +13,14 @@ import (
 const getMachineByID = `-- name: GetMachineByID :one
 SELECT
   machines.machine_id,
-  machines.name,
+  machines.slug,
   machines.description,
   machines.tags,
   machines.created_at,
   machines.updated_at,
   (
     SELECT count(*)
-    FROM storage_resources AS fs
+    FROM storages AS fs
     WHERE fs.machine_pk = machines.machine_pk
   ) AS filesystem_count
 FROM machines
@@ -29,11 +29,11 @@ WHERE machines.machine_id = ?
 
 type GetMachineByIDRow struct {
 	MachineID       []byte         `db:"machine_id"`
-	Name            string         `db:"name"`
+	Slug            string         `db:"slug"`
 	Description     sql.NullString `db:"description"`
 	Tags            string         `db:"tags"`
-	CreatedAt       string         `db:"created_at"`
-	UpdatedAt       string         `db:"updated_at"`
+	CreatedAt       int64          `db:"created_at"`
+	UpdatedAt       int64          `db:"updated_at"`
 	FilesystemCount int64          `db:"filesystem_count"`
 }
 
@@ -42,7 +42,7 @@ func (q *Queries) GetMachineByID(ctx context.Context, machineID []byte) (GetMach
 	var i GetMachineByIDRow
 	err := row.Scan(
 		&i.MachineID,
-		&i.Name,
+		&i.Slug,
 		&i.Description,
 		&i.Tags,
 		&i.CreatedAt,
@@ -55,36 +55,36 @@ func (q *Queries) GetMachineByID(ctx context.Context, machineID []byte) (GetMach
 const getMachineBySlug = `-- name: GetMachineBySlug :one
 SELECT
   machines.machine_id,
-  machines.name,
+  machines.slug,
   machines.description,
   machines.tags,
   machines.created_at,
   machines.updated_at,
   (
     SELECT count(*)
-    FROM storage_resources AS fs
+    FROM storages AS fs
     WHERE fs.machine_pk = machines.machine_pk
   ) AS filesystem_count
 FROM machines
-WHERE machines.name = ?
+WHERE machines.slug = ?
 `
 
 type GetMachineBySlugRow struct {
 	MachineID       []byte         `db:"machine_id"`
-	Name            string         `db:"name"`
+	Slug            string         `db:"slug"`
 	Description     sql.NullString `db:"description"`
 	Tags            string         `db:"tags"`
-	CreatedAt       string         `db:"created_at"`
-	UpdatedAt       string         `db:"updated_at"`
+	CreatedAt       int64          `db:"created_at"`
+	UpdatedAt       int64          `db:"updated_at"`
 	FilesystemCount int64          `db:"filesystem_count"`
 }
 
-func (q *Queries) GetMachineBySlug(ctx context.Context, name string) (GetMachineBySlugRow, error) {
-	row := q.db.QueryRowContext(ctx, getMachineBySlug, name)
+func (q *Queries) GetMachineBySlug(ctx context.Context, slug string) (GetMachineBySlugRow, error) {
+	row := q.db.QueryRowContext(ctx, getMachineBySlug, slug)
 	var i GetMachineBySlugRow
 	err := row.Scan(
 		&i.MachineID,
-		&i.Name,
+		&i.Slug,
 		&i.Description,
 		&i.Tags,
 		&i.CreatedAt,
@@ -98,7 +98,7 @@ const getMachineKey = `-- name: GetMachineKey :one
 SELECT
   machines.machine_pk,
   machines.machine_id,
-  machines.name
+  machines.slug
 FROM machines
 WHERE machines.machine_id = ?
 `
@@ -106,13 +106,13 @@ WHERE machines.machine_id = ?
 type GetMachineKeyRow struct {
 	MachinePk int64  `db:"machine_pk"`
 	MachineID []byte `db:"machine_id"`
-	Name      string `db:"name"`
+	Slug      string `db:"slug"`
 }
 
 func (q *Queries) GetMachineKey(ctx context.Context, machineID []byte) (GetMachineKeyRow, error) {
 	row := q.db.QueryRowContext(ctx, getMachineKey, machineID)
 	var i GetMachineKeyRow
-	err := row.Scan(&i.MachinePk, &i.MachineID, &i.Name)
+	err := row.Scan(&i.MachinePk, &i.MachineID, &i.Slug)
 	return i, err
 }
 
@@ -120,7 +120,7 @@ const getRecordMachine = `-- name: GetRecordMachine :one
 SELECT
   machines.machine_pk,
   machines.machine_id,
-  machines.name
+  machines.slug
 FROM record_machine
 JOIN machines ON machines.machine_pk = record_machine.machine_pk
 WHERE record_machine.singleton = 1
@@ -129,20 +129,20 @@ WHERE record_machine.singleton = 1
 type GetRecordMachineRow struct {
 	MachinePk int64  `db:"machine_pk"`
 	MachineID []byte `db:"machine_id"`
-	Name      string `db:"name"`
+	Slug      string `db:"slug"`
 }
 
 func (q *Queries) GetRecordMachine(ctx context.Context) (GetRecordMachineRow, error) {
 	row := q.db.QueryRowContext(ctx, getRecordMachine)
 	var i GetRecordMachineRow
-	err := row.Scan(&i.MachinePk, &i.MachineID, &i.Name)
+	err := row.Scan(&i.MachinePk, &i.MachineID, &i.Slug)
 	return i, err
 }
 
 const insertMachine = `-- name: InsertMachine :execresult
 INSERT INTO machines (
   machine_id,
-  name,
+  slug,
   description,
   tags,
   created_at,
@@ -159,17 +159,17 @@ INSERT INTO machines (
 
 type InsertMachineParams struct {
 	MachineID   []byte         `db:"machine_id"`
-	Name        string         `db:"name"`
+	Slug        string         `db:"slug"`
 	Description sql.NullString `db:"description"`
 	Tags        string         `db:"tags"`
-	CreatedAt   string         `db:"created_at"`
-	UpdatedAt   string         `db:"updated_at"`
+	CreatedAt   int64          `db:"created_at"`
+	UpdatedAt   int64          `db:"updated_at"`
 }
 
 func (q *Queries) InsertMachine(ctx context.Context, arg InsertMachineParams) (sql.Result, error) {
 	return q.db.ExecContext(ctx, insertMachine,
 		arg.MachineID,
-		arg.Name,
+		arg.Slug,
 		arg.Description,
 		arg.Tags,
 		arg.CreatedAt,
@@ -181,19 +181,19 @@ const listMachineScopeFilesystems = `-- name: ListMachineScopeFilesystems :many
 SELECT
   fs.storage_pk,
   fs.storage_id,
-  CAST(fs.current_locator AS TEXT) AS current_locator,
+  CAST(fs.filesystem_uri AS TEXT) AS filesystem_uri,
   fs.boot_volume_group
-FROM storage_resources AS fs
+FROM storages AS fs
 JOIN machines ON machines.machine_pk = fs.machine_pk
-WHERE fs.resource_kind = 'filesystem'
+WHERE fs.kind = 'machine_filesystem'
   AND machines.machine_id = ?
 `
 
 type ListMachineScopeFilesystemsRow struct {
-	StoragePk       int64       `db:"storage_pk"`
-	StorageID       []byte      `db:"storage_id"`
-	CurrentLocator  string      `db:"current_locator"`
-	BootVolumeGroup interface{} `db:"boot_volume_group"`
+	StoragePk       int64          `db:"storage_pk"`
+	StorageID       []byte         `db:"storage_id"`
+	FilesystemUri   string         `db:"filesystem_uri"`
+	BootVolumeGroup sql.NullString `db:"boot_volume_group"`
 }
 
 func (q *Queries) ListMachineScopeFilesystems(ctx context.Context, machineID []byte) ([]ListMachineScopeFilesystemsRow, error) {
@@ -208,7 +208,7 @@ func (q *Queries) ListMachineScopeFilesystems(ctx context.Context, machineID []b
 		if err := rows.Scan(
 			&i.StoragePk,
 			&i.StorageID,
-			&i.CurrentLocator,
+			&i.FilesystemUri,
 			&i.BootVolumeGroup,
 		); err != nil {
 			return nil, err
@@ -227,27 +227,27 @@ func (q *Queries) ListMachineScopeFilesystems(ctx context.Context, machineID []b
 const listMachines = `-- name: ListMachines :many
 SELECT
   machines.machine_id,
-  machines.name,
+  machines.slug,
   machines.description,
   machines.tags,
   machines.created_at,
   machines.updated_at,
   (
     SELECT count(*)
-    FROM storage_resources AS fs
+    FROM storages AS fs
     WHERE fs.machine_pk = machines.machine_pk
   ) AS filesystem_count
 FROM machines
-ORDER BY machines.name
+ORDER BY machines.slug
 `
 
 type ListMachinesRow struct {
 	MachineID       []byte         `db:"machine_id"`
-	Name            string         `db:"name"`
+	Slug            string         `db:"slug"`
 	Description     sql.NullString `db:"description"`
 	Tags            string         `db:"tags"`
-	CreatedAt       string         `db:"created_at"`
-	UpdatedAt       string         `db:"updated_at"`
+	CreatedAt       int64          `db:"created_at"`
+	UpdatedAt       int64          `db:"updated_at"`
 	FilesystemCount int64          `db:"filesystem_count"`
 }
 
@@ -262,7 +262,7 @@ func (q *Queries) ListMachines(ctx context.Context) ([]ListMachinesRow, error) {
 		var i ListMachinesRow
 		if err := rows.Scan(
 			&i.MachineID,
-			&i.Name,
+			&i.Slug,
 			&i.Description,
 			&i.Tags,
 			&i.CreatedAt,
@@ -293,7 +293,7 @@ WHERE machine_id = ?3
 
 type PatchMachineTagsParams struct {
 	Patch     string `db:"patch"`
-	UpdatedAt string `db:"updated_at"`
+	UpdatedAt int64  `db:"updated_at"`
 	MachineID []byte `db:"machine_id"`
 }
 
@@ -308,19 +308,19 @@ func (q *Queries) PatchMachineTags(ctx context.Context, arg PatchMachineTagsPara
 const renameMachine = `-- name: RenameMachine :exec
 UPDATE machines
 SET
-  name = ?1,
+  slug = ?1,
   updated_at = ?2
 WHERE machine_pk = ?3
 `
 
 type RenameMachineParams struct {
-	Name      string `db:"name"`
-	UpdatedAt string `db:"updated_at"`
+	Slug      string `db:"slug"`
+	UpdatedAt int64  `db:"updated_at"`
 	MachinePk int64  `db:"machine_pk"`
 }
 
 func (q *Queries) RenameMachine(ctx context.Context, arg RenameMachineParams) error {
-	_, err := q.db.ExecContext(ctx, renameMachine, arg.Name, arg.UpdatedAt, arg.MachinePk)
+	_, err := q.db.ExecContext(ctx, renameMachine, arg.Slug, arg.UpdatedAt, arg.MachinePk)
 	return err
 }
 
@@ -353,7 +353,7 @@ WHERE machine_id = ?3
 
 type SetMachineDescriptionParams struct {
 	Description sql.NullString `db:"description"`
-	UpdatedAt   string         `db:"updated_at"`
+	UpdatedAt   int64          `db:"updated_at"`
 	MachineID   []byte         `db:"machine_id"`
 }
 
@@ -394,7 +394,7 @@ WHERE EXISTS (
 `
 
 type TouchMachineSlugTagPathsParams struct {
-	UpdatedAt string `db:"updated_at"`
+	UpdatedAt int64  `db:"updated_at"`
 	OldSlug   string `db:"old_slug"`
 }
 

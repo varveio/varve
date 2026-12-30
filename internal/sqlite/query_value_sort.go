@@ -38,7 +38,7 @@ var sortKeyColumns = map[storage.PathQuerySortField]string{
 // when sorting descending).
 const attributeSortExpression = `(
     SELECT CASE min(sort_attribute.kind)
-        WHEN 'n' THEN min(sort_attribute.num)
+        WHEN 'n' THEN min(sort_attribute.numeric_value)
         ELSE min(sort_attribute.value)
       END
     FROM path_attributes AS sort_attribute
@@ -47,8 +47,8 @@ const attributeSortExpression = `(
   )`
 
 const modifiedSortExpression = `CASE
-    WHEN observed_kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_newest_modified_at
-    WHEN observed_kind IN ('file', 'object') THEN entry_modified_at
+    WHEN observed_kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_last_modified_at
+    WHEN observed_kind IN ('file', 'object') THEN entry_last_modified_at
   END`
 
 const statsCountSortExpression = `CASE
@@ -404,7 +404,7 @@ func sortCursorValue(field storage.PathQuerySortField, key storage.PathQuerySort
 		return nil, true
 	}
 	if instant, isTime := value.(time.Time); isTime {
-		return formatTime(instant), false
+		return storedTime(instant), false
 	}
 
 	return value, false
@@ -415,11 +415,11 @@ func scannedSortKey(field storage.PathQuerySortField, raw any) (storage.PathQuer
 		return storage.PathQuerySortKey{}, nil
 	}
 	if field.IsInstant() {
-		value, valid := nullableTime(raw)
+		stored, valid := nullableInt64(raw)
 		if !valid {
 			return storage.PathQuerySortKey{}, errors.New("database contains invalid prefix sort time")
 		}
-		raw = value
+		raw = timeOf(stored)
 	}
 
 	return pathcond.SortKeyFromValue(field, raw)

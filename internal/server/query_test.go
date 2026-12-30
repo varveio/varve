@@ -594,6 +594,10 @@ func TestValueSortMatchesEffectiveTags(t *testing.T) {
 		{"u", `"attributes":{"n":4}`},
 	} {
 		record.register(t, "work", path.name, `,`+path.members+`,"refresh":false`)
+		// Paths registered in the same microsecond sort by path, in either
+		// direction, and the order wanted here is that of the times.
+		for registered := storage.Instant(time.Now()); !storage.Instant(time.Now()).After(registered); {
+		}
 	}
 
 	for _, test := range []struct{ team, order, want string }{

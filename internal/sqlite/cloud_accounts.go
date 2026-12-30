@@ -138,7 +138,7 @@ func (store *Store) EditCloudAccount(ctx context.Context, ref storage.CloudAccou
 // account ref names, resolved in that transaction, and nothing else, once
 // check allows it, and returns the cloud account as it was. An error from
 // check deletes nothing. A cloud account a Bucket belongs to, which the
-// foreign key of bucket_bindings holds, is storage.ErrCloudAccountInUse.
+// foreign key of storages holds, is storage.ErrCloudAccountInUse.
 func (store *Store) RemoveCloudAccount(ctx context.Context, ref storage.CloudAccountRef, check func(account storage.CloudAccountRecord) error) (storage.CloudAccountRecord, error) {
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -232,11 +232,11 @@ func insertCloudAccount(ctx context.Context, queries *sqlcgen.Queries, record st
 		Name:              record.Name,
 		Provider:          string(record.Provider),
 		ProviderAccountID: optionalText(record.ProviderAccountID),
-		Settings:          settings,
-		Description:       accountDescription(record.Description),
+		AccountSettings:   settings,
+		Description:       optionalText(record.Description),
 		Tags:              tags,
-		CreatedAt:         formatTime(record.CreatedAt),
-		UpdatedAt:         formatTime(record.UpdatedAt),
+		CreatedAt:         storedTime(record.CreatedAt),
+		UpdatedAt:         storedTime(record.UpdatedAt),
 	})
 	if isConstraint(err) {
 		return storage.ErrCloudAccountConflict
@@ -258,11 +258,11 @@ func setCloudAccount(ctx context.Context, queries *sqlcgen.Queries, record stora
 	_, err = queries.SetCloudAccount(ctx, sqlcgen.SetCloudAccountParams{
 		Slug:              record.Slug,
 		Name:              record.Name,
-		Description:       accountDescription(record.Description),
+		Description:       optionalText(record.Description),
 		Tags:              tags,
 		ProviderAccountID: optionalText(record.ProviderAccountID),
-		Settings:          settings,
-		UpdatedAt:         formatTime(record.UpdatedAt),
+		AccountSettings:   settings,
+		UpdatedAt:         storedTime(record.UpdatedAt),
 		CloudAccountID:    record.ID[:],
 	})
 	if isConstraint(err) {
@@ -290,12 +290,12 @@ func cloudAccountColumns(record storage.CloudAccountRecord) (settings, tags stri
 	return string(encodedSettings), string(encodedTags), nil
 }
 
-// linkedCloudAccount is the cloud account a Bucket's binding refers to: its
+// linkedCloudAccount is the cloud account a Bucket refers to: its
 // row key for a write, and what a Bucket read carries of it. The zero value
 // is no cloud account.
 type linkedCloudAccount struct {
-	// pk is the cloud_account_pk column's value: nil for none.
-	pk         any
+	// pk is the cloud_account_pk column's value: NULL for none.
+	pk         sql.NullInt64
 	id         *extid.Payload
 	awsProfile *string
 }
@@ -320,7 +320,7 @@ func cloudAccountOf(ctx context.Context, queries *sqlcgen.Queries, bucket storag
 		return linkedCloudAccount{}, err
 	}
 
-	return linkedCloudAccount{pk: row.CloudAccount.CloudAccountPk, id: &record.ID, awsProfile: record.AWSProfile}, nil
+	return linkedCloudAccount{pk: storedInt(row.CloudAccount.CloudAccountPk), id: &record.ID, awsProfile: record.AWSProfile}, nil
 }
 
 // joinedCloudAccount reads the cloud account columns a Bucket query joins:
@@ -354,21 +354,13 @@ func cloudAccountRecord(row sqlcgen.CloudAccount, bucketCount int64) (storage.Cl
 		return storage.CloudAccountRecord{}, errors.New("database contains invalid cloud account ID")
 	}
 	provider := storage.CloudProvider(row.Provider)
-	var providerAccountID *string
-	if row.ProviderAccountID != nil {
-		value, ok := nullableString(row.ProviderAccountID)
-		if !ok {
-			return storage.CloudAccountRecord{}, errors.New("database contains invalid provider account ID")
-		}
-		providerAccountID = &value
-	}
 	// Only this binary's providers have settings it can read; an account
 	// of another is read without them, which are never decoded.
 	var settings storage.CloudAccountSettings
 	var unread bool
 	if provider.Known() {
 		var err error
-		settings, unread, err = storage.DecodeCloudAccountSettings([]byte(row.Settings))
+		settings, unread, err = storage.DecodeCloudAccountSettings([]byte(row.AccountSettings))
 		if err != nil {
 			return storage.CloudAccountRecord{}, err
 		}
@@ -377,18 +369,7 @@ func cloudAccountRecord(row sqlcgen.CloudAccount, bucketCount int64) (storage.Cl
 	if err := storage.DecodeStoredObject([]byte(row.Tags), &tags); err != nil {
 		return storage.CloudAccountRecord{}, fmt.Errorf("database contains invalid cloud account tags: %w", err)
 	}
-	var description *string
-	if row.Description.Valid {
-		description = &row.Description.String
-	}
-	createdAt, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
-	if err != nil {
-		return storage.CloudAccountRecord{}, fmt.Errorf("parse cloud account creation time: %w", err)
-	}
-	updatedAt, err := time.Parse(time.RFC3339Nano, row.UpdatedAt)
-	if err != nil {
-		return storage.CloudAccountRecord{}, fmt.Errorf("parse cloud account update time: %w", err)
-	}
+	updatedAt := timeOf(row.UpdatedAt)
 
 	var id extid.Payload
 	copy(id[:], row.CloudAccountID)
@@ -396,14 +377,14 @@ func cloudAccountRecord(row sqlcgen.CloudAccount, bucketCount int64) (storage.Cl
 		ID:                id,
 		Slug:              row.Slug,
 		Name:              row.Name,
-		Description:       description,
+		Description:       optionalString(row.Description),
 		Tags:              tags,
 		BucketCount:       bucketCount,
 		Provider:          provider,
-		ProviderAccountID: providerAccountID,
+		ProviderAccountID: optionalString(row.ProviderAccountID),
 		AWSProfile:        settings.AWSProfile,
 		UnreadSettings:    unread,
-		CreatedAt:         createdAt,
+		CreatedAt:         timeOf(row.CreatedAt),
 		UpdatedAt:         updatedAt,
 	}, nil
 }
@@ -414,11 +395,4 @@ func cloudAccountError(err error) error {
 	}
 
 	return classify(err)
-}
-
-func accountDescription(description *string) sql.NullString {
-	if description == nil {
-		return sql.NullString{}
-	}
-	return sql.NullString{String: *description, Valid: true}
 }

@@ -47,7 +47,10 @@ properties:
     nullable: true
     x-go-type: FilesystemVolumeID
     readOnly: true
-    description: The volume ID observed when the Filesystem was added, or null when unknown.
+    description: >-
+      The ID of the Filesystem's volume, or null when unknown: the one observed
+      when it was added or first moved, or by a later repeat of the add that
+      found its marker (*The marker* in spec/api/addStorage.md).
 example:
   machine_id: mch_d6jc2rofctc5g3p2m7f0
   path: /mnt/work

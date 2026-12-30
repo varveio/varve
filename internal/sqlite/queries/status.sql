@@ -15,19 +15,20 @@ WITH counted_paths AS (
     )
 )
 SELECT
-  (SELECT count(*) FROM storage_resources WHERE resource_kind = 'filesystem') AS filesystem_count,
-  (SELECT count(*) FROM storage_resources WHERE resource_kind = 'bucket') AS bucket_count,
-  (SELECT count(*) FROM counted_paths) AS registered_path_count,
-  (SELECT count(*) FROM counted_paths WHERE observed_at IS NULL) AS never_refreshed_path_count;
+  (SELECT count(*) FROM storages WHERE kind <> 'bucket') AS filesystem_count,
+  (SELECT count(*) FROM storages WHERE kind = 'bucket') AS bucket_count,
+  count(*) AS registered_path_count,
+  count(*) - count(counted_paths.observed_at) AS never_refreshed_path_count
+FROM counted_paths;
 
 -- name: ListStatusLatestOtherObservations :many
 -- Returns, for each storage with an inventory in use, the latest
--- current_through time of a counted path that does not name that inventory
+-- current_through_at time of a counted path that does not name that inventory
 -- beside the inventory's own time.
 WITH counted_paths AS (
   SELECT
     p.storage_pk,
-    p.current_through,
+    p.current_through_at,
     p.observation_inventory_id
   FROM paths AS p
   WHERE p.registration_method = 'manual'
@@ -41,13 +42,13 @@ WITH counted_paths AS (
     )
 )
 SELECT
-  s.resource_kind,
+  CAST(s.resource_kind AS TEXT) AS resource_kind,
   s.storage_id,
-  max(p.current_through) AS latest_current_through,
-  i.observed_through,
+  CAST(max(p.current_through_at) AS INTEGER) AS latest_current_through,
+  i.observed_at,
   i.report_format
-FROM storage_resources AS s
-JOIN inventory_handles AS h
+FROM storages AS s
+JOIN inventory_selections AS h
   ON h.storage_pk = s.storage_pk
 JOIN inventories AS i
   ON i.inventory_pk = h.inventory_pk
@@ -58,7 +59,7 @@ GROUP BY
   s.storage_pk,
   s.resource_kind,
   s.storage_id,
-  i.observed_through,
+  i.observed_at,
   i.report_format
 ORDER BY
   s.resource_kind,
@@ -75,7 +76,7 @@ SELECT
     WHERE later.storage_pk = i.storage_pk
       AND later.scope_prefix IS i.scope_prefix
       AND later.status = 'completed'
-      AND coalesce(later.requested_at, later.imported_at) > coalesce(i.requested_at, i.imported_at)
+      AND later.created_at > i.created_at
   )) AS interrupted_count
 FROM inventories AS i
 WHERE i.status IN ('pending', 'running', 'canceling', 'interrupted');

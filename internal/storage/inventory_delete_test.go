@@ -14,6 +14,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/fileuri"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
@@ -39,7 +40,7 @@ func newDeletionFixture(t *testing.T) deletionFixture {
 	store := openTestStore(ctx, t, filepath.Join(directory, "varve.db"))
 
 	now := time.Now().UTC()
-	record := storage.FilesystemRecord{ID: extid.Payload{1}, Slug: new("work"), DeclaredLocator: "file://" + directory, CurrentLocator: "file://" + directory, CreatedAt: now, UpdatedAt: now}
+	record := storage.FilesystemRecord{ID: extid.Payload{1}, Slug: new("work"), DeclaredLocator: fileuri.FromPath(directory), CurrentLocator: fileuri.FromPath(directory), CreatedAt: now, UpdatedAt: now}
 	addRecordedVolume(t, ctx, store, record)
 	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: record.ID}}
 

@@ -7,7 +7,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
@@ -28,7 +27,7 @@ func (store *Store) RequestListingCancel(ctx context.Context, id extid.Payload, 
 	queries := sqlcgen.New(tx)
 
 	changed, err := queries.RequestListingCancel(ctx, sqlcgen.RequestListingCancelParams{
-		CancelRequestedAt: sql.NullString{String: formatTime(at), Valid: true},
+		CancelRequestedAt: sql.NullInt64{Int64: storedTime(at), Valid: true},
 		InventoryID:       id[:],
 	})
 	if err != nil {
@@ -63,14 +62,10 @@ func (store *Store) ListingAttemptState(ctx context.Context, id extid.Payload, a
 		return storage.ListingAttemptState{}, classify(err)
 	}
 
-	retained, err := parseNullTime(row.ObservedFrom)
-	if err != nil {
-		return storage.ListingAttemptState{}, fmt.Errorf("parse inventory listing start: %w", err)
-	}
 	return storage.ListingAttemptState{
 		Status:          storage.InventoryStatus(row.Status),
 		CancelRequested: row.CancelRequestedAt.Valid,
-		RetainedStart:   retained,
+		RetainedStart:   nullTimeOf(row.ObservedFrom),
 	}, nil
 }
 
@@ -94,7 +89,7 @@ func (store *Store) ResumeListing(ctx context.Context, resume storage.ListingRes
 		carriesOn = 1
 	}
 	changed, err := queries.ResumeListing(ctx, sqlcgen.ResumeListingParams{CarriesOn: carriesOn, InventoryID: resume.ID[:], Attempt: resume.Attempt})
-	if isUniqueViolation(err) {
+	if isRecordedInventory(err) {
 		return activeOfStorage(ctx, queries, resume.StorageID, err)
 	}
 	if err != nil {

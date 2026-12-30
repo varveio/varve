@@ -157,16 +157,16 @@ func newReferenceRecord(t *testing.T, random *rand.Rand) *referenceRecord {
 	store := testStore(t)
 	record := &referenceRecord{store: store, rows: map[int64][]*referenceRow{}, direct: map[int64]directTagIndex{}}
 
-	// The machine's root volume holds usr, whose usr/local a firmlink
-	// writes to the Data volume, so a scope at /usr covers usr less
-	// usr/local on the root volume.
+	// One volume is mounted at /usr, and a firmlink writes /usr/local to the
+	// Data volume, which is shown at /, so a scope at /usr covers the first
+	// less its local.
 	group := &storage.BootVolumeGroup{Firmlinks: []storagepath.Firmlink{{MachinePath: "/usr/local", FilesystemPath: "usr/local"}}}
 	for _, filesystem := range []struct {
 		id      byte
 		locator string
 		group   *storage.BootVolumeGroup
 	}{
-		{id: 1, locator: "file:///"},
+		{id: 1, locator: "file:///usr"},
 		{id: 2, locator: "file:///System/Volumes/Data", group: group},
 	} {
 		added, err := store.AddFilesystem(ctx, bootAddition(filesystem.id, filesystem.locator, filesystem.group, false, referenceBase))
@@ -284,9 +284,9 @@ func (record *referenceRecord) observe(t *testing.T, random *rand.Rand) {
 		}
 		return value
 	}
-	moment := func() any { return maybe(formatTime(referenceTime(random))) }
+	moment := func() any { return maybe(storedTime(referenceTime(random))) }
 	for _, id := range record.ids {
-		rows, err := tx.QueryContext(ctx, `SELECT paths.path FROM paths JOIN storage_resources AS resources ON resources.storage_pk = paths.storage_pk WHERE resources.storage_id = ?`, id.Payload[:])
+		rows, err := tx.QueryContext(ctx, `SELECT paths.path FROM paths JOIN storages AS resources ON resources.storage_pk = paths.storage_pk WHERE resources.storage_id = ?`, id.Payload[:])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -334,25 +334,25 @@ func (record *referenceRecord) observe(t *testing.T, random *rand.Rand) {
 			}
 			var observed, source any
 			if values[0] != nil {
-				observed, source = formatTime(referenceTime(random)), "live"
+				observed, source = storedTime(referenceTime(random)), "live"
 			}
-			arguments := append(values, observed, observed, source, formatTime(referenceTime(random)), id.Payload[:], path)
+			arguments := append(values, observed, observed, source, storedTime(referenceTime(random)), id.Payload[:], path)
 			if _, err := tx.ExecContext(ctx, `UPDATE paths
 SET
   observed_kind = ?,
   observation_coverage = ?,
   entry_size_bytes = ?,
   entry_allocated_bytes = ?,
-  entry_modified_at = ?,
+  entry_last_modified_at = ?,
   subtree_file_count = ?,
   subtree_size_bytes = ?,
   subtree_allocated_bytes = ?,
-  subtree_newest_modified_at = ?,
+  subtree_last_modified_at = ?,
   observed_at = ?,
-  current_through = ?,
+  current_through_at = ?,
   observation_source = ?,
   registered_at = ?
-WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE storage_id = ?)
+WHERE storage_pk = (SELECT storage_pk FROM storages WHERE storage_id = ?)
   AND path = ?`, arguments...); err != nil {
 				t.Fatalf("observe %s:%q: %v", id, path, err)
 			}
@@ -376,11 +376,11 @@ func (record *referenceRecord) load(t *testing.T) {
   coalesce(paths.observation_coverage, ''),
   paths.entry_size_bytes,
   paths.entry_allocated_bytes,
-  paths.entry_modified_at,
+  paths.entry_last_modified_at,
   paths.subtree_file_count,
   paths.subtree_size_bytes,
   paths.subtree_allocated_bytes,
-  paths.subtree_newest_modified_at,
+  paths.subtree_last_modified_at,
   paths.observed_at
 FROM paths
 ORDER BY paths.storage_pk, paths.path`)
@@ -390,17 +390,17 @@ ORDER BY paths.storage_pk, paths.path`)
 	byPath := map[pathPair]*referenceRow{}
 	for rows.Next() {
 		var pk int64
-		var registered string
-		var entryModified, subtreeModified, observed sql.NullString
+		var registered sql.NullInt64
+		var entryModified, subtreeModified, observed sql.NullInt64
 		var entrySize, entryAllocated, subtreeCount, subtreeSize, subtreeAllocated sql.NullInt64
 		row := &referenceRow{Attributes: map[string]any{}}
 		if err := rows.Scan(&pk, &row.Path, &row.Description, &registered, &row.Kind, &row.Coverage, &entrySize, &entryAllocated, &entryModified, &subtreeCount, &subtreeSize, &subtreeAllocated, &subtreeModified, &observed); err != nil {
 			t.Fatal(err)
 		}
-		row.RegisteredAt = *referenceParsed(t, sql.NullString{String: registered, Valid: true})
+		row.RegisteredAt = *referenceInstant(registered)
 		row.EntrySize, row.EntryAllocated = referenceInt(entrySize), referenceInt(entryAllocated)
 		row.SubtreeCount, row.SubtreeSize, row.SubtreeAllocated = referenceInt(subtreeCount), referenceInt(subtreeSize), referenceInt(subtreeAllocated)
-		row.EntryModified, row.SubtreeModified, row.ObservedAt = referenceParsed(t, entryModified), referenceParsed(t, subtreeModified), referenceParsed(t, observed)
+		row.EntryModified, row.SubtreeModified, row.ObservedAt = referenceInstant(entryModified), referenceInstant(subtreeModified), referenceInstant(observed)
 		row.PK = pk
 		record.rows[pk] = append(record.rows[pk], row)
 		byPath[pathPair{StoragePK: pk, Path: row.Path}] = row
@@ -431,7 +431,7 @@ JOIN paths AS p
 		t.Fatal(err)
 	}
 
-	attributes, err := db.Query(`SELECT p.storage_pk, p.path, a.key, a.kind, a.value, a.num
+	attributes, err := db.Query(`SELECT p.storage_pk, p.path, a.key, a.kind, a.value, a.numeric_value
 FROM path_attributes AS a
 JOIN paths AS p
   ON p.path_pk = a.path_pk
@@ -488,16 +488,11 @@ func referenceInt(value sql.NullInt64) *int64 {
 	return &value.Int64
 }
 
-func referenceParsed(t *testing.T, value sql.NullString) *time.Time {
-	t.Helper()
+func referenceInstant(value sql.NullInt64) *time.Time {
 	if !value.Valid {
 		return nil
 	}
-	parsed, err := time.Parse(time.RFC3339Nano, value.String)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &parsed
+	return new(time.UnixMicro(value.Int64).UTC())
 }
 
 func (row *referenceRow) folder() bool {
@@ -1162,7 +1157,7 @@ func (record *referenceRecord) conditionHolds(resource selectedStorage, row *ref
 }
 
 // referenceKey is a sort key as SQLite orders it: null last, then
-// numbers by value, then text by bytes; a time orders as its text would;
+// numbers by value, then text by bytes; a time orders by the instant;
 // a tag's value, with Tag, as storage.TagOrder orders it.
 type referenceKey struct {
 	Null   bool

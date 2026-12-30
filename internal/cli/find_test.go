@@ -104,7 +104,7 @@ func TestFindFlagsWriteQueryText(t *testing.T) {
 // command line and before any request: two flags that cannot be used
 // together, a flag without the one it needs, a key, value, status or time
 // that the query would misread (a negation, free text, another condition,
-// a tag that matches nothing, a year outside 0000 to 9999 in UTC), and a
+// a tag that matches nothing, a year outside 0001 to 9999 in UTC), and a
 // SIZE that is malformed or above the largest int64.
 func TestFindRefusesFlagsBeforeAnyRequest(t *testing.T) {
 	const notKey = ` is not a key: a key is at most 128 lowercase letters, digits, '.', '_' and '-', starting with a letter or digit`
@@ -129,7 +129,7 @@ func TestFindRefusesFlagsBeforeAnyRequest(t *testing.T) {
 		{[]string{"--tag", "owner="}, `--tag: a value of "owner" is empty`},
 		{[]string{"--direct-tag", "owner=dana", "--direct-tag", "stage="}, `--direct-tag: a value of "stage" is empty`},
 		{[]string{"--refresh-status", "full OR owner:-tmp"}, `--refresh-status needs never, absent, truncated or full, got "full OR owner:-tmp"`},
-		{[]string{"--registered-since", "0000-01-01T00:00:00+01:00"}, `--registered-since needs TIME, got "0000-01-01T00:00:00+01:00"` + timeStep},
+		{[]string{"--registered-since", "0001-01-01T00:00:00+01:00"}, `--registered-since needs TIME, got "0001-01-01T00:00:00+01:00"` + timeStep},
 		{[]string{"--min-size", "1Ki"}, `--min-size needs SIZE, got "1Ki"` + sizeStep},
 		{[]string{"--min-size", "8EiB"}, `--min-size needs SIZE, got "8EiB"` + "\n  SIZE: too large; a size is at most 9223372036854775807 bytes, just under 8 EiB"},
 		{[]string{"--modified-since", "2026-02-29"}, `--modified-since needs TIME, got "2026-02-29"` + "\n  TIME: no such day"},

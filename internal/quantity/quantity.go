@@ -153,7 +153,7 @@ type Span struct {
 // RFC 3339 time, or a minute as Varve prints a time.
 var timePattern = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:$|[Tt]| ((?:[01][0-9]|2[0-3]):[0-5][0-9]) UTC$)`)
 
-// ParseTime reads a time: a date, a minute as Varve prints one, an RFC 3339
+// ParseTime reads a time in the years 0001 to 9999: a date, a minute as Varve prints one, an RFC 3339
 // time as a request spells one (wire.Time), now, or now- and a duration.
 func ParseTime(now time.Time, text string) (Span, error) {
 	if text == "now" {
@@ -170,7 +170,7 @@ func ParseTime(now time.Time, text string) (Span, error) {
 	if parts := timePattern.FindStringSubmatch(text); parts != nil {
 		date, minute := parts[1], parts[2]
 		day, err := time.Parse(time.DateOnly, date)
-		if err != nil {
+		if err != nil || day.Year() < 1 {
 			return Span{}, errNoSuchDay
 		}
 		if date == text {

@@ -67,7 +67,7 @@ func TestInventoryUseChecksVolumeIDWithoutMarker(t *testing.T) {
 			if test.saved != nil {
 				kind, value = string(test.saved.Kind), test.saved.Value
 			}
-			if _, err := db.ExecContext(t.Context(), "UPDATE storage_resources SET volume_id_kind = ?, volume_id_value = ? WHERE resource_kind = 'filesystem'", kind, value); err != nil {
+			if _, err := db.ExecContext(t.Context(), "UPDATE storages SET registered_volume_id_kind = ?, registered_volume_id_value = ? WHERE kind = 'machine_filesystem'", kind, value); err != nil {
 				t.Fatal(err)
 			}
 			listingread.SetVolumeProbeForTest(composed.Resolver, test.current)

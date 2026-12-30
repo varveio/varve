@@ -30,15 +30,16 @@ of a Bucket read by the client.
 
 Repeating an add keeps the recorded settings. On a recorded
 Filesystem you can still register another folder or request a
-marker.
+marker. Once Varve has written the marker or found it, it reads
+the disk only where it finds the marker, and it never writes one
+onto another volume than the recorded one. To replace the disk,
+mount the new one at the same path, write the storage's ID alone
+into .varveio-fs at its top, then add that path again.
 
 With --machine, run Varve on that machine against a server
 elsewhere with --endpoint. PATH must be the top of a mount on that
 machine. Varve records it as a disk of that machine without the
-server reading it, and --write-marker writes the marker there;
-from then on Varve reads the disk only where it finds the marker.
-To replace the disk, write the storage's ID into .varveio-fs at the
-top of the new one, then add it again.
+server reading it, and --write-marker writes the marker there.
 VARVE_MACHINE names that machine when --machine is not given.
 
 Through a server with VARVE_MACHINE naming the machine you are
@@ -80,7 +81,7 @@ varve storage add PATH|URI
 | `--gcs-data-location REGION` | Set one of the two regions in a dual-region location. Repeatable. For a `gs://` operand. |
 | `--gcs-location LOCATION` | Set the Bucket's location (for example, us-central1). For a `gs://` operand. |
 | `--gcs-location-type TYPE` | region, dual-region or multi-region. For a `gs://` operand. |
-| `--import-only` | Add an import-only external filesystem by its canonical URI (never fetched over the network). For a `a URI` operand. |
+| `--import-only` | Add an import-only external filesystem by its canonical URI, not a file URI (never fetched over the network). For a `a URI` operand. |
 | `--inventory-retention RETENTION` | Set retention for inventories Varve makes (latest, two by default, or all). |
 | `--live-listing` | Allow direct reads (the default for new storage). The Bucket owner pays for live listing requests. |
 | `--lookup-location` | Save the location from S3 or GCS in place of your settings. If Varve skips the S3 lookup, it keeps the region you gave. For a `a URI` operand. |

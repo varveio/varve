@@ -109,7 +109,7 @@ The command sends PATH as `filesystem.path` as the steps read it, and sends no `
 A disk of another machine has no first reading to leave out. To add a folder of the server's own machine without its first reading, leave `--machine` out, with `VARVE_MACHINE` unset or naming that machine.
 
 When `addStorage` answers a Filesystem recorded before that requires its marker, and step 3 found none, the disk is not known to be the Filesystem's. The command refuses with `STORAGE_UNREACHABLE` and the reason `marker_missing`, worded as for [a read of that disk](../errors-paths.md#a-disk-of-the-machine-varve_machine-names), registers nothing and writes no marker, also with `--write-marker`.
-To use a new disk in its place, first put the marker there by hand: a file `.varveio-fs` that holds the Filesystem's ID and nothing else.
+A new disk takes its place as on the server's machine ([*Replace a disk*](../../api/addStorage.md#replace-a-disk)).
 
 With `--write-marker`, after `addStorage` answers, the command writes the marker of the Filesystem it answered at PATH.
 It writes it as [`writeStorageMarker`](../../api/writeStorageMarker.md) does on the server: staged and synced, then published without replacing any file, on the mount step 2 found.

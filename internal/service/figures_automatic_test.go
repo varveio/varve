@@ -110,11 +110,11 @@ func (record bucketRecord) methods(t *testing.T) (map[string]string, map[string]
 	defer db.Close()
 
 	var behind int64
-	err = db.QueryRow(`SELECT s.registration_generation - h.figures_registration_generation FROM storage_resources AS s JOIN inventory_handles AS h USING (storage_pk) WHERE s.slug = 'lake'`).Scan(&behind)
+	err = db.QueryRow(`SELECT s.registration_generation - h.figures_registration_generation FROM storages AS s JOIN inventory_selections AS h USING (storage_pk) WHERE s.slug = 'lake'`).Scan(&behind)
 	if err != nil || behind != 0 {
 		t.Fatalf("figures are %d registrations behind, %v", behind, err)
 	}
-	rows, err := db.Query(`SELECT p.path, p.registration_method, p.own_file_count FROM paths AS p JOIN storage_resources AS s USING (storage_pk) WHERE s.slug = 'lake'`)
+	rows, err := db.Query(`SELECT p.path, p.registration_method, p.own_file_count FROM paths AS p JOIN storages AS s USING (storage_pk) WHERE s.slug = 'lake'`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestAnalyzeInventoryRegistersByObjectCount(t *testing.T) {
 	var observed, classes, profiles int
 	err = db.QueryRow(`SELECT
   (SELECT count(*) FROM paths WHERE registration_method <> 'manual' AND observed_at IS NOT NULL AND subtree_file_count IS NOT NULL),
-  (SELECT count(DISTINCT p.path) FROM path_own_classes AS c JOIN paths AS p USING (path_pk) WHERE p.registration_method <> 'manual'),
+  (SELECT count(DISTINCT p.path) FROM path_storage_class_totals AS c JOIN paths AS p USING (path_pk) WHERE p.registration_method <> 'manual'),
   (SELECT count(*) FROM path_profiles AS f JOIN paths AS p USING (path_pk) WHERE p.registration_method <> 'manual' AND f.profile_version = ?)`, usage.ProfileVersion).Scan(&observed, &classes, &profiles)
 	_ = db.Close()
 	if err != nil || observed != 3 || classes != 3 || profiles != 3 {

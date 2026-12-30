@@ -7,7 +7,7 @@ INSERT INTO cloud_accounts (
   provider_account_id,
   description,
   tags,
-  settings,
+  account_settings,
   created_at,
   updated_at
 ) VALUES (
@@ -18,7 +18,7 @@ INSERT INTO cloud_accounts (
   sqlc.narg(provider_account_id),
   sqlc.narg(description),
   sqlc.arg(tags),
-  sqlc.arg(settings),
+  sqlc.arg(account_settings),
   sqlc.arg(created_at),
   sqlc.arg(updated_at)
 );
@@ -28,8 +28,8 @@ SELECT
   sqlc.embed(cloud_accounts),
   (
     SELECT COUNT(*)
-    FROM bucket_bindings AS bindings
-    WHERE bindings.cloud_account_pk = cloud_accounts.cloud_account_pk
+    FROM storages
+    WHERE storages.cloud_account_pk = cloud_accounts.cloud_account_pk
   ) AS bucket_count
 FROM cloud_accounts
 WHERE cloud_account_id = ?;
@@ -39,22 +39,22 @@ SELECT
   sqlc.embed(cloud_accounts),
   (
     SELECT COUNT(*)
-    FROM bucket_bindings AS bindings
-    WHERE bindings.cloud_account_pk = cloud_accounts.cloud_account_pk
+    FROM storages
+    WHERE storages.cloud_account_pk = cloud_accounts.cloud_account_pk
   ) AS bucket_count
 FROM cloud_accounts
-WHERE slug = ?;
+WHERE cloud_accounts.slug = ?;
 
 -- name: ListCloudAccounts :many
 SELECT
   sqlc.embed(cloud_accounts),
   (
     SELECT COUNT(*)
-    FROM bucket_bindings AS bindings
-    WHERE bindings.cloud_account_pk = cloud_accounts.cloud_account_pk
+    FROM storages
+    WHERE storages.cloud_account_pk = cloud_accounts.cloud_account_pk
   ) AS bucket_count
 FROM cloud_accounts
-ORDER BY slug;
+ORDER BY cloud_accounts.slug;
 
 -- name: SetCloudAccount :execrows
 UPDATE cloud_accounts
@@ -64,7 +64,7 @@ SET
   description = sqlc.narg(description),
   tags = sqlc.arg(tags),
   provider_account_id = sqlc.narg(provider_account_id),
-  settings = sqlc.arg(settings),
+  account_settings = sqlc.arg(account_settings),
   updated_at = sqlc.arg(updated_at)
 WHERE cloud_account_id = sqlc.arg(cloud_account_id);
 

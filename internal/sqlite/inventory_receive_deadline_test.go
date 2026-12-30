@@ -45,7 +45,7 @@ func TestAReceivedInventoryIsNotWrittenPastItsContext(t *testing.T) {
 			now := time.Now()
 			_, _, err = store.InsertReceivedInventory(ctx, storage.ExternalInventory{
 				ID: extid.Payload{7}, StorageID: id, ImportedAt: now, Origin: storage.OriginImported, CommitKey: "key",
-				Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: now, ManifestSHA256: strings.Repeat("a", 64)},
+				Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)), ListingStartedAt: new(now), ListingFinishedAt: now, ManifestSHA256: strings.Repeat("a", 64)},
 			})
 			var coded *apierr.Error
 			if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &coded) {

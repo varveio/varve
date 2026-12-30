@@ -68,6 +68,40 @@ func TestParseRemoteFilesystemURI(t *testing.T) {
 	}
 }
 
+// TestCanonicalRemoteURI gives an address in several spellings, and wants
+// one: the same from an address already in it, and from either way to add.
+func TestCanonicalRemoteURI(t *testing.T) {
+	for _, test := range []struct {
+		want    string
+		spelled []string
+		remote  bool
+	}{
+		{"hdfs://analytics", []string{"hdfs://analytics/", "HDFS://Analytics", "hdfs://analytics:8020/", "hdfs://ANALYTICS:/"}, true},
+		{"hdfs://analytics:9000", []string{"hdfs://Analytics:9000/"}, true},
+		{"https://data.example", []string{"https://data.example/", "https://data.example//", "HTTPS://Data.Example:443/", "https://data.example:"}, false},
+		{"http://data.example:443", []string{"http://data.example:443/"}, false},
+		{"https://data.example/Pub/a%2fb", []string{"https://DATA.example/Pub/a%2fb/"}, false},
+		{"https://data.example/a//b/../c", []string{"https://data.example:443/a//b/../c//"}, false},
+		{"https://[2001:db8::1]/a", []string{"https://[2001:DB8::1]:443/a/"}, false},
+		{"tape:///", []string{"tape:///", "TAPE:////"}, false},
+	} {
+		for _, spelling := range append(test.spelled, test.want) {
+			if got := CanonicalRemoteURI(spelling); got != test.want {
+				t.Errorf("CanonicalRemoteURI(%q) = %q, want %q", spelling, got, test.want)
+			}
+			if got, _, err := ParseExternalURI(spelling); err != nil || got != test.want {
+				t.Errorf("ParseExternalURI(%q) = %q, %v, want %q", spelling, got, err, test.want)
+			}
+			if !test.remote {
+				continue
+			}
+			if got, err := ParseRemoteFilesystemURI(spelling); err != nil || got.URI != test.want {
+				t.Errorf("ParseRemoteFilesystemURI(%q) = %q, %v, want %q", spelling, got.URI, err, test.want)
+			}
+		}
+	}
+}
+
 func TestParseExternalURI(t *testing.T) {
 	for _, good := range []string{
 		"https://opendata.dwd.de/",
@@ -94,6 +128,8 @@ func TestParseExternalURI(t *testing.T) {
 		"https://example.org/data/?",
 		"https://example.org/data/#supersecret",
 		"https://example.org/data/#",
+		"file:///srv/data",
+		"FILE://host/share",
 	} {
 		if _, _, err := ParseExternalURI(bad); err == nil {
 			t.Errorf("ParseExternalURI(%q) unexpectedly succeeded", bad)

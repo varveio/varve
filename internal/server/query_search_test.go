@@ -127,6 +127,20 @@ func TestQueryPathsPagesReadOneNow(t *testing.T) {
 	}
 }
 
+// TestQueryNowIsAnInstantOfTheRecord reads now as a time the record can hold,
+// so that a path registered at the same reading of the clock is not before it.
+func TestQueryNowIsAnInstantOfTheRecord(t *testing.T) {
+	instant := time.Date(2026, 12, 30, 9, 0, 0, 5000, time.UTC)
+	text := "registered:<now"
+	query, err := pathQueryFromWire(apiv1.PathQuery{Filter: &apiv1.PathFilter{Query: &text}}, instant.Add(500*time.Nanosecond), anchorSealer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bound := query.request.Filter.RegisteredAt.LT; bound == nil || !bound.Equal(instant) {
+		t.Fatalf("registered:<now is before %v, want %v", bound, instant)
+	}
+}
+
 // TestQueryFieldsReadTheirOwnFigures matches each built-in figure of a
 // query against the figure it names, on figures that set the four apart:
 // a Filesystem folder of 3 files, 100 bytes long and 8192 on disk, a

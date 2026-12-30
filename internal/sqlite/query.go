@@ -43,13 +43,6 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// Text terms cannot match past an embedded NUL, so they share search's guard.
-	if len(request.Filter.Terms) > 0 {
-		if err := guardSearchableText(ctx, sqlcgen.New(tx)); err != nil {
-			return storage.PathQueryResult{}, err
-		}
-	}
-
 	resources, err := selectedStorages(ctx, tx, request.Filter)
 	if err != nil {
 		return storage.PathQueryResult{}, err
@@ -268,14 +261,14 @@ func requestedStorages(ctx context.Context, tx *sql.Tx, ids []extid.StorageID) (
 		requested[id] = struct{}{}
 	}
 
-	rows, err := sqlcgen.New(tx).ListStorageResources(ctx)
+	rows, err := sqlcgen.New(tx).ListStorages(ctx)
 	if err != nil {
 		return nil, classify(err)
 	}
 
 	result := []selectedStorage{}
 	for _, row := range rows {
-		resource := selectedStorage{StoragePK: row.StoragePk, Remote: row.Remote}
+		resource := selectedStorage{StoragePK: row.StoragePk, Remote: row.Kind == kindRemoteFilesystem}
 		resource.ID, err = storage.StorageIDOfKind(row.ResourceKind, row.StorageID)
 		if err != nil {
 			return nil, err
@@ -315,7 +308,7 @@ func machineScopeStorages(ctx context.Context, tx *sql.Tx, scope storage.Machine
 		if err != nil {
 			return nil, err
 		}
-		filesystems[index] = storage.MachineFilesystemFromLocator(row.CurrentLocator, own, group)
+		filesystems[index] = storage.MachineFilesystemFromLocator(row.FilesystemUri, own, group)
 	}
 
 	result := []selectedStorage{}

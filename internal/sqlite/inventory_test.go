@@ -56,7 +56,7 @@ func TestInventoryHandleAttachmentLeavesRefreshGenerationAlone(t *testing.T) {
 	handle := storage.InventoryHandleRecord{Location: "s3://fixtures/run/", PublishedAt: now, ManifestSHA256: strings.Repeat("0", 64), Snapshot: []byte(`{"sealed":"pins"}`)}
 	if _, _, err := store.InsertExternalInventory(ctx, storage.ExternalInventory{
 		ID: inventory, StorageID: id, Location: handle.Location, Snapshot: handle.Snapshot, ImportedAt: now,
-		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: now, ManifestSHA256: handle.ManifestSHA256},
+		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)), ListingStartedAt: new(now), ListingFinishedAt: now, ManifestSHA256: handle.ManifestSHA256},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestGetInventoryHandleQueryCount(t *testing.T) {
 		extID := extid.Payload{0xcc, 1}
 		if _, _, err := record.store.InsertExternalInventory(ctx, storage.ExternalInventory{
 			ID: extID, StorageID: record.holder, Location: "s3://fixtures/sub/", ScopePrefix: "sub", ImportedAt: now,
-			Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: now, ManifestSHA256: manifest},
+			Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)), ListingStartedAt: new(now), ListingFinishedAt: now, ManifestSHA256: manifest},
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -179,7 +179,7 @@ func TestGetInventoryHandleQueryCount(t *testing.T) {
 }
 
 // TestGetInventoryHandleReadsConsistentSnapshot verifies that
-// GetInventoryHandle reads storage_inventory_handles and inventories within a
+// GetInventoryHandle reads inventory_selections and inventories within a
 // single read-only snapshot on both writable and read-only SQLite connections,
 // even when a concurrent writer switches the active handle and deletes the
 // superseded inventory row between the two queries.
@@ -215,6 +215,7 @@ func TestGetInventoryHandleReadsConsistentSnapshot(t *testing.T) {
 					Coverage:          storage.InventoryCoverageTruncated,
 					UnreadEntriesOnly: &firstUnread,
 					ListingStartedAt:  &now,
+					FileCount:         new(int64(0)),
 					ListingFinishedAt: now,
 					ManifestSHA256:    firstManifest,
 				},
@@ -226,6 +227,7 @@ func TestGetInventoryHandleReadsConsistentSnapshot(t *testing.T) {
 				Result: storage.InventoryResult{
 					Coverage:          storage.InventoryCoverageFull,
 					ListingStartedAt:  &now,
+					FileCount:         new(int64(0)),
 					ListingFinishedAt: now.Add(time.Minute),
 					ManifestSHA256:    secondManifest,
 				},
@@ -266,7 +268,7 @@ func TestGetInventoryHandleReadsConsistentSnapshot(t *testing.T) {
 				gotCh <- readOutcome{h, found, err}
 			}()
 
-			// Wait until GetInventoryHandle has read inventory_handles and is
+			// Wait until GetInventoryHandle has read inventory_selections and is
 			// about to query inventories for firstID.
 			<-beforeInventory
 

@@ -25,45 +25,26 @@ func TestSchemaRefusesAParentThatIsNotAMachine(t *testing.T) {
 	store := testStore(t)
 	testFilesystem(t, store)
 	for _, parent := range []any{nil, int64(999)} {
-		_, err := store.db.ExecContext(ctx, `INSERT INTO storage_resources (
+		_, err := store.db.ExecContext(ctx, `INSERT INTO storages (
   storage_id,
-  resource_kind,
-  declared_locator,
-  current_locator,
+  kind,
+  filesystem_uri,
   machine_pk,
+  marker_required,
   created_at,
   updated_at
 ) VALUES (
   randomblob(12),
-  'filesystem',
+  'machine_filesystem',
   ?,
   ?,
-  ?,
-  '2026-11-23T12:00:00.000000000Z',
-  '2026-11-23T12:00:00.000000000Z'
-)`, locator, locator, parent)
+  0,
+  0,
+  0
+)`, locator, parent)
 		if err == nil {
 			t.Fatalf("filesystem with missing parent %v was accepted", parent)
 		}
-	}
-
-	_, err := store.db.ExecContext(ctx, `INSERT INTO storage_resources (
-  storage_id,
-  slug,
-  resource_kind,
-  machine_pk,
-  created_at,
-  updated_at
-) VALUES (
-  randomblob(12),
-  'lake',
-  'bucket',
-  (SELECT machine_pk FROM record_machine),
-  '2026-11-23T12:00:00.000000000Z',
-  '2026-11-23T12:00:00.000000000Z'
-)`)
-	if err == nil {
-		t.Fatal("a Bucket with a parent machine was accepted")
 	}
 }
 
@@ -85,11 +66,11 @@ func TestRenamingTheMachineLeavesOtherTags(t *testing.T) {
 	write := func(id extid.StorageID, path, key, value string) {
 		t.Helper()
 		if _, err := store.db.ExecContext(ctx, `INSERT OR IGNORE INTO paths (storage_pk, path, registered_at, updated_at)
-VALUES ((SELECT storage_pk FROM storage_resources WHERE storage_id = ?), ?, ?, ?)`, id.Payload[:], path, formatTime(now), formatTime(now)); err != nil {
+VALUES ((SELECT storage_pk FROM storages WHERE storage_id = ?), ?, ?, ?)`, id.Payload[:], path, storedTime(now), storedTime(now)); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.db.ExecContext(ctx, `INSERT INTO path_tags (path_pk, key, value)
-VALUES ((SELECT path_pk FROM paths WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE storage_id = ?) AND path = ?), ?, ?)`, id.Payload[:], path, key, value); err != nil {
+VALUES ((SELECT path_pk FROM paths WHERE storage_pk = (SELECT storage_pk FROM storages WHERE storage_id = ?) AND path = ?), ?, ?)`, id.Payload[:], path, key, value); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -153,12 +134,12 @@ func TestAListingBindingNamesTheOtherMachineByID(t *testing.T) {
 	store := testStore(t)
 	filesystem := testFilesystem(t, store)
 	machine := extid.NewMachineID(extid.Payload{0xc1})
-	if _, err := store.db.ExecContext(ctx, `INSERT INTO machines (machine_id, name, created_at, updated_at)
-VALUES (?, 'rig', '2026-11-23T12:00:00.000000000Z', '2026-11-23T12:00:00.000000000Z')`, machine.Payload[:]); err != nil {
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO machines (machine_id, slug, created_at, updated_at)
+VALUES (?, 'rig', 0, 0)`, machine.Payload[:]); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE storage_resources
-SET machine_pk = (SELECT machine_pk FROM machines WHERE name = 'rig')
+	if _, err := store.db.ExecContext(ctx, `UPDATE storages
+SET machine_pk = (SELECT machine_pk FROM machines WHERE slug = 'rig')
 WHERE storage_id = ?`, filesystem.Payload[:]); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +166,7 @@ func TestAListingBindingRefusesAFilesystemOfAMissingMachine(t *testing.T) {
 	// The store has one connection, so the pragmas hold for the update.
 	for _, statement := range []string{
 		"PRAGMA foreign_keys = OFF",
-		"UPDATE storage_resources SET machine_pk = 999 WHERE resource_kind = 'filesystem'",
+		"UPDATE storages SET machine_pk = 999 WHERE kind = 'machine_filesystem'",
 		"PRAGMA foreign_keys = ON",
 	} {
 		if _, err := store.db.ExecContext(ctx, statement); err != nil {

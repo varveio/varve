@@ -30,7 +30,7 @@ SELECT
 FROM path_tags AS tags
 JOIN paths AS p
   ON p.path_pk = tags.path_pk
-JOIN storage_resources AS resources
+JOIN storages AS resources
   ON resources.storage_pk = p.storage_pk
 WHERE tags.key = sqlc.arg(key)
   AND resources.resource_kind = 'filesystem';
@@ -39,6 +39,6 @@ WHERE tags.key = sqlc.arg(key)
 SELECT
   h.storage_pk,
   i.inventory_id
-FROM inventory_handles AS h
+FROM inventory_selections AS h
 JOIN inventories AS i
   ON i.inventory_pk = h.inventory_pk;

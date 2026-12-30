@@ -54,12 +54,7 @@ func (store *Store) ListInventoryRecords(ctx context.Context, filter storage.Inv
 		status = string(filter.Status)
 	}
 
-	params := sqlcgen.ListInventoryPageParams{StoragePk: storagePK, Status: status, PageLimit: int64(limit)}
-	if after != nil {
-		params.AfterCreatedAt = formatTime(after.CreatedAt)
-		params.AfterID = after.ID[:]
-	}
-	rows, err := queries.ListInventoryPage(ctx, params)
+	rows, err := listInventoryPage(ctx, queries, storagePK, status, after, limit)
 	if err != nil {
 		return nil, 0, classify(err)
 	}
@@ -75,6 +70,32 @@ func (store *Store) ListInventoryRecords(ctx context.Context, filter storage.Inv
 		}
 	}
 	return records, total, nil
+}
+
+// listInventoryPage reads a page of the inventories of one storage, or of
+// every storage when storagePK is nil.
+func listInventoryPage(ctx context.Context, queries *sqlcgen.Queries, storagePK, status any, after *storage.InventoryKey, limit int) ([]sqlcgen.ListInventoryPageRow, error) {
+	params := sqlcgen.ListInventoryPageParams{Status: status, PageLimit: int64(limit)}
+	if after != nil {
+		params.AfterCreatedAt = storedTime(after.CreatedAt)
+		params.AfterID = after.ID[:]
+	}
+	pk, one := storagePK.(int64)
+	if !one {
+		return queries.ListInventoryPage(ctx, params)
+	}
+	ofStorage, err := queries.ListStorageInventoryPage(ctx, sqlcgen.ListStorageInventoryPageParams{
+		StoragePk:      pk,
+		Status:         params.Status,
+		AfterCreatedAt: params.AfterCreatedAt,
+		AfterID:        params.AfterID,
+		PageLimit:      params.PageLimit,
+	})
+	rows := make([]sqlcgen.ListInventoryPageRow, len(ofStorage))
+	for index, row := range ofStorage {
+		rows[index] = sqlcgen.ListInventoryPageRow(row)
+	}
+	return rows, err
 }
 
 // inventoryRecordOf maps a stored row, with its storage's kind and ID and
@@ -95,7 +116,7 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload []byte
 		Origin:             storage.InventoryOrigin(row.Origin),
 		Status:             storage.InventoryStatus(row.Status),
 		InterruptionReason: storage.InterruptionReason(row.InterruptionReason.String),
-		Stage:              storage.InventoryStage(row.EnginePhase.String),
+		Stage:              storage.InventoryStage(row.Stage.String),
 		InUse:              inUse,
 		Location:           optionalString(row.Location),
 		ScopePrefix:        optionalString(row.ScopePrefix),
@@ -103,17 +124,15 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload []byte
 		Attempt:            int64Pointer(row.Attempt),
 		ImportedFrom:       optionalString(row.ImportedFrom),
 
-		CommittedManifestSHA256: row.CommittedManifestSha256.String,
+		CommittedManifestSHA256: digestOf(row.CommittedManifestSha256),
 
 		StorageMatch:     storage.InventoryStorageMatch(row.StorageMatch.String),
 		ReportFormat:     row.ReportFormat.String,
-		ReportRequestKey: row.ReportRequestKey.String,
+		ReportRequestKey: digestOf(row.ReportRequestKey),
 	}
 	copy(record.ID[:], row.InventoryID)
 
-	if err := readInventoryTimes(row, &record); err != nil {
-		return storage.InventoryRecord{}, err
-	}
+	readInventoryTimes(row, &record)
 	if record.Result, err = resultOf(row); err != nil {
 		return storage.InventoryRecord{}, err
 	}
@@ -130,27 +149,11 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload []byte
 	return record, nil
 }
 
-func readInventoryTimes(row sqlcgen.Inventory, record *storage.InventoryRecord) error {
-	created := row.RequestedAt
-	if !created.Valid {
-		created = row.ImportedAt
-	}
-	createdAt, err := parseNullTime(created)
-	if err != nil || createdAt == nil {
-		return fmt.Errorf("database contains an inventory without a valid creation time: %v", err)
-	}
-	record.CreatedAt = *createdAt
-
-	if record.AttemptStartedAt, err = parseNullTime(row.AttemptStartedAt); err != nil {
-		return fmt.Errorf("parse inventory attempt start: %w", err)
-	}
-	if record.FinishedAt, err = parseNullTime(row.SettledAt); err != nil {
-		return fmt.Errorf("parse inventory finish: %w", err)
-	}
-	if record.CancelRequestedAt, err = parseNullTime(row.CancelRequestedAt); err != nil {
-		return fmt.Errorf("parse inventory cancel request: %w", err)
-	}
-	return nil
+func readInventoryTimes(row sqlcgen.Inventory, record *storage.InventoryRecord) {
+	record.CreatedAt = timeOf(row.CreatedAt)
+	record.AttemptStartedAt = nullTimeOf(row.AttemptStartedAt)
+	record.FinishedAt = nullTimeOf(row.FinishedAt)
+	record.CancelRequestedAt = nullTimeOf(row.CancelRequestedAt)
 }
 
 func resultOf(row sqlcgen.Inventory) (*storage.InventoryResult, error) {
@@ -158,29 +161,24 @@ func resultOf(row sqlcgen.Inventory) (*storage.InventoryResult, error) {
 		return nil, nil
 	}
 
-	started, err := parseNullTime(row.ObservedFrom)
-	if err != nil {
-		return nil, fmt.Errorf("parse inventory listing start: %w", err)
-	}
-	finished, err := parseNullTime(row.ObservedThrough)
-	if err != nil || finished == nil {
-		return nil, fmt.Errorf("database contains an inventory result without a valid listing end: %v", err)
+	finished := nullTimeOf(row.ObservedAt)
+	if finished == nil {
+		return nil, errors.New("database contains an inventory result without a listing end")
 	}
 
 	return &storage.InventoryResult{
 		Coverage:              storage.InventoryCoverage(row.Coverage.String),
 		UnreadEntriesOnly:     int64Pointer(row.UnreadEntriesOnly),
-		FileCount:             int64Pointer(row.ObjectCount),
-		SizeBytes:             int64Pointer(row.TotalBytes),
+		FileCount:             int64Pointer(row.FileCount),
+		SizeBytes:             int64Pointer(row.SizeBytes),
 		AllocatedBytes:        int64Pointer(row.AllocatedBytes),
 		LeftOut:               storage.LeftOut{UnsizedFiles: row.UnsizedFiles, UnmeasuredEntries: row.UnmeasuredEntries},
-		ListingStartedAt:      started,
+		ListingStartedAt:      nullTimeOf(row.ObservedFrom),
 		ListingFinishedAt:     *finished,
 		ReportFormat:          row.ReportFormat.String,
 		HierarchicalNamespace: boolOf(row.HierarchicalNamespace),
-		ManifestSHA256:        row.ManifestSha256.String,
+		ManifestSHA256:        digestOf(row.ManifestSha256),
 		VolumeID:              volumeIDFromColumns(row.VolumeIDKind, row.VolumeIDValue),
-		ArtifactState:         storage.InventoryArtifactState(row.ArtifactState.String),
 	}, nil
 }
 

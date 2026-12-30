@@ -1,15 +1,15 @@
 -- name: GetStorageSelection :one
 SELECT
   i.inventory_id
-FROM storage_resources AS s
-LEFT JOIN inventory_handles AS h
+FROM storages AS s
+LEFT JOIN inventory_selections AS h
   ON h.storage_pk = s.storage_pk
 LEFT JOIN inventories AS i
   ON i.inventory_pk = h.inventory_pk
 WHERE s.storage_pk = ?;
 
--- name: DeleteInventoryHandle :exec
-DELETE FROM inventory_handles
+-- name: DeleteInventorySelection :exec
+DELETE FROM inventory_selections
 WHERE storage_pk = ?;
 
 -- name: ListManagedInventoryIDs :many
