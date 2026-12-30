@@ -84,22 +84,22 @@ func TestInventoryAnalyze(t *testing.T) {
 				"Folders of at least 1 object: 1 registered, 0 unregistered, 0 kept\n"},
 		},
 		{
-			name:   "past the limit: a larger N or a larger limit",
+			name:   "past the limit: the limit it needs, or a larger N",
 			args:   []string{"--register-min-objects", "1000", "--register-limit", "2"},
-			answer: refusal(http.StatusUnprocessableEntity, "REGISTRATION_LIMIT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "register_min_objects": 1000, "register_parents": true, "register_limit": 2, "automatic_path_count": 3}`),
+			answer: refusal(http.StatusUnprocessableEntity, "REGISTRATION_LIMIT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "register_min_objects": 1000, "register_parents": true, "register_limit": 2, "automatic_path_count": 51}`),
 			body:   `{"register_limit":2,"register_min_objects":1000}`,
 			want: commandRun{
-				stderr: "error: the server's own words\n  to register fewer folders: varve inventory analyze archive --register-min-objects 2000\n  to allow more automatic registrations: varve inventory analyze archive --register-min-objects 1000 --register-limit 4\n",
+				stderr: "error: the server's own words\n  to allow that many: varve inventory analyze archive --register-min-objects 1000 --register-limit 51\n  to register fewer folders: give --register-min-objects more than 1000\n",
 				exit:   1,
 			},
 		},
 		{
-			name:   "past the limit with the rule by object count off: a larger limit",
+			name:   "past the limit with the rule by object count off: the limit it needs",
 			args:   []string{"--no-register-min-objects", "--pattern-counts", "fresh"},
 			answer: refusal(http.StatusUnprocessableEntity, "REGISTRATION_LIMIT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "register_min_objects": null, "register_parents": true, "register_limit": 10000, "automatic_path_count": 10001}`),
 			body:   `{"pattern_counts":"fresh","register_min_objects":null}`,
 			want: commandRun{
-				stderr: "error: the server's own words\n  to allow more automatic registrations: varve inventory analyze archive --no-register-min-objects --register-limit 20000 --pattern-counts fresh\n",
+				stderr: "error: the server's own words\n  to allow that many: varve inventory analyze archive --no-register-min-objects --register-limit 10001 --pattern-counts fresh\n",
 				exit:   1,
 			},
 		},
