@@ -77,7 +77,7 @@ Steps in order (the first failure is an `INVALID_INVENTORY` with that `reason`; 
 
 A connection to the store that fails or ends early, and an answer 429 or 500 and above from it, are `UNAVAILABLE`, never `INVALID_INVENTORY`: they say nothing of the listing, and the same commit can succeed later.
 In check 7 of [the order](#the-order-of-the-checks) that is the answer, and no inventory is recorded. While the listing is read, it is the `error` of the inventory, which ends `failed`.
-Only the store's client bounds the wait for a silent store: it gives each request 2 minutes to begin its answer, and by default makes 3 tries for S3 (6 minutes in all) and 4 for Azure; for GCS it tries again until the caller disconnects, or once the inventory is recorded until it is canceled.
+Only the store's client bounds the wait for a silent store: it gives each request 2 minutes to begin its answer, and by default makes 3 tries for S3 (6 minutes in all) and 4 for Azure; for GCS it asks again, after 429 and 500 and above too, until the caller disconnects, or once the inventory is recorded until it is canceled.
 
 ### An address the server takes
 
