@@ -124,6 +124,108 @@ func SortFacetBuckets(buckets []PathFacetBucket) {
 	slices.SortFunc(buckets, compareFacetBuckets)
 }
 
+// DecodeFacetBucketValue decodes a stored (kind, value) pair from
+// path_attributes into its typed AttributeValue: string for 's'/'m',
+// canonical json.Number for 'n', or bool for 'b'.
+func DecodeFacetBucketValue(kind AttributeKind, value string) (AttributeValue, error) {
+	switch kind {
+	case AttributeKindString, AttributeKindMember:
+		return value, nil
+	case AttributeKindBool:
+		switch value {
+		case "true":
+			return true, nil
+		case "false":
+			return false, nil
+		default:
+			return nil, fmt.Errorf("database contains invalid boolean facet value %q", value)
+		}
+	case AttributeKindNumber:
+		decoded, err := DecodeAttributeValue(value)
+		if err != nil {
+			return nil, err
+		}
+		num, ok := decoded.(json.Number)
+		if !ok {
+			return nil, fmt.Errorf("database contains non-numeric facet value %q", value)
+		}
+		return num, nil
+	default:
+		return nil, fmt.Errorf("database contains unknown facet bucket kind %q", kind)
+	}
+}
+
+type facetBucketKey struct {
+	kind  AttributeKind
+	value string
+}
+
+// FacetAccumulator merges typed facet bucket counts across one or more store
+// query batches and produces sorted, truncated PathAttributeFacet slices in
+// request key order.
+type FacetAccumulator struct {
+	keys   []string
+	counts map[string]map[facetBucketKey]int64
+}
+
+// NewFacetAccumulator returns an accumulator initialized for keys in request
+// order.
+func NewFacetAccumulator(keys []string) *FacetAccumulator {
+	counts := make(map[string]map[facetBucketKey]int64, len(keys))
+	for _, key := range keys {
+		counts[key] = map[facetBucketKey]int64{}
+	}
+	return &FacetAccumulator{
+		keys:   slices.Clone(keys),
+		counts: counts,
+	}
+}
+
+// Add merges count matching paths for (key, kind, value). String-set members
+// ('m') are merged into scalar string ('s') buckets. Unknown keys are ignored.
+func (acc *FacetAccumulator) Add(key string, kind AttributeKind, value string, count int64) {
+	buckets := acc.counts[key]
+	if buckets == nil {
+		return
+	}
+	if kind == AttributeKindMember {
+		kind = AttributeKindString
+	}
+	buckets[facetBucketKey{kind: kind, value: value}] += count
+}
+
+// Build decodes, sorts, and truncates accumulated buckets to limit per key,
+// returning one PathAttributeFacet per requested key in request order.
+func (acc *FacetAccumulator) Build(limit int) ([]PathAttributeFacet, error) {
+	facets := make([]PathAttributeFacet, len(acc.keys))
+	for i, key := range acc.keys {
+		counts := acc.counts[key]
+		buckets := make([]PathFacetBucket, 0, len(counts))
+		for bk, count := range counts {
+			val, err := DecodeFacetBucketValue(bk.kind, bk.value)
+			if err != nil {
+				return nil, fmt.Errorf("facet %q: %w", key, err)
+			}
+			buckets = append(buckets, PathFacetBucket{
+				Value:     val,
+				PathCount: count,
+			})
+		}
+		SortFacetBuckets(buckets)
+		truncated := false
+		if limit > 0 && len(buckets) > limit {
+			truncated = true
+			buckets = buckets[:limit]
+		}
+		facets[i] = PathAttributeFacet{
+			Key:       key,
+			Buckets:   buckets,
+			Truncated: truncated,
+		}
+	}
+	return facets, nil
+}
+
 func compareFacetBuckets(left, right PathFacetBucket) int {
 	if order := cmp.Compare(right.PathCount, left.PathCount); order != 0 {
 		return order

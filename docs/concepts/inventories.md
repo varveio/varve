@@ -55,7 +55,7 @@ without prompting. A deleted ID no longer works.
 | --- | --- |
 | `latest` | The new listing alone |
 | `two` (default) | The new listing plus the one it replaced |
-| `all` | Every listing |
+| `all` | All of them, up to the cap below for origin `client` |
 
 The setting never deletes an imported listing. A separate cap can. A storage
 keeps at most eight copies of origin `client`, and eight of origin `imported`,

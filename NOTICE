@@ -23,7 +23,7 @@ on the date shown:
     https://prices.azure.com/api/retail/prices
   Backblaze B2: Cloud Storage pricing (https://www.backblaze.com/cloud-storage/pricing), fetched 2026-11-30
   Tigris: Storage pricing (https://www.tigrisdata.com/pricing/), fetched 2026-11-30
-  Cloudflare R2: R2 Pricing, fetched 2026-11-30
+  Cloudflare R2: R2 Pricing, fetched 2026-12-30
     https://developers.cloudflare.com/r2/pricing/
     Source: Cloudflare, R2 Pricing. Varve takes only the first-band
     at-rest rates and converts them for byte-based estimates.

@@ -469,3 +469,61 @@ func TestPlanLineageUpdate(t *testing.T) {
 		})
 	}
 }
+
+func TestEncodeDecodeObservationProvenance(t *testing.T) {
+	inv := extid.Payload{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
+	stamp := strings.Repeat("a", 64)
+
+	for _, tc := range []struct {
+		name string
+		obs  storage.ObservationRecord
+	}{
+		{
+			name: "inventory with id and run",
+			obs:  storage.ObservationRecord{Source: storage.ObservationSourceInventory, InventoryID: &inv, Run: stamp},
+		},
+		{
+			name: "inventory with nil id and run",
+			obs:  storage.ObservationRecord{Source: storage.ObservationSourceInventory, Run: stamp},
+		},
+		{
+			name: "live without written into",
+			obs:  storage.ObservationRecord{Source: storage.ObservationSourceLive},
+		},
+		{
+			name: "live with written into",
+			obs: storage.ObservationRecord{
+				Source:      storage.ObservationSourceLive,
+				WrittenInto: &storage.InventoryVersion{InventoryID: inv, ManifestSHA256: stamp},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			enc := storage.EncodeObservationProvenance(tc.obs)
+			var got storage.ObservationRecord
+			if err := storage.DecodeObservationProvenance(&got, tc.obs.Source, enc.InventoryID, enc.VersionStamp); err != nil {
+				t.Fatalf("DecodeObservationProvenance: %v", err)
+			}
+			if got.Source != tc.obs.Source || got.Run != tc.obs.Run {
+				t.Fatalf("decoded = %+v, want %+v", got, tc.obs)
+			}
+			if (got.InventoryID == nil) != (tc.obs.InventoryID == nil) || (got.InventoryID != nil && *got.InventoryID != *tc.obs.InventoryID) {
+				t.Fatalf("InventoryID = %v, want %v", got.InventoryID, tc.obs.InventoryID)
+			}
+			if (got.WrittenInto == nil) != (tc.obs.WrittenInto == nil) || (got.WrittenInto != nil && *got.WrittenInto != *tc.obs.WrittenInto) {
+				t.Fatalf("WrittenInto = %+v, want %+v", got.WrittenInto, tc.obs.WrittenInto)
+			}
+		})
+	}
+
+	var bad storage.ObservationRecord
+	if err := storage.DecodeObservationProvenance(&bad, storage.ObservationSourceInventory, &inv, "short"); err == nil {
+		t.Error("expected error for short inventory run stamp")
+	}
+	if err := storage.DecodeObservationProvenance(&bad, storage.ObservationSourceLive, &inv, ""); err == nil {
+		t.Error("expected error for partial live inventory version")
+	}
+	if err := storage.DecodeObservationProvenance(&bad, storage.ObservationSource("bogus"), nil, ""); err == nil {
+		t.Error("expected error for unknown observation source")
+	}
+}

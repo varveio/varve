@@ -80,38 +80,6 @@ func (q *Queries) GetInventoryHandle(ctx context.Context, storagePk int64) (GetI
 	return i, err
 }
 
-const getInventoryHandleOwner = `-- name: GetInventoryHandleOwner :one
-SELECT
-  s.resource_kind,
-  CASE
-    WHEN s.resource_kind <> 'filesystem' THEN NULL
-    WHEN s.machine_pk IS NULL THEN NULL
-    WHEN s.machine_pk = (SELECT machine_pk FROM record_machine) THEN NULL
-    ELSE COALESCE(machines.name, '')
-  END AS machine,
-  EXISTS (
-    SELECT 1
-    FROM inventory_handles AS h
-    WHERE h.storage_pk = s.storage_pk
-  ) AS attached
-FROM storage_resources AS s
-LEFT JOIN machines ON machines.machine_pk = s.machine_pk
-WHERE s.storage_pk = ?
-`
-
-type GetInventoryHandleOwnerRow struct {
-	ResourceKind string      `db:"resource_kind"`
-	Machine      interface{} `db:"machine"`
-	Attached     bool        `db:"attached"`
-}
-
-func (q *Queries) GetInventoryHandleOwner(ctx context.Context, storagePk int64) (GetInventoryHandleOwnerRow, error) {
-	row := q.db.QueryRowContext(ctx, getInventoryHandleOwner, storagePk)
-	var i GetInventoryHandleOwnerRow
-	err := row.Scan(&i.ResourceKind, &i.Machine, &i.Attached)
-	return i, err
-}
-
 const getObservationLineage = `-- name: GetObservationLineage :one
 SELECT
   i.inventory_id,
@@ -134,23 +102,6 @@ func (q *Queries) GetObservationLineage(ctx context.Context, storagePk int64) (G
 	var i GetObservationLineageRow
 	err := row.Scan(&i.InventoryID, &i.ManifestSha256, &i.ObservationLineageSha256)
 	return i, err
-}
-
-const setInventoryRefreshFrom = `-- name: SetInventoryRefreshFrom :exec
-UPDATE inventory_handles
-SET
-  refresh_from = ?1
-WHERE inventory_handles.storage_pk = ?2
-`
-
-type SetInventoryRefreshFromParams struct {
-	RefreshFrom string `db:"refresh_from"`
-	StoragePk   int64  `db:"storage_pk"`
-}
-
-func (q *Queries) SetInventoryRefreshFrom(ctx context.Context, arg SetInventoryRefreshFromParams) error {
-	_, err := q.db.ExecContext(ctx, setInventoryRefreshFrom, arg.RefreshFrom, arg.StoragePk)
-	return err
 }
 
 const upsertInventoryHandle = `-- name: UpsertInventoryHandle :exec

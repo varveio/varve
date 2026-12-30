@@ -630,8 +630,8 @@ func TestOpenReadOnlyRefusesARecordItWouldMigrate(t *testing.T) {
 	if store != nil {
 		_ = store.Close()
 	}
-	if err == nil || !exists || store != nil || !strings.Contains(err.Error(), "v0.4 layout") {
-		t.Fatalf("OpenReadOnly of a v0.4 record = (%v, %v, %v), want a refusal naming v0.4 layout", store, exists, err)
+	if err == nil || !exists || store != nil || !strings.Contains(err.Error(), "a Varve 0.4 release candidate wrote this record") {
+		t.Fatalf("OpenReadOnly of a v0.4 record = (%v, %v, %v), want a refusal naming a 0.4 release candidate", store, exists, err)
 	}
 	assertSchemaVersion(t, earlier, 12)
 

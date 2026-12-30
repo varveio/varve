@@ -209,7 +209,7 @@ func insertNewFilesystem(ctx context.Context, queries *sqlcgen.Queries, other *i
 	if attrs == nil {
 		attrs = record.Attributes
 	}
-	encodedAttrs, err := encodeStorageAttributes(attrs)
+	encodedAttrs, err := storage.EncodeAttributesJSON(attrs)
 	if err != nil {
 		return 0, err
 	}

@@ -254,6 +254,18 @@ disconnects clients until the server comes back.
 See [Serve a record](serve-a-record.md) and the
 [serve reference](../reference/cli/serve.md).
 
+## … wrote this record
+
+> `PATH: a Varve 0.4 release candidate wrote this record (schema version N). Convert it before you open it with this release`
+
+> `PATH: Varve 0.3.0 or earlier wrote this record (schema version N), and it cannot be converted.`
+
+> `PATH: a development build of Varve wrote this record, before its format was final`
+
+Varve 0.5.0 changed the format of the record, and leaves an older record unchanged.
+You can convert the record of a release candidate. For the others, create a new record.
+[Upgrade a record](upgrade-a-record.md).
+
 ## The restore block stops without `restore done`
 
 The restore block prints a message when a check fails.
