@@ -89,8 +89,8 @@ properties:
     type: string
     minLength: 1
     description: >-
-      The name of the way the rows were made, `sample-frozen-17`
-      in this version, or `sample-estimate-10` for an estimate
+      The name of the way the rows were made, `sample-frozen-19`
+      in this version, or `sample-estimate-13` for an estimate
       (`PathPatterns.estimate`). It is another name wherever an analysis may
       give other rows, or other field details, for the
       same inventory: a client that keeps an answer compares the
@@ -147,8 +147,8 @@ properties:
       unknown size (`unsized_files`, on a Filesystem
       `unmeasured_entries`), an absent `other_entries` having
       none; and when there is no file. A client then shows
-      `immediate_folders` and `largest_files` in place of the
-      rows, and says what the rows cover. Null exactly when the
+      `immediate_folders` and `largest_files`, beside a few of
+      the largest rows at most, and says what the rows cover. Null exactly when the
       answer is an `estimate`: whether its rows describe the path
       is not decided.
   estimate:
@@ -199,19 +199,19 @@ properties:
       as every file is.
   outside_examples:
     type: array
-    maxItems: 8
+    maxItems: 32
     description: >-
-      A few of the files that `outside` counts, at most eight
-      and none twice. First up to four that a reader should not
+      A few of the files that `outside` counts, at most 32
+      and none twice. First up to 16 that a reader should not
       miss: a descriptor before any other file, then the file
       with fewer `/` in its path, then in the order of the bytes.
       A descriptor is a file named `README`, `LICENSE`,
       `COPYING`, `manifest`, `dataset_config` or
       `dataset_description`, in any case and with any extension.
-      Then the four largest of all the files `outside` counts,
+      Then the 16 largest of all the files `outside` counts,
       largest first and of two of one size the one whose path
       sorts first, less each that is already among the first
-      four.
+      16.
     items:
       $ref: 'PathPatternFile.yaml'
   descriptors:

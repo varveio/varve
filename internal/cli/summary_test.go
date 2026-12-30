@@ -576,8 +576,10 @@ func TestWriteSummary(t *testing.T) {
 		{"an incomplete listing that no pattern sums up", truncated("", true, nil), "archive:", "archive:", "", false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:  at least 129 files · at least 402.9 MiB\n" +
-				"  No pattern sums this prefix up. Default shows 0 pattern groups.\n" +
-				"  No pattern sums this up: 1 found · 47% of the files · 28% of the bytes\n" +
+				"  1 pattern holds 47% of the files · 28% of the bytes, too few to sum it up\n" +
+				"      FILES        SIZE  PATTERN\n" +
+				"        ≥60  ≥114.8 MiB  ts/{2026-01-01T00:00:00Z..2026-01-03T00:00:00Z · endpoints}.json\n" +
+				"                         e.g. ts/2026-01-01T00:00:00Z.json\n" +
 				"      FILES        SIZE  FOLDER\n" +
 				"        ≥60  ≥114.8 MiB  ts/  · has a pattern\n" +
 				"  at least 69 files directly in this folder · at least 288.1 MiB\n" +
@@ -1141,7 +1143,20 @@ func TestSummaryOutside(t *testing.T) {
 	// folders view.
 	const wantReport = `Inventory as of 0001-01-01 00:00 UTC · 0s ago
 archive:  28 files · 10.1 MiB
-  No pattern sums this up: 1 found · 71% of the files · <1% of the bytes
+  1 pattern holds 71% of the files · <1% of the bytes, too few to sum it up
+      FILES        SIZE  PATTERN
+         20    19.5 KiB  runs/run-{01..20 · endpoints}.bin
+                         e.g. runs/run-01.bin
+      FILES        SIZE  FOLDER
+         20    19.5 KiB  runs/  · has a pattern
+  8 files directly in this folder · 10.0 MiB
+  Largest files: outlier-1.tar.gz (10.0 MiB)
+  Next: varve patterns archive:runs/
+`
+
+	const wantFolders = `Inventory as of 0001-01-01 00:00 UTC · 0s ago
+archive:  28 files · 10.1 MiB
+  1 pattern holds 71% of the files · <1% of the bytes, too few to sum it up
       FILES        SIZE  FOLDER
          20    19.5 KiB  runs/  · has a pattern
   8 files directly in this folder · 10.0 MiB
@@ -1157,9 +1172,9 @@ archive:  28 files · 10.1 MiB
          20    19.5 KiB  runs/run-{01..20 · endpoints}.bin
                          e.g. runs/run-01.bin
   Outside the pattern: 8 files · 10.0 MiB
-  Outside, e.g. README.md (1.2 KiB), LICENSE (512 B), very/deeply/nested/archive/directory/with/long/segment/names/outlier-1.tar.gz (10.0 MiB)
+  Outside, e.g. README.md (1.2 KiB), LICENSE (512 B), manifest.json (23.4 KiB), notes/changelog.txt (4.0 KiB), very/deeply/nested/archive/directory/with/long/segment/names/outlier-1.tar.gz (10.0 MiB), outlier-2.bin (unknown), [path omitted] (2.0 KiB), outlier-4.dat (300 B)
   One file is 99% of the bytes: outlier-1.tar.gz (10.0 MiB)
-  README, LICENSE and similar files, in the patterns or outside them · 7 files · 50.9 KiB
+  README, LICENSE and similar files, in the patterns or outside them · 7 files · 50.9 KiB · e.g. LICENSE, README.md, nested/manifest.json
 `
 
 	invTrunc := report
@@ -1212,7 +1227,10 @@ archive:  28 files · 10.1 MiB
 		// size and the size of one outside example are not.
 		{"truncated inventory", invTrunc, opts{outside: true}, `Inventory as of 0001-01-01 00:00 UTC · 0s ago
 archive:  at least 28 files · at least 10.1 MiB
-  No pattern sums this up: 1 found · 71% of the files · <1% of the bytes
+  1 pattern holds 71% of the files · <1% of the bytes, too few to sum it up
+      FILES        SIZE  PATTERN
+        ≥20   ≥19.5 KiB  runs/run-{01..20 · endpoints}.bin
+                         e.g. runs/run-01.bin
       FILES        SIZE  FOLDER
         ≥20   ≥19.5 KiB  runs/  · has a pattern
   at least 8 files directly in this folder · at least 10.0 MiB
@@ -1235,7 +1253,10 @@ archive:  at least 28 files · at least 10.1 MiB
 `, notComplete},
 		{"truncated live listing", invTrunc, opts{outside: true, live: true}, `Listed live at 00:00 UTC
 archive:  ≥28 files · ≥10.1 MiB
-  No pattern sums this up: 1 found · 71% of the files · <1% of the bytes
+  1 pattern holds 71% of the files · <1% of the bytes, too few to sum it up
+      FILES        SIZE  PATTERN
+        ≥20   ≥19.5 KiB  runs/run-{01..20 · endpoints}.bin
+                         e.g. runs/run-01.bin
       FILES        SIZE  FOLDER
         ≥20   ≥19.5 KiB  runs/  · has a pattern
   ≥8 files directly in this folder · ≥10.0 MiB
@@ -1257,7 +1278,7 @@ archive:  ≥28 files · ≥10.1 MiB
     manifest.json · ≥2 files · ≥46.9 KiB · nearest nested/manifest.json
 `, notComplete},
 		{"unread entries only", unreadOnly, opts{outside: true}, wantReport + wantOutsideBlock, "note: 3 entries could not be read\n"},
-		{"--folders", report, opts{outside: true, folders: true}, wantReport + wantOutsideBlock, ""},
+		{"--folders", report, opts{outside: true, folders: true}, wantFolders + wantOutsideBlock, ""},
 		{"--all", report, opts{outside: true, all: true}, wantAllReport + wantOutsideBlock, ""},
 		{"Filesystem space on disk", fsReport, opts{outside: true}, `Inventory as of 0001-01-01 00:00 UTC · 0s ago
 archive:  2 files · 8.0 KiB on disk

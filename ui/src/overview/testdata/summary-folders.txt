@@ -1,6 +1,8 @@
 work:lab/work/atlas  32 files · 3.0 MiB on disk
-  No pattern sums this prefix up. Default shows 0 pattern groups.
-  No pattern sums this up: 1 found · 94% of the files · 4% of the bytes
+  1 pattern holds 94% of the files · 4% of the bytes, too few to sum it up
+      FILES     ON DISK  PATTERN
+         30   120.0 KiB  tiles/z3/tile_{001..030}.png
+                         e.g. tiles/z3/tile_001.png
       FILES     ON DISK  FOLDER
          30   120.0 KiB  tiles/  · has a pattern
   2 files directly in this folder · 2.9 MiB

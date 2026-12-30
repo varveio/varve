@@ -41,7 +41,7 @@ The exact figures are what `-o json` and `-o tsv` print.
 When standard output is a terminal of known width, each character counts as one column.
 Fit the report to that width except with `--all`. Elsewhere, and in the full report, cut no line. See [fitting a terminal](../output-terminal.md#fitting-a-terminal).
 The report aims at 24 lines whatever the height of the terminal. The rules below select what it shows, so one command prints the same report in every window.
-The requested `--fields`, `--all` and `--outside` output adds lines past that target.
+The largest patterns above the folders and the requested `--fields`, `--all` and `--outside` output add lines past that target.
 `--outside` prints its paths at full width without cutting lines.
 
 ## Group and select the rows
@@ -64,9 +64,8 @@ The default shows patterns when all of the following hold.
 - The selected groups together hold at least half of `subtree.file_count`.
 - If `subtree.size_bytes` is known and the files hold bytes, the selected groups together hold at least a quarter of it. The files hold bytes where `subtree` holds more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`); an absent `other_entries` holds none.
 
-Show folders otherwise.
-When a nonempty answer abstains, the report says that the default shows 0 pattern groups.
-`--patterns` shows the patterns and `--folders` the folders, whatever the answer holds.
+Otherwise show the folders, below at most three of the largest patterns ([*Print the largest patterns above the folders*](patterns-views.md#print-the-largest-patterns-above-the-folders)).
+`--patterns` shows the patterns alone and `--folders` the folders alone, whatever the answer holds.
 The full report (`--all`) shows the patterns unless `--folders` is given.
 
 When `subtree.file_count` is 0 and TARGET is not refused ([*Refuse a TARGET that is no folder*](patterns-inventory.md#refuse-a-target-that-is-no-folder)), `No files here.` follows the header for full coverage.

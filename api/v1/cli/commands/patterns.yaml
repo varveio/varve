@@ -11,8 +11,8 @@
     description: |
       Varve shows repeating path patterns such as
       runs/run-{001..030}/step-{0001..0100}.bin with file counts and sizes.
-      When the patterns cover too little, the report shows immediate folders
-      and the largest files.
+      When the patterns cover too little, the report shows at most three
+      of the largest, then immediate folders and the largest files.
 
       Varve reads the inventory in use, even for an unregistered path,
       and writes nothing to the record. With no inventory in use, Varve reads storage live.
@@ -66,11 +66,11 @@
       - name: all
         help: Show every pattern in the result and keep lines at full width
       - name: patterns
-        help: Show patterns even if they cover few files or bytes
+        help: Show patterns without the folders, even if they cover few files or bytes
       - name: folders
         help: Show the immediate folders instead of patterns
       - name: outside
-        help: Show up to 8 files outside the patterns, and README, LICENSE and similar files by name
+        help: Show up to 32 files outside the patterns, and README, LICENSE and similar files by name
     excludes:
       - [anonymous, refresh]
       - [patterns, folders]

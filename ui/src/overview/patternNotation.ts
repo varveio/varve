@@ -397,9 +397,9 @@ export type PatternsView = {
 };
 
 /**
- * FoldersView is the answer where no pattern sums the path up. The command then lists the folders
- * directly under the path; the page lists them under the card, so the view holds only what the
- * card says.
+ * FoldersView is the answer where the patterns do not sum the path up. The command then prints
+ * the three largest patterns and the folders directly under the path; the page draws every pattern
+ * and lists the folders under the card, so the view holds only what the card says.
  */
 export type FoldersView = {
   view: "folders";
@@ -442,8 +442,8 @@ function filesHoldBytes(report: Summary, onDisk: boolean) {
 /**
  * summaryView decides what a summary shows, as the command does: the patterns, where those that
  * each hold 1% or more together hold at least half of the files and, where the files hold bytes,
- * a quarter of the bytes; otherwise the folders directly under the path by size, then the files
- * directly in it and the largest files.
+ * a quarter of the bytes; otherwise the three largest patterns, the folders directly under the
+ * path by size, the files directly in it and the largest files.
  */
 export function summaryView(report: Summary, onDisk: boolean): SummaryView {
   const total = amount(report.subtree, onDisk);
@@ -488,7 +488,7 @@ export function summaryView(report: Summary, onDisk: boolean): SummaryView {
 
   return {
     view: "folders", total, onDisk,
-    found: covered.files === 0 ? 0 : report.abstained ? report.rows.length : groups.length,
+    found: covered.files === 0 ? 0 : groups.length,
     covered,
     direct,
     allDirect: !incomplete && direct?.files === total.files && !folders.some((folder) => (folder.subtree.file_count ?? 0) > 0),

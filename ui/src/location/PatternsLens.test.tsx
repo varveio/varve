@@ -330,6 +330,21 @@ it("shows a counted summary the record stored for a path over a million files, u
   expect(inside.queryByText(/more than the 1,000,000/)).toBeNull();
 });
 
+it("says that another release found the stored patterns, and names the command that finds them again only where the server can write", async () => {
+  const command = `varve inventory analyze ${archive.slug} --pattern-counts fresh`;
+  renderInside({ [patternsURL]: { ...patternsAnswer, outdated_algorithm: true } });
+  expect((await screen.findByText(/^Another release of Varve found these patterns/)).textContent).toBe(`Another release of Varve found these patterns; this one may find others. Running ${command} finds them again.`);
+  cleanup();
+
+  renderInside({ [patternsURL]: { ...patternsAnswer, outdated_algorithm: true } }, { readOnly: true });
+  expect((await screen.findByText(/^Another release of Varve found these patterns/)).textContent).toBe("Another release of Varve found these patterns; this one may find others.");
+  cleanup();
+
+  renderInside({ [patternsURL]: patternsAnswer });
+  expect(await screen.findByText(/^1 pattern matches/)).toBeTruthy();
+  expect(screen.queryByText(/^Another release/)).toBeNull();
+});
+
 /** largeFolder is the server's answer for a folder of a Bucket it does not read on request: its count, and why no patterns are stored. */
 function largeFolder(reason: string, fileCount: number) {
   return new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many objects", { entries_read: 0, limit_entries: 1000000, reason, file_count: fileCount });

@@ -82,6 +82,6 @@ kept:  156 files · 403.2 MiB
          20    80.2 KiB  models/{name · 20 values}/weights.bin
           3    87.9 KiB  misc/scans/page-{01,02,03}.tif
   Outside all 5 patterns: 9 files · 286.1 MiB
-  Outside, e.g. README.md (1.2 KiB), runs/run-007/manifest.json (320 B), full_dump.tar (286.1 MiB)
+  Outside, e.g. README.md (1.2 KiB), runs/run-007/manifest.json (320 B), full_dump.tar (286.1 MiB), misc/top.txt (50 B), notes/todo.txt (64 B), misc/docs/guide.pdf (3.9 KiB), misc/docs/plan.txt (900 B), misc/img/cover.png (2.4 KiB)
   One file is 71% of the bytes: full_dump.tar (286.1 MiB)
-  README, LICENSE and similar files, in the patterns or outside them · 2 files · 1.5 KiB · e.g. README.md
+  README, LICENSE and similar files, in the patterns or outside them · 2 files · 1.5 KiB · e.g. README.md, runs/run-007/manifest.json

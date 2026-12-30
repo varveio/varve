@@ -38,9 +38,9 @@ func (a *app) newSummary() *cobra.Command {
 	command := &cobra.Command{Use: patternsCommand + " TARGET", Aliases: []string{patternsAlias}, Short: "Find the repeating path patterns under a folder or Bucket prefix", Args: operands([]string{"TARGET"}, 0, false)}
 	command.Flags().Bool("fields", false, "Show the observed fields under each pattern")
 	command.Flags().Bool("all", false, "Show every pattern, and cut no line to fit the terminal")
-	command.Flags().Bool("patterns", false, "Show the patterns even where they sum up little")
+	command.Flags().Bool("patterns", false, "Show the patterns without the folders, even where they sum up little")
 	command.Flags().Bool("folders", false, "Show the folders in place of the patterns")
-	command.Flags().Bool("outside", false, "Show up to 8 files outside the patterns, and README, LICENSE and similar files by name")
+	command.Flags().Bool("outside", false, "Show up to 32 files outside the patterns, and README, LICENSE and similar files by name")
 	command.Flags().Bool("read-large", false, "Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds")
 	operationCommand(command)
 	live.add(command)
@@ -173,6 +173,14 @@ func (a *app) newSummary() *cobra.Command {
 				if source != nil {
 					s.inventoryTip(at, response.HTTPResponse.Header.Get("Varve-Suggested-Inventory"), readDuration)
 					return nil
+				}
+				if outdated := response.JSON200.OutdatedAlgorithm; outdated != nil && *outdated {
+					var steps []step
+					if !s.serverReadOnly(ctx) {
+						// fresh keeps a counted answer counted.
+						steps = []step{{"to find them again", a.commandLine(programName+" inventory analyze", at.label(), "--pattern-counts", "fresh")}}
+					}
+					a.note(command, "another release of Varve found these patterns; this one may find others", steps...)
 				}
 				s.inventoryAgeNote(ctx, at, target.word, now.Sub(response.JSON200.ObservedAt.Time))()
 				scope := response.JSON200.Path

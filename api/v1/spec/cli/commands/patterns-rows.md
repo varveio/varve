@@ -15,7 +15,7 @@ For example, `  9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,6
 With `--all`, a zero byte total is shown as `0 B of 0 B` and an unknown share is named.
 Nonempty full reports that show patterns explain ranges and, when two fields share a letter, what the link means.
 For an abstaining answer, `--patterns` also explains these when it shows patterns.
-When the answer abstained, the report says that the default report has no scope-wide pattern table.
+When the answer abstained, print `Patterns do not sum this prefix up.` after the line for what the patterns hold.
 
 ## Print the pattern rows
 

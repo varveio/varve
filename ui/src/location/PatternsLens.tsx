@@ -153,6 +153,7 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
   } else if (summary?.estimate) {
     body = <>
       {savedSizeBound(summary) && <p className="inside-note">The inventory is incomplete, so every count and size here is a lower bound.</p>}
+      {summary.outdated_algorithm && <Outdated canWrite={canWrite} resource={resource} />}
       <Estimate canWrite={canWrite} resource={resource} summary={summary} />
       {map(summary)}
     </>;
@@ -167,6 +168,7 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
       {missing > 0 && <p className="inside-note">{onDisk
         ? `Disk usage excludes ${missing.toLocaleString("en-US")} ${missing === 1 ? "entry" : "entries"} with no recorded allocation.`
         : `Sizes exclude ${filesText(missing)} with no recorded length.`}</p>}
+      {summary.outdated_algorithm && <Outdated canWrite={canWrite} resource={resource} />}
       {view.view === "empty" && <p className="inside-lead">{summary.coverage === "truncated" ? "No files observed." : "No files here."}</p>}
       {view.view === "patterns" && <Coverage branch={view.branches[0] && { ...view.branches[0], href: at(folderPath(view.branches[0].name), "patterns") }} count={view.count} covered={view.covered} onDisk={onDisk} total={view.total}>
         {view.morePast !== undefined && <p className="inside-note">At most {view.morePast} patterns are shown. More exist, so some unmatched files have a pattern too: open a folder to see its own.</p>}
@@ -311,6 +313,12 @@ function Estimate({ canWrite, resource, summary }: { canWrite: boolean; resource
     <p className="inside-note">Based on {(estimate.largest_file_count + estimate.uniform_sample_size).toLocaleString("en-US")} sampled names. How much of the size they match is not known.</p>
     {canWrite && <details className="pattern-whole"><summary>Get exact counts</summary><CommandStrip className="pattern-command" command={count}>{null}</CommandStrip></details>}
   </div>;
+}
+
+/** Outdated says that another release's analysis found the stored patterns shown (`outdated_algorithm`), and, but on a read-only server, the command that finds them again. */
+function Outdated({ canWrite, resource }: { canWrite: boolean; resource: StorageResource }) {
+  const again = varveCommand(["inventory", "analyze", resource.slug ?? resource.id, "--pattern-counts", "fresh"]).shown;
+  return <p className="inside-note">Another release of Varve found these patterns; this one may find others.{canWrite && <> Running <code className="font-mono">{again}</code> finds them again.</>}</p>;
 }
 
 /** Folders is what the folders view says that the list under the card does not: that every file is directly here, and the largest files. */
