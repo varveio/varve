@@ -409,7 +409,7 @@ func TestSummarizedOnlyTheSummary(t *testing.T) {
 		if _, err := Compute(context.Background(), run, request); err != nil && name != "filesystem" && name != "components" {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if summaries.summaries != 0 || summaries.pages != 0 {
+		if summaries.summaries != 0 || summaries.pages != 0 && !request.CollapseSingleChild {
 			t.Fatalf("%s: %d pages and %d summaries read, want a scan", name, summaries.pages, summaries.summaries)
 		}
 	}

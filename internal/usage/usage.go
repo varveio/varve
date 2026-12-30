@@ -465,7 +465,9 @@ type Run struct {
 	// Summaries, when set, counts the Bucket inventory Objects scans by
 	// key prefix. Compute then answers a request for the summary alone
 	// from the counts of the scope, its children and its registered
-	// paths, without a scan (summarized).
+	// paths, without a scan (summarized). It also finds the single child
+	// folders CollapseSingleChild descends by their names
+	// (singleChildScope).
 	Summaries Summarizer
 
 	// SummaryTargetRows is the least rows under the scope that each
@@ -1015,72 +1017,84 @@ func Compute(ctx context.Context, run Run, request Request) (Result, error) {
 			return result, err
 		}
 	}
-	scope := request.Scope
-	var scoped, unregistered Measure
-	var nestedMountCount, uncountedEntries int64
-	var uncertainBoundary bool
-	var requestedTree *ScopeTree
-	var registered []RegisteredPath
-	var kinds []Group
-	var described Measure
-	var tags []TagBreakdown
-	for level := 0; ; level++ {
-		merged, err := scan(ctx, run.Objects, newScanPlan(run, request, records, scope))
-		if err != nil {
+	scope, level := singleChildScope(ctx, run, request)
+	plans := []*scanPlan{newScanPlan(run, request, records, request.Scope)}
+	if level > 0 {
+		plans = append(plans, newScanPlan(run, request, records, scope))
+	}
+	counted, err := scan(ctx, run.Objects, plans...)
+	if err != nil {
+		return Result{}, err
+	}
+	requested, merged := counted[0], counted[len(counted)-1]
+	if request.FilesystemMeasures && request.Scope == "" && !run.BelowRoot {
+		root := directoryBatch{allocated: run.RootAllocatedBytes}
+		requested.add(object{entry: true, kind: entryKinds[listing.KindDir], identity: root.Identity(0)})
+	}
+	described, tags := requested.owned()
+
+	for ; request.CollapseSingleChild && level < collapseLimit; level++ {
+		child, single := merged.shape.onlyChild()
+		if !single {
+			break
+		}
+		scope += child
+		if counted, err = scan(ctx, run.Objects, newScanPlan(run, request, records, scope)); err != nil {
 			return Result{}, err
 		}
-		if level == 0 {
-			if request.FilesystemMeasures && scope == "" && !run.BelowRoot {
-				root := directoryBatch{allocated: run.RootAllocatedBytes}
-				merged.add(object{entry: true, kind: entryKinds[listing.KindDir], identity: root.Identity(0)})
-			}
-			scoped = merged.scoped
-			nestedMountCount = merged.nestedMountCount
-			uncountedEntries = merged.uncountedEntries
-			uncertainBoundary = merged.uncertainBoundary
-			described, tags = merged.owned()
-		}
-
-		child, single := merged.shape.onlyChild()
-		if request.CollapseSingleChild && level < collapseLimit && single {
-			if level == 0 {
-				requestedTree = &ScopeTree{
-					Direct:        merged.direct,
-					DirectClasses: merged.classes.groups(merged.directClasses),
-					Children:      merged.rankedChildren(request).listed,
-				}
-				if merged.heaviest != nil {
-					countEntries(requestedTree.Children)
-					requestedTree.Heaviest = merged.heaviest.result(len(merged.children.folders))
-				}
-				registered = records.registeredPaths(merged.owners, request.Ranking, merged.overlaps, merged.partition, merged.plan.ownerInScope)
-				unregistered = merged.unregistered()
-				kinds = kindGroups(merged.kinds)
-			}
-			scope += child
-			continue
-		}
-
-		result := merged.result(request, scope)
-		result.Scoped = scoped
-		result.NestedMountCount = nestedMountCount
-		result.UncountedEntries = uncountedEntries
-		result.UncertainBoundary = uncertainBoundary
-		if level > 0 {
-			result.RequestedTree = requestedTree
-			result.Registered = registered
-			result.Unregistered = unregistered
-			result.Kinds = kinds
-		}
-		result.Described = described
-		if request.Parts.has(PartTags) {
-			result.Tags = tags
-		}
-		if request.Parts.has(PartHints) {
-			addHints(result.Children, tags, records, result.Scope)
-		}
-		return result, nil
+		merged = counted[0]
 	}
+
+	result := merged.result(request, scope)
+	result.Scoped = requested.scoped
+	result.NestedMountCount = requested.nestedMountCount
+	result.UncountedEntries = requested.uncountedEntries
+	result.UncertainBoundary = requested.uncertainBoundary
+	if merged != requested {
+		result.RequestedTree = &ScopeTree{
+			Direct:        requested.direct,
+			DirectClasses: requested.classes.groups(requested.directClasses),
+			Children:      requested.rankedChildren(request).listed,
+		}
+		if requested.heaviest != nil {
+			countEntries(result.RequestedTree.Children)
+			result.RequestedTree.Heaviest = requested.heaviest.result(len(requested.children.folders))
+		}
+		result.Registered = records.registeredPaths(requested.owners, request.Ranking, requested.overlaps, requested.partition, requested.plan.ownerInScope)
+		result.Unregistered = requested.unregistered()
+		result.Kinds = kindGroups(requested.kinds)
+	}
+	result.Described = described
+	if request.Parts.has(PartTags) {
+		result.Tags = tags
+	}
+	if request.Parts.has(PartHints) {
+		addHints(result.Children, tags, records, result.Scope)
+	}
+	return result, nil
+}
+
+// singleChildScope follows a Bucket inventory's levels down from the
+// request's scope, by their names, while each holds one child folder and
+// nothing else, and returns the scope it reached and how many levels lie
+// between, so that Compute counts both scopes in one scan. It answers for
+// an unfiltered request alone. A level it does not prove, for an object, a
+// second child, more to page or a failed read, ends it there: Compute
+// decides that level from the objects it counts, and its scan reports what
+// keeps the inventory from being read.
+func singleChildScope(ctx context.Context, run Run, request Request) (string, int) {
+	scope, level := request.Scope, 0
+	if run.Summaries == nil || !request.CollapseSingleChild || request.FilesystemMeasures || request.Components || !request.Filter.IsEmpty() {
+		return scope, level
+	}
+	for ; level < collapseLimit; level++ {
+		page, err := run.Summaries.Page(ctx, listing.PageRequest{Prefix: []byte(scope), Limit: 1})
+		if err != nil || page.Self != nil || page.Next != "" || len(page.Entries) != 1 || page.Entries[0].Kind != listing.KindPrefix {
+			break
+		}
+		scope = string(page.Entries[0].Key)
+	}
+	return scope, level
 }
 
 func validate(ctx context.Context, run Run, request Request) error {

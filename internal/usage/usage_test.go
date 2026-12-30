@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -674,6 +675,106 @@ func TestCollapseStopsAtItsLimit(t *testing.T) {
 	if want := strings.Repeat("x/", collapseLimit); result.Scope != want {
 		t.Fatalf("scope = %q, want %q", result.Scope, want)
 	}
+}
+
+// A report that descends single-child levels found by their names in a
+// Bucket inventory is the one found by scanning each, field for field, and
+// reads the objects once for both scopes, unless a filter or an object keeps
+// it from the names.
+func TestCollapseByNamesMatchesScans(t *testing.T) {
+	day := 24 * time.Hour
+	deep := func(levels int) []testRow {
+		folder := strings.Repeat("x/", levels)
+		return []testRow{row(folder+"f.log", 1, day, "IA"), row(folder+"g/h", 2, 2*day, ""), row(folder+"g/i", 3, 3*day, "")}
+	}
+	team := []testRow{
+		row("a/b/", 0, day, ""), row("a/b/c/big.csv", 1<<20, 400*day, "IA"), row("a/b/c/d/x", 5, 40*day, ""), row("a/b/e/y.log", 7, day, "IA"),
+	}
+	registrations := []Registration{
+		{Path: "", Description: "all", Tags: map[string]string{"owner": "root"}},
+		{Path: "a/", Tags: map[string]string{"owner": "one"}},
+		{Path: "a/b/c/", Description: "nested", Tags: map[string]string{"owner": "two"}},
+		{Path: "a/b/e/y.log", Tags: map[string]string{"stage": "raw"}},
+		{Path: "x/x/", Description: "deep", Tags: map[string]string{"owner": "x"}},
+	}
+	for name, test := range map[string]struct {
+		rows   []testRow
+		scope  string
+		filter Filter
+		want   string
+		scans  int
+	}{
+		"empty":                            {want: "", scans: 1},
+		"branching at the root":            {rows: []testRow{row("a/x", 1, 0, ""), row("b/x", 2, 0, "")}, want: "", scans: 1},
+		"an object beside the child":       {rows: []testRow{row("a/x", 1, 0, ""), row("b", 2, 0, "")}, want: "", scans: 1},
+		"nested to an object of its own":   {rows: team, want: "a/b/", scans: 1},
+		"from below the root":              {rows: append(slices.Clone(team), row("z", 1, 0, "")), scope: "a/", want: "a/b/", scans: 1},
+		"a filtered-out sibling":           {rows: []testRow{row("a/b/x.log", 1, 0, ""), row("a/c", 2, 0, "")}, filter: Filter{Types: []string{"log"}}, want: "a/", scans: 2},
+		"filtered single children":         {rows: team[1:3], filter: Filter{Types: []string{"csv"}}, want: "a/b/c/", scans: 4},
+		"a lone empty marker":              {rows: []testRow{row("a/", 0, 0, "")}, want: "a/", scans: 1},
+		"a lone slash-ending object":       {rows: []testRow{row("a/", 9, 0, "")}, want: "a/", scans: 1},
+		"an empty marker with descendants": {rows: []testRow{row("a/", 0, 0, ""), row("a/b/c", 1, 0, "")}, want: "a/", scans: 1},
+		"a slash-ending one with objects":  {rows: []testRow{row("a/", 9, 0, ""), row("a/b/c", 1, 0, "")}, want: "a/", scans: 1},
+		"an empty name":                    {rows: []testRow{row("a//b", 1, 0, ""), row("a//c", 2, 0, "")}, want: "a//", scans: 1},
+		"a sibling on the next page":       {rows: []testRow{row("a/b/x", 1, 0, ""), row("a/c/x", 2, 0, "")}, want: "a/", scans: 1},
+		"seventeen levels":                 {rows: deep(17), want: strings.Repeat("x/", collapseLimit), scans: 1},
+	} {
+		for _, asked := range []Request{
+			{Parts: AllParts, ChildDepth: 1},
+			{Parts: PartTypes, TotalsOnly: true},
+			{Parts: AllParts, ChildDepth: 3, Ranking: RankByBytes, TopChildren: 1, ClassMinimums: map[string]int64{"IA": 128}},
+			{Parts: AllParts, Largest: true, DescribeRoot: true},
+		} {
+			asked.Scope, asked.Filter, asked.CollapseSingleChild, asked.Registrations = test.scope, test.filter, true, registrations
+			want, err := Compute(t.Context(), writeRun(t, test.rows), asked)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			run, summaries := summarizedRun(writeRun(t, test.rows))
+			scans := 0
+			run.Objects = countedScans{Scanner: run.Objects, scans: &scans}
+			got, err := Compute(t.Context(), run, asked)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			for _, result := range []Result{got, want} {
+				if result.RequestedTree != nil {
+					sortNested(result.RequestedTree.Children)
+				}
+			}
+			if got.Scope != test.want || !reflect.DeepEqual(got, want) {
+				t.Errorf("%s, %+v: result\n%+v\nwant scope %q and\n%+v", name, asked, got, test.want, want)
+			}
+			if scans != test.scans || summaries.summaries != 0 {
+				t.Errorf("%s: %d scans and %d summaries, want %d and none", name, scans, summaries.summaries, test.scans)
+			}
+		}
+	}
+}
+
+// sortNested orders by label the folders under each of folders, which a
+// requested tree holds in no order.
+func sortNested(folders []Folder) {
+	for index := range folders {
+		slices.SortFunc(folders[index].Children, func(left, right Folder) int { return strings.Compare(left.Label, right.Label) })
+		sortNested(folders[index].Children)
+	}
+}
+
+// A level whose names cannot be read is decided by the objects counted.
+func TestCollapseWithoutNamesScans(t *testing.T) {
+	run, _ := summarizedRun(writeRun(t, []testRow{row("a/b/x", 1, 0, ""), row("a/b/y", 2, 0, "")}))
+	run.Summaries = failingPages{run.Summaries}
+	result, err := Compute(t.Context(), run, Request{CollapseSingleChild: true})
+	if err != nil || result.Scope != "a/b/" || result.Scoped.Bytes != 3 {
+		t.Fatalf("scope %q of %+v, %v; want a/b/ of 3 bytes", result.Scope, result.Scoped, err)
+	}
+}
+
+type failingPages struct{ Summarizer }
+
+func (failingPages) Page(context.Context, listing.PageRequest) (listing.Page, error) {
+	return listing.Page{}, errors.New("no names")
 }
 
 func TestComputeDoesNotCollapseUnlessAsked(t *testing.T) {

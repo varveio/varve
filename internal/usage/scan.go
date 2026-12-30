@@ -24,11 +24,12 @@ var ErrInvalidObject = errors.New("usage: invalid object")
 // leave out what lies below it from now on (walkedObjects).
 var errRescan = errors.New("usage: count the scope again")
 
-// scan counts every object under the plan's scope, in the batches objects
-// hands over from up to GOMAXPROCS readers, into GOMAXPROCS tallies at
-// once, and merges the tallies. Each tally counts the batches serial
-// counting would give it in the order they were handed over (batchPool),
-// so for a walk that hands them over in a fixed order (one reader) the
+// scan counts every object under the first plan's scope for each of plans,
+// and returns the merged tally of each. The scope of every other plan must
+// hold exactly the objects of the first's. The batches objects hands over
+// from up to GOMAXPROCS readers go into GOMAXPROCS tallies of each plan at
+// once. Each tally counts the batches serial counting would give it in the
+// order they were handed over (batchPool), so for a walk that hands them over in a fixed order (one reader) the
 // merged figures do not depend on the schedule. A parallel walk hands them
 // over in the order its readers finish them, so where a tally drops data
 // at a limit, what it drops can vary from one scan to the next. The names
@@ -40,40 +41,57 @@ var errRescan = errors.New("usage: count the scope again")
 //
 // DuckDB: read_parquet and the WHERE clause in the view; the engine schedules
 // the work itself.
-func scan(ctx context.Context, objects Scanner, plan *scanPlan) (*tally, error) {
+func scan(ctx context.Context, objects Scanner, plans ...*scanPlan) ([]*tally, error) {
 	for {
-		merged, err := scanOnce(ctx, objects, plan)
+		merged, err := scanOnce(ctx, objects, plans)
 		if !errors.Is(err, errRescan) {
 			return merged, err
 		}
 	}
 }
 
-func scanOnce(ctx context.Context, objects Scanner, plan *scanPlan) (*tally, error) {
+// planTallies are one plan's tallies in a scan, one for each worker, and the
+// hard-linked names held back from them.
+type planTallies struct {
+	workers []*tally
+	linked  *linkedNames
+}
+
+func scanOnce(ctx context.Context, objects Scanner, plans []*scanPlan) ([]*tally, error) {
 	workers := runtime.GOMAXPROCS(0)
-	tallies := make([]*tally, workers)
-	for index := range tallies {
-		tallies[index] = newTally(plan)
+	planned := make([]planTallies, len(plans))
+	for at, plan := range plans {
+		planned[at] = planTallies{workers: make([]*tally, workers), linked: &linkedNames{inodes: map[FileID]struct{}{}}}
+		for index := range planned[at].workers {
+			planned[at].workers[index] = newTally(plan)
+		}
 	}
 
-	linked := &linkedNames{inodes: map[FileID]struct{}{}}
 	pool := startPool(ctx, workers, func(index int, batch Batch) error {
-		return countBatch(batch, tallies[index], linked)
+		for _, tallies := range planned {
+			if err := countBatch(batch, tallies.workers[index], tallies.linked); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	scanCtx := context.WithValue(pool.ctx, walkFailureKey{}, pool.cancel)
-	if err := pool.wait(objects.ScanBatches(scanCtx, plan.scope, workers, pool.deliver)); err != nil {
+	if err := pool.wait(objects.ScanBatches(scanCtx, plans[0].scope, workers, pool.deliver)); err != nil {
 		return nil, err
 	}
 
 	// In the order serial counting leaves them: from the tally after the
 	// last batch's.
 	next := int(pool.delivered.Load())
-	merged := tallies[next%workers]
-	for step := 1; step < workers; step++ {
-		merged.merge(tallies[(next+step)%workers])
-	}
-	for _, item := range linked.inKeyOrder() {
-		merged.add(item)
+	merged := make([]*tally, len(planned))
+	for at, tallies := range planned {
+		merged[at] = tallies.workers[next%workers]
+		for step := 1; step < workers; step++ {
+			merged[at].merge(tallies.workers[(next+step)%workers])
+		}
+		for _, item := range tallies.linked.inKeyOrder() {
+			merged[at].add(item)
+		}
 	}
 
 	return merged, nil
