@@ -82,6 +82,7 @@ A count or size that is a lower bound because coverage is `truncated` and the an
 The CLI marks that bound with words in a line (`at least 18`), except in live `patterns` lines, which use the cell sign (`≥18`).
 In a cell, the CLI marks that bound with `≥`.
 A value that is unknown prints `—` in a cell.
+The report of `patterns` prints it [as `unknown`](commands/patterns-report.md#format-figures-in-the-table-report).
 
 For such lower bounds, two places put the words before the file count alone and leave the accompanying size as it is.
 
