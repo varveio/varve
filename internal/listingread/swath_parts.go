@@ -107,8 +107,9 @@ func firstPartFault(errs []error) error {
 }
 
 // partFault is the refusal of a listing whose read failed with err, met in one
-// of files. storage.ErrIndexLimit is for key indexes past the limit, and
-// storage.ErrNotAListing for a fault in what the files hold. Any other failure
+// of files. storage.ErrIndexLimit is for key indexes past the limit,
+// storage.ErrNotAListing for a fault in what the files hold, and
+// storage.ErrListingUnreachable for a store that does not answer now. Any other failure
 // is that of a file missing or not the one named (checkPartFiles), or else of a
 // place that cannot be read.
 func partFault(ctx context.Context, err error, source seekparquet.Source, files []seekparquet.PartFile) error {
@@ -128,6 +129,9 @@ func partFault(ctx context.Context, err error, source seekparquet.Source, files 
 	otherFile := code == seekparquet.CodeMissingPart || code == seekparquet.CodePartMismatch
 	if faultInListing(err) && !otherFile {
 		return storage.ErrNotAListing
+	}
+	if storeOutage(err) || errors.Is(err, storage.ErrListingUnreachable) {
+		return storage.ErrListingUnreachable
 	}
 	if refusal := checkPartFiles(ctx, source, files); refusal != nil {
 		return refusal
@@ -178,6 +182,8 @@ func checkPartFile(ctx context.Context, source seekparquet.Source, file seekparq
 		return refuse(storage.InventoryPartMismatch)
 	case errors.Is(err, fs.ErrNotExist), isNotDirOrNameTooLong(err):
 		return refuse(storage.InventoryPartMissing)
+	case storeOutage(err):
+		return storage.ErrListingUnreachable
 	case err != nil:
 		return &storage.ListingRefusal{Reason: storage.InventoryLocationUnreadable}
 	}

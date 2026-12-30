@@ -13,6 +13,17 @@ The command asks `getInventory` again until the answer's `status` is one of the 
 It stops at that answer and prints the inventory as the answer gave it.
 It waits for nothing after that answer.
 
+### When the server does not answer
+
+A request that gets no answer, or 502, 503 or 504, does not end the wait: the work goes on at the server.
+The command asks again, after half a second at first and then twice as long each time, up to 5 seconds.
+Its progress line stays as it was.
+After a minute without an answer it gives up, exit 1. This holds for every wait on this page, with an endpoint or without one.
+Any other failure ends the wait at once.
+
+With an endpoint, the error is the failure of the last request followed by `; what the command waited for goes on there`.
+Its step is `to see how it ends: varve inventory show ID --wait`, or for an analysis `to see its analysis: varve inventory show ID -o json`.
+
 The operation [settles a listing in one transaction](../api/createInventory.md#one-transaction-settles-it).
 For a `completed` listing, that transaction also puts it in use or records in `use_error` why it was not (`createInventory`).
 No answer shows an inventory `completed` whose use is undecided.
@@ -42,14 +53,19 @@ Without `--wait`, `varve inventory show INVENTORY` shows the inventory as it is 
 
 ## Wait for an analysis
 
-`inventory analyze` asks `getInventory` for the inventory that `analyzeInventory` answered, until its `analysis` has ended.
+`inventory analyze` asks `getInventory` for the inventory that `analyzeInventory` answered, with the `id` of its `analysis`, until that analysis has ended.
+It never prints the result of another ([*How long it is kept*](../api/analyzeInventory.md#how-long-it-is-kept)).
 
 | `analysis` at the last answer | Result |
 |---|---|
 | `completed` | The command prints its `result`, and exits 0. |
 | `failed` | Its `error` is the command's error, exit 1. |
-| `canceled` or `interrupted` | `the analysis of SLUG was STATUS, and nothing was stored`, with the step `to analyze it again: varve inventory analyze SLUG`, exit 1. |
-| Null: the server restarted, or another inventory was analyzed since | `the server no longer knows how the analysis of SLUG ended, as after a restart`, with the same step, exit 1. |
+| `canceled` | `CANCELED`: `the analysis of SLUG was canceled, and nothing was stored`, exit 1. |
+| `interrupted` | `UNAVAILABLE`: `the server stopped before the analysis of SLUG ended, and nothing was stored`, exit 1. |
+| Null: the server restarted, or another inventory was analyzed since | `UNAVAILABLE`: `the server no longer knows how the analysis of SLUG ended, as after a restart`, exit 1. |
+| Another `id` | `UNAVAILABLE`: `another analysis of SLUG has started since, and the server no longer knows how this one ended`, exit 1. |
+
+The last four have the step `to analyze it again: varve inventory analyze SLUG`.
 
 Run again with the same options while the analysis goes on, the command waits for that one.
 

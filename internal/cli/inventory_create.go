@@ -593,7 +593,7 @@ func (s *session) explainNotResumable(ctx context.Context, err error, id string)
 	}
 
 	slug := "SLUG"
-	if response, readErr := s.client.GetInventoryWithResponse(ctx, id); readErr == nil && response.JSON200 != nil {
+	if response, readErr := s.client.GetInventoryWithResponse(ctx, id, nil); readErr == nil && response.JSON200 != nil {
 		slug = s.storageLabel(ctx, response.JSON200.StorageID)
 	}
 

@@ -100,7 +100,7 @@ func (q *Queries) DeleteRetiredInventories(ctx context.Context, arg DeleteRetire
 	return items, nil
 }
 
-const deleteSurplusReceivedInventories = `-- name: DeleteSurplusReceivedInventories :many
+const deleteSurplusCommittedInventories = `-- name: DeleteSurplusCommittedInventories :many
 DELETE FROM inventories
 WHERE inventories.inventory_pk IN (
   SELECT
@@ -116,7 +116,10 @@ WHERE inventories.inventory_pk IN (
     JOIN storages
       ON storages.storage_pk = copies.storage_pk
     WHERE copies.storage_pk = ?1
-      AND copies.ownership = 'received'
+      AND (
+        copies.ownership = 'received'
+        OR (copies.ownership = 'external' AND copies.status <> 'completed')
+      )
       AND copies.status IN ('completed', 'failed', 'canceled', 'interrupted')
       AND storages.inventory_retention <> 'all'
       AND NOT EXISTS (
@@ -129,42 +132,33 @@ WHERE inventories.inventory_pk IN (
   WHERE unused.age > CAST(?2 AS INTEGER)
 )
 RETURNING
-  inventories.inventory_id,
-  inventories.ownership,
-  inventories.attempt
+  inventories.inventory_id
 `
 
-type DeleteSurplusReceivedInventoriesParams struct {
+type DeleteSurplusCommittedInventoriesParams struct {
 	StoragePk int64 `db:"storage_pk"`
 	Kept      int64 `db:"kept"`
 }
 
-type DeleteSurplusReceivedInventoriesRow struct {
-	InventoryID []byte        `db:"inventory_id"`
-	Ownership   string        `db:"ownership"`
-	Attempt     sql.NullInt64 `db:"attempt"`
-}
-
-// What a commit keeps of the received inventories of the storage that are not
+// What a commit keeps of the committed inventories of the storage that are not
 // in use, unless its retention is all. It is the newest sqlc.arg(kept) of the
-// completed ones of each origin and, apart from them, of those that ended
-// otherwise, which hold no listing, by the order they were recorded in. The
-// others are deleted. An active one is neither counted nor deleted. Each
-// deleted inventory returns with its ownership and attempt, which name the
-// files Varve wrote.
-func (q *Queries) DeleteSurplusReceivedInventories(ctx context.Context, arg DeleteSurplusReceivedInventoriesParams) ([]DeleteSurplusReceivedInventoriesRow, error) {
-	rows, err := q.db.QueryContext(ctx, deleteSurplusReceivedInventories, arg.StoragePk, arg.Kept)
+// completed copies of each origin and, apart from them, of the commits that
+// ended otherwise, which hold no listing, by the order they were recorded in.
+// The others are deleted. An active one is neither counted nor deleted, and nor
+// is a completed one kept in place, which costs the record's disk nothing.
+func (q *Queries) DeleteSurplusCommittedInventories(ctx context.Context, arg DeleteSurplusCommittedInventoriesParams) ([][]byte, error) {
+	rows, err := q.db.QueryContext(ctx, deleteSurplusCommittedInventories, arg.StoragePk, arg.Kept)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []DeleteSurplusReceivedInventoriesRow{}
+	items := [][]byte{}
 	for rows.Next() {
-		var i DeleteSurplusReceivedInventoriesRow
-		if err := rows.Scan(&i.InventoryID, &i.Ownership, &i.Attempt); err != nil {
+		var inventory_id []byte
+		if err := rows.Scan(&inventory_id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, inventory_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

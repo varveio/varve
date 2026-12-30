@@ -38,6 +38,9 @@ func changedAt(t *testing.T, path string, at time.Time) {
 	}
 }
 
+// allRecorded has every inventory in the record.
+func allRecorded(context.Context, extid.Payload) (bool, error) { return true, nil }
+
 // TestSweepAbandonedStagingGoesByTheLastWrite leaves folders that no process
 // holds, each made over an hour ago. The one that was written within the hour
 // stays, and so does an inventory's folder.
@@ -61,7 +64,7 @@ func TestSweepAbandonedStagingGoesByTheLastWrite(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := SweepAllAbandonedStaging(t.Context(), home, "inventories", now); err != nil {
+	if err := NewListingInbox(home, "inventories", nil).SweepAll(t.Context(), allRecorded); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -100,7 +103,7 @@ func TestSweepInSweepsTheFolderHeld(t *testing.T) {
 	}
 	changedAt(t, storage, now.Add(-61*time.Minute))
 
-	if err := SweepAllAbandonedStagingIn(t.Context(), held, "inventories", now); err != nil {
+	if err := NewListingInboxIn(held, "inventories", nil).SweepAll(t.Context(), allRecorded); err != nil {
 		t.Fatal(err)
 	}
 	if tree := testTree(t, filepath.Join(moved, "inventories", receiveStorage)); len(tree) != 0 {

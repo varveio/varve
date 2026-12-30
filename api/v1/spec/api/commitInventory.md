@@ -40,9 +40,9 @@ These checks are made before the answer, and the first that fails decides it. A 
 4. Repeat of a handle that already committed an inventory: answer [the repeat](#a-repeat-is-safe).
 5. `imported_from` with a handle reserved for `origin: client`: `INVALID_REQUEST`, `field: imported_from`.
 6. Storage accepts this `origin` ([*Who may send a listing*](reserveDropOff.md#who-may-send-a-listing)).
-7. Server admission (`UNAVAILABLE`, 503): the server is at its concurrent commit and patch completion limit, or the drop-off is busy with another commit or upload. A commit counts among them until its inventory ends.
-8. For a `location`, read `manifest.json` there for its digest, and answer a [repeat of the same place and manifest](#a-repeat-is-safe). A store that cannot be reached is `UNAVAILABLE`. A manifest that cannot be read or taken refuses nothing here: the inventory fails for it.
-9. The storage has no other active inventory (`INVENTORY_IN_PROGRESS`, with `storage_id` and `inventory_id`). A commit and a listing (`createInventory`) take the same one place a storage has for an active inventory.
+7. For a `location`, read `manifest.json` there for its digest, and answer a [repeat of the same place and manifest](#a-repeat-is-safe). A store that does not answer now is `UNAVAILABLE`. A manifest that cannot be read or taken refuses nothing here: the inventory fails for it.
+8. Server admission (`UNAVAILABLE`, 503): the server is at its concurrent commit and patch completion limit, or the drop-off is busy with an upload. A commit counts among them until its inventory ends. A repeat needs no admission, so any number of them at once are answered.
+9. The storage has no other active inventory (`INVENTORY_IN_PROGRESS`, with `storage_id` and `inventory_id`). A commit and a listing (`createInventory`) take the same one place a storage has for an active inventory. For a `location`, this check comes before check 8.
 
 Checks 2, 6 and 9 repeat in the transaction that records the inventory.
 A refusal leaves no inventory and no copy, and leaves the drop-off handle usable until it expires.
@@ -55,7 +55,7 @@ For a `location`, it checks each object in place at the first provider version o
 
 Steps in order (the first failure is an `INVALID_INVENTORY` with that `reason`; its details also hold `storage_id` and `location`, null for a drop-off):
 
-1. `location_unreadable` — Unreachable or unauthorized place.
+1. `location_unreadable` — A place that cannot be read: the store refuses the server's account, or has no such bucket. A store that [does not answer now](#a-store-that-does-not-answer) is no fault of the listing.
 2. `not_a_listing` — Missing or oversized `manifest.json`, or a `location` failing [address rules](#an-address-the-server-takes) (checked before step 1 without contacting the store).
 3. `not_a_regular_file` — `manifest.json` or an ancestor is a link or special file ([*No link is followed*](#no-link-is-followed)).
 4. `digest_mismatch` — `manifest.json` SHA-256 differs from `manifest_digest`.
@@ -72,6 +72,11 @@ Steps in order (the first failure is an `INVALID_INVENTORY` with that `reason`; 
 15. `index_too_large` — Key indexes exceed the per-read memory limit.
 16. `not_a_listing` — A part fails Swath schema, footer, page, or key-boundary checks, or disagrees with the manifest.
 17. `other_storage` or `scoped` — Row device IDs disagree with [Filesystem folder placement](commitInventory-prefix.md#place-the-filesystem-folder).
+
+### A store that does not answer
+
+A connection to the store that fails or ends early, and an answer 429 or 500 and above from it, are `UNAVAILABLE`, never `INVALID_INVENTORY`: they say nothing of the listing, and the same commit can succeed later.
+In check 7 of [the order](#the-order-of-the-checks) that is the answer, and no inventory is recorded. While the listing is read, it is the `error` of the inventory, which ends `failed`.
 
 ### An address the server takes
 
@@ -127,13 +132,13 @@ While it runs the inventory is `running`, and `progress` counts the entries read
 | `status` | When | What is left |
 |---|---|---|
 | `completed` | The listing passed its checks. One transaction completes the inventory and [puts it in use](#its-use), or says in `use_error` why it did not. | The inventory. The handle names it for good. |
-| `failed` | The listing failed a check: `error` is `INVALID_INVENTORY`. The server could not copy or read it then (its limit of staged bytes, a full disk, a store out of reach): `error` is `UNAVAILABLE`, and the same commit can succeed later. Anything else is `LISTING_FAILED` with the reason `unknown`. | The inventory and its `error`. No copy. |
+| `failed` | The listing failed a check: `error` is `INVALID_INVENTORY`. The server could not copy or read it then (its limit of staged bytes, a full disk, [a store that does not answer](#a-store-that-does-not-answer)): `error` is `UNAVAILABLE`, and the same commit can succeed later. Anything else is `LISTING_FAILED` with the reason `unknown`. | The inventory and its `error`. No copy. |
 | `canceled` | `cancelInventory` asked it to stop. One that comes as the listing is completed can be too late. | The inventory. No copy. |
 | `interrupted` | The server that carried it stopped (`interruption_reason` `stopped`), or ended without a word (`process_lost`). | The inventory. No copy. |
 
 An inventory that did not complete is never in use, cannot be resumed (`resumable` is false), and changes nothing of the inventory that is in use.
 Its handle is free again, until it expires: the same request commits the same files as a new inventory.
-One case is different. A server that ends without a word in the moment it is completing the inventory leaves the handle not valid (`handle_not_valid`), and the client sends the listing again.
+That holds at whatever moment the server ended without a word. When it had just completed the inventory, the same request answers that inventory, so no handle records twice.
 
 A commit whose process ended is settled by the first operation that would show it as active, as a listing is ([*Who carries the listing*](createInventory.md#who-carries-the-listing)).
 While it is active the storage cannot be removed and the inventory cannot be deleted (`INVENTORY_ACTIVE`): cancel it first.
@@ -173,8 +178,8 @@ A repeat never changes which inventory is in use.
 Putting an `origin: client` inventory in use applies [`Storage.inventory_retention`](schemas/Storage.md#inventory_retention) to that storage's `client`-origin inventories only (never deleting `server` or `imported` inventories).
 In addition, when a commit completes, a storage whose setting is `latest` or `two` retains at most 8 non-in-use copies per `origin`, deleting older ones and their files after the transaction commits.
 With `all` no copy is deleted, however many there are: they take space in the record until `deleteInventory` deletes them. When the disk is full, the next commit fails with `UNAVAILABLE`.
-An inventory that did not complete holds no files and does not count among the 8. Unless the setting is `all`, the newest 8 of them per `origin` are kept too, and the end of a commit deletes the older ones.
-`in_place` inventories are never pruned by retention or the copy cap.
+An inventory whose commit did not complete holds no files and does not count among the 8. Unless the setting is `all`, the newest 8 of them per `origin` are kept too, those of a `location` among them, and the end of a commit deletes the older ones.
+A completed `in_place` inventory is never pruned by retention or the copy cap.
 `deleted_inventory_ids` of the completed inventory names those its commit deleted, by any of these rules.
 
 ## A repeat is safe

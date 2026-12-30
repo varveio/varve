@@ -224,20 +224,9 @@ func (staged *staging) end() error {
 	return errors.Join(err, staged.storageFolder.RemoveAll(staged.name+stagingLockSuffix), staged.closeAncestors())
 }
 
-// SweepAllAbandonedStaging is SweepAbandonedStaging of every storage that has a
-// folder in home's folder inventories, recorded or not.
-func SweepAllAbandonedStaging(ctx context.Context, home, inventories string, now time.Time) error {
-	top, err := localfs.OpenFolder(home)
-	if err != nil {
-		return err
-	}
-	defer top.Close()
-	return SweepAllAbandonedStagingIn(ctx, top, inventories, now)
-}
-
-// SweepAllAbandonedStagingIn is SweepAbandonedStaging for a caller that holds
-// home open. It opens nothing by path, and does not close home.
-func SweepAllAbandonedStagingIn(ctx context.Context, home *localfs.Folder, inventories string, now time.Time) error {
+// eachStorageFolder runs sweep for each storage that has a folder in home's
+// folder inventories, and goes on after one that fails, until ctx ends.
+func eachStorageFolder(ctx context.Context, home *localfs.Folder, inventories string, sweep func(storageID string) error) error {
 	folder, err := home.Folder(inventories)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -252,7 +241,7 @@ func SweepAllAbandonedStagingIn(ctx context.Context, home *localfs.Folder, inven
 			return errors.Join(err, context.Cause(ctx))
 		}
 		if _, notStorage := extid.ParseStorageID(entry.Name()); notStorage == nil && entry.IsDir() {
-			err = errors.Join(err, SweepAbandonedStagingIn(home, inventories, entry.Name(), now))
+			err = errors.Join(err, sweep(entry.Name()))
 		}
 	}
 	return err

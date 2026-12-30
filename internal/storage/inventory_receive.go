@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -44,6 +45,10 @@ type ListingInbox interface {
 	// swathlist.AbandonedStagingAge ago left. The files of an inventory that
 	// recorded reports stay, so a wrong false from it loses files.
 	Sweep(ctx context.Context, id extid.StorageID, recorded func(context.Context, extid.Payload) (bool, error)) error
+
+	// SweepAll is Sweep of every storage that has a folder of inventories, also
+	// of one that the record does not have.
+	SweepAll(ctx context.Context, recorded func(context.Context, extid.Payload) (bool, error)) error
 
 	CommitHolds
 }
@@ -103,9 +108,10 @@ type CommitSettler interface {
 	// home loses the registration of each folder deleted. Then, unless the
 	// retention is RetentionAll or KeptUnused is 0, the storage's received
 	// inventories not in use are deleted, but the newest KeptUnused completed ones
-	// of each origin and, apart from them, the newest KeptUnused that ended
-	// otherwise. The files returned are the deleted inventories', for the caller to
-	// remove after the commit.
+	// of each origin and, apart from them, the newest KeptUnused commits that ended
+	// otherwise, kept in place or not. The files returned are the deleted
+	// inventories', for the caller to remove after the commit: one kept in place
+	// has none.
 	//
 	// An error leaves open what InsertCommit's does.
 	SettleCommit(ctx context.Context, settlement CommitSettlement, home string) (bool, []ListingFiles, error)
@@ -120,6 +126,11 @@ type InventoryReceiver struct {
 	remove   ListingFilesRemover
 	// lister carries the commits of this process and settles those of others.
 	lister *InventoryLister
+
+	// beginning lets one commit of a storage at a time go from the look for what it
+	// repeats to its record, so that of the same commits sent at once each finds
+	// the first.
+	beginning storageTurns
 
 	home       string
 	recordHome string
@@ -137,9 +148,9 @@ func NewInventoryReceiver(importer *InventoryImporter, store InventoryReceiveSto
 
 // keptUnusedReceived is the most completed received inventories not in use that
 // a storage whose retention is not RetentionAll keeps of each origin after a
-// commit. It keeps unused listings from filling the record's disk. As many that
-// did not complete, which hold no files, are kept beside them, so that a failed
-// commit never costs a listing.
+// commit. It keeps unused listings from filling the record's disk. As many
+// commits that did not complete, which hold no files, are kept beside them, so
+// that a failed commit never costs a listing.
 const keptUnusedReceived = 8
 
 // Received is what a call of Commit did. Created says whether the call recorded
@@ -158,14 +169,21 @@ func inventoriesOf(dropped []ListingFiles) []extid.Payload {
 	return ids
 }
 
+// SweepLeft removes what the commits to any storage that stopped left
+// (ListingInbox.SweepAll). A server runs it as it starts and while it serves.
+func (receiver *InventoryReceiver) SweepLeft(ctx context.Context) error {
+	return receiver.inbox.SweepAll(ctx, receiver.recorded)
+}
+
 // recorded reports whether the files of the inventory id are to stay: those of
-// one that completed, or that a commit may still complete.
+// one that completed, or that a commit may still complete, and those of any
+// listing of the server's own, which stay when it fails.
 func (receiver *InventoryReceiver) recorded(ctx context.Context, id extid.Payload) (bool, error) {
 	record, err := receiver.store.GetInventoryRecord(ctx, id)
 	if errors.Is(err, ErrInventoryNotFound) {
 		return false, nil
 	}
-	return err == nil && (record.Status == InventoryCompleted || record.Status.Active()), err
+	return err == nil && (record.Origin == OriginServer || record.Status == InventoryCompleted || record.Status.Active()), err
 }
 
 func (receiver *InventoryReceiver) removeListings(ctx context.Context, dropped []ListingFiles) error {
@@ -288,4 +306,38 @@ func writeUncertain(err error, refusals ...error) bool {
 // rowUncertain is writeUncertain of InsertCommit.
 func rowUncertain(err error) bool {
 	return writeUncertain(err, ErrStorageNotFound, context.Canceled, context.DeadlineExceeded)
+}
+
+// storageTurns gives one caller at a time the turn of a storage.
+type storageTurns struct {
+	mu    sync.Mutex
+	taken map[extid.StorageID]chan struct{}
+}
+
+// take waits for the turn of the storage id, which the caller gives back once.
+func (turns *storageTurns) take(ctx context.Context, id extid.StorageID) (giveBack func(), err error) {
+	for {
+		turns.mu.Lock()
+		before, busy := turns.taken[id]
+		if !busy {
+			mine := make(chan struct{})
+			if turns.taken == nil {
+				turns.taken = map[extid.StorageID]chan struct{}{}
+			}
+			turns.taken[id] = mine
+			turns.mu.Unlock()
+			return func() {
+				turns.mu.Lock()
+				defer turns.mu.Unlock()
+				delete(turns.taken, id)
+				close(mine)
+			}, nil
+		}
+		turns.mu.Unlock()
+		select {
+		case <-before:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }

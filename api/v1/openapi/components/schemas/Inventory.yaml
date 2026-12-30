@@ -256,13 +256,17 @@ properties:
     nullable: true
     x-go-type: InventoryAnalysisState
     description: >-
-      The last analysis of this inventory (`analyzeInventory`): whether it
-      is running, how far it has got, and what it stored or why it stored
-      nothing. The server keeps it in memory. Null when that is not known:
-      no analysis was made since the server started, another server made
-      it, or another inventory of the storage was analyzed since. The
-      totals that an analysis stored stay in the record whatever this
-      member says.
+      The last analysis of this inventory (`analyzeInventory`), or the one
+      that `getInventory` was asked for: whether it is running, how far it
+      has got, and what it stored or why it stored nothing. The process that
+      answers keeps it in memory, and knows only those it made itself. So
+      null says one of four things, and not which: this inventory was never
+      analyzed; the server has restarted since, whether or not the analysis
+      had stored its totals; another process makes or made it, such as
+      another server of the same record, or a server when a command opens
+      the record itself; or another inventory of the storage was analyzed
+      since. Null never says that there are no stored totals: what an
+      analysis stored stays in the record, and `getUsage` answers from it.
   stage:
     oneOf:
       - $ref: 'InventoryStage.yaml'

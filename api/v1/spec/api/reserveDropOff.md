@@ -104,10 +104,9 @@ A handle is *not valid* in these cases:
 - the server did not issue it, or issued it for another storage or to another user or program;
 - it was reserved for a listing and given to `completePathRefresh`, or reserved for a plan and given to `commitInventory` or to `completePathRefresh` with another `plan_token`;
 - it has expired, and it committed no inventory that completed or still runs;
-- it committed an inventory that completed and has since been deleted, or it completed a refresh patch;
-- its server ended without a word while it was completing the inventory. [A repeat](commitInventory.md#a-repeat-is-safe) still answers one that completed.
+- it committed an inventory that completed and has since been deleted, or it completed a refresh patch.
 
-A handle whose commit failed, was canceled or was interrupted is valid until it expires.
+A handle whose commit failed, was canceled or was interrupted is valid until it expires, also when its server ended without a word.
 An operation refuses a handle that is not valid with `INVALID_REQUEST`, `field` `handle` and `reason` `handle_not_valid`.
 The `message` does not say which case holds.
 To go on, the client reserves another drop-off and transfers the files again.

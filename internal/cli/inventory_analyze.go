@@ -132,7 +132,16 @@ func (s *session) analyzeInventory(ctx context.Context, name string, request api
 		return nil, nil, err
 	}
 	label := s.storageLabel(ctx, started.Inventory.StorageID)
-	ended, body, err := s.waitWork(ctx, started.Inventory, label, "analyzing", analysisWork)
+	var followed *string
+	if analysis := started.Inventory.Analysis; analysis != nil {
+		followed = &analysis.ID
+	}
+	ended, body, err := s.waitWork(ctx, started.Inventory, label, polledWork{
+		word:     "analyzing",
+		analysis: followed,
+		of:       func(answer apiv1.Inventory) apiv1.Inventory { return analysisWork(answer, followed) },
+		look:     step{"to see its analysis", s.app.commandLine(programName+" inventory show", started.Inventory.ID, "-o", "json")},
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -150,10 +159,14 @@ func (s *session) analyzeInventory(ctx context.Context, name string, request api
 	switch {
 	case analysis == nil:
 		return nil, nil, newFailure(apierr.CodeUnavailable, nil, "the server no longer knows how the analysis of "+label+" ended, as after a restart", again)
+	case followed == nil || analysis.ID != *followed:
+		return nil, nil, newFailure(apierr.CodeUnavailable, nil, "another analysis of "+label+" has started since, and the server no longer knows how this one ended", again)
 	case analysis.Status == apiv1.InventoryStatusFailed && analysis.Error != nil:
 		return nil, nil, apierr.New(apierr.Code(analysis.Error.Code), analysis.Error.Message, analysis.Error.Details)
+	case analysis.Status == apiv1.InventoryStatusCanceled:
+		return nil, nil, newFailure(apierr.CodeCanceled, nil, "the analysis of "+label+" was canceled, and nothing was stored", again)
 	case analysis.Result == nil:
-		return nil, nil, newFailure(apierr.CodeUnavailable, nil, "the analysis of "+label+" was "+string(analysis.Status)+", and nothing was stored", again)
+		return nil, nil, newFailure(apierr.CodeUnavailable, nil, "the server stopped before the analysis of "+label+" ended, and nothing was stored", again)
 	}
 	var answer struct {
 		Analysis struct{ Result json.RawMessage }
@@ -164,11 +177,11 @@ func (s *session) analyzeInventory(ctx context.Context, name string, request api
 	return analysis.Result, answer.Analysis.Result, nil
 }
 
-// analysisWork is the analysis of inventory as a listing (waitWork). One that
-// the server does not know has ended.
-func analysisWork(inventory apiv1.Inventory) apiv1.Inventory {
+// analysisWork is the analysis followed of inventory as a listing (polledWork).
+// One that the server does not know, or shows another in place of, has ended.
+func analysisWork(inventory apiv1.Inventory, followed *string) apiv1.Inventory {
 	analysis := inventory.Analysis
-	if analysis == nil {
+	if analysis == nil || followed == nil || analysis.ID != *followed {
 		return apiv1.Inventory{Origin: apiv1.InventoryOriginServer, Status: apiv1.InventoryStatusInterrupted}
 	}
 	return apiv1.Inventory{Origin: apiv1.InventoryOriginServer, Status: analysis.Status, AttemptStartedAt: &analysis.StartedAt, Progress: analysis.Progress}

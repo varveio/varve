@@ -24,13 +24,11 @@
 //	STORAGE-ID/NAME/ended    the same file once the drop-off is over.
 //	STORAGE-ID/NAME/used     file count and byte total for Upload drop-offs.
 //	STORAGE-ID/NAME/lock     held shared by uploads, exclusive by a commit.
-//	STORAGE-ID/NAME/recording
-//	                         created just before a commit writes the inventory.
 //	STORAGE-ID/NAME/files/   the staged listing files.
 //
-// NAME is derived from the handle's digest so no path exposes a handle. A
-// drop-off with a recording file that no commit holds is over: its commit
-// stopped mid-record and may have written an inventory.
+// NAME is derived from the handle's digest so no path exposes a handle. No file
+// here says that a listing was recorded: a commit can stop between writing the
+// record and ending the drop-off, and only the record tells (Options.Over).
 //
 // A drop-off without a state file waits to be removed. Its bytes continue to
 // count against limits until its files are deleted.

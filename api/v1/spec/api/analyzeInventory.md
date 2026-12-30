@@ -46,8 +46,10 @@ What only the read can find is the `error` of an analysis that `failed`:
 ## Following it
 
 The answer is 200 with the inventory in use and `changed`, true when this
-call started the analysis. The inventory's `analysis` says where it is, and
-`getInventory` answers it again:
+call started the analysis. The inventory's `analysis` is the one started, or
+the one joined, and its `id` (`ana_…`) names it. A client follows that one:
+it asks `getInventory` with that ID as the parameter `analysis`, until
+`analysis.status` has ended:
 
 | `analysis.status` | Meaning |
 |---|---|
@@ -63,14 +65,39 @@ read as before. An analysis does not keep the storage from being listed, nor
 another inventory from being put in use, which makes the analysis fail with
 `INVENTORY_CONFLICT`.
 
-The server keeps `analysis` in memory: the last one of each storage. It is
-null for an inventory that this server has not analyzed since it started, or
-since it analyzed another of the storage. A client that finds it null while
-it polls cannot know how the analysis ended, and runs it again. What a
-completed one stored is in the record, and stays.
+A repeat while an analysis with the same options runs starts nothing, and
+answers that one, with its `id`. Once it has ended, however it did, a repeat
+starts a new one, with an `id` of its own.
 
-A repeat while an analysis with the same options runs starts nothing. Once it
-has ended, however it did, a repeat starts a new one.
+### How long it is kept
+
+The server process that makes an analysis keeps it in memory, and nothing of
+it is in the record but the totals that a completed one stored. It keeps the
+last of each storage until another of that storage starts. It keeps one that
+ended before for ten minutes after its end, at most the newest 16 of a
+storage, so that another client's analysis does not hide it from the client
+that follows it.
+
+`getInventory` with the parameter `analysis` shows the analysis of that ID
+while it is kept, and otherwise answers as without the parameter: the last
+analysis of the storage when it was of this inventory, or else null. A client
+compares the `id`:
+
+| `analysis` in the answer | What the client knows |
+|---|---|
+| The `id` it asked for | How its analysis stands or ended. |
+| Another `id` | Another analysis has started since, and the server no longer knows how the client's ended. |
+| Null | The server knows of no analysis of this inventory. While following one: it has restarted since, or another inventory of the storage was analyzed since. |
+
+Null alone never tells which of these is the case: the inventory was never
+analyzed; the server has restarted since, also after an analysis that stored
+its totals; another process of the record makes or made the analysis; or
+another inventory of the storage was analyzed since. It never says that there
+are no stored totals. A command that opens the record itself, with no
+endpoint, is such another process: it sees no analysis that a running server
+makes, and `cancelInventory` through it stops none.
+
+A client that cannot learn how its analysis ended runs it again.
 
 ## What it stores
 

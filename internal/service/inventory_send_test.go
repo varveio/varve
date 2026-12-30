@@ -234,7 +234,7 @@ func TestRetentionOfListingsSent(t *testing.T) {
 	if got, want := sortedFolders(fixture.folders(t)), sortedFolders(ids[1:]); !slices.Equal(got, want) {
 		t.Fatalf("storage folder holds %q, want %q", got, want)
 	}
-	if _, err := fixture.client.GetInventoryWithResponse(ctx, ids[0]); !swathtest.HasCode(err, apierr.CodeInventoryNotFound) {
+	if _, err := fixture.client.GetInventoryWithResponse(ctx, ids[0], nil); !swathtest.HasCode(err, apierr.CodeInventoryNotFound) {
 		t.Fatalf("getInventory of the first = %v, want INVENTORY_NOT_FOUND", err)
 	}
 

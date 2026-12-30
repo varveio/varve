@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,6 +23,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/dropoff"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/swathlist"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -112,6 +114,38 @@ func TestAServerRemovesWhatIsOver(t *testing.T) {
 	}
 	if _, err := os.Lstat(left); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the copy of a commit that stopped is still there: %v", err)
+	}
+}
+
+// TestAServerRemovesInventoriesThatTheRecordDoesNotName starts a server beside the
+// files of an inventory that the record no longer names, as a commit leaves them
+// that stopped between the record's write and the removal. It removes them once
+// they are an hour old, without another commit to that storage.
+func TestAServerRemovesInventoriesThatTheRecordDoesNotName(t *testing.T) {
+	fixture := newSendFixture(t)
+	listing := fixture.list(t)
+	used := fixture.send(t, listing, true)["id"].(string)
+	hours := time.Now().Add(-2 * swathlist.AbandonedStagingAge)
+	if err := os.Chtimes(filepath.Join(fixture.record.home.InventoriesDirectory(), fixture.id, used+".owner"), hours, hours); err != nil {
+		t.Fatal(err)
+	}
+	fixture.keptListing(t, listing, hours)
+	young := fixture.keptListing(t, listing, time.Now())
+
+	selected, err := OpenServer(t.Context(), fixture.record.home, "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := selected.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := selected.cleanLeft(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := sortedFolders(fixture.folders(t)), sortedFolders([]string{used, young}); !slices.Equal(got, want) {
+		t.Errorf("the storage's folder holds %q, want %q", got, want)
 	}
 }
 

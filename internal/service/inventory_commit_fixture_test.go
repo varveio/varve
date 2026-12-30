@@ -421,6 +421,9 @@ type eventStore struct {
 	// lost is what the write of a row fails with once the row is written, and
 	// settleLost the same of a settlement.
 	lost, settleLost error
+
+	// settled runs once a settlement is written.
+	settled func()
 }
 
 // errLostAcknowledgement is the failure of a write whose commit was not
@@ -451,6 +454,9 @@ func (store eventStore) SettleCommit(ctx context.Context, settlement storage.Com
 		return false, nil, err
 	}
 	settled, dropped, err := store.Store.SettleCommit(ctx, settlement, home)
+	if store.settled != nil {
+		store.settled()
+	}
 	if err == nil && store.settleLost != nil {
 		return false, nil, store.settleLost
 	}

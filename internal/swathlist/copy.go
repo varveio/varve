@@ -75,19 +75,44 @@ func (inbox listingInbox) Copy(ctx context.Context, id extid.StorageID, drop sto
 
 func (inbox listingInbox) Sweep(ctx context.Context, id extid.StorageID, recorded func(context.Context, extid.Payload) (bool, error)) error {
 	now := time.Now()
-	isRecorded := func(name string) (bool, error) {
+	if inbox.home != nil {
+		staged := SweepAbandonedStagingIn(inbox.home, inbox.inventoriesFolder, id.String(), now)
+		return errors.Join(staged, SweepUnrecordedInventoriesIn(ctx, inbox.home, inbox.inventoriesFolder, id.String(), now, namedBy(ctx, recorded)))
+	}
+	staged := SweepAbandonedStaging(inbox.root, inbox.inventoriesFolder, id.String(), now)
+	return errors.Join(staged, SweepUnrecordedInventories(ctx, inbox.root, inbox.inventoriesFolder, id.String(), now, namedBy(ctx, recorded)))
+}
+
+func (inbox listingInbox) SweepAll(ctx context.Context, recorded func(context.Context, extid.Payload) (bool, error)) error {
+	home := inbox.home
+	if home == nil {
+		opened, err := localfs.OpenFolder(inbox.root)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("open the record's home: %w", err)
+		}
+		defer opened.Close()
+		home = opened
+	}
+	now := time.Now()
+	return eachStorageFolder(ctx, home, inbox.inventoriesFolder, func(storageID string) error {
+		staged := SweepAbandonedStagingIn(home, inbox.inventoriesFolder, storageID, now)
+		return errors.Join(staged, SweepUnrecordedInventoriesIn(ctx, home, inbox.inventoriesFolder, storageID, now, namedBy(ctx, recorded)))
+	})
+}
+
+// namedBy is recorded for the name of a folder. One that is no inventory's ID
+// stays.
+func namedBy(ctx context.Context, recorded func(context.Context, extid.Payload) (bool, error)) func(name string) (bool, error) {
+	return func(name string) (bool, error) {
 		inventory, err := extid.ParseInventoryID(name)
 		if err != nil {
 			return true, nil
 		}
 		return recorded(ctx, inventory.Payload)
 	}
-	if inbox.home != nil {
-		staged := SweepAbandonedStagingIn(inbox.home, inbox.inventoriesFolder, id.String(), now)
-		return errors.Join(staged, SweepUnrecordedInventoriesIn(ctx, inbox.home, inbox.inventoriesFolder, id.String(), now, isRecorded))
-	}
-	staged := SweepAbandonedStaging(inbox.root, inbox.inventoriesFolder, id.String(), now)
-	return errors.Join(staged, SweepUnrecordedInventories(ctx, inbox.root, inbox.inventoriesFolder, id.String(), now, isRecorded))
 }
 
 // CopiedListing is the copy of a listing at a drop-off, in a staging folder. It

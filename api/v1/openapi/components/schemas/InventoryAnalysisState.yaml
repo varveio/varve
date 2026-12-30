@@ -4,8 +4,14 @@ description: |
   ended, as the server that makes it knows it.
 
   The full rules are in spec/api/analyzeInventory.md.
-required: [status, started_at, progress, result, error]
+required: [id, status, started_at, progress, result, error]
 properties:
+  id:
+    allOf:
+      - $ref: 'AnalysisID.yaml'
+    description: >-
+      Which analysis it is. Each start gets another, and a request that
+      joins one on its way is answered with that one's.
   status:
     allOf:
       - $ref: 'InventoryStatus.yaml'
@@ -47,6 +53,7 @@ properties:
       `INVENTORY_CONFLICT` (spec/api/analyzeInventory.md); null in every
       other status.
 example:
+  id: ana_d6jgb1gfctc5g3p2m7l0
   status: running
   started_at: '2026-11-26T09:18:40.000000000Z'
   progress:

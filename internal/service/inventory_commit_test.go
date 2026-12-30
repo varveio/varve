@@ -460,6 +460,22 @@ func TestCommitKeepsEightUnusedOfEachOrigin(t *testing.T) {
 	}
 }
 
+// TestCommitKeepsEightThatFailed fails one commit ten times. The newest eight
+// inventories stay, and the others are deleted as a commit ends.
+func TestCommitKeepsEightThatFailed(t *testing.T) {
+	bothWays(t, func(t *testing.T, fixture commitFixture) {
+		at := fixture.listing(t, "run")
+		at.digest = "sha256:" + strings.Repeat("0", 64)
+		var ids []string
+		for range 10 {
+			ids = append(ids, failed(t, fixture.record.Handler, at, nil, "INVALID_INVENTORY", nil)["id"].(string))
+		}
+		if kept := fixture.inventories(t, at.storage); !slices.Equal(sortedFolders(kept), sortedFolders(slices.Clone(ids[2:]))) {
+			t.Errorf("there are the inventories %q, want the newest eight of %q", kept, ids)
+		}
+	})
+}
+
 // TestAStorageRemovedBeforeACommitIsRecorded is removed as the commit is about
 // to be recorded: it is refused, and nothing of it is left. One removed once it
 // is recorded is refused itself (TestACommitIsAnsweredWhileItsListingIsRead).
@@ -606,12 +622,53 @@ func TestACommitIsAnsweredWhileItsListingIsRead(t *testing.T) {
 	})
 }
 
+// TestTheSameCommitTenTimesAtOnce sends one commit in ten requests at once: one
+// records the inventory, and every other is answered with it, though only two
+// commits run at a time.
+func TestTheSameCommitTenTimesAtOnce(t *testing.T) {
+	bothWays(t, func(t *testing.T, fixture commitFixture) {
+		at := fixture.listing(t, "run")
+		handler, reached, proceed := fixture.holding(t)
+		type answer struct {
+			status int
+			body   map[string]any
+		}
+		answers := make(chan answer, 10)
+		send := make(chan struct{})
+		for range cap(answers) {
+			go func() {
+				<-send
+				status, body := commit(t.Context(), t, handler, at, nil)
+				answers <- answer{status, body}
+			}()
+		}
+		close(send)
+		statuses, ids := map[int]int{}, map[any]bool{}
+		for range cap(answers) {
+			got := <-answers
+			statuses[got.status]++
+			inventory, _ := got.body["inventory"].(map[string]any)
+			ids[inventory["id"]] = true
+		}
+		<-reached
+		close(proceed)
+		if want := map[int]int{http.StatusCreated: 1, http.StatusOK: 9}; !maps.Equal(statuses, want) || len(ids) != 1 {
+			t.Errorf("the answers are %v, of the inventories %v, want %v of one", statuses, ids, want)
+		}
+		if recorded := fixture.inventories(t, at.storage); len(recorded) != 1 {
+			t.Errorf("the record holds the inventories %q, want one", recorded)
+		}
+	})
+}
+
 // TestNoThirdCommitRuns holds the commits of two storages. One to a third is
 // refused at once, by a location without a request for it, and is taken once
 // they have ended.
 func TestNoThirdCommitRuns(t *testing.T) {
 	remote := swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
+	remote.ServeAlso(t, "other", swathtest.Dataset(t, swathtest.S3Objects))
 	fixture := newLocationFixture(t)
+	recorded := committed(t, fixture.record.Handler, datasetsRun, nil, true)
 	listing := fixture.list(t)
 	mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage", `{"slug": "work", "filesystem": {"path": `+swathtest.JSONFilesystemPath(fixture.disk)+`}}`, http.StatusCreated)
 	first, second := fixture.drop(t, "scratch", "upload", "client", listing), fixture.drop(t, "work", "upload", "imported", listing)
@@ -623,9 +680,14 @@ func TestNoThirdCommitRuns(t *testing.T) {
 		held = append(held, started(t, handler, at, nil, true)["id"].(string))
 		<-reached
 	}
-	refused(t, fixture.record.Handler, datasetsRun, nil, http.StatusServiceUnavailable, "UNAVAILABLE", nil)
-	if requests := remote.RequestCount(); requests != 0 {
-		t.Errorf("the refused commit made %d requests, want none", requests)
+	parts := remote.PartReads()
+	third := inArchive("s3://datasets/other/")
+	refused(t, fixture.record.Handler, third, nil, http.StatusServiceUnavailable, "UNAVAILABLE", nil)
+	if repeat := committed(t, fixture.record.Handler, datasetsRun, nil, false); repeat["id"] != recorded["id"] {
+		t.Errorf("the repeat = %v, want %v", repeat, recorded["id"])
+	}
+	if read := remote.PartReads() - parts; read != 0 {
+		t.Errorf("the refused commit and the repeat read %d parts, want none", read)
 	}
 	close(proceed)
 	for _, id := range held {
@@ -633,7 +695,7 @@ func TestNoThirdCommitRuns(t *testing.T) {
 			t.Errorf("a commit that was held ended as %v", inventory)
 		}
 	}
-	committed(t, fixture.record.Handler, datasetsRun, nil, true)
+	committed(t, fixture.record.Handler, third, nil, true)
 }
 
 // TestACommitThatIsCanceled cancels one as it reads its listing: it ends

@@ -229,18 +229,41 @@ func TestALocationAtFaultFailsItsInventory(t *testing.T) {
 	}
 }
 
-// TestTwoCommitsOfOneLocationRecordItOnce holds both before the write.
+// TestAStoreThatDoesNotAnswer has an object store fail the manifest, and then only
+// the parts. Neither is a fault of the listing: the first refuses the commit and
+// leaves no inventory, the second fails the inventory, and both say to commit it
+// again, which records it once the store answers.
+func TestAStoreThatDoesNotAnswer(t *testing.T) {
+	remote := swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
+	t.Setenv("AWS_MAX_ATTEMPTS", "1")
+	fixture := newLocationFixture(t)
+	const body = "<Error><Code>InternalError</Code></Error>"
+	remote.FailAll(http.StatusInternalServerError, body, false)
+	refused(t, fixture.record.Handler, datasetsRun, nil, http.StatusServiceUnavailable, "UNAVAILABLE", nil)
+	fixture.wantNothing(t, "archive", fixture.id)
+
+	remote.FailAll(http.StatusInternalServerError, body, true)
+	inventory := failed(t, fixture.record.Handler, datasetsRun, nil, "UNAVAILABLE", map[string]any{})
+
+	remote.FailAll(0, "", false)
+	if again := committed(t, fixture.record.Handler, datasetsRun, nil, true); again["id"] == inventory["id"] || again["in_use"] != true {
+		t.Errorf("the same commit again = %v, want another inventory, in use", again)
+	}
+}
+
+// TestTwoCommitsOfOneLocationRecordItOnce sends one to each of two servers of the
+// record, and holds both before the write.
 func TestTwoCommitsOfOneLocationRecordItOnce(t *testing.T) {
 	swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
 	fixture := newLocationFixture(t)
 	reached, proceed := make(chan struct{}), make(chan struct{})
-	held := fixture.over(t, eventStore{Store: fixture.record.store, insert: func(context.Context) error {
-		reached <- struct{}{}
-		<-proceed
-		return nil
-	}}, nil)
 	answers := make(chan map[string]any, 2)
 	for range 2 {
+		held := fixture.over(t, eventStore{Store: fixture.record.store, insert: func(context.Context) error {
+			reached <- struct{}{}
+			<-proceed
+			return nil
+		}}, nil)
 		go func() {
 			_, answer := commit(context.Background(), t, held, datasetsRun, nil)
 			answers <- answer

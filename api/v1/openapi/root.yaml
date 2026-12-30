@@ -180,6 +180,7 @@ components:
     AllContainersParam: {$ref: components/parameters.yaml#/AllContainersParam}
     AllMountsParam: {$ref: components/parameters.yaml#/AllMountsParam}
     InventoryParam: {$ref: components/parameters.yaml#/InventoryParam}
+    InventoryAnalysisParam: {$ref: components/parameters.yaml#/InventoryAnalysisParam}
     InventoryStorageParam: {$ref: components/parameters.yaml#/InventoryStorageParam}
     InventoryStatusParam: {$ref: components/parameters.yaml#/InventoryStatusParam}
     DropOffHandleParam: {$ref: components/parameters.yaml#/DropOffHandleParam}
@@ -444,6 +445,7 @@ components:
     InventoryAnalysis: {$ref: components/schemas/InventoryAnalysis.yaml}
     AutomaticRegistrations: {$ref: components/schemas/AutomaticRegistrations.yaml}
     InventoryAnalysisPatterns: {$ref: components/schemas/InventoryAnalysisPatterns.yaml}
+    AnalysisID: {$ref: components/schemas/AnalysisID.yaml}
     InventoryAnalysisState: {$ref: components/schemas/InventoryAnalysisState.yaml}
     RefreshRequest: {$ref: components/schemas/RefreshRequest.yaml}
     PathRefreshPlan: {$ref: components/schemas/PathRefreshPlan.yaml}

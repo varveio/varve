@@ -811,9 +811,10 @@ func testImportUseSkipped(t *testing.T, s *suite) {
 
 // testSurplusOfEachOrigin settles commits of both origins in turn that keep two
 // of each, one of them in use, beside a listing of the server's and one kept in
-// place. The unused copies but the newest two of each origin are deleted, and of
-// those that ended otherwise the newest two of each, which cost no copy its
-// place. Nothing else is (commitInventory, What is kept).
+// place. The unused copies but the newest two of each origin are deleted, and so
+// are the commits that ended otherwise but the newest two of each, in place or
+// not, which cost no copy its place. Nothing else is (commitInventory, What is
+// kept).
 func testSurplusOfEachOrigin(t *testing.T, s *suite) {
 	files := func(id extid.StorageID, inventories ...extid.Payload) []storage.ListingFiles {
 		var each []storage.ListingFiles
@@ -834,6 +835,9 @@ func testSurplusOfEachOrigin(t *testing.T, s *suite) {
 	client, _ := r.receive(r.committed(lake, storage.OriginClient, 10, 5))
 	for n := range 3 {
 		row := r.committed(lake, storage.OriginImported, 30+n, 6+n)
+		if n != 1 {
+			row.Location, row.CommitKey = "gs://inventories/lake/", ""
+		}
 		r.begin(row)
 		r.settleCommit(storage.CommitSettlement{ID: row.ID, StorageID: lake, Status: storage.InventoryInterrupted, InterruptionReason: storage.InterruptionStopped, FinishedAt: at(6 + n)})
 		failed = append(failed, row.ID)

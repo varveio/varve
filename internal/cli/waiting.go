@@ -6,6 +6,7 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/varveio/swath/reader/du/tree"
 
+	"github.com/varveio/varve/internal/apiclient"
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
@@ -28,6 +31,13 @@ import (
 const (
 	firstPoll = 100 * time.Millisecond
 	lastPoll  = 500 * time.Millisecond
+)
+
+// The longest pause between two of those calls while the server gives no answer,
+// and how long the command goes on asking then. The pause doubles from lastPoll.
+const (
+	longestRetry   = 5 * time.Second
+	retryAllowance = time.Minute
 )
 
 // waitInventory asks getInventory again until the inventory has ended and
@@ -51,21 +61,44 @@ func (s *session) waitListing(ctx context.Context, inventory apiv1.Inventory, sl
 	if inventory.Origin == apiv1.InventoryOriginClient || inventory.Origin == apiv1.InventoryOriginImported {
 		word = "reading"
 	}
-	return s.waitWork(ctx, inventory, slug, word, func(answer apiv1.Inventory) apiv1.Inventory { return answer })
+	return s.waitWork(ctx, inventory, slug, polledWork{
+		word: word,
+		of:   func(answer apiv1.Inventory) apiv1.Inventory { return answer },
+		look: step{"to see how it ends", s.app.commandLine(programName+" inventory show", inventory.ID, "--wait")},
+	})
 }
 
-// waitWork is waitListing for work on inventory that word names while it runs.
-// work is an answer as one of a listing, whose status, start and progress are
-// the work's.
-func (s *session) waitWork(ctx context.Context, inventory apiv1.Inventory, slug, word string, work func(apiv1.Inventory) apiv1.Inventory) (apiv1.Inventory, []byte, error) {
+// polledWork is work on an inventory that a command waits for (waitWork).
+type polledWork struct {
+	// word names it while it runs.
+	word string
+
+	// analysis is the ID of the analysis to ask for, nil for a listing.
+	analysis *string
+
+	// of is an answer as one of a listing, whose status, start and progress are
+	// the work's.
+	of func(apiv1.Inventory) apiv1.Inventory
+
+	// look is the step for a command that gives up asking.
+	look step
+}
+
+// waitWork is waitListing for work on inventory.
+//
+// A request that got no answer, or 502, 503 or 504, is no end of the work: it is
+// asked again, until retryAllowance has passed with none.
+func (s *session) waitWork(ctx context.Context, inventory apiv1.Inventory, slug string, waited polledWork) (apiv1.Inventory, []byte, error) {
+	work := waited.of
 	progress := s.listingProgress(slug, s.app.now())
-	progress.word = word
+	progress.word = waited.word
 	progress.disk = progress.writer != nil && s.onDisk(ctx, inventory.StorageID)
 	defer progress.clear()
 
 	var body []byte
 	var asking *inventoryPoll
 	pause := firstPoll
+	var silent time.Time // when the server first gave no answer
 	poll := time.NewTimer(pause)
 	defer poll.Stop()
 	frame := time.NewTimer(firstFrame)
@@ -90,9 +123,20 @@ func (s *session) waitWork(ctx context.Context, inventory apiv1.Inventory, slug,
 			if s.app.verbose() {
 				progress.clear()
 			}
-			asking = s.askInventory(ctx, inventory.ID)
+			asking = s.askInventory(ctx, inventory.ID, waited.analysis)
 		case answer := <-asking.answer():
 			asking = nil
+			if answer.err != nil && ctx.Err() == nil && passingFailure(answer.err) {
+				pause = min(2*pause, longestRetry)
+				if silent.IsZero() {
+					silent, pause = time.Now(), lastPoll
+				}
+				if time.Since(silent)+pause > retryAllowance {
+					return inventory, body, s.stoppedAsking(answer.err, waited.look)
+				}
+				poll.Reset(pause)
+				continue
+			}
 			if answer.err != nil {
 				return inventory, body, answer.err
 			}
@@ -100,7 +144,7 @@ func (s *session) waitWork(ctx context.Context, inventory apiv1.Inventory, slug,
 				return inventory, body, unexpected(answer.response.Status())
 			}
 			inventory = *answer.response.JSON200
-			body = answer.response.Body
+			body, silent = answer.response.Body, time.Time{}
 			progress.observe(work(inventory))
 
 			pause = min(2*pause, lastPoll)
@@ -109,6 +153,37 @@ func (s *session) waitWork(ctx context.Context, inventory apiv1.Inventory, slug,
 	}
 
 	return inventory, body, nil
+}
+
+// passingFailure reports whether err, of a read, says only that no answer came
+// from the server now: the connection failed, or 502, 503 or 504 came back, from
+// the server or from something in front of it.
+func passingFailure(err error) bool {
+	if apiclient.Unanswered(err) {
+		return true
+	}
+	failure, ok := errors.AsType[*apierr.Error](err)
+	if !ok {
+		return false
+	}
+	switch failure.HTTPStatus() {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+// stoppedAsking is err, the failure with which a command gave up waiting. With an
+// endpoint the work goes on without the command, and look is how to see it.
+func (s *session) stoppedAsking(err error, look step) error {
+	if s.endpoint == "" {
+		return err
+	}
+	failure, ok := errors.AsType[*apierr.Error](err)
+	if !ok {
+		failure = apierr.Wrap(apierr.CodeUnavailable, err.Error(), nil, err)
+	}
+	return newFailure(failure.Code(), failure.Details(), failure.Message()+"; what the command waited for goes on there", look)
 }
 
 // inventoryPoll is one getInventory request on its way. sent is closed
@@ -125,8 +200,9 @@ type inventoryAnswer struct {
 	err      error
 }
 
-// askInventory starts a getInventory request for the inventory id.
-func (s *session) askInventory(ctx context.Context, id string) *inventoryPoll {
+// askInventory starts a getInventory request for the inventory id, which shows
+// analysis when it is not nil.
+func (s *session) askInventory(ctx context.Context, id string, analysis *string) *inventoryPoll {
 	poll := &inventoryPoll{sent: make(chan struct{}), answered: make(chan inventoryAnswer, 1)}
 	go func() {
 		// The request editor runs on this goroutine, before the request
@@ -138,7 +214,7 @@ func (s *session) askInventory(ctx context.Context, id string) *inventoryPoll {
 				close(poll.sent)
 			}
 		}
-		response, err := s.client.GetInventoryWithResponse(ctx, id, func(context.Context, *http.Request) error {
+		response, err := s.client.GetInventoryWithResponse(ctx, id, &apiv1.GetInventoryParams{Analysis: analysis}, func(context.Context, *http.Request) error {
 			sent()
 			return nil
 		})

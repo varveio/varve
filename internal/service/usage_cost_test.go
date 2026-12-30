@@ -286,7 +286,7 @@ func countPricedFigures(t *testing.T, client *apiv1.ClientWithResponses, slug st
 		if inventory.Analysis == nil || inventory.Analysis.Status != apiv1.InventoryStatusRunning {
 			return true
 		}
-		shown, err := client.GetInventoryWithResponse(t.Context(), inventory.ID)
+		shown, err := client.GetInventoryWithResponse(t.Context(), inventory.ID, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

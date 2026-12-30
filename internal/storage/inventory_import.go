@@ -20,7 +20,7 @@ import (
 // ErrNotAListing reports that no listing can be read at a location: no
 // manifest there, or a manifest or a file it names that fails the lister's
 // own checks. A ListingReader returns it for every failure but cancellation,
-// ErrIndexLimit and a ListingRefusal. It carries no
+// ErrIndexLimit, ErrListingUnreachable and a ListingRefusal. It carries no
 // cause, so nothing the listing or the store said reaches an answer.
 var ErrNotAListing = errors.New("no listing can be read at the location")
 
@@ -30,6 +30,11 @@ var ErrNotAListing = errors.New("no listing can be read at the location")
 // ErrNotAListing, and a reader of a recorded inventory marks a failure
 // with it.
 var ErrIndexLimit = errors.New("the listing's key indexes need more memory than a read keeps")
+
+// ErrListingUnreachable reports a listing whose object store did not answer, or
+// answered that it cannot now. It says nothing of the listing, which a later
+// read may find sound.
+var ErrListingUnreachable = errors.New("the store of the listing does not answer now")
 
 // ListingRefusal is a ListingReader's refusal of a listing for Reason. Like
 // ErrNotAListing it carries no cause.
@@ -402,8 +407,9 @@ func CommitRefusal(record InventoryRecord) (*apierr.Error, bool) {
 	return apierr.New(codeInvalidInventory, message, details), true
 }
 
-// unread is the refusal of err, met reading the listing (ListingReader); any
-// error that refuses no listing is returned as it is.
+// unread is the refusal of err, met reading the listing (ListingReader), and
+// UNAVAILABLE for a store that does not answer; any other error is returned as
+// it is.
 func (listing checkedListing) unread(err error) error {
 	if refusal, refused := errors.AsType[*ListingRefusal](err); refused {
 		if refusal.Part != "" {
@@ -416,6 +422,8 @@ func (listing checkedListing) unread(err error) error {
 		return listing.refuse(InventoryNotAListing)
 	case errors.Is(err, ErrIndexLimit):
 		return listing.refuse(InventoryIndexLimit)
+	case errors.Is(err, ErrListingUnreachable):
+		return apierr.Wrap(apierr.CodeUnavailable, "the store of "+listing.name+" does not answer now; try again later", nil, err)
 	}
 	return err
 }

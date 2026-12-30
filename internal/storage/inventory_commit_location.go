@@ -4,6 +4,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -14,7 +15,8 @@ import (
 // commitInPlace is Commit of a listing that stays at request.Location. It is
 // recorded as an external inventory, with the versions of the objects read.
 // Before the answer it reads the manifest alone, for its digest: the same place
-// with the same manifest answers the inventory recorded for it, unchanged.
+// with the same manifest answers the inventory recorded for it, unchanged, even
+// while as many commits run as may.
 func (receiver *InventoryReceiver) commitInPlace(ctx context.Context, drops DropOffs, id extid.StorageID, binding RefreshBinding, request InventoryCommitRequest) (Received, error) {
 	location, err := receiver.namedLocation(ctx, request.Location)
 	if err != nil {
@@ -23,29 +25,36 @@ func (receiver *InventoryReceiver) commitInPlace(ctx context.Context, drops Drop
 	if err := receiver.takes(ctx, id, binding, OriginImported); err != nil {
 		return Received{}, err
 	}
+	found, err := receiver.importer.manifestAt(ctx, location, binding)
+	if err != nil {
+		return Received{}, importedListing(id, location).unread(err)
+	}
+	// The listing committed is the one the answer is about.
+	row := PendingCommit{StorageID: id, Origin: OriginImported, Location: location, ManifestSHA256: cmp.Or(request.ManifestSHA256, found)}
+
+	begun, err := receiver.beginning.take(ctx, id)
+	if err != nil {
+		return Received{}, err
+	}
+	defer begun()
+	if found != "" && row.ManifestSHA256 == found {
+		recorded, known, err := receiver.store.FindExternalInventory(ctx, id, location, found)
+		if err != nil || known {
+			return Received{Inventory: recorded}, err
+		}
+	}
+	active, running, err := receiver.lister.activeInventory(ctx, id)
+	if err != nil {
+		return Received{}, err
+	}
+	if running {
+		return joinCommit(row, active)
+	}
 	giveBack, err := drops.CommitTurn(ctx)
 	if err != nil {
 		return Received{}, err
 	}
-
-	source := &commitAtLocation{receiver: receiver, storage: id, at: location, binding: binding, expected: request.ManifestSHA256, giveBack: giveBack}
-	found, err := receiver.importer.manifestAt(ctx, location, binding)
-	if err != nil {
-		giveBack()
-		return Received{}, err
-	}
-	if source.expected == "" {
-		// The listing committed is the one the answer is about.
-		source.expected = found
-	}
-	if source.expected == found && found != "" {
-		recorded, known, err := receiver.store.FindExternalInventory(ctx, id, location, found)
-		if err != nil || known {
-			giveBack()
-			return Received{Inventory: recorded}, err
-		}
-	}
-	return receiver.start(ctx, PendingCommit{StorageID: id, Origin: OriginImported, Location: location, ManifestSHA256: source.expected}, request.Use, source)
+	return receiver.start(ctx, row, request.Use, &commitAtLocation{receiver: receiver, storage: id, at: location, binding: binding, expected: row.ManifestSHA256, giveBack: giveBack})
 }
 
 // manifestAt is the hex SHA-256 of the manifest at location, and "" when no

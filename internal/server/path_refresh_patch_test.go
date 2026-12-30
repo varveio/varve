@@ -191,7 +191,7 @@ func TestReserveDropOffWithPlanTokenRefusals(t *testing.T) {
 func waitInUse(t *testing.T, client *apiv1.ClientWithResponses, id string) {
 	t.Helper()
 	swathtest.Poll(t, "inventory "+id, func() bool {
-		answer, err := client.GetInventoryWithResponse(t.Context(), id)
+		answer, err := client.GetInventoryWithResponse(t.Context(), id, nil)
 		if err != nil || answer.JSON200 == nil {
 			t.Fatalf("getInventory = %v %v", answer, err)
 		}

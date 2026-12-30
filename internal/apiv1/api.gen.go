@@ -2028,6 +2028,11 @@ type AWSAccountSettings struct {
 // Example: lab-readonly
 type AWSProfile = string
 
+// AnalysisID An analysis's ID (`analyzeInventory`). It is given when the analysis starts and is not used again. The server knows it only as long as it keeps the analysis (spec/api/analyzeInventory.md, *How long it is kept*). Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
+//
+// Example: ana_d6jgb1gfctc5g3p2m7l0
+type AnalysisID = string
+
 // AnalyzeInventoryRequest What an analysis registers on its own, and which patterns it counts exactly (`pattern_counts`). Every member is optional, and so is the body: by default an analysis registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`), and counts patterns from samples of names (`sampled`); with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
 //
 // Example: {"register_min_objects":1000000}
@@ -2885,7 +2890,7 @@ type ErrorBody struct {
 	// | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 	// | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
 	// | `SLUG_REQUIRED` | 400 | A machine, Bucket, remote or external Filesystem or cloud account is added without a slug and its name gives none; a local disk Filesystem needs none | `resource`: `machine`, `bucket`, `filesystem` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-	// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md). It is the `error` of a `failed` inventory; as the answer to a request it is given only to a handle repeated with another `manifest_digest` (`digest_mismatch`) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem; for `not_a_listing`, also `cause` `began_after_end`, `external_dataset` or `converted_report` when that is why; for `ends_in_future`, also `time`, the time at fault, and `cause`, which one it is: `end`, `report_time`, `start` or `publication` |
+	// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the store there does not let the server read it (*Check the listing* in spec/api/commitInventory.md). It is the `error` of a `failed` inventory; as the answer to a request it is given only to a handle repeated with another `manifest_digest` (`digest_mismatch`) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem; for `not_a_listing`, also `cause` `began_after_end`, `external_dataset` or `converted_report` when that is why; for `ends_in_future`, also `time`, the time at fault, and `cause`, which one it is: `end`, `report_time`, `start` or `publication` |
 	// | `UNAUTHORIZED` | 401 | No valid credential | |
 	// | `FORBIDDEN` | 403 | The credential does not allow this | |
 	// | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
@@ -2928,7 +2933,7 @@ type ErrorBody struct {
 	// | `CANCELED` | 499 | The caller gave up | |
 	// | `INTERNAL` | 500 | A fault in the server | |
 	// | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `analyzeInventory` was asked of a Filesystem | for that `getPathPatterns`, and for `analyzeInventory`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
-	// | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile`, `commitInventory` and `completePathRefresh`, a limit of drop-offs or concurrent requests is reached, the drop-off is busy with another request, the inventory lock cannot be taken, or the disk has no room (*Limits of drop-offs and commits* in spec/api/schemas/Server.md). It is also the `error` of a `failed` inventory whose listing the server could not copy or read then (*How it ends* in spec/api/commitInventory.md). | |
+	// | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile`, `commitInventory` and `completePathRefresh`, a limit of drop-offs or concurrent requests is reached, the drop-off is busy with another request, the inventory lock cannot be taken, or the disk has no room (*Limits of drop-offs and commits* in spec/api/schemas/Server.md); for `commitInventory` of a `location` also, the store there does not answer (*A store that does not answer* in spec/api/commitInventory.md). It is also the `error` of a `failed` inventory whose listing the server could not copy or read then (*How it ends* in spec/api/commitInventory.md). | |
 	//
 	// ### `INVALID_REQUEST` cases and details
 	//
@@ -2979,7 +2984,7 @@ type ErrorBody struct {
 // | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 // | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
 // | `SLUG_REQUIRED` | 400 | A machine, Bucket, remote or external Filesystem or cloud account is added without a slug and its name gives none; a local disk Filesystem needs none | `resource`: `machine`, `bucket`, `filesystem` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md). It is the `error` of a `failed` inventory; as the answer to a request it is given only to a handle repeated with another `manifest_digest` (`digest_mismatch`) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem; for `not_a_listing`, also `cause` `began_after_end`, `external_dataset` or `converted_report` when that is why; for `ends_in_future`, also `time`, the time at fault, and `cause`, which one it is: `end`, `report_time`, `start` or `publication` |
+// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the store there does not let the server read it (*Check the listing* in spec/api/commitInventory.md). It is the `error` of a `failed` inventory; as the answer to a request it is given only to a handle repeated with another `manifest_digest` (`digest_mismatch`) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem; for `not_a_listing`, also `cause` `began_after_end`, `external_dataset` or `converted_report` when that is why; for `ends_in_future`, also `time`, the time at fault, and `cause`, which one it is: `end`, `report_time`, `start` or `publication` |
 // | `UNAUTHORIZED` | 401 | No valid credential | |
 // | `FORBIDDEN` | 403 | The credential does not allow this | |
 // | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
@@ -3022,7 +3027,7 @@ type ErrorBody struct {
 // | `CANCELED` | 499 | The caller gave up | |
 // | `INTERNAL` | 500 | A fault in the server | |
 // | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `analyzeInventory` was asked of a Filesystem | for that `getPathPatterns`, and for `analyzeInventory`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
-// | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile`, `commitInventory` and `completePathRefresh`, a limit of drop-offs or concurrent requests is reached, the drop-off is busy with another request, the inventory lock cannot be taken, or the disk has no room (*Limits of drop-offs and commits* in spec/api/schemas/Server.md). It is also the `error` of a `failed` inventory whose listing the server could not copy or read then (*How it ends* in spec/api/commitInventory.md). | |
+// | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile`, `commitInventory` and `completePathRefresh`, a limit of drop-offs or concurrent requests is reached, the drop-off is busy with another request, the inventory lock cannot be taken, or the disk has no room (*Limits of drop-offs and commits* in spec/api/schemas/Server.md); for `commitInventory` of a `location` also, the store there does not answer (*A store that does not answer* in spec/api/commitInventory.md). It is also the `error` of a `failed` inventory whose listing the server could not copy or read then (*How it ends* in spec/api/commitInventory.md). | |
 //
 // ### `INVALID_REQUEST` cases and details
 //
@@ -3224,7 +3229,7 @@ type InputAttributes = Attributes
 //
 // Example: {"analysis":null,"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","deleted_inventory_ids":[],"error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 type Inventory struct {
-	// Analysis The last analysis of this inventory (`analyzeInventory`): whether it is running, how far it has got, and what it stored or why it stored nothing. The server keeps it in memory. Null when that is not known: no analysis was made since the server started, another server made it, or another inventory of the storage was analyzed since. The totals that an analysis stored stay in the record whatever this member says.
+	// Analysis The last analysis of this inventory (`analyzeInventory`), or the one that `getInventory` was asked for: whether it is running, how far it has got, and what it stored or why it stored nothing. The process that answers keeps it in memory, and knows only those it made itself. So null says one of four things, and not which: this inventory was never analyzed; the server has restarted since, whether or not the analysis had stored its totals; another process makes or made it, such as another server of the same record, or a server when a command opens the record itself; or another inventory of the storage was analyzed since. Null never says that there are no stored totals: what an analysis stored stays in the record, and `getUsage` answers from it.
 	Analysis *InventoryAnalysisState `json:"analysis"`
 
 	// Anonymous True when a Bucket was listed without credentials, as asked or because its `Storage.anonymous` is true. False for a Filesystem and for an inventory whose `origin` is not `server`.
@@ -3421,10 +3426,13 @@ type InventoryAnalysisPatternsPatternCounts string
 //
 // The full rules are in spec/api/analyzeInventory.md.
 //
-// Example: {"error":null,"progress":{"allocated_bytes":null,"entry_count":31200000,"size_bytes":844102266880,"updated_at":"2026-11-26T09:20:14.000000000Z"},"result":null,"started_at":"2026-11-26T09:18:40.000000000Z","status":"running"}
+// Example: {"error":null,"id":"ana_d6jgb1gfctc5g3p2m7l0","progress":{"allocated_bytes":null,"entry_count":31200000,"size_bytes":844102266880,"updated_at":"2026-11-26T09:20:14.000000000Z"},"result":null,"started_at":"2026-11-26T09:18:40.000000000Z","status":"running"}
 type InventoryAnalysisState struct {
 	// Error Why it is `failed`, such as `INVENTORY_NOT_USABLE` or `INVENTORY_CONFLICT` (spec/api/analyzeInventory.md); null in every other status.
 	Error *ErrorBody `json:"error"`
+
+	// ID Which analysis it is. Each start gets another, and a request that joins one on its way is answered with that one's.
+	ID AnalysisID `json:"id"`
 
 	// Progress How much of the listing has been read, while the analysis is `running` or `canceling`; null before the first of it is read and in every other status.
 	Progress *InventoryProgress `json:"progress"`
@@ -7522,6 +7530,11 @@ type IncludeInventoryBaseParam = bool
 // IncludeVarveParam defines model for IncludeVarveParam.
 type IncludeVarveParam = bool
 
+// InventoryAnalysisParam An analysis's ID (`analyzeInventory`). It is given when the analysis starts and is not used again. The server knows it only as long as it keeps the analysis (spec/api/analyzeInventory.md, *How long it is kept*). Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
+//
+// Example: ana_d6jgb1gfctc5g3p2m7l0
+type InventoryAnalysisParam = AnalysisID
+
 // InventoryParam defines model for InventoryParam.
 type InventoryParam = string
 
@@ -7719,6 +7732,12 @@ type ListInventoriesParams struct {
 
 	// Cursor The `next_cursor` of the page before, with the same request otherwise.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// GetInventoryParams defines parameters for GetInventory.
+type GetInventoryParams struct {
+	// Analysis The analysis to show in `analysis`, by its ID. A client that follows an analysis gives it, so that one that starts later does not take its place in the answer. When the server does not keep that one, the last is shown, as without the parameter: compare the IDs. What is no analysis's ID is `INVALID_REQUEST` with `details.field` `analysis`.
+	Analysis *InventoryAnalysisParam `form:"analysis,omitempty" json:"analysis,omitempty"`
 }
 
 // ListMachinesParams defines parameters for ListMachines.
@@ -8611,7 +8630,7 @@ type ClientInterface interface {
 	// Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `canceled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
 	//
 	// Corresponds with GET /inventories/{inventory} (the `GetInventory` operationId).
-	GetInventory(ctx context.Context, inventory InventoryParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetInventory(ctx context.Context, inventory InventoryParam, params *GetInventoryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CancelInventory Request cancellation of an inventory listing, commit or analysis
 	//
@@ -9721,8 +9740,8 @@ func (c *Client) DeleteInventory(ctx context.Context, inventory InventoryParam, 
 // Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `canceled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
 //
 // Corresponds with GET /inventories/{inventory} (the `GetInventory` operationId).
-func (c *Client) GetInventory(ctx context.Context, inventory InventoryParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetInventoryRequest(c.Server, inventory)
+func (c *Client) GetInventory(ctx context.Context, inventory InventoryParam, params *GetInventoryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetInventoryRequest(c.Server, inventory, params)
 	if err != nil {
 		return nil, err
 	}
@@ -11647,7 +11666,7 @@ func NewDeleteInventoryRequest(server string, inventory InventoryParam) (*http.R
 }
 
 // NewGetInventoryRequest constructs an http.Request for the GetInventory method
-func NewGetInventoryRequest(server string, inventory InventoryParam) (*http.Request, error) {
+func NewGetInventoryRequest(server string, inventory InventoryParam, params *GetInventoryParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -11670,6 +11689,33 @@ func NewGetInventoryRequest(server string, inventory InventoryParam) (*http.Requ
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Analysis != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "analysis", *params.Analysis, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -15278,7 +15324,7 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /inventories/{inventory} (the `GetInventory` operationId).
-	GetInventoryWithResponse(ctx context.Context, inventory InventoryParam, reqEditors ...RequestEditorFn) (*GetInventoryResponse, error)
+	GetInventoryWithResponse(ctx context.Context, inventory InventoryParam, params *GetInventoryParams, reqEditors ...RequestEditorFn) (*GetInventoryResponse, error)
 
 	// CancelInventoryWithResponse Request cancellation of an inventory listing, commit or analysis
 	//
@@ -19102,8 +19148,8 @@ func (c *ClientWithResponses) DeleteInventoryWithResponse(ctx context.Context, i
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /inventories/{inventory} (the `GetInventory` operationId).
-func (c *ClientWithResponses) GetInventoryWithResponse(ctx context.Context, inventory InventoryParam, reqEditors ...RequestEditorFn) (*GetInventoryResponse, error) {
-	rsp, err := c.GetInventory(ctx, inventory, reqEditors...)
+func (c *ClientWithResponses) GetInventoryWithResponse(ctx context.Context, inventory InventoryParam, params *GetInventoryParams, reqEditors ...RequestEditorFn) (*GetInventoryResponse, error) {
+	rsp, err := c.GetInventory(ctx, inventory, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -22356,7 +22402,7 @@ type ServerInterface interface {
 	DeleteInventory(w http.ResponseWriter, r *http.Request, inventory InventoryParam)
 	// GetInventory Get an inventory and its listing status
 	// (GET /inventories/{inventory})
-	GetInventory(w http.ResponseWriter, r *http.Request, inventory InventoryParam)
+	GetInventory(w http.ResponseWriter, r *http.Request, inventory InventoryParam, params GetInventoryParams)
 	// CancelInventory Request cancellation of an inventory listing, commit or analysis
 	// (POST /inventories/{inventory}/cancel)
 	CancelInventory(w http.ResponseWriter, r *http.Request, inventory InventoryParam)
@@ -22760,8 +22806,24 @@ func (siw *ServerInterfaceWrapper) GetInventory(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetInventoryParams
+
+	// ------------- Optional query parameter "analysis" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "analysis", r.URL.Query(), &params.Analysis, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "analysis"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "analysis", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetInventory(w, r, inventory)
+		siw.Handler.GetInventory(w, r, inventory, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -25891,6 +25953,7 @@ func (response DeleteInventorydefaultJSONResponse) VisitDeleteInventoryResponse(
 
 type GetInventoryRequestObject struct {
 	Inventory InventoryParam `json:"inventory"`
+	Params    GetInventoryParams
 }
 
 type GetInventoryResponseObject interface {
@@ -28267,10 +28330,11 @@ func (sh *strictHandler) DeleteInventory(w http.ResponseWriter, r *http.Request,
 }
 
 // GetInventory operation middleware
-func (sh *strictHandler) GetInventory(w http.ResponseWriter, r *http.Request, inventory InventoryParam) {
+func (sh *strictHandler) GetInventory(w http.ResponseWriter, r *http.Request, inventory InventoryParam, params GetInventoryParams) {
 	var request GetInventoryRequestObject
 
 	request.Inventory = inventory
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.GetInventory(ctx, request.(GetInventoryRequestObject))

@@ -99,6 +99,47 @@ func TestAnAnalysisIsAnsweredWhileItReads(t *testing.T) {
 	analysisEnded(t, handler, id)
 }
 
+// TestAnAnalysisIsFollowedByItsID starts an analysis, and another with other
+// options once it has ended. A client that asks for the first by its ID is
+// answered with its result, and any other with the second. So is one that asks
+// for an analysis that the server does not keep.
+func TestAnAnalysisIsFollowedByItsID(t *testing.T) {
+	fixture, remote, id := analysisFixture(t)
+	handler := fixture.record.Handler
+	analysisOf := func(inventory any) map[string]any {
+		analysis, _ := inventory.(map[string]any)["analysis"].(map[string]any)
+		return analysis
+	}
+	shown := func(query string) map[string]any {
+		t.Helper()
+		return analysisOf(mustCall(t, handler, http.MethodGet, "/api/v1/inventories/"+id+query, "", http.StatusOK))
+	}
+	first := analysisOf(mustCall(t, handler, http.MethodPost, analyzeArchive, `{"register_min_objects": 100}`, http.StatusOK)["inventory"])["id"].(string)
+	analysisEnded(t, handler, id)
+	analyzeHeld(t, fixture, remote, id, `{"register_min_objects": 200}`)
+	joined := mustCall(t, handler, http.MethodPost, analyzeArchive, `{"register_min_objects": 200}`, http.StatusOK)
+	second := analysisOf(joined["inventory"])["id"].(string)
+	if joined["changed"] != false || second == first {
+		t.Errorf("the second request again = %v, want the ID of the second analysis", joined)
+	}
+
+	followed := shown("?analysis=" + first)
+	result, _ := followed["result"].(map[string]any)
+	automatic, _ := result["automatic"].(map[string]any)
+	if followed["id"] != first || followed["status"] != "completed" || automatic["register_min_objects"] != 100.0 {
+		t.Errorf("the first analysis reads %v, want it completed with its own result", followed)
+	}
+	for _, query := range []string{"", "?analysis=" + second, "?analysis=ana_d6jgb1gfctc5g3p2m7l0"} {
+		if other := shown(query); other["id"] != second || other["status"] != "running" {
+			t.Errorf("getInventory%s shows the analysis %v, want %s, running", query, other, second)
+		}
+	}
+	status, answer := call(t.Context(), t, handler, http.MethodGet, "/api/v1/inventories/"+id+"?analysis="+id, "", "")
+	wantRefusal(t, status, answer, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "analysis"})
+	remote.Release()
+	analysisEnded(t, handler, id)
+}
+
 // TestAnAnalysisThatIsCanceled stops an analysis midway, which leaves the
 // inventory in use and stores no totals.
 func TestAnAnalysisThatIsCanceled(t *testing.T) {

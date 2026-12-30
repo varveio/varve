@@ -338,7 +338,6 @@ func NewInventoryLister(store InventoryListStore, support ListingSupport, listin
 		random:       rand.Reader,
 		poll:         cancelPoll,
 		deletions:    newInventoryDeletions(),
-		analyses:     inventoryAnalyses{last: map[extid.StorageID]*AnalysisState{}},
 		carried:      carriedListings{running: map[carriedWork]*carriedListing{}, lifetime: lifetime, stop: stop},
 	}
 }

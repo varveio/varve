@@ -170,7 +170,7 @@ func (store *Store) settleCommit(ctx context.Context, settlement storage.CommitS
 		return false, nil, err
 	}
 	if settlement.KeptUnused > 0 {
-		surplus, err := deleteSurplusReceived(ctx, queries, settlement.StorageID, settlement.KeptUnused)
+		surplus, err := deleteSurplusCommitted(ctx, queries, settlement.StorageID, settlement.KeptUnused)
 		if err != nil {
 			return false, nil, err
 		}
@@ -263,28 +263,27 @@ func settleCommitParams(settlement storage.CommitSettlement) (sqlcgen.SettleComm
 	return params, nil
 }
 
-// deleteSurplusReceived deletes the received inventories of the storage id not
-// in use past the newest kept of each origin (DeleteSurplusReceivedInventories).
-// A received inventory's folder is never registered, so no registration goes
-// with it.
-func deleteSurplusReceived(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, kept int) ([]storage.ListingFiles, error) {
+// deleteSurplusCommitted deletes the inventories that clients committed to the
+// storage id, not in use, past the newest kept of each origin
+// (DeleteSurplusCommittedInventories). The folder of none of them is ever
+// registered, so no registration goes with it. The files returned of one kept in
+// place are none: only a copy has any under the home.
+func deleteSurplusCommitted(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, kept int) ([]storage.ListingFiles, error) {
 	storagePK, err := getStoragePK(ctx, queries, id)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := queries.DeleteSurplusReceivedInventories(ctx, sqlcgen.DeleteSurplusReceivedInventoriesParams{StoragePk: storagePK, Kept: int64(kept)})
+	rows, err := queries.DeleteSurplusCommittedInventories(ctx, sqlcgen.DeleteSurplusCommittedInventoriesParams{StoragePk: storagePK, Kept: int64(kept)})
 	if err != nil {
 		return nil, classify(err)
 	}
 	dropped := make([]storage.ListingFiles, 0, len(rows))
 	for _, row := range rows {
-		inventoryID, err := inventoryIDValue(row.InventoryID)
+		inventoryID, err := inventoryIDValue(row)
 		if err != nil {
 			return nil, err
 		}
-		deleted := storage.InventoryRecord{ID: inventoryID, StorageID: id, Ownership: storage.InventoryOwnership(row.Ownership), Attempt: int64Pointer(row.Attempt)}
-		listing, _ := storage.ListingFilesOf(deleted)
-		dropped = append(dropped, listing)
+		dropped = append(dropped, storage.ListingFiles{StorageID: id, InventoryID: inventoryID, Attempts: 1, Copied: true})
 	}
 	return dropped, nil
 }

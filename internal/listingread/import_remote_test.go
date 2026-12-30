@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -412,6 +413,14 @@ func TestImportRemotePartFailures(t *testing.T) {
 		swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects)).DenyAll("<Error><Code>AccessDenied</Code></Error>", true)
 		_, err := importListings{}.ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest)
 		wantPartRefused(t, err, "location_unreadable", "")
+	})
+	t.Run("not answered now", func(t *testing.T) {
+		t.Setenv("AWS_MAX_ATTEMPTS", "1")
+		swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects)).FailAll(http.StatusInternalServerError, "<Error><Code>InternalError</Code></Error>", true)
+		_, err := importListings{}.ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest)
+		if !errors.Is(err, storage.ErrListingUnreachable) {
+			t.Errorf("ReadListing = %v, want ErrListingUnreachable", err)
+		}
 	})
 	t.Run("replaced while it is read", func(t *testing.T) {
 		directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))

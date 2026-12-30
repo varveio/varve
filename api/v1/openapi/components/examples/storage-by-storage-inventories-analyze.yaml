@@ -36,6 +36,7 @@ AnalyzeInventoryResultStarted:
       use_error: null
       deleted_inventory_ids: null
       analysis:
+        id: ana_d6jgb1gfctc5g3p2m7l0
         status: running
         started_at: '2026-11-26T09:18:40.000000000Z'
         progress: null
@@ -79,6 +80,7 @@ InventoryArchiveAnalyzed:
     use_error: null
     deleted_inventory_ids: null
     analysis:
+      id: ana_d6jgb1gfctc5g3p2m7l0
       status: completed
       started_at: '2026-11-26T09:18:40.000000000Z'
       progress: null

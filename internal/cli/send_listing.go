@@ -167,8 +167,10 @@ func (s *session) sendHeld(ctx context.Context, id, label string, listing *swath
 			return nil, nil, sendAgain(err)
 		}
 		committed, body, err := s.commitListing(ctx, response, label)
-		// The handle of a commit that failed names its drop-off still.
-		if !busyServer(err) || time.Since(began) >= busyAllowance {
+		// The handle of a commit that failed names its drop-off still. One whose
+		// end was not seen (stoppedAsking) goes on.
+		_, unseen := errors.AsType[*madeFailure](err)
+		if unseen || !busyServer(err) || time.Since(began) >= busyAllowance {
 			return committed, body, err
 		}
 		select {

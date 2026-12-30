@@ -64,7 +64,10 @@ func (ops *operations) AnalyzeInventory(ctx context.Context, request apiv1.Analy
 		return nil, domainErrorWithContext(ctx, err, request.Storage)
 	}
 	// The analysis goes on whatever comes of the request.
-	inventory, err := ops.backend.showInventory(ops.withInventoryDetails(context.WithoutCancel(ctx), started.Inventory))
+	shown := ops.withInventoryDetails(context.WithoutCancel(ctx), started.Inventory)
+	// Another can have started already.
+	shown.Analysis = started.Inventory.Analysis
+	inventory, err := ops.backend.showInventory(shown)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +77,7 @@ func (ops *operations) AnalyzeInventory(ctx context.Context, request apiv1.Analy
 // analysisWire is analysis, of an inventory of the storage id, as the contract
 // shows it.
 func analysisWire(id extid.StorageID, analysis storage.AnalysisState) *apiv1.InventoryAnalysisState {
-	shown := &apiv1.InventoryAnalysisState{Status: apiv1.InventoryStatus(analysis.Status), StartedAt: wire.Time{Time: analysis.StartedAt}}
+	shown := &apiv1.InventoryAnalysisState{ID: extid.ID{Type: extid.Analysis, Payload: analysis.ID}.String(), Status: apiv1.InventoryStatus(analysis.Status), StartedAt: wire.Time{Time: analysis.StartedAt}}
 	if analysis.Progress != nil {
 		shown.Progress = progressWire(*analysis.Progress)
 	}

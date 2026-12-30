@@ -60,14 +60,6 @@ type DropOff interface {
 	// limit it is UNAVAILABLE. Close gives them back.
 	Reserve(ctx context.Context, size int64) error
 
-	// Recording marks on the disk that the inventory is about to be recorded. When
-	// the commit then stops short of End and NotRecorded, the handle names no
-	// drop-off any more, recorded or not. A failure leaves no mark.
-	Recording(ctx context.Context) error
-
-	// NotRecorded takes the mark back, as nothing was recorded.
-	NotRecorded(ctx context.Context) error
-
 	// End ends the drop-off, whose listing is recorded. Its handle names it no
 	// more, and Close has its files removed.
 	End(ctx context.Context) error
@@ -129,6 +121,11 @@ func (receiver *InventoryReceiver) Commit(ctx context.Context, drops DropOffs, i
 		return receiver.commitInPlace(ctx, drops, id, binding, request)
 	}
 
+	begun, err := receiver.beginning.take(ctx, id)
+	if err != nil {
+		return Received{}, err
+	}
+	defer begun()
 	drop, err := drops.Open(ctx, DropOffOpening{Storage: id, Handle: request.Handle, Check: func(ctx context.Context, origin InventoryOrigin) error {
 		if request.ImportedFrom != "" && origin != OriginImported {
 			return apierr.New(apierr.CodeInvalidRequest, `"imported_from" goes with a drop-off reserved for an imported listing alone`, map[string]any{"field": "imported_from"})
@@ -257,8 +254,8 @@ type droppedCommit struct {
 	binding  RefreshBinding
 	request  InventoryCommitRequest
 
-	copied       CopiedListing
-	kept, marked bool
+	copied CopiedListing
+	kept   bool
 }
 
 func (source *droppedCommit) read(ctx context.Context) (ImportedListing, error) {
@@ -275,10 +272,6 @@ func (source *droppedCommit) keep(ctx context.Context, id extid.Payload) error {
 		return droppedListing(source.storage).unread(err)
 	}
 	source.kept = true
-	if err := source.drop.Recording(ctx); err != nil {
-		return err
-	}
-	source.marked = true
 	return nil
 }
 
@@ -289,14 +282,10 @@ func (source *droppedCommit) location(id extid.Payload) string {
 func (source *droppedCommit) recorded(ctx context.Context) error { return source.drop.End(ctx) }
 
 func (source *droppedCommit) abandon(ctx context.Context, id extid.Payload) error {
-	var err error
-	if source.kept {
-		err = source.receiver.removeListings(ctx, []ListingFiles{copyOf(source.storage, id)})
+	if !source.kept {
+		return nil
 	}
-	if source.marked {
-		err = errors.Join(err, source.drop.NotRecorded(ctx))
-	}
-	return err
+	return source.receiver.removeListings(ctx, []ListingFiles{copyOf(source.storage, id)})
 }
 
 func (source *droppedCommit) close() error {

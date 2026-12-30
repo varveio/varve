@@ -53,12 +53,9 @@ func (phase InventoryProgressPhase) Valid() bool {
 func (lister *InventoryLister) WithDetails(ctx context.Context, record InventoryRecord) InventoryRecord {
 	if record.Status == InventoryCompleted && record.Deleted == nil {
 		record.Deleted = lister.deletions.of(ctx, record.ID)
-		if record.Deleted == nil && record.Ownership == InventoryExternal {
-			record.Deleted = []extid.Payload{} // Recording a listing kept in place deletes none.
-		}
 	}
 	if record.Status == InventoryCompleted {
-		record.Analysis = lister.analysisOf(record)
+		record.Analysis = lister.lastAnalysisOf(record)
 	}
 	if record.Ownership != InventoryManaged {
 		if !record.Status.Active() {

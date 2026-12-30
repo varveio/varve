@@ -14,7 +14,6 @@ import (
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/swathlist"
 )
 
 // Server is the record a long-running server, varve serve or varve ui,
@@ -32,9 +31,9 @@ type Server struct {
 	registerOwnFolders func(context.Context)
 
 	// cleanLeft removes the drop-offs that are over
-	// (dropoff.DropOffs.Clean) and the listings a process was putting into
-	// the record when it stopped (swathlist.SweepAllAbandonedStaging). Run
-	// runs it in the background, again and again. It is nil for a read-only
+	// (dropoff.DropOffs.Clean) and what a process left that stopped while it
+	// put a listing into the record or removed one from it
+	// (storage.InventoryReceiver.SweepLeft). Run runs it in the background, again and again. It is nil for a read-only
 	// server, which has neither.
 	cleanLeft func(context.Context) error
 
@@ -78,8 +77,7 @@ func OpenServerWith(ctx context.Context, home Home, version string, logger *slog
 		store:              store,
 		registerOwnFolders: newOwnFolders(home, record.Service, logger).RegisterAll,
 		cleanLeft: func(ctx context.Context) error {
-			return errors.Join(record.DropOffs.Clean(ctx),
-				swathlist.SweepAllAbandonedStaging(ctx, record.ListingHome, inventoriesDirectoryName, time.Now()))
+			return errors.Join(record.DropOffs.Clean(ctx), backend.Receiver.SweepLeft(ctx))
 		},
 		closeRecord:    record.close,
 		closeAllowance: options.listingCloseAllowance(),
@@ -142,7 +140,7 @@ func (selected *Server) Run(ctx context.Context, serve func(context.Context, htt
 func cleanAtEach(ctx context.Context, ticks <-chan time.Time, clean func(context.Context) error) {
 	for {
 		if err := clean(ctx); err != nil && ctx.Err() == nil {
-			slog.ErrorContext(ctx, "drop-offs that are over, or listings half recorded, were not all removed", "error", err.Error())
+			slog.ErrorContext(ctx, "drop-offs that are over, or files of listings that are not recorded, were not all removed", "error", err.Error())
 		}
 		select {
 		case <-ctx.Done():

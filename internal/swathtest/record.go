@@ -105,7 +105,7 @@ func (record *Record) ImportInUse(ctx context.Context, storage, location string)
 // Inventory asks getInventory of id; an answer that is not a success is
 // an error.
 func (record *Record) Inventory(ctx context.Context, id string) (apiv1.Inventory, error) {
-	response, err := record.Client.GetInventoryWithResponse(ctx, id)
+	response, err := record.Client.GetInventoryWithResponse(ctx, id, nil)
 	if err != nil {
 		return apiv1.Inventory{}, err
 	}

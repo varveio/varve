@@ -6,10 +6,12 @@ package cli
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -31,7 +33,7 @@ func (a *app) newInventoryUse() *cobra.Command {
 		}
 
 		return a.run(command, writeRecord, thingLimit, func(ctx context.Context, s *session) error {
-			read, err := s.client.GetInventoryWithResponse(ctx, id)
+			read, err := s.client.GetInventoryWithResponse(ctx, id, nil)
 			if err != nil {
 				return err
 			}
@@ -121,7 +123,13 @@ func (a *app) newInventoryCancel() *cobra.Command {
 				return err
 			}
 
-			return s.writeInventory(ctx, stdout, nil, inventory)
+			if err := s.writeInventory(ctx, stdout, nil, inventory); err != nil {
+				return err
+			}
+			if s.endpoint == "" && !canceled.Changed && analysis == nil && inventory.InUse && strings.HasPrefix(inventory.StorageID, string(extid.Bucket)+"_") {
+				a.note(command, "this command cannot see an analysis that a running server makes", step{"to stop one", a.commandLine(programName+" inventory cancel", inventory.ID, "--endpoint", "URL")})
+			}
+			return nil
 		})
 	}
 

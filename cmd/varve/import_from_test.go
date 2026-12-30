@@ -139,7 +139,7 @@ func TestWhoMayNameAListingsAddress(t *testing.T) {
 		}
 		inventory := started.JSON201.Inventory
 		swathtest.Poll(t, "the import", func() bool {
-			answer, err := client.GetInventoryWithResponse(t.Context(), inventory.ID)
+			answer, err := client.GetInventoryWithResponse(t.Context(), inventory.ID, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

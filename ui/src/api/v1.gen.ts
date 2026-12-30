@@ -1417,7 +1417,7 @@ export interface components {
          *     | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
          *     | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
          *     | `SLUG_REQUIRED` | 400 | A machine, Bucket, remote or external Filesystem or cloud account is added without a slug and its name gives none; a local disk Filesystem needs none | `resource`: `machine`, `bucket`, `filesystem` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-         *     | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md). It is the `error` of a `failed` inventory; as the answer to a request it is given only to a handle repeated with another `manifest_digest` (`digest_mismatch`) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem; for `not_a_listing`, also `cause` `began_after_end`, `external_dataset` or `converted_report` when that is why; for `ends_in_future`, also `time`, the time at fault, and `cause`, which one it is: `end`, `report_time`, `start` or `publication` |
+         *     | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the store there does not let the server read it (*Check the listing* in spec/api/commitInventory.md). It is the `error` of a `failed` inventory; as the answer to a request it is given only to a handle repeated with another `manifest_digest` (`digest_mismatch`) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem; for `not_a_listing`, also `cause` `began_after_end`, `external_dataset` or `converted_report` when that is why; for `ends_in_future`, also `time`, the time at fault, and `cause`, which one it is: `end`, `report_time`, `start` or `publication` |
          *     | `UNAUTHORIZED` | 401 | No valid credential | |
          *     | `FORBIDDEN` | 403 | The credential does not allow this | |
          *     | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
@@ -1460,7 +1460,7 @@ export interface components {
          *     | `CANCELED` | 499 | The caller gave up | |
          *     | `INTERNAL` | 500 | A fault in the server | |
          *     | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `analyzeInventory` was asked of a Filesystem | for that `getPathPatterns`, and for `analyzeInventory`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
-         *     | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile`, `commitInventory` and `completePathRefresh`, a limit of drop-offs or concurrent requests is reached, the drop-off is busy with another request, the inventory lock cannot be taken, or the disk has no room (*Limits of drop-offs and commits* in spec/api/schemas/Server.md). It is also the `error` of a `failed` inventory whose listing the server could not copy or read then (*How it ends* in spec/api/commitInventory.md). | |
+         *     | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile`, `commitInventory` and `completePathRefresh`, a limit of drop-offs or concurrent requests is reached, the drop-off is busy with another request, the inventory lock cannot be taken, or the disk has no room (*Limits of drop-offs and commits* in spec/api/schemas/Server.md); for `commitInventory` of a `location` also, the store there does not answer (*A store that does not answer* in spec/api/commitInventory.md). It is also the `error` of a `failed` inventory whose listing the server could not copy or read then (*How it ends* in spec/api/commitInventory.md). | |
          *
          *     ### `INVALID_REQUEST` cases and details
          *
@@ -6615,7 +6615,7 @@ export interface components {
             use_error: (components["schemas"]["ErrorBody"] | components["schemas"]["NullValue"]) | null;
             /** @description The inventories Varve deleted when this one completed or was committed, by the storage's `inventory_retention` or the cap on unused copies (`commitInventory`, *What is kept* in spec/api/commitInventory.md), in the order of their IDs. Empty when it deleted none. Null when that is not known, as the record does not keep it: until this inventory has completed, and once the server that completed or committed it has stopped. */
             deleted_inventory_ids: components["schemas"]["InventoryID"][] | null;
-            /** @description The last analysis of this inventory (`analyzeInventory`): whether it is running, how far it has got, and what it stored or why it stored nothing. The server keeps it in memory. Null when that is not known: no analysis was made since the server started, another server made it, or another inventory of the storage was analyzed since. The totals that an analysis stored stay in the record whatever this member says. */
+            /** @description The last analysis of this inventory (`analyzeInventory`), or the one that `getInventory` was asked for: whether it is running, how far it has got, and what it stored or why it stored nothing. The process that answers keeps it in memory, and knows only those it made itself. So null says one of four things, and not which: this inventory was never analyzed; the server has restarted since, whether or not the analysis had stored its totals; another process makes or made it, such as another server of the same record, or a server when a command opens the record itself; or another inventory of the storage was analyzed since. Null never says that there are no stored totals: what an analysis stored stays in the record, and `getUsage` answers from it. */
             analysis: (components["schemas"]["InventoryAnalysisState"] | components["schemas"]["NullValue"]) | null;
             /**
              * @description A step of an active inventory that its `status` does not
@@ -7363,11 +7363,17 @@ export interface components {
             pattern_counts: "sampled" | "known" | "fresh";
         };
         /**
+         * @description An analysis's ID (`analyzeInventory`). It is given when the analysis starts and is not used again. The server knows it only as long as it keeps the analysis (spec/api/analyzeInventory.md, *How long it is kept*). Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
+         * @example ana_d6jgb1gfctc5g3p2m7l0
+         */
+        AnalysisID: string;
+        /**
          * @description An analysis of an inventory in use (`analyzeInventory`), running or
          *     ended, as the server that makes it knows it.
          *
          *     The full rules are in spec/api/analyzeInventory.md.
          * @example {
+         *       "id": "ana_d6jgb1gfctc5g3p2m7l0",
          *       "status": "running",
          *       "started_at": "2026-11-26T09:18:40.000000000Z",
          *       "progress": {
@@ -7381,6 +7387,8 @@ export interface components {
          *     }
          */
         InventoryAnalysisState: {
+            /** @description Which analysis it is. Each start gets another, and a request that joins one on its way is answered with that one's. */
+            id: components["schemas"]["AnalysisID"];
             /** @description Where the analysis is, in the words of an inventory's status: `running`; `canceling`, asked to stop and not stopped yet; `completed`, its totals stored; or `failed`, `canceled` or `interrupted` (the server that made it was stopping), nothing stored. It is never `pending`. */
             status: components["schemas"]["InventoryStatus"];
             /** @description When the analysis began. */
@@ -8042,6 +8050,11 @@ export interface components {
          * @example inv_d6jd41gfctc5g3p2m7j0
          */
         InventoryParam: string;
+        /**
+         * @description The analysis to show in `analysis`, by its ID. A client that follows an analysis gives it, so that one that starts later does not take its place in the answer. When the server does not keep that one, the last is shown, as without the parameter: compare the IDs. What is no analysis's ID is `INVALID_REQUEST` with `details.field` `analysis`.
+         * @example ana_d6jgb1gfctc5g3p2m7l0
+         */
+        InventoryAnalysisParam: components["schemas"]["AnalysisID"];
         /**
          * @description Only the inventories of this Filesystem or Bucket, named by its ID or its slug.
          * @example archive
@@ -10210,7 +10223,13 @@ export interface operations {
     };
     getInventory: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description The analysis to show in `analysis`, by its ID. A client that follows an analysis gives it, so that one that starts later does not take its place in the answer. When the server does not keep that one, the last is shown, as without the parameter: compare the IDs. What is no analysis's ID is `INVALID_REQUEST` with `details.field` `analysis`.
+                 * @example ana_d6jgb1gfctc5g3p2m7l0
+                 */
+                analysis?: components["parameters"]["InventoryAnalysisParam"];
+            };
             header?: never;
             path: {
                 /**

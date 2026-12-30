@@ -792,6 +792,7 @@ Body: `AnalyzeInventoryRequest`
 | Parameter | In | Required |
 |---|---|---|
 | `inventory` | path | yes |
+| `analysis` | query | no |
 
 | Status | Answer |
 |---|---|

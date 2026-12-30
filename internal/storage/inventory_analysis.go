@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 // stored, and nothing of how it ended. Of the statuses it never has
 // InventoryPending.
 type AnalysisState struct {
+	ID        extid.Payload
 	Status    InventoryStatus
 	StartedAt time.Time
 
@@ -34,13 +36,44 @@ type AnalysisState struct {
 
 	inventory extid.Payload
 	options   FiguresOptions
+	endedAt   time.Time
 }
 
-// inventoryAnalyses are the last analysis of each storage that this process
-// made or makes.
+// How long, and how many of each storage, the analyses that have ended are kept
+// once another of the storage has started, for the clients that still follow
+// them (api/v1/spec/api/analyzeInventory.md#how-long-it-is-kept).
+const (
+	analysisKeptFor  = 10 * time.Minute
+	analysesKeptMost = 16
+)
+
+// inventoryAnalyses are the analyses that this process made or makes, those of
+// each storage in the order they started. Only the last can be active.
 type inventoryAnalyses struct {
 	mu   sync.Mutex
-	last map[extid.StorageID]*AnalysisState
+	kept map[extid.StorageID][]*AnalysisState
+}
+
+// last is the last analysis of the storage id, nil for none. The caller holds mu.
+func (analyses *inventoryAnalyses) last(id extid.StorageID) *AnalysisState {
+	kept := analyses.kept[id]
+	if len(kept) == 0 {
+		return nil
+	}
+	return kept[len(kept)-1]
+}
+
+// start makes state the last analysis of the storage id, and forgets those that
+// have been kept long enough. The caller holds mu.
+func (analyses *inventoryAnalyses) start(id extid.StorageID, state *AnalysisState) {
+	kept := slices.DeleteFunc(analyses.kept[id], func(ended *AnalysisState) bool {
+		return state.StartedAt.Sub(ended.endedAt) > analysisKeptFor
+	})
+	kept = slices.Delete(kept, 0, max(0, len(kept)-analysesKeptMost))
+	if analyses.kept == nil {
+		analyses.kept = map[extid.StorageID][]*AnalysisState{}
+	}
+	analyses.kept[id] = append(kept, state)
 }
 
 // Analyzing makes lister carry the analyses of service (Analyze), and returns
@@ -68,18 +101,25 @@ func (lister *InventoryLister) Analyze(ctx context.Context, id extid.StorageID, 
 	if err != nil {
 		return InventoryChange{}, err
 	}
-	started, err := lister.startAnalysis(plan)
+	started, err := lister.startAnalysis(plan, &record)
 	return InventoryChange{Inventory: record, Changed: started}, err
 }
 
 // startAnalysis starts the analysis of plan, and reports false when it is on its
-// way already.
-func (lister *InventoryLister) startAnalysis(plan analysisPlan) (bool, error) {
+// way already. Either is then the analysis of record.
+func (lister *InventoryLister) startAnalysis(plan analysisPlan, record *InventoryRecord) (bool, error) {
+	startedAt := Instant(lister.now())
+	id, err := extid.NewPayload(startedAt, lister.random)
+	if err != nil {
+		return false, err
+	}
+
 	analyses := &lister.analyses
 	analyses.mu.Lock()
 	defer analyses.mu.Unlock()
-	if last := analyses.last[plan.storage]; last != nil && last.Status.Active() {
+	if last := analyses.last(plan.storage); last != nil && last.Status.Active() {
 		if last.inventory == plan.inventory() && last.options == plan.options {
+			record.Analysis = lister.shownAnalysis(last)
 			return false, nil
 		}
 		return false, analysisInProgress(plan.storage, last.inventory)
@@ -89,52 +129,73 @@ func (lister *InventoryLister) startAnalysis(plan analysisPlan) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	analyses.last[plan.storage] = &AnalysisState{Status: InventoryRunning, StartedAt: Instant(lister.now()), inventory: plan.inventory(), options: plan.options}
-	go lister.runAnalysis(ctx, plan)
+	state := &AnalysisState{ID: id, Status: InventoryRunning, StartedAt: startedAt, inventory: plan.inventory(), options: plan.options}
+	analyses.start(plan.storage, state)
+	record.Analysis = lister.shownAnalysis(state)
+	go lister.runAnalysis(ctx, plan, state)
 	return true, nil
 }
 
-func (lister *InventoryLister) runAnalysis(ctx context.Context, plan analysisPlan) {
+// runAnalysis makes the analysis of plan and writes how it ended to state.
+func (lister *InventoryLister) runAnalysis(ctx context.Context, plan analysisPlan, state *AnalysisState) {
 	result, err := guarded(func() (InventoryAnalysis, error) { return lister.analyzer.analyze(ctx, plan) })
 	stopped := ctx.Err() != nil
 
 	analyses := &lister.analyses
 	analyses.mu.Lock()
 	defer analyses.mu.Unlock()
-	last := analyses.last[plan.storage]
-	ended := &AnalysisState{StartedAt: last.StartedAt, inventory: last.inventory, options: last.options}
+	state.endedAt = Instant(lister.now())
 	switch {
 	case err == nil:
 		// What it stored stays, also when a cancel came too late to stop it.
-		ended.Status, ended.Result = InventoryCompleted, &result
-	case last.Status == InventoryCanceling:
-		ended.Status = InventoryCanceled
+		state.Status, state.Result = InventoryCompleted, &result
+	case state.Status == InventoryCanceling:
+		state.Status = InventoryCanceled
 	case stopped:
-		ended.Status = InventoryInterrupted
+		state.Status = InventoryInterrupted
 	default:
-		ended.Status, ended.Err = InventoryFailed, err
+		state.Status, state.Err = InventoryFailed, err
 		if writeUncertain(err) { // It is the server's failure, and says less on the wire.
 			lister.logError(ctx, "an analysis failed", InventoryRecord{ID: plan.inventory(), StorageID: plan.storage}, err)
 		}
 	}
-	analyses.last[plan.storage] = ended
 	// Another can start as soon as this one reads as ended.
 	lister.drop(carriedWork{plan.inventory(), true})
 }
 
-// analysisOf is the last analysis of record that this process made, as it is
-// now, nil for none.
-func (lister *InventoryLister) analysisOf(record InventoryRecord) *AnalysisState {
+// ShowAnalysis is record with its analysis id in place of the last one, as it is
+// now, while this process keeps it, and record as it is once it does not.
+func (lister *InventoryLister) ShowAnalysis(record InventoryRecord, id extid.Payload) InventoryRecord {
 	analyses := &lister.analyses
 	analyses.mu.Lock()
 	defer analyses.mu.Unlock()
-	last := analyses.last[record.StorageID]
+	for _, state := range analyses.kept[record.StorageID] {
+		if state.ID == id && state.inventory == record.ID {
+			record.Analysis = lister.shownAnalysis(state)
+		}
+	}
+	return record
+}
+
+// lastAnalysisOf is the last analysis of the storage of record, as it is now,
+// when it is of record, and nil otherwise.
+func (lister *InventoryLister) lastAnalysisOf(record InventoryRecord) *AnalysisState {
+	analyses := &lister.analyses
+	analyses.mu.Lock()
+	defer analyses.mu.Unlock()
+	last := analyses.last(record.StorageID)
 	if last == nil || last.inventory != record.ID {
 		return nil
 	}
-	shown := *last
+	return lister.shownAnalysis(last)
+}
+
+// shownAnalysis is a copy of state, with the progress of an active one. The
+// caller holds the lock of the analyses.
+func (lister *InventoryLister) shownAnalysis(state *AnalysisState) *AnalysisState {
+	shown := *state
 	if shown.Status.Active() {
-		shown.Progress = lister.readProgress(carriedWork{record.ID, true})
+		shown.Progress = lister.readProgress(carriedWork{state.inventory, true})
 	}
 	return &shown
 }
@@ -145,7 +206,7 @@ func (lister *InventoryLister) cancelAnalysis(record InventoryRecord) bool {
 	analyses := &lister.analyses
 	analyses.mu.Lock()
 	defer analyses.mu.Unlock()
-	last := analyses.last[record.StorageID]
+	last := analyses.last(record.StorageID)
 	if last == nil || last.inventory != record.ID || last.Status != InventoryRunning {
 		return false
 	}

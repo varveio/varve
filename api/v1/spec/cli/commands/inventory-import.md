@@ -54,6 +54,7 @@ An answer `UNAVAILABLE` or `INTERNAL` to the commit [does not tell whether the l
 | A folder that holds no `manifest.json` with its parts | `INVALID_INVENTORY`, `not_a_listing` | `LOCATION holds no listing: ` and what was found |
 | An address the server may not read | `INVALID_REQUEST`, `location_not_allowed` | `this server does not read listings at LOCATION` |
 | An address inside a Bucket whose reader is `client` | `INVALID_REQUEST`, `client_reader` | `LOCATION is in SLUG, which only the client reads` |
+| An address whose store [does not answer](../../api/commitInventory.md#a-store-that-does-not-answer) | `UNAVAILABLE` | the server's message. Nothing is recorded when it is the manifest that could not be read. |
 | Any other, for a folder | | [Sending a listing to the server](../sending-a-listing.md#refusals) |
 | Any other, for an address | The refusal of [`commitInventory`](../../api/commitInventory.md#the-order-of-the-checks), or the [`error` of an inventory that failed](../../api/commitInventory.md#check-the-listing) | the server's message |
 

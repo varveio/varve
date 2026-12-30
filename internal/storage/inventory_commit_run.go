@@ -69,8 +69,9 @@ type CommitSettlement struct {
 	Use        *InventoryUse
 	UseRefusal *InventoryError
 
-	// KeptUnused is the most received inventories not in use that the storage
-	// keeps of each origin (InventoryReceiveStore.SettleCommit). 0 deletes none,
+	// KeptUnused is the most received inventories not in use, and the most commits
+	// that did not complete, that the storage keeps of each origin
+	// (InventoryReceiveStore.SettleCommit). 0 deletes none,
 	// as a read that settles a commit does.
 	KeptUnused int
 }
