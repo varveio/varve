@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -695,10 +696,60 @@ func (s *session) noteUncarriedFacets(ctx context.Context, filter *apiv1.PathFil
 		}
 		sentence := fmt.Sprintf(`no matching path has the attribute "%s"`, facet.Key)
 		if s.isTagKey(ctx, filter, facet.Key) {
-			sentence += fmt.Sprintf("; it is a tag key, and `%s` counts its values", s.app.host.commandLine(programName+" find", "--group-by", facet.Key))
+			s.app.note(s.command, sentence+", which is a tag key", step{"to count its values", s.groupByCommand(facet.Key)})
+			continue
 		}
 		s.app.note(s.command, sentence)
 	}
+}
+
+// groupByCommand is the find that totals the values of the tag key over the
+// paths this find or search matches: with its TARGET and each flag that says
+// which paths match, and the words of a search as a query.
+func (s *session) groupByCommand(key string) string {
+	flags := s.command.Flags()
+	target := flags.Arg(0)
+	var words []string
+	add := func(name, value string) {
+		if strings.HasPrefix(value, "-") {
+			words = append(words, "--"+name+"="+value)
+			return
+		}
+		words = append(words, "--"+name, value)
+	}
+	query, _ := flags.GetString("query")
+	if s.command.Name() == "search" {
+		target, _ = flags.GetString("in")
+		terms := make([]string, flags.NArg())
+		for i, word := range flags.Args() {
+			terms[i] = pathquery.QuoteValue(word)
+		}
+		query = pathquery.And(strings.Join(terms, " "), query)
+	}
+	flags.Visit(func(flag *pflag.Flag) {
+		switch flag.Name {
+		case "tag", "direct-tag", "missing-tag", "refresh-status", "min-size", "max-size", "min-file-size", "max-file-size",
+			"registered-since", "registered-before", "refreshed-since", "refreshed-before", "modified-since", "modified-before":
+			for _, value := range flagValues(flag) {
+				add(flag.Name, value)
+			}
+		case "include-varve", "include-automatic":
+			if flag.Value.String() == "true" {
+				words = append(words, "--"+flag.Name)
+			}
+		}
+	})
+	if query != "" {
+		add("query", query)
+	}
+	add("group-by", key)
+	if _, kept := redacted(target); kept != len(target) {
+		return untypable
+	}
+	if target == "" {
+		return s.app.commandLine(programName+" find", words...)
+	}
+	return s.app.targetLine(programName+" find", target, words...)
 }
 
 // isTagKey reports whether a path that filter matches has the tag key, and

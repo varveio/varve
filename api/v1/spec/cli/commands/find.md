@@ -132,8 +132,12 @@ With `--facet`, paths can match while none has the attribute KEY. In table and w
 
 | KEY | Note |
 |---|---|
-| A tag key of a matching path | ``no matching path has the attribute "KEY"; it is a tag key, and `varve find --group-by KEY` counts its values`` |
+| A tag key of a matching path | `no matching path has the attribute "KEY", which is a tag key`, with the step `to count its values: varve find TARGET FLAGS --group-by KEY` |
 | Any other key | `no matching path has the attribute "KEY"` |
+
+The step counts the same paths.
+It has the TARGET of the command, `--in` for `search`, and each flag that says which paths match.
+The words of a `search` are in its `--query`.
 
 ## Report hidden automatic registrations
 

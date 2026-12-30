@@ -240,7 +240,7 @@ func TestFindFacetsCLI(t *testing.T) {
 		stdout  string
 		stderr  string
 	}{
-		{"a tag key", nil, []standInAnswer{ok(noValues), ok(envTag)}, "", "note: no matching path has the attribute \"env\"; it is a tag key, and `varve find --group-by env` counts its values\n"},
+		{"a tag key", nil, []standInAnswer{ok(noValues), ok(envTag)}, "", "note: no matching path has the attribute \"env\", which is a tag key\n  to count its values: varve find --group-by env\n"},
 		{"a key of no path", nil, []standInAnswer{ok(noValues), ok(noTag)}, "", "note: no matching path has the attribute \"env\"\n"},
 		{"no path", nil, []standInAnswer{ok(nothing)}, "", "note: no registered paths match\n"},
 		{"no path has it, as TSV", []string{"-o", "tsv"}, []standInAnswer{ok(noValues)}, "key\ttype\tvalue\tpath_count\n", ""},
@@ -253,6 +253,27 @@ func TestFindFacetsCLI(t *testing.T) {
 			}
 			if len(stand.sent) != len(tc.answers) {
 				t.Errorf("%d requests, want %d", len(stand.sent), len(tc.answers))
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name, command string
+		args          []string
+	}{
+		{"a target", "varve find work: --group-by env", []string{"find", "work:", "--facet", "env"}},
+		{"the flags that match paths, and no other", "varve find work: --include-automatic --min-size 1KiB --tag a=b --tag 'c=d e' --query 'size:>1' --group-by env",
+			[]string{"find", "work:", "--facet", "env", "--facet-limit", "5", "--tag", "a=b", "--tag", "c=d e", "--min-size", "1KiB", "--include-automatic", "-q", "size:>1", "--no-header"}},
+		{"a search", `varve find work: --query '"two words" "lab" size:>1' --group-by env`, []string{"search", "two words", "lab", "--in", "work:", "-q", "size:>1", "--facet", "env"}},
+	} {
+		t.Run("a tag key counted over the same paths/"+tc.name, func(t *testing.T) {
+			server, _ := serveRoutes(t, map[string][]standInAnswer{
+				"GET /api/v1/storage/work": {ok(standInWork)},
+				"POST /api/v1/paths/query": {ok(noValues), ok(envTag)},
+			})
+			want := "note: no matching path has the attribute \"env\", which is a tag key\n  to count its values: " + tc.command + "\n"
+			if got := runAgainst(t, server, tc.args...); got.stderr != want {
+				t.Errorf("stderr = %q, want %q", got.stderr, want)
 			}
 		})
 	}
