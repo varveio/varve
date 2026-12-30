@@ -101,6 +101,35 @@ func TestNoteMeasuredAfter(t *testing.T) {
 	}
 }
 
+// TestSummaryNoteOutdatedAlgorithm is the note under stored patterns that
+// another release found: with the analysis that finds them again, but on a
+// read-only server, and in the table alone.
+func TestSummaryNoteOutdatedAlgorithm(t *testing.T) {
+	const id = "bk_d6jc2u0fctc5g3p2m7hg"
+	summary := `{"path":"proj/run-2/","observed_at":"2026-11-29T09:06:00.000000000Z","current_through":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0},"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"abstained":true,"algorithm_version":"sample-frozen-17","outdated_algorithm":true}`
+	const note = "note: another release of Varve found these patterns; this one may find others\n"
+	for _, tc := range []struct {
+		readOnly bool
+		format   string
+		want     string
+	}{
+		{false, "table", note + "  to find them again: varve inventory analyze archive --pattern-counts fresh\n"},
+		{true, "table", note},
+		{false, "tsv", ""},
+		{false, "json", ""},
+	} {
+		server, _ := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage/archive":                  {ok(standInInventoried)},
+			"GET /api/v1/storage/" + id + "/path-patterns": {ok(summary)},
+			"POST /api/v1/paths/query":                     {ok(`{"items":[],"next_cursor":null,"total":0}`)},
+			"GET /api/v1/record":                           {fixtureAnswer(t, 200, map[string]any{"server": map[string]any{"read_only": tc.readOnly, "features": []string{}}})},
+		})
+		if got := runAgainst(t, server, "patterns", "archive:proj/run-2/", "-o", tc.format); got.exit != 0 || got.stderr != tc.want {
+			t.Errorf("read-only %t, %s: %+v; want stderr\n%s", tc.readOnly, tc.format, got, tc.want)
+		}
+	}
+}
+
 // TestSummaryNoteMeasuredAfter is the note summary prints after its report
 // when registered paths under the prefix were measured after the inventory
 // it read, from the listing's end, in its storage, under the prefix; on a

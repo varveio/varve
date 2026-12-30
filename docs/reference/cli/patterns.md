@@ -8,8 +8,8 @@ Needs a server that lists `path-patterns`.
 
 Varve shows repeating path patterns such as
 runs/run-{001..030}/step-{0001..0100}.bin with file counts and sizes.
-When the patterns cover too little, the report shows immediate folders
-and the largest files.
+When the patterns cover too little, the report shows at most three
+of the largest, then immediate folders and the largest files.
 
 Varve reads the inventory in use, even for an unregistered path,
 and writes nothing to the record. With no inventory in use, Varve reads storage live.
@@ -55,8 +55,8 @@ varve patterns TARGET
 | `--folders` | Show the immediate folders instead of patterns. |
 | `--live` | Answer from storage now and save nothing. |
 | `--max-duration DURATION` | Stop a live listing after this long, at least 1s. |
-| `--outside` | Show up to 8 files outside the patterns, and README, LICENSE and similar files by name. |
-| `--patterns` | Show patterns even if they cover few files or bytes. |
+| `--outside` | Show up to 32 files outside the patterns, and README, LICENSE and similar files by name. |
+| `--patterns` | Show patterns without the folders, even if they cover few files or bytes. |
 | `--read-large` | Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds. |
 | `--refresh` | Refresh TARGET in the inventory in use, then read it. |
 | `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket. Needs `--anonymous`. |

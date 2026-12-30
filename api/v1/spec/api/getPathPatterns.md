@@ -126,6 +126,14 @@ In `file_count` and `size_bytes`, `covered` and `outside` add up to `subtree`.
 On a Filesystem, include `other_entries` in that sum for `allocated_bytes`.
 The same inventory gives the same answer, whatever order it is read in.
 
+## Folders alike inside
+
+In a row of file names, sibling folders that hold paths of the same forms may be one varying part though their own names are spelled apart: where the runs `llama-7b-lr3e-4`, `qwen-ft-v2` and `baseline` each hold numbered `step-01/model.pt` and `step-01/optim.pt`, a row is `runs/{1}/step-{2}/model.pt`.
+There must be three such folders or more, and four in five of the siblings compared must be alike.
+What four in five of them hold must be two forms or more, one of which varies, or one form that varies in two places, or three fixed paths that are no descriptors: folders that share only `step-{1}.pt` keep a row each.
+A folder whose name is a number, a date, an identifier or `key=value`, a hidden folder and a folder named as a descriptor are not compared, and more than half of the siblings must be compared.
+Siblings whose names already group by their spelling keep those groups: where a spelling has two of them or more on average, or one spelling has more than half.
+
 ## Repeated folders
 
 Sibling folders whose subtrees repeat one another, whatever their names, may be one candidate: a row of repeated folders.
@@ -187,7 +195,7 @@ The row counts every file it accepts.
 
 No row of repeated folders and row of file names in one answer accept one file, and no two rows of repeated folders do.
 Two patterns of file names may accept one file, with or without repeated folders.
-Count it against the accepting pattern with the fewest free captures, then the most pinned captures, then the fewest captures of identifiers, each of which takes a name's run of letters and digits that is read as an identifier rather than as a number, date or other varying part, of the width it was learned with, then the least JSON encoding of its path, then the least pinned values in capture order, then the least JSON encoding of the whole predicate.
+Count it against the accepting pattern with the fewest free captures, then the most pinned captures, then the fewest folders that may have any name ([Folders alike inside](#folders-alike-inside)), then the fewest captures of identifiers, each of which takes a name's run of letters and digits that is read as an identifier rather than as a number, date or other varying part, of the width it was learned with, then the least JSON encoding of its path, then the least pinned values in capture order, then the least JSON encoding of the whole predicate.
 A pattern whose files all go to other patterns has no row.
 Where a row of repeated folders accepts one of the names learned that a row of file names beside it accepts too, look for the candidates again without that row of repeated folders.
 Where that leaves another such row, the answer has none.
@@ -250,8 +258,8 @@ Where `abstained` is true, a client shows the folders themselves (`immediate_fol
 ## No patterns
 
 Where the rows cover too little of the path in files or in bytes, the answer says so (`abstained`).
-A client then shows the folders directly under the path and the largest files in place of the rows (`immediate_folders`, `largest_files`).
-The rows are in the answer all the same.
+A client then shows the folders directly under the path and the largest files (`immediate_folders`, `largest_files`), beside a few of the largest rows at most.
+Every row is in the answer all the same.
 
 ## A large path
 

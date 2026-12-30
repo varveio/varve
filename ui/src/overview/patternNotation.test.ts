@@ -206,6 +206,9 @@ it("leaves the folders to the list where the patterns do not sum the path up, an
   expect(view.view).toBe("folders");
   if (view.view !== "folders") return;
   expect(view.found).toBe(0);
+  // Two rows of one suffix group are one pattern, as the command counts them.
+  const pair = summaryView({ ...answer, covered: measure(6, 6), rows: [row("x/{1}.bam", 1, 3, 3, [field(1, "var", { distinct: 3 })]), row("x/{1}.bam.bai", 1, 3, 3, [field(1, "var", { distinct: 3 })])] }, false);
+  expect(pair.view === "folders" && pair.found).toBe(1);
   // A Bucket's files directly in the path are those in no folder listed.
   expect(view.direct).toEqual({ files: 5, bytes: 0 });
   expect(view.allDirect).toBe(false);
@@ -246,7 +249,8 @@ it("shows the pattern of empty files, though their folders' own blocks take spac
 
 /**
  * linesOf writes a view as the lines `varve patterns` prints under its header, less the lines the
- * page leaves to its list of the folder's contents: the folders table, and the `Next:` line.
+ * page leaves to its list of the folder's contents, the folders table and the `Next:` line, and,
+ * above the folders, the largest patterns, which the page draws with every other one (PatternMap).
  */
 function linesOf(view: ReturnType<typeof summaryView>): string[] {
   const size = view.onDisk ? "ON DISK" : "SIZE";
@@ -254,7 +258,7 @@ function linesOf(view: ReturnType<typeof summaryView>): string[] {
   const dominant = view.view === "patterns" && view.dominant ? [`One file is ${share(view.dominant.bytes, view.total.bytes)} of the bytes: ${view.dominant.path} (${sizeText(view.dominant.bytes)})`] : [];
   if (view.view === "folders") {
     return [
-      view.found === 0 ? "No pattern repeats here." : `No pattern sums this up: ${view.found} found · ${share(view.covered.files, view.total.files)} of the files · ${share(view.covered.bytes, view.total.bytes)} of the bytes`,
+      view.found === 0 ? "No pattern repeats here." : `${view.found === 1 ? "1 pattern holds" : `${view.found} patterns hold`} ${share(view.covered.files, view.total.files)} of the files · ${share(view.covered.bytes, view.total.bytes)} of the bytes, too few to sum it up`,
       view.allDirect ? `All ${filesText(view.direct!.files)} are directly in this folder, in no folder under it.` : `${filesText(view.direct!.files)} directly in this folder · ${sizeText(view.direct!.bytes)}`,
       `Largest files: ${view.largest.map((file) => `${file.path} (${sizeText(file.bytes)})`).join(", ")}`,
     ];
@@ -281,11 +285,13 @@ const printed = import.meta.glob<string>("./testdata/summary-*.txt", { eager: tr
 it.each(Object.keys(answers).map((file) => file.replace(/\.json$/, "")))("writes %s as varve patterns prints it", (name) => {
   const [header, ...body] = printed[`${name}.txt`].trimEnd().split("\n").map((line) => line.trim().replace(/ {2,}/g, " "));
   const view = summaryView(answers[`${name}.json`], true);
-  // The table of folders is the list under the card; the first line of an abstention only names the default, and `Next:` a command.
+  // The table of folders is the list under the card, the patterns above it are the map's, and `Next:` is a command.
+  const heads = body.findIndex((line) => / FOLDER$/.test(line));
+  const patterns = heads < 0 ? -1 : body.findIndex((line) => / PATTERN$/.test(line));
   let folders = false;
-  const kept = body.filter((line) => {
-    folders = / FOLDER$/.test(line) || (folders && /^\d+ \S+ \S+ \S+\//.test(line));
-    return !folders && !/^(No pattern sums this prefix up\.|Next: )/.test(line);
+  const kept = body.filter((line, index) => {
+    folders = index === heads || (folders && /^\d+ \S+ \S+ \S+\//.test(line));
+    return !folders && !(patterns >= 0 && index >= patterns && index < heads) && !line.startsWith("Next: ");
   });
 
   expect(header).toMatch(new RegExp(` ${filesText(view.total.files)} · ${sizeText(view.total.bytes)} on disk$`));

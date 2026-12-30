@@ -60,12 +60,14 @@ type storedNamed struct {
 }
 
 type storedRow struct {
-	Template string               `json:"template"`
-	Group    int                  `json:"group"`
-	Measure  storedMeasure        `json:"measure"`
-	Share    *float64             `json:"estimated_file_share,omitempty"`
-	Fields   []pathshape.Evidence `json:"fields"`
-	Examples []string             `json:"examples"`
+	Template string        `json:"template"`
+	Group    int           `json:"group"`
+	Measure  storedMeasure `json:"measure"`
+	Share    *float64      `json:"estimated_file_share,omitempty"`
+	// ByteShare is kept as the summary has it; no answer gives it.
+	ByteShare *float64             `json:"estimated_byte_share,omitempty"`
+	Fields    []pathshape.Evidence `json:"fields"`
+	Examples  []string             `json:"examples"`
 }
 
 type storedBranch struct {
@@ -146,7 +148,7 @@ func EncodeStoredPatterns(s pathshape.Summary) ([]byte, error) {
 		UncoveredBranches: []storedBranch{},
 	}
 	for i, row := range s.Top {
-		x.Top[i] = storedRow{row.Template, row.Group, toStoredMeasure(row.Measure), row.Share, row.Fields, row.Examples}
+		x.Top[i] = storedRow{row.Template, row.Group, toStoredMeasure(row.Measure), row.Share, row.ByteShare, row.Fields, row.Examples}
 	}
 	for _, b := range s.UncoveredBranches {
 		x.UncoveredBranches = append(x.UncoveredBranches, storedBranch{b.Name, toStoredMeasure(b.Total), toStoredMeasure(b.Covered), b.UnexplainedBytes, b.ByteShare})
@@ -184,7 +186,7 @@ func DecodeStoredPatterns(data []byte) (pathshape.Summary, error) {
 	}
 	s.DescriptorFiles = loadStoredNames(x.DescriptorFiles, "descriptor")
 	for i, row := range x.Top {
-		s.Top[i] = pathshape.Row{Template: row.Template, Group: row.Group, Measure: row.Measure.measure(), Share: row.Share, Fields: slices.Clone(row.Fields), Examples: row.Examples}
+		s.Top[i] = pathshape.Row{Template: row.Template, Group: row.Group, Measure: row.Measure.measure(), Share: row.Share, ByteShare: row.ByteShare, Fields: slices.Clone(row.Fields), Examples: row.Examples}
 		if s.Top[i].Fields == nil {
 			s.Top[i].Fields = []pathshape.Evidence{}
 		}
@@ -197,10 +199,20 @@ func DecodeStoredPatterns(data []byte) (pathshape.Summary, error) {
 	}
 	// An analysis of another version may not have looked for a folder
 	// that direct counts too: its capped folders may overlap.
-	if s.FoldersCapped && s.Inference.Estimate == nil && s.Version != pathshape.AlgorithmVersion && !slices.Contains(s.Inference.Reasons, pathshape.ReasonFolderOverlap) {
+	if s.FoldersCapped && s.Inference.Estimate == nil && PatternsOutdated(s) && !slices.Contains(s.Inference.Reasons, pathshape.ReasonFolderOverlap) {
 		s.Inference.Reasons = append(s.Inference.Reasons, pathshape.ReasonFolderOverlap)
 		slices.Sort(s.Inference.Reasons)
 		s.Inference.Capped = true
 	}
 	return s, nil
+}
+
+// PatternsOutdated reports whether a summary was made by another release's
+// algorithm than this one's: its figures are exact all the same, and this
+// release may find other rows for the same files.
+func PatternsOutdated(s pathshape.Summary) bool {
+	if s.Inference.Estimate != nil {
+		return s.Version != pathshape.EstimateVersion
+	}
+	return s.Version != pathshape.AlgorithmVersion
 }

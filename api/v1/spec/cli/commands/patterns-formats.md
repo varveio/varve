@@ -47,6 +47,12 @@ When the applicable count in the answer's `subtree` is above 0, print one note o
 
 `tsv` and JSON print no such note.
 
+## Report patterns of another release
+
+When a `table` answer has `outdated_algorithm`, print `note: another release of Varve found these patterns; this one may find others` on standard error, with the step `to find them again: varve inventory analyze STORAGE --pattern-counts fresh`, STORAGE the storage's slug.
+A read-only server gets no step.
+`tsv` and JSON print no such note.
+
 ## Report newer path measurements
 
 For a `table` report from the inventory in use, count registered paths at or under TARGET whose stored observation meets both conditions for the note.

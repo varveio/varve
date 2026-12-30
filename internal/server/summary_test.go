@@ -61,7 +61,7 @@ func TestSummaryReportWire(t *testing.T) {
 		if got, want := string(wire["uncovered_branches"]), `[{"covered":{"allocated_bytes":null,"file_count":0,"size_bytes":0,"unmeasured_entries":0,"unsized_files":0},"name":"notes","subtree":{"allocated_bytes":null,"file_count":1,"size_bytes":1,"unmeasured_entries":0,"unsized_files":0},"unexplained_bytes":1}]`; got != want {
 			t.Errorf("uncovered_branches = %s, want %s", got, want)
 		}
-		if got, want := string(wire["algorithm_version"]), `"sample-frozen-17"`; got != want {
+		if got, want := string(wire["algorithm_version"]), `"sample-frozen-19"`; got != want {
 			t.Errorf("algorithm_version = %s, want %s", got, want)
 		}
 		if got, want := string(wire["candidate_count"]), `1`; got != want {
@@ -329,6 +329,50 @@ func (record storedAt) StoredPatterns(ctx context.Context, id extid.StorageID, p
 		return record.inventoryInUse.StoredPatterns(ctx, id, path)
 	}
 	return storage.StoredPatterns{InventoryID: record.handle.InventoryID, ManifestSHA256: record.handle.ManifestSHA256, Complete: true, Summary: record.summary}, nil
+}
+
+// A stored answer says when another release's algorithm made it, counted or
+// estimated, and one of this release does not.
+func TestStoredSummaryOfAnotherAlgorithm(t *testing.T) {
+	record := newTestRecord(t)
+	slug, region := "archive", "us-east-1"
+	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
+	backend := summaryBackendWithInventory(t, record, bucket, emptyHeld{})
+	inventory, manifest := extid.Payload{1, 2, 3}, strings.Repeat("a", 64)
+	finished := time.Date(2026, 11, 24, 3, 9, 41, 0, time.UTC)
+	handle := storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}
+
+	for _, tc := range []struct {
+		version  string
+		estimate bool
+		outdated bool
+	}{
+		{pathshape.AlgorithmVersion, false, false},
+		{"sample-frozen-17", false, true},
+		{pathshape.EstimateVersion, true, false},
+		{"sample-estimate-10", true, true},
+	} {
+		sampled := storage.ScanFileLimit + 1
+		summary := pathshape.Summary{Version: tc.version, Total: pathshape.Measure{Count: sampled}, Inference: pathshape.Inference{SampleSize: &sampled}}
+		if tc.estimate {
+			summary.Inference.Estimate = &pathshape.Estimate{Eligible: sampled}
+		}
+		stored, err := storage.EncodeStoredPatterns(summary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repository := storedAt{inventoryInUse{Store: record.store, id: bucket, handle: handle}, "", stored}
+		backend.Service = teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+		backend.Explore = teststorage.NewExplore(repository, explore.Readers{Usages: emptyHeld{}}, nil)
+		response, err := localClient(t, backend).GetPathPatternsWithResponse(t.Context(), "archive", nil)
+		if err != nil || response.JSON200 == nil {
+			t.Fatalf("%s: status %d, error %v", tc.version, response.StatusCode(), err)
+		}
+		got := response.JSON200
+		if outdated := got.OutdatedAlgorithm != nil && *got.OutdatedAlgorithm; outdated != tc.outdated || got.AlgorithmVersion != tc.version {
+			t.Errorf("%s: algorithm %s, outdated %t, want %t", tc.version, got.AlgorithmVersion, outdated, tc.outdated)
+		}
+	}
 }
 
 // heldLarge is largePatterns whose reads with no limit wait for release,

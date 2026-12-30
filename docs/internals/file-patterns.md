@@ -150,7 +150,9 @@ Rules also encode as versioned JSON (`pathshape.RulesFormat` and
 `pathshape.AlgorithmVersion`). Rules of another format or algorithm, or
 malformed predicates, are refused when loaded and learned again; a stored
 summary keeps the algorithm name it was made with via
-[EncodeStoredPatterns and DecodeStoredPatterns](../../internal/storage/stored_patterns.go).
+[EncodeStoredPatterns and DecodeStoredPatterns](../../internal/storage/stored_patterns.go),
+and answers as it was stored, marked `outdated_algorithm` where that name is
+not this release's (`PatternsOutdated`), until an analysis replaces it.
 Loaded rules count a later listing exactly with `Rules.Recount` on one lane,
 or `Rules.Count` on several, whose lanes merge into the same summary.
 [Stored pattern tests](../../internal/storage/stored_patterns_test.go)

@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // Keep the route and its allowed query together.
@@ -233,6 +234,9 @@ func (ops *operations) getPathPatterns(ctx context.Context, request apiv1.GetPat
 	report.CurrentThrough = timestamp(record.Result.CurrentThrough())
 	report.Coverage = apiv1.Coverage(record.Result.Coverage)
 	report.UnreadEntriesOnly = record.Result.UnreadEntriesOnly
+	if layouts.Stored && storage.PatternsOutdated(summary) {
+		report.OutdatedAlgorithm = new(true)
+	}
 	if layouts.Stopped {
 		// Where the read stops depends on how fast it read, not on the
 		// request and the record alone.

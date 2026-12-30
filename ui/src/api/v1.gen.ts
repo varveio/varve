@@ -4053,7 +4053,7 @@ export interface components {
             direct: components["schemas"]["Measure"];
             /** @description A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0. */
             other_entries?: components["schemas"]["Measure"];
-            /** @description The name of the way the rows were made, `sample-frozen-17` in this version, or `sample-estimate-10` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
+            /** @description The name of the way the rows were made, `sample-frozen-19` in this version, or `sample-estimate-13` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
             algorithm_version: string;
             /**
              * Format: int64
@@ -4070,7 +4070,7 @@ export interface components {
              * @example []
              */
             caps: string[];
-            /** @description True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known and the files under the path hold bytes or may: where `subtree` has more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`), an absent `other_entries` having none; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided. */
+            /** @description True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known and the files under the path hold bytes or may: where `subtree` has more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`), an absent `other_entries` having none; and when there is no file. A client then shows `immediate_folders` and `largest_files`, beside a few of the largest rows at most, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided. */
             abstained: boolean | null;
             /**
              * @description Present when the rows were not counted but estimated from a
@@ -4091,7 +4091,7 @@ export interface components {
              * @description How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
              */
             outside_unnamed_count: number;
-            /** @description A few of the files that `outside` counts, at most eight and none twice. First up to four that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the four largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first four. */
+            /** @description A few of the files that `outside` counts, at most 32 and none twice. First up to 16 that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the 16 largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first 16. */
             outside_examples: components["schemas"]["PathPatternFile"][];
             /** @description Every descriptor under the path (`outside_examples`), whether a row counts it or not: the files a reader looks for first to learn what the path holds. */
             descriptors: components["schemas"]["Measure"];
@@ -4138,7 +4138,7 @@ export interface components {
          *         "unsized_files": 0,
          *         "unmeasured_entries": 0
          *       },
-         *       "algorithm_version": "sample-frozen-17",
+         *       "algorithm_version": "sample-frozen-19",
          *       "sampled_file_count": 310,
          *       "candidate_count": 2,
          *       "caps": [],
@@ -4403,6 +4403,8 @@ export interface components {
             storage_id: components["schemas"]["StorageID"];
             /** @description Present when a read asked for with `read_large` stopped early: the answer summarizes the objects it read, the first under the path in the order of their keys, and `coverage` is `truncated`. Absent otherwise. */
             read_stopped?: components["schemas"]["PathPatternReadStopped"];
+            /** @description Present, and true, when the answer is a stored one whose `algorithm_version` is not this release's: an analysis of another release found its rows. Its counts and sizes are of the inventory in use all the same. An analysis (`analyzeInventory`) finds the rows again. Absent otherwise. */
+            outdated_algorithm?: boolean;
         } & components["schemas"]["PathPatternFields"];
         /**
          * @description One row of a summary: a path pattern, and the files whose names have its form.

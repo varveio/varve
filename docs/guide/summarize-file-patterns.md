@@ -40,7 +40,7 @@ stderr> …
 
 Nine patterns cover 6,624 of the 6,659 files in this prefix and pair companion suffixes such as `.cram` with `.cram.crai`.
 The remaining 35 files appear on the `Outside` line.
-When names do not compress into clear patterns, Varve shows immediate folders and largest files instead; pass `--patterns` or `--folders` to force one view.
+When the patterns cover too little, Varve shows at most three of the largest, then immediate folders and largest files; pass `--patterns` or `--folders` for one of the two alone.
 
 ## 2. Query offline and get machine output
 

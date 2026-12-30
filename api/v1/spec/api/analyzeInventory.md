@@ -109,8 +109,10 @@ holds every file. With `pattern_counts`:
 
 - `sampled`, the default: no exact count.
 - `known`: in its one read, against the patterns an analysis stored for
-  the path before, of any inventory of the storage. See *Keeping or
-  replacing known patterns*.
+  the path before, of any inventory of the storage. Patterns stored
+  under another algorithm version are not known patterns: the path is
+  answered as one with none is, and the analysis learns them again. See
+  *Keeping or replacing known patterns*.
 - `fresh`: against the patterns learned in the first read, in a
   second read of the listing, for every such path, the folders the
   analysis registers included.
@@ -296,7 +298,9 @@ outcome is one of these:
 Registering a path keeps the stored patterns of every other path as they
 were stored, so they can differ from what a new analysis stores. The
 stored patterns of a path go with its stored totals, and answer only
-while the totals are complete. The known patterns of a path stay while
+while the totals are complete. A release that finds patterns another
+way answers them as they were stored, and says so
+(`PathPatterns.outdated_algorithm`). The known patterns of a path stay while
 the path is registered, as counting against them is exact whatever
 listing they were learned from. An analysis, or a refresh of a folder
 that holds the path, replaces them; unregistering the path removes

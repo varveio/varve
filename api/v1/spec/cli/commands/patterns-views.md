@@ -1,6 +1,6 @@
 # Pattern totals and folders
 
-The patterns view accounts for groups and the files outside them. The folders view reports how much the patterns cover, then shows folders.
+The patterns view accounts for groups and the files outside them. The folders view reports how much the patterns cover, shows at most three of the largest patterns, then shows folders.
 
 ## Account for groups and files outside the patterns
 
@@ -28,7 +28,7 @@ In the full patterns report (`--all`), print every group whole and cut no line. 
 The full report names no folder on the outside line.
 When `caps` has `model_limit` and the answer has 15 groups, end that line with ` · more past the limit of 15`.
 
-After the outside line, print `Outside, e.g. ` and the first two of `outside_examples` and the largest of the others, breaking ties by name.
+After the outside line, print `Outside, e.g. ` and the entries of `outside_examples`. Where there are more than eight, print the first seven and the largest of the others, breaking ties by name.
 Print each as `PATH (SIZE)`, using `[path omitted]` for a null path. Join the examples with `, `.
 
 Then print one line for each folder of `uncovered_branches` with more than one file. Print `NAME/ · N files · SIZE`, with N and SIZE from its `subtree`.
@@ -58,7 +58,7 @@ P is the share its bytes are of `subtree.size_bytes`. PATH is its path, or `[pat
 
 The descriptor line follows `One file is P of the bytes` where that line prints. Show the descriptor line when `descriptors.file_count` is above 0 and `descriptor_files` has a file.
 Print `README, LICENSE and similar files, in the patterns or outside them · N files · SIZE`, taking the figures from `descriptors`.
-Append ` · e.g. ` and the `nearest` of the first of `descriptor_files` when it has one.
+Append ` · e.g. ` and the `nearest` of each of the first five of `descriptor_files` that have one, joined with `, `.
 
 When `abstained` is true, the report prints `Largest repeated family (P of scope): PATTERN` if the answer counts one row for the folders ([`PathPatternBranch`](../../../openapi/components/schemas/PathPatternBranch.yaml)).
 P is that row's share of `subtree.size_bytes`, and PATTERN is its full displayed pattern.
@@ -74,11 +74,22 @@ The full report (`--all`) prints every figure in the answer that the report with
 
 ## Open the folders view
 
-When patterns would have been shown and `--folders` chose folders instead, first print `N patterns hold P of the files · Q of the bytes` (with `1 pattern holds` for one).
-Otherwise first print `No pattern sums this up: N found · P of the files · Q of the bytes`.
-N counts the groups of rows, or the rows when `abstained` is true.
-P and Q are the shares of `subtree` that `covered` is; when `subtree` has more unsized files than `covered`, the byte share is replaced with the covered known size and the count of unsized files.
+First print `N patterns hold P of the files · Q of the bytes` (with `1 pattern holds` for one).
+Append `, too few to sum it up` unless patterns would have been shown and `--folders` chose folders instead.
+N counts the groups of rows.
+P and Q are the shares of `subtree` that `covered` is; when `subtree` has more unsized files than `covered`, print `(SIZE of known bytes; N unsized files)` in place of ` · Q of the bytes`, SIZE the known size of `covered`.
+A line wider than the terminal continues on the next at a word, after the same two spaces.
 When `covered.file_count` is 0, print `No pattern repeats here.` instead.
+
+## Print the largest patterns above the folders
+
+Where the report chose the folders itself and `covered.file_count` is above 0, print the three largest groups next, or every group where there are fewer. With `--folders`, print none.
+Rank the groups by size where `subtree.size_bytes` is known and above 0, and by files otherwise and between equal sizes. Keep the answer's order between equals.
+A group needs no 1% of the files or bytes to be one of them.
+Print them as the patterns view does: the column heads, each group's line and endings, the example under the first and, with `--fields`, the field lines ([*Print the pattern rows*](patterns-rows.md#print-the-pattern-rows)).
+
+For the other groups, print `+ N smaller patterns · M files · SIZE · --all shows them`, with `1 smaller pattern` for one.
+Print the line of `{#}` last when the braces were shortened.
 
 ## Select folders without the folder limit
 
@@ -131,7 +142,7 @@ If TARGET holds more than one file and no printed folder has a confirmed pattern
 
 ## Show outside examples and descriptor files
 
-With `--outside` on a counted `table` report, print every entry of `outside_examples` (up to 8 files) and `descriptor_files` (up to 8 names) after the report — after `Next:`, when present — at full width and in the answer's order, using the [hostile names rule](../output-names.md#hostile-names).
+With `--outside` on a counted `table` report, print every entry of `outside_examples` (up to 32 files) and `descriptor_files` (up to 8 names) after the report — after `Next:`, when present — at full width and in the answer's order, using the [hostile names rule](../output-names.md#hostile-names).
 
 When `outside_examples` is not empty, print `  Outside examples:` followed by `    PATH (SIZE)` for each file, using `[path omitted]` for a null path and `unknown` for a null size.
 
