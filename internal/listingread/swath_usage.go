@@ -119,7 +119,7 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 		return usageListing{}, explore.ErrInventoryMoved
 	}
 	opened := lease.openInventory.listing
-	lister, err := source.listingInventory(opened)
+	lister, err := source.openInventory(opened)
 	if err != nil {
 		lease.release()
 		return usageListing{}, err
@@ -130,7 +130,7 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 	}}
 
 	listing.lister = lister
-	metadata := opened.dataset.Metadata()
+	metadata := opened.Metadata()
 	listing.metadata = metadata
 	if id.Type == extid.Filesystem && collectedTier(metadata) == namesTier {
 		listing.namesOnly = true
@@ -181,7 +181,7 @@ func manifestRootAllocatedBytes(metadata reader.Metadata) *int64 {
 		return nil
 	}
 
-	return metadata.RootDirectory.AllocatedBytes
+	return clonePointer(metadata.RootDirectory.AllocatedBytes)
 }
 
 // readRowEvidence dates the requested tree in one fold. The existing usage report
