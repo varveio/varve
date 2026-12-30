@@ -15,14 +15,14 @@ import (
 
 // ListFilesystemLocators returns canonical locators without exposing SQL rows.
 func (store *Store) ListFilesystemLocators(ctx context.Context) ([]string, error) {
-	values, err := sqlcgen.New(store.db).ListFilesystemLocators(ctx)
+	values, err := sqlcgen.New(store.db).ListFilesystemURIs(ctx)
 	return values, classify(err)
 }
 
 // GetFilesystemByLocator finds one Filesystem by its canonical registration locator.
 func (store *Store) GetFilesystemByLocator(ctx context.Context, locator string) (storage.FilesystemRecord, error) {
 	queries := sqlcgen.New(store.db)
-	row, err := queries.GetFilesystemByLocator(ctx, locator)
+	row, err := queries.GetFilesystemAtPlace(ctx, sqlcgen.GetFilesystemAtPlaceParams{FilesystemUri: locator})
 	if err != nil {
 		return storage.FilesystemRecord{}, recordError(err)
 	}
@@ -68,98 +68,65 @@ func (store *Store) GetFilesystemByID(ctx context.Context, id extid.Payload) (st
 	return filesystemRecord(filesystemRow(row))
 }
 
-// filesystemRow is the column set every Filesystem query selects.
-type filesystemRow struct {
-	StorageID          []byte         `db:"storage_id"`
-	InventoryID        []byte         `db:"inventory_id"`
-	Slug               interface{}    `db:"slug"`
-	DeclaredLocator    interface{}    `db:"declared_locator"`
-	CurrentLocator     interface{}    `db:"current_locator"`
-	MachineID          []byte         `db:"machine_id"`
-	MachineName        sql.NullString `db:"machine_name"`
-	OnRecordMachine    int64          `db:"on_record_machine"`
-	RemoteProtocol     sql.NullString `db:"remote_protocol"`
-	RemoteUri          sql.NullString `db:"remote_uri"`
-	RemoteSettings     sql.NullString `db:"remote_settings"`
-	RemoteReader       sql.NullString `db:"remote_reader"`
-	LiveListing        int64          `db:"live_listing"`
-	InventoryRetention string         `db:"inventory_retention"`
-	MarkerExpected     int64          `db:"marker_expected"`
-	BootVolumeGroup    interface{}    `db:"boot_volume_group"`
-	VolumeIDKind       interface{}    `db:"volume_id_kind"`
-	VolumeIDValue      interface{}    `db:"volume_id_value"`
-	Attributes         string         `db:"attributes"`
-	CreatedAt          int64          `db:"created_at"`
-	UpdatedAt          int64          `db:"updated_at"`
-}
+// filesystemRow is one Filesystem as every Filesystem query selects it.
+type filesystemRow = sqlcgen.GetFilesystemByIDRow
 
 func filesystemRecord(row filesystemRow) (storage.FilesystemRecord, error) {
-	id, err := filesystemIDValue(row.StorageID)
+	stored := row.Storage
+	id, err := filesystemIDValue(stored.StorageID)
 	if err != nil {
 		return storage.FilesystemRecord{}, err
 	}
-	var slug *string
-	if value, ok := nullableString(row.Slug); ok {
-		// An empty slug was stored for one removed, and reads as none.
-		if value != "" {
-			slug = &value
-		}
-	} else if row.Slug != nil {
-		return storage.FilesystemRecord{}, errors.New("database contains invalid filesystem slug")
+	record := storage.FilesystemRecord{
+		ID:                 id,
+		Slug:               optionalString(stored.Slug),
+		LiveListing:        stored.LiveListing == 1,
+		InventoryRetention: storage.InventoryRetention(stored.InventoryRetention),
+		CreatedAt:          timeOf(stored.CreatedAt),
+		UpdatedAt:          timeOf(stored.UpdatedAt),
 	}
 
-	var machine storage.MachineRef
-	var declaredLocator, currentLocator string
-	var remote *storage.RemoteFilesystemBinding
-	if row.RemoteProtocol.Valid {
-		binding, err := decodeRemoteFilesystemBinding(row.RemoteProtocol, row.RemoteUri, row.RemoteSettings, row.RemoteReader)
+	if stored.Kind == kindRemoteFilesystem {
+		remote, err := remoteFilesystemBinding(stored.Protocol, stored.FilesystemUri, stored.Options, stored.Reader)
 		if err != nil {
 			return storage.FilesystemRecord{}, err
 		}
-		remote = &binding
+		record.Remote = &remote
 	} else {
 		if len(row.MachineID) != len(extid.Payload{}) {
 			return storage.FilesystemRecord{}, errors.New("database contains a filesystem without a machine")
 		}
-		var machineID extid.Payload
-		copy(machineID[:], row.MachineID)
-		machine = storage.MachineRef{ID: machineID, Name: row.MachineName.String}
-		declaredLocator, _ = nullableString(row.DeclaredLocator)
-		currentLocator, _ = nullableString(row.CurrentLocator)
+		record.Machine.Name = row.MachineSlug.String
+		copy(record.Machine.ID[:], row.MachineID)
+		record.OnRecordMachine = row.OnRecordMachine == 1
+		record.CurrentLocator = stored.FilesystemUri.String
+		record.DeclaredLocator = record.CurrentLocator
+		if stored.DisplayMountUri.Valid {
+			record.DeclaredLocator = stored.DisplayMountUri.String
+		}
+		record.MarkerExpected = stored.MarkerRequired.Int64 == 1
+		record.VolumeID = volumeIDFromColumns(stored.RegisteredVolumeIDKind, stored.RegisteredVolumeIDValue)
+		if record.BootVolumeGroup, err = decodeBootVolumeGroup(stored.BootVolumeGroup); err != nil {
+			return storage.FilesystemRecord{}, err
+		}
 	}
 
-	updatedAt := timeOf(row.UpdatedAt)
-	group, err := decodeBootVolumeGroup(row.BootVolumeGroup)
-	if err != nil {
+	if record.InventoryID, err = optionalInventoryID(row.InventoryID); err != nil {
 		return storage.FilesystemRecord{}, err
 	}
+	if record.Attributes, err = decodeStorageAttributes(stored.Attributes); err != nil {
+		return storage.FilesystemRecord{}, err
+	}
+	return record, nil
+}
 
-	inventoryID, err := optionalInventoryID(row.InventoryID)
-	if err != nil {
-		return storage.FilesystemRecord{}, err
+// displayMountURI is the column for how a Filesystem's place is shown: NULL
+// unless the declared spelling differs from the one it is looked up by.
+func displayMountURI(record storage.FilesystemRecord) sql.NullString {
+	if record.DeclaredLocator == record.CurrentLocator {
+		return sql.NullString{}
 	}
-	attributes, err := decodeStorageAttributes(row.Attributes)
-	if err != nil {
-		return storage.FilesystemRecord{}, err
-	}
-	return storage.FilesystemRecord{
-		InventoryID:        inventoryID,
-		ID:                 id,
-		Slug:               slug,
-		DeclaredLocator:    declaredLocator,
-		CurrentLocator:     currentLocator,
-		Machine:            machine,
-		OnRecordMachine:    remote == nil && row.OnRecordMachine == 1,
-		Remote:             remote,
-		LiveListing:        row.LiveListing == 1,
-		InventoryRetention: storage.InventoryRetention(row.InventoryRetention),
-		MarkerExpected:     row.MarkerExpected == 1,
-		BootVolumeGroup:    group,
-		VolumeID:           volumeIDFromColumns(row.VolumeIDKind, row.VolumeIDValue),
-		Attributes:         attributes,
-		CreatedAt:          timeOf(row.CreatedAt),
-		UpdatedAt:          updatedAt,
-	}, nil
+	return storedText(record.DeclaredLocator)
 }
 
 func filesystemIDValue(payload []byte) (extid.Payload, error) {

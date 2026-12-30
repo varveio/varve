@@ -40,12 +40,12 @@ func (q *Queries) CountInventoryPage(ctx context.Context, arg CountInventoryPage
 const getActiveInventoryOfStorage = `-- name: GetActiveInventoryOfStorage :one
 SELECT
   inventories.inventory_pk, inventories.inventory_id, inventories.storage_pk, inventories.interruption_reason, inventories.status, inventories.engine_phase, inventories.engine_status, inventories.scope_prefix, inventories.auth_mode, inventories.attempt, inventories.requested_at, inventories.imported_at, inventories.ownership, inventories.location, inventories.snapshot, inventories.storage_match, inventories.attempt_started_at, inventories.settled_at, inventories.cancel_requested_at, inventories.launch_options, inventories.resupply, inventories.listing_error, inventories.coverage, inventories.object_count, inventories.total_bytes, inventories.allocated_bytes, inventories.unsized_files, inventories.unmeasured_entries, inventories.observed_from, inventories.observed_through, inventories.unread_entries_only, inventories.manifest_sha256, inventories.volume_id_kind, inventories.volume_id_value, inventories.artifact_state, inventories.use_error, inventories.use_error_details, inventories.origin, inventories.commit_key, inventories.committed_manifest_sha256, inventories.imported_from, inventories.report_format, inventories.report_request_key, inventories.hierarchical_namespace,
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
   CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
-JOIN storage_resources
-  ON storage_resources.storage_pk = inventories.storage_pk
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
 LEFT JOIN inventory_handles AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE inventories.storage_pk = ?1
@@ -253,12 +253,12 @@ func (q *Queries) GetImportedInventory(ctx context.Context, arg GetImportedInven
 const getInventoryByID = `-- name: GetInventoryByID :one
 SELECT
   inventories.inventory_pk, inventories.inventory_id, inventories.storage_pk, inventories.interruption_reason, inventories.status, inventories.engine_phase, inventories.engine_status, inventories.scope_prefix, inventories.auth_mode, inventories.attempt, inventories.requested_at, inventories.imported_at, inventories.ownership, inventories.location, inventories.snapshot, inventories.storage_match, inventories.attempt_started_at, inventories.settled_at, inventories.cancel_requested_at, inventories.launch_options, inventories.resupply, inventories.listing_error, inventories.coverage, inventories.object_count, inventories.total_bytes, inventories.allocated_bytes, inventories.unsized_files, inventories.unmeasured_entries, inventories.observed_from, inventories.observed_through, inventories.unread_entries_only, inventories.manifest_sha256, inventories.volume_id_kind, inventories.volume_id_value, inventories.artifact_state, inventories.use_error, inventories.use_error_details, inventories.origin, inventories.commit_key, inventories.committed_manifest_sha256, inventories.imported_from, inventories.report_format, inventories.report_request_key, inventories.hierarchical_namespace,
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
   CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
-JOIN storage_resources
-  ON storage_resources.storage_pk = inventories.storage_pk
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
 LEFT JOIN inventory_handles AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE inventories.inventory_id = ?1
@@ -628,12 +628,12 @@ func (q *Queries) InsertInventory(ctx context.Context, arg InsertInventoryParams
 const listActiveManagedInventories = `-- name: ListActiveManagedInventories :many
 SELECT
   inventories.inventory_pk, inventories.inventory_id, inventories.storage_pk, inventories.interruption_reason, inventories.status, inventories.engine_phase, inventories.engine_status, inventories.scope_prefix, inventories.auth_mode, inventories.attempt, inventories.requested_at, inventories.imported_at, inventories.ownership, inventories.location, inventories.snapshot, inventories.storage_match, inventories.attempt_started_at, inventories.settled_at, inventories.cancel_requested_at, inventories.launch_options, inventories.resupply, inventories.listing_error, inventories.coverage, inventories.object_count, inventories.total_bytes, inventories.allocated_bytes, inventories.unsized_files, inventories.unmeasured_entries, inventories.observed_from, inventories.observed_through, inventories.unread_entries_only, inventories.manifest_sha256, inventories.volume_id_kind, inventories.volume_id_value, inventories.artifact_state, inventories.use_error, inventories.use_error_details, inventories.origin, inventories.commit_key, inventories.committed_manifest_sha256, inventories.imported_from, inventories.report_format, inventories.report_request_key, inventories.hierarchical_namespace,
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
   CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
-JOIN storage_resources
-  ON storage_resources.storage_pk = inventories.storage_pk
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
 LEFT JOIN inventory_handles AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE inventories.ownership = 'managed'
@@ -766,12 +766,12 @@ func (q *Queries) ListCompletedManagedInventories(ctx context.Context, storagePk
 const listInventoryPage = `-- name: ListInventoryPage :many
 SELECT
   inventories.inventory_pk, inventories.inventory_id, inventories.storage_pk, inventories.interruption_reason, inventories.status, inventories.engine_phase, inventories.engine_status, inventories.scope_prefix, inventories.auth_mode, inventories.attempt, inventories.requested_at, inventories.imported_at, inventories.ownership, inventories.location, inventories.snapshot, inventories.storage_match, inventories.attempt_started_at, inventories.settled_at, inventories.cancel_requested_at, inventories.launch_options, inventories.resupply, inventories.listing_error, inventories.coverage, inventories.object_count, inventories.total_bytes, inventories.allocated_bytes, inventories.unsized_files, inventories.unmeasured_entries, inventories.observed_from, inventories.observed_through, inventories.unread_entries_only, inventories.manifest_sha256, inventories.volume_id_kind, inventories.volume_id_value, inventories.artifact_state, inventories.use_error, inventories.use_error_details, inventories.origin, inventories.commit_key, inventories.committed_manifest_sha256, inventories.imported_from, inventories.report_format, inventories.report_request_key, inventories.hierarchical_namespace,
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
   CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
-JOIN storage_resources
-  ON storage_resources.storage_pk = inventories.storage_pk
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
 LEFT JOIN inventory_handles AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE (
@@ -967,8 +967,8 @@ type SettleListingParams struct {
 	StorageMatch          sql.NullString `db:"storage_match"`
 	ManifestSha256        []byte         `db:"manifest_sha256"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
-	VolumeIDKind          interface{}    `db:"volume_id_kind"`
-	VolumeIDValue         interface{}    `db:"volume_id_value"`
+	VolumeIDKind          sql.NullString `db:"volume_id_kind"`
+	VolumeIDValue         sql.NullString `db:"volume_id_value"`
 	InventoryID           []byte         `db:"inventory_id"`
 	Attempt               int64          `db:"attempt"`
 	CancelSeen            int64          `db:"cancel_seen"`

@@ -10,149 +10,13 @@ PRAGMA user_version = 3;
 
 CREATE TABLE machines (
   machine_pk INTEGER PRIMARY KEY,
-  machine_id BLOB NOT NULL UNIQUE CONSTRAINT machines_machine_id CHECK (typeof(machine_id) = 'blob' AND length(machine_id) = 12),
-  name TEXT NOT NULL UNIQUE,
-  description TEXT CONSTRAINT machines_description CHECK (length(description) > 0),
-  tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT machines_tags CHECK (json_valid(tags) AND json_type(tags) = 'object'),
+  machine_id BLOB NOT NULL UNIQUE CONSTRAINT machines_id_len CHECK (length(machine_id) = 12),
+  slug TEXT NOT NULL UNIQUE CONSTRAINT machines_slug_nonempty CHECK (length(slug) > 0),
+  description TEXT CONSTRAINT machines_description_nonempty CHECK (description IS NULL OR length(description) > 0),
+  tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT machines_tags_object CHECK (json_valid(tags) AND json_type(tags) = 'object'),
   created_at INTEGER NOT NULL CONSTRAINT machines_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
   updated_at INTEGER NOT NULL CONSTRAINT machines_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999)
 ) STRICT;
-
-CREATE TABLE storage_resources (
-  storage_pk INTEGER PRIMARY KEY,
-  storage_id BLOB NOT NULL CONSTRAINT storage_resources_storage_id CHECK (typeof(storage_id) = 'blob' AND length(storage_id) = 12),
-  slug TEXT NULL,
-  resource_kind TEXT NOT NULL CONSTRAINT storage_resources_resource_kind CHECK (resource_kind IN ('filesystem', 'bucket')),
-  declared_locator TEXT NULL,
-  current_locator TEXT NULL,
-  created_at INTEGER NOT NULL CONSTRAINT storage_resources_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
-  updated_at INTEGER NOT NULL CONSTRAINT storage_resources_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999),
-  machine_pk INTEGER REFERENCES machines(machine_pk) ON DELETE RESTRICT,
-  live_listing INTEGER NOT NULL DEFAULT 1 CONSTRAINT storage_resources_live_listing CHECK (live_listing IN (0, 1)),
-  marker_expected INTEGER NOT NULL DEFAULT 0 CONSTRAINT storage_resources_marker_expected CHECK (marker_expected IN (0, 1)),
-  boot_volume_group TEXT NULL,
-  volume_id_kind TEXT NULL,
-  volume_id_value TEXT NULL CONSTRAINT storage_resources_volume_id_pair CHECK (
-    (volume_id_kind IS NULL) = (volume_id_value IS NULL)
-    AND (volume_id_kind IS NULL OR (resource_kind = 'filesystem' AND machine_pk IS NOT NULL))
-  ),
-  inventory_retention TEXT NOT NULL DEFAULT 'two' CONSTRAINT storage_resources_inventory_retention CHECK (inventory_retention IN ('latest', 'two', 'all')),
-  registration_generation INTEGER NOT NULL DEFAULT 0 CONSTRAINT storage_resources_registration_generation CHECK (registration_generation >= 0),
-  attributes TEXT NOT NULL DEFAULT '{}' CONSTRAINT storage_resources_attributes CHECK (json_valid(attributes) AND json_type(attributes) = 'object'),
-  UNIQUE (storage_id),
-  CONSTRAINT storage_resources_slug_required CHECK (slug IS NOT NULL OR (resource_kind = 'filesystem' AND machine_pk IS NOT NULL)),
-  CONSTRAINT storage_resources_machine_is_filesystem CHECK (resource_kind = 'filesystem' OR machine_pk IS NULL),
-  CONSTRAINT storage_resources_marker_needs_machine CHECK ((resource_kind = 'filesystem' AND machine_pk IS NOT NULL) OR marker_expected = 0),
-  CONSTRAINT storage_resources_boot_volume_group CHECK (
-    boot_volume_group IS NULL
-    OR (resource_kind = 'filesystem' AND machine_pk IS NOT NULL AND json_valid(boot_volume_group))
-  ),
-  CONSTRAINT storage_resources_locators_by_kind CHECK (
-    (resource_kind = 'filesystem' AND machine_pk IS NOT NULL AND declared_locator IS NOT NULL AND current_locator IS NOT NULL)
-    OR ((resource_kind = 'bucket' OR (resource_kind = 'filesystem' AND machine_pk IS NULL)) AND declared_locator IS NULL AND current_locator IS NULL)
-  )
-) STRICT;
-
-CREATE UNIQUE INDEX storage_resources_slug_idx
-ON storage_resources(slug);
-
-CREATE UNIQUE INDEX storage_resources_current_locator_idx
-ON storage_resources(machine_pk, current_locator)
-WHERE current_locator IS NOT NULL;
-
-CREATE UNIQUE INDEX storage_resources_boot_volume_group_idx
-ON storage_resources(machine_pk)
-WHERE boot_volume_group IS NOT NULL;
-
--- +goose StatementBegin
-
-CREATE TRIGGER machines_name_insert
-BEFORE INSERT ON machines
-WHEN EXISTS (SELECT 1 FROM storage_resources WHERE slug = NEW.name)
-BEGIN
-  SELECT RAISE(ABORT, 'storage slug or machine name already in use');
-END;
-
--- +goose StatementEnd
-
--- +goose StatementBegin
-
-CREATE TRIGGER machines_name_update
-BEFORE UPDATE OF name ON machines
-WHEN EXISTS (SELECT 1 FROM storage_resources WHERE slug = NEW.name)
-BEGIN
-  SELECT RAISE(ABORT, 'storage slug or machine name already in use');
-END;
-
--- +goose StatementEnd
-
--- +goose StatementBegin
-
-CREATE TRIGGER storage_resources_slug_insert
-BEFORE INSERT ON storage_resources
-WHEN EXISTS (SELECT 1 FROM machines WHERE name = NEW.slug)
-BEGIN
-  SELECT RAISE(ABORT, 'storage slug or machine name already in use');
-END;
-
--- +goose StatementEnd
-
--- +goose StatementBegin
-
-CREATE TRIGGER storage_resources_slug_update
-BEFORE UPDATE OF slug ON storage_resources
-WHEN EXISTS (SELECT 1 FROM machines WHERE name = NEW.slug)
-BEGIN
-  SELECT RAISE(ABORT, 'storage slug or machine name already in use');
-END;
-
--- +goose StatementEnd
-
--- A machine, Filesystem and Bucket ID payload names one of them only.
-
--- +goose StatementBegin
-
-CREATE TRIGGER machines_id_insert
-BEFORE INSERT ON machines
-WHEN EXISTS (SELECT 1 FROM storage_resources WHERE storage_id = NEW.machine_id)
-BEGIN
-  SELECT RAISE(ABORT, 'machine ID already in use by a storage');
-END;
-
--- +goose StatementEnd
-
--- +goose StatementBegin
-
-CREATE TRIGGER machines_id_update
-BEFORE UPDATE OF machine_id ON machines
-WHEN EXISTS (SELECT 1 FROM storage_resources WHERE storage_id = NEW.machine_id)
-BEGIN
-  SELECT RAISE(ABORT, 'machine ID already in use by a storage');
-END;
-
--- +goose StatementEnd
-
--- +goose StatementBegin
-
-CREATE TRIGGER storage_resources_id_insert
-BEFORE INSERT ON storage_resources
-WHEN EXISTS (SELECT 1 FROM machines WHERE machine_id = NEW.storage_id)
-BEGIN
-  SELECT RAISE(ABORT, 'storage ID already in use by a machine');
-END;
-
--- +goose StatementEnd
-
--- +goose StatementBegin
-
-CREATE TRIGGER storage_resources_id_update
-BEFORE UPDATE OF storage_id ON storage_resources
-WHEN EXISTS (SELECT 1 FROM machines WHERE machine_id = NEW.storage_id)
-BEGIN
-  SELECT RAISE(ABORT, 'storage ID already in use by a machine');
-END;
-
--- +goose StatementEnd
 
 CREATE TABLE record_machine (
   singleton INTEGER PRIMARY KEY CONSTRAINT record_machine_one_row CHECK (singleton = 1),
@@ -161,50 +25,211 @@ CREATE TABLE record_machine (
 
 CREATE TABLE cloud_accounts (
   cloud_account_pk INTEGER PRIMARY KEY,
-  cloud_account_id BLOB NOT NULL UNIQUE CONSTRAINT cloud_accounts_cloud_account_id CHECK (length(cloud_account_id) = 12),
-  slug TEXT NOT NULL UNIQUE,
-  name TEXT NOT NULL,
-  provider TEXT NOT NULL,
-  provider_account_id TEXT NULL,
+  cloud_account_id BLOB NOT NULL UNIQUE CONSTRAINT cloud_accounts_id_len CHECK (length(cloud_account_id) = 12),
+  slug TEXT NOT NULL UNIQUE CONSTRAINT cloud_accounts_slug_nonempty CHECK (length(slug) > 0),
+  display_name TEXT NOT NULL,
+  cloud_provider TEXT NOT NULL,              -- aws, gcp, azure, ...
+  provider_account_id TEXT,
   description TEXT,
-  tags TEXT NOT NULL CONSTRAINT cloud_accounts_tags CHECK (json_valid(tags) AND json_type(tags) = 'object'),
-  settings TEXT NOT NULL CONSTRAINT cloud_accounts_settings CHECK (json_valid(settings)),
+  tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT cloud_accounts_tags_object CHECK (json_valid(tags) AND json_type(tags) = 'object'),
+  account_settings TEXT NOT NULL DEFAULT '{}' CONSTRAINT cloud_accounts_settings_object CHECK (json_valid(account_settings) AND json_type(account_settings) = 'object'),
   created_at INTEGER NOT NULL CONSTRAINT cloud_accounts_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
   updated_at INTEGER NOT NULL CONSTRAINT cloud_accounts_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999),
-  UNIQUE (provider, provider_account_id)
+  UNIQUE (cloud_provider, provider_account_id)
 ) STRICT;
 
-CREATE TABLE bucket_bindings (
-  storage_pk INTEGER PRIMARY KEY REFERENCES storage_resources(storage_pk) ON DELETE CASCADE,
-  provider TEXT NOT NULL,
-  namespace TEXT NOT NULL,
-  bucket_name TEXT NOT NULL,
-  cloud_account_pk INTEGER NULL REFERENCES cloud_accounts(cloud_account_pk),
-  settings TEXT NOT NULL CONSTRAINT bucket_bindings_settings CHECK (json_valid(settings)),
-  -- Who reads the Bucket: the server, or the client that runs the
-  -- command, with its own credentials, which sends the server what it read.
-  reader TEXT NOT NULL DEFAULT 'server' CONSTRAINT bucket_bindings_reader CHECK (reader IN ('client', 'server')),
-  UNIQUE (provider, namespace, bucket_name)
+-- A storage: a Filesystem of a machine, one reached over a protocol, or a
+-- Bucket. The database enforces what a storage is, which columns its kind has
+-- and that it stays the same storage. What a provider allows is the code's to
+-- check, because it changes: URI normalization, which account fits which
+-- protocol, partition names, and the names and values of options.
+CREATE TABLE storages (
+  storage_pk INTEGER PRIMARY KEY,
+  storage_id BLOB NOT NULL UNIQUE CONSTRAINT storages_id_len CHECK (length(storage_id) = 12),
+  slug TEXT CONSTRAINT storages_slug_nonempty CHECK (slug IS NULL OR length(slug) > 0),
+  kind TEXT NOT NULL CONSTRAINT storages_kind CHECK (kind IN ('machine_filesystem', 'remote_filesystem', 'bucket')),
+  -- the public two-valued kind (ids fs_/bk_, API resource kind) derived, not stored
+  resource_kind TEXT GENERATED ALWAYS AS (CASE kind WHEN 'bucket' THEN 'bucket' WHEN 'machine_filesystem' THEN 'filesystem' WHEN 'remote_filesystem' THEN 'filesystem' END) VIRTUAL NOT NULL,
+  created_at INTEGER NOT NULL CONSTRAINT storages_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
+  updated_at INTEGER NOT NULL CONSTRAINT storages_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999),
+  live_listing INTEGER NOT NULL DEFAULT 1 CONSTRAINT storages_live_listing_bool CHECK (live_listing IN (0, 1)),
+  inventory_retention TEXT NOT NULL DEFAULT 'two' CONSTRAINT storages_retention CHECK (inventory_retention IN ('latest', 'two', 'all')),
+  registration_generation INTEGER NOT NULL DEFAULT 0 CONSTRAINT storages_generation_nonneg CHECK (registration_generation >= 0),
+  attributes TEXT NOT NULL DEFAULT '{}' CONSTRAINT storages_attributes_object CHECK (json_valid(attributes) AND json_type(attributes) = 'object'),
+
+  -- filesystems (both kinds): where it is. file:// URI for a machine filesystem, e.g. hdfs://nn/path for a remote one
+  filesystem_uri TEXT,
+
+  -- machine filesystems only
+  machine_pk INTEGER REFERENCES machines(machine_pk) ON DELETE RESTRICT,
+  display_mount_uri TEXT,                    -- only when the spelling to show differs (Windows share letter case)
+  marker_required INTEGER CONSTRAINT storages_marker_bool CHECK (marker_required IN (0, 1)),
+  boot_volume_group TEXT CONSTRAINT storages_boot_group_object CHECK (boot_volume_group IS NULL OR (json_valid(boot_volume_group) AND json_type(boot_volume_group) = 'object')),
+  registered_volume_id_kind TEXT,
+  registered_volume_id_value TEXT,
+
+  -- reached over a protocol (remote filesystems and buckets)
+  protocol TEXT,                             -- s3, gcs, azure_blob, vercel_blob, hdfs, external, ... (open vocabulary; r2 and b2 are spellings of s3)
+  options TEXT CONSTRAINT storages_options_object CHECK (options IS NULL OR (json_valid(options) AND json_type(options) = 'object')),
+  reader TEXT CONSTRAINT storages_reader CHECK (reader IN ('client', 'server')),
+
+  -- buckets only
+  bucket_namespace TEXT,                     -- S3 partition or custom endpoint, Azure storage account, ...
+  bucket_name TEXT,
+  anonymous INTEGER CONSTRAINT storages_anonymous_bool CHECK (anonymous IN (0, 1)),
+  cloud_account_pk INTEGER REFERENCES cloud_accounts(cloud_account_pk) ON DELETE RESTRICT,
+  pricing_settings TEXT CONSTRAINT storages_pricing_object CHECK (pricing_settings IS NULL OR (json_valid(pricing_settings) AND json_type(pricing_settings) = 'object')),
+
+  -- each column is set exactly when its kind says so
+  CONSTRAINT storages_slug_required CHECK (kind = 'machine_filesystem' OR slug IS NOT NULL),
+  CONSTRAINT storages_fs_uri_iff_filesystem CHECK ((filesystem_uri IS NOT NULL) = (kind <> 'bucket')),
+  CONSTRAINT storages_machine_iff_machine_fs CHECK ((machine_pk IS NOT NULL) = (kind = 'machine_filesystem')),
+  CONSTRAINT storages_marker_iff_machine_fs CHECK ((marker_required IS NOT NULL) = (kind = 'machine_filesystem')),
+  CONSTRAINT storages_machine_only_columns CHECK (kind = 'machine_filesystem' OR (display_mount_uri IS NULL AND boot_volume_group IS NULL AND registered_volume_id_kind IS NULL AND registered_volume_id_value IS NULL)),
+  CONSTRAINT storages_volume_id_pair CHECK ((registered_volume_id_kind IS NULL) = (registered_volume_id_value IS NULL)),
+  CONSTRAINT storages_protocol_iff_not_machine_fs CHECK ((protocol IS NOT NULL) = (kind <> 'machine_filesystem')),
+  CONSTRAINT storages_options_iff_protocol CHECK ((options IS NOT NULL) = (protocol IS NOT NULL)),
+  -- an import-only ("external") filesystem has no reader and no options; every other remote filesystem and every bucket has a reader
+  CONSTRAINT storages_reader_rule CHECK ((reader IS NULL) = (kind = 'machine_filesystem' OR protocol IS 'external')),
+  CONSTRAINT storages_external_rule CHECK (protocol IS NOT 'external' OR (kind = 'remote_filesystem' AND json(options) = '{}')),
+  CONSTRAINT storages_bucket_identity_iff_bucket CHECK ((bucket_namespace IS NOT NULL) = (kind = 'bucket') AND (bucket_name IS NOT NULL) = (kind = 'bucket')),
+  CONSTRAINT storages_anonymous_iff_bucket CHECK ((anonymous IS NOT NULL) = (kind = 'bucket')),
+  CONSTRAINT storages_bucket_only_columns CHECK (kind = 'bucket' OR (cloud_account_pk IS NULL AND pricing_settings IS NULL)),
+  CONSTRAINT storages_anonymous_has_no_account CHECK (anonymous IS NOT 1 OR cloud_account_pk IS NULL),
+  CONSTRAINT storages_texts_nonempty CHECK ('' NOT IN (coalesce(filesystem_uri,'x'), coalesce(display_mount_uri,'x'), coalesce(protocol,'x'), coalesce(bucket_namespace,'x'), coalesce(bucket_name,'x'), coalesce(registered_volume_id_kind,'x'), coalesce(registered_volume_id_value,'x'))),
+  -- a machine filesystem's address is a file: URI and nothing else's is
+  CONSTRAINT storages_file_uri_iff_machine_fs CHECK (kind = 'bucket' OR (kind = 'machine_filesystem') = (lower(filesystem_uri) GLOB 'file://*')),
+  CONSTRAINT storages_display_uri_differs CHECK (display_mount_uri IS NULL OR (lower(display_mount_uri) GLOB 'file://*' AND display_mount_uri <> filesystem_uri)),
+  -- a custom endpoint is the bucket's namespace, and such a bucket belongs to no cloud account
+  CONSTRAINT storages_endpoint_is_namespace CHECK (json_extract(options, '$.endpoint_url') IS NULL OR (cloud_account_pk IS NULL AND (kind <> 'bucket' OR bucket_namespace = json_extract(options, '$.endpoint_url'))))
 ) STRICT;
 
-CREATE INDEX bucket_bindings_cloud_account_idx
-ON bucket_bindings(cloud_account_pk);
+-- Identity: one unique index per kind. An index, unlike a UNIQUE constraint of the table, can be dropped and made again without a rebuild.
+CREATE UNIQUE INDEX storages_slug_idx ON storages(slug) WHERE slug IS NOT NULL;
+CREATE UNIQUE INDEX storages_machine_place_idx ON storages(machine_pk, filesystem_uri) WHERE kind = 'machine_filesystem';
+CREATE UNIQUE INDEX storages_remote_place_idx ON storages(filesystem_uri) WHERE kind = 'remote_filesystem';
+CREATE UNIQUE INDEX storages_bucket_idx ON storages(protocol, bucket_namespace, bucket_name) WHERE kind = 'bucket';
+-- at most one root per machine: a boot volume group or file:///, never both
+CREATE UNIQUE INDEX storages_machine_root_idx ON storages(machine_pk) WHERE boot_volume_group IS NOT NULL OR filesystem_uri = 'file:///';
+CREATE INDEX storages_cloud_account_idx ON storages(cloud_account_pk) WHERE cloud_account_pk IS NOT NULL;
 
-CREATE TABLE remote_filesystem_bindings (
-  storage_pk INTEGER PRIMARY KEY REFERENCES storage_resources(storage_pk) ON DELETE CASCADE,
-  protocol TEXT NOT NULL,
-  uri TEXT NOT NULL,
-  settings TEXT NOT NULL DEFAULT '{}' CONSTRAINT remote_filesystem_bindings_settings CHECK (json_valid(settings) AND json_type(settings) = 'object'),
-  -- Who reads a listable remote Filesystem: the server, or the client
-  -- that runs the command. Import-only external Filesystems store 'server'.
-  reader TEXT NOT NULL DEFAULT 'server' CONSTRAINT remote_filesystem_bindings_reader CHECK (reader IN ('client', 'server')),
-  UNIQUE (protocol, uri)
-) STRICT;
+-- What a storage is never changes: its id, kind, protocol and bucket identity; a slug or a required marker is never taken away.
+
+-- +goose StatementBegin
+
+CREATE TRIGGER storages_identity_fixed
+BEFORE UPDATE ON storages
+WHEN NEW.storage_pk IS NOT OLD.storage_pk OR NEW.storage_id IS NOT OLD.storage_id OR NEW.kind IS NOT OLD.kind
+  OR NEW.protocol IS NOT OLD.protocol OR NEW.bucket_namespace IS NOT OLD.bucket_namespace OR NEW.bucket_name IS NOT OLD.bucket_name
+  OR (OLD.kind = 'remote_filesystem' AND NEW.filesystem_uri IS NOT OLD.filesystem_uri)
+  OR (OLD.slug IS NOT NULL AND NEW.slug IS NULL) OR (OLD.marker_required = 1 AND NEW.marker_required IS NOT 1)
+BEGIN
+  SELECT RAISE(ABORT, 'a storage never changes its id, kind or identity');
+END;
+
+-- +goose StatementEnd
+
+-- A write may never replace another storage (INSERT OR REPLACE / UPDATE OR REPLACE would delete it and cascade to its paths).
+
+-- +goose StatementBegin
+
+CREATE TRIGGER storages_never_replaced_insert
+BEFORE INSERT ON storages
+WHEN EXISTS (SELECT 1 FROM storages WHERE storage_pk = NEW.storage_pk OR storage_id = NEW.storage_id OR slug = NEW.slug
+  OR (kind = 'machine_filesystem' AND machine_pk = NEW.machine_pk AND filesystem_uri = NEW.filesystem_uri)
+  OR (kind = 'remote_filesystem' AND NEW.kind = 'remote_filesystem' AND filesystem_uri = NEW.filesystem_uri)
+  OR (kind = 'bucket' AND protocol = NEW.protocol AND bucket_namespace = NEW.bucket_namespace AND bucket_name = NEW.bucket_name))
+BEGIN
+  SELECT RAISE(ABORT, 'storage already present');
+END;
+
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+
+CREATE TRIGGER storages_never_replaced_update
+BEFORE UPDATE OF slug, filesystem_uri, machine_pk ON storages
+WHEN EXISTS (SELECT 1 FROM storages WHERE storage_pk <> OLD.storage_pk AND (slug = NEW.slug
+  OR (kind = 'machine_filesystem' AND machine_pk = NEW.machine_pk AND filesystem_uri = NEW.filesystem_uri)))
+BEGIN
+  SELECT RAISE(ABORT, 'another storage has this slug or place');
+END;
+
+-- +goose StatementEnd
+
+-- The record's own machine is set once.
+
+-- +goose StatementBegin
+
+CREATE TRIGGER record_machine_fixed
+BEFORE UPDATE ON record_machine
+WHEN NEW.machine_pk IS NOT OLD.machine_pk
+BEGIN
+  SELECT RAISE(ABORT, 'the record machine cannot change');
+END;
+
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+
+CREATE TRIGGER record_machine_kept
+BEFORE DELETE ON record_machine
+BEGIN
+  SELECT RAISE(ABORT, 'the record machine cannot be cleared');
+END;
+
+-- +goose StatementEnd
+
+-- Machines and storages share one namespace of slugs and of ids.
+
+-- +goose StatementBegin
+
+CREATE TRIGGER machines_shared_names_insert
+BEFORE INSERT ON machines
+WHEN EXISTS (SELECT 1 FROM storages WHERE slug = NEW.slug OR storage_id = NEW.machine_id)
+BEGIN
+  SELECT RAISE(ABORT, 'slug or id already in use by a storage');
+END;
+
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+
+CREATE TRIGGER machines_shared_names_update
+BEFORE UPDATE OF slug, machine_id ON machines
+WHEN NEW.machine_id IS NOT OLD.machine_id OR EXISTS (SELECT 1 FROM storages WHERE slug = NEW.slug)
+BEGIN
+  SELECT RAISE(ABORT, 'slug already in use by a storage, or the machine id changed');
+END;
+
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+
+CREATE TRIGGER storages_shared_names_insert
+BEFORE INSERT ON storages
+WHEN EXISTS (SELECT 1 FROM machines WHERE slug = NEW.slug OR machine_id = NEW.storage_id)
+BEGIN
+  SELECT RAISE(ABORT, 'slug or id already in use by a machine');
+END;
+
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+
+CREATE TRIGGER storages_shared_names_update
+BEFORE UPDATE OF slug ON storages
+WHEN EXISTS (SELECT 1 FROM machines WHERE slug = NEW.slug)
+BEGIN
+  SELECT RAISE(ABORT, 'slug already in use by a machine');
+END;
+
+-- +goose StatementEnd
 
 CREATE TABLE inventories (
   inventory_pk INTEGER PRIMARY KEY,
   inventory_id BLOB NOT NULL UNIQUE CONSTRAINT inventories_inventory_id CHECK (length(inventory_id) = 12),
-  storage_pk INTEGER NOT NULL REFERENCES storage_resources(storage_pk) ON DELETE CASCADE,
+  storage_pk INTEGER NOT NULL REFERENCES storages(storage_pk) ON DELETE CASCADE,
   interruption_reason TEXT CONSTRAINT inventories_interruption_reason CHECK (
     interruption_reason IN ('stopped', 'folder_in_use', 'network', 'timeout', 'disk', 'configuration', 'process_lost', 'unknown')
   ),
@@ -267,8 +292,8 @@ CREATE TABLE inventories (
   observed_through INTEGER CONSTRAINT inventories_observed_through CHECK (observed_through BETWEEN -62135596800000000 AND 253402300799999999),
   unread_entries_only INTEGER CONSTRAINT inventories_unread_entries_only CHECK (unread_entries_only IS NULL OR (unread_entries_only > 0 AND coverage IS 'truncated')),
   manifest_sha256 BLOB CONSTRAINT inventories_manifest_sha256 CHECK (manifest_sha256 IS NULL OR length(manifest_sha256) = 32),
-  volume_id_kind TEXT NULL,
-  volume_id_value TEXT NULL CONSTRAINT inventories_volume_id_pair CHECK (
+  volume_id_kind TEXT,
+  volume_id_value TEXT CONSTRAINT inventories_volume_id_pair CHECK (
     (volume_id_kind IS NULL) = (volume_id_value IS NULL)
     AND (volume_id_kind IS NULL OR (ownership = 'managed' AND coverage IS NOT NULL))
   ),
@@ -379,7 +404,7 @@ ON inventories(storage_pk, commit_key)
 WHERE commit_key IS NOT NULL;
 
 CREATE TABLE inventory_handles (
-  storage_pk INTEGER PRIMARY KEY REFERENCES storage_resources(storage_pk) ON DELETE CASCADE,
+  storage_pk INTEGER PRIMARY KEY REFERENCES storages(storage_pk) ON DELETE CASCADE,
   inventory_pk INTEGER NOT NULL UNIQUE,
   location TEXT NOT NULL CONSTRAINT inventory_handles_location CHECK (length(location) > 0),
   published_at INTEGER NOT NULL CONSTRAINT inventory_handles_published_at CHECK (published_at BETWEEN -62135596800000000 AND 253402300799999999),
@@ -421,7 +446,7 @@ CREATE TABLE inventory_handles (
 
 CREATE TABLE paths (
   path_pk INTEGER PRIMARY KEY AUTOINCREMENT,
-  storage_pk INTEGER NOT NULL REFERENCES storage_resources(storage_pk) ON DELETE CASCADE,
+  storage_pk INTEGER NOT NULL REFERENCES storages(storage_pk) ON DELETE CASCADE,
   path TEXT NOT NULL COLLATE BINARY,
   description TEXT NULL CONSTRAINT paths_description CHECK (description IS NULL OR length(description) > 0),
   registration_method TEXT NOT NULL DEFAULT 'manual' CONSTRAINT paths_registration_method CHECK (
@@ -572,7 +597,7 @@ CREATE TABLE paths (
 CREATE TRIGGER paths_registration_insert
 AFTER INSERT ON paths
 BEGIN
-  UPDATE storage_resources
+  UPDATE storages
   SET
     registration_generation = registration_generation + 1
   WHERE storage_pk = NEW.storage_pk;
@@ -585,7 +610,7 @@ END;
 CREATE TRIGGER paths_registration_delete
 AFTER DELETE ON paths
 BEGIN
-  UPDATE storage_resources
+  UPDATE storages
   SET
     registration_generation = registration_generation + 1
   WHERE storage_pk = OLD.storage_pk;

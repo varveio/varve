@@ -102,7 +102,7 @@ func TestAListOfOneStorageSettlesNoInventoryOfAnother(t *testing.T) {
 func storageKey(t *testing.T, db *sql.DB, id extid.StorageID) int64 {
 	t.Helper()
 	var key int64
-	if err := db.QueryRowContext(t.Context(), `SELECT storage_pk FROM storage_resources WHERE storage_id = ?`, id.Payload[:]).Scan(&key); err != nil {
+	if err := db.QueryRowContext(t.Context(), `SELECT storage_pk FROM storages WHERE storage_id = ?`, id.Payload[:]).Scan(&key); err != nil {
 		t.Fatal(err)
 	}
 	return key

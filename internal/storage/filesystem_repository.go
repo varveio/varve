@@ -20,7 +20,7 @@ type FilesystemRepository interface {
 	// holds its own marker is recorded as requiring it. Both callbacks may
 	// run more than once on transaction retry and must be safe to rerun.
 	AddFilesystem(context.Context, FilesystemAddition) (FilesystemAdded, error)
-	// AddRemoteFilesystem adds a remote or imported Filesystem by (protocol, uri),
+	// AddRemoteFilesystem adds a remote or imported Filesystem by URI,
 	// or finds the one recorded at that identity already, in one write transaction.
 	AddRemoteFilesystem(context.Context, RemoteFilesystemAddition) (Resource, bool, error)
 	ListFilesystems(context.Context) ([]FilesystemRecord, error)

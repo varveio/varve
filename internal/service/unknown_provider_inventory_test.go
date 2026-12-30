@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/swathtest"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -30,7 +31,7 @@ import (
 // record alone and still answers.
 func TestABucketOfAnUnknownProviderIsNotReadFromItsInventory(t *testing.T) {
 	ctx := t.Context()
-	client, location := bucketWithInventoryChanged(t, `UPDATE bucket_bindings SET provider = 'r2', settings = '{"jurisdiction": "eu"}'`)
+	client, location := bucketWithInventoryChanged(t, `UPDATE storages SET protocol = 'r2', options = '{"jurisdiction": "eu"}' WHERE kind = 'bucket'`)
 
 	items, err := client.QueryPathsWithResponse(ctx, apiv1.PathQuery{})
 	if err != nil || items.JSON200 == nil {
@@ -86,11 +87,12 @@ func TestABucketOfAnUnknownProviderIsNotReadFromItsInventory(t *testing.T) {
 func TestABucketWithAnUnknownSettingIsReadFromItsInventory(t *testing.T) {
 	ctx := t.Context()
 	client, _ := bucketWithInventoryChanged(t,
-		`INSERT INTO cloud_accounts (cloud_account_id, slug, name, provider, tags, settings, created_at, updated_at)
+		`INSERT INTO cloud_accounts (cloud_account_id, slug, display_name, cloud_provider, tags, account_settings, created_at, updated_at)
 		VALUES (zeroblob(12), 'lab-aws', 'lab-aws', 'aws', '{}', '{"aws_profile": "lab", "role_session": "nightly"}', 0, 0)`,
-		`UPDATE bucket_bindings
+		`UPDATE storages
 		SET cloud_account_pk = (SELECT cloud_account_pk FROM cloud_accounts),
-			settings = json_set(settings, '$.jurisdiction', 'eu')`,
+			options = json_set(options, '$.jurisdiction', 'eu')
+		WHERE kind = 'bucket'`,
 	)
 
 	groups := apiv1.PathQuery{Include: new([]apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups}), GroupBy: new([]string{"owner"})}
@@ -160,8 +162,8 @@ func TestAStoppedListingOfABucketThisBinaryCannotListIsSettled(t *testing.T) {
 		statements []string
 	}{
 		{"no change", nil},
-		{"an unknown setting", []string{`UPDATE bucket_bindings SET settings = json_set(settings, '$.jurisdiction', 'eu')`}},
-		{"an unknown provider", []string{`UPDATE bucket_bindings SET provider = 'r2', settings = '{"jurisdiction": "eu"}'`}},
+		{"an unknown setting", []string{`UPDATE storages SET options = json_set(options, '$.jurisdiction', 'eu') WHERE kind = 'bucket'`}},
+		{"an unknown provider", []string{`UPDATE storages SET protocol = 'r2', options = '{"jurisdiction": "eu"}' WHERE kind = 'bucket'`}},
 	} {
 		for _, read := range reads {
 			record, orphan := stoppedListingChanged(t, test.statements)
@@ -194,11 +196,7 @@ func stoppedListingChanged(t *testing.T, statements []string) (*listerRecord, st
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, statement := range statements {
-		if _, err := db.ExecContext(t.Context(), statement); err != nil {
-			t.Fatal(err)
-		}
-	}
+	teststorage.ChangeIdentity(t, db, statements...)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -254,11 +252,7 @@ func changeClosedRecord(t *testing.T, database string, statements []string) stri
 	}
 	defer db.Close()
 
-	for _, statement := range statements {
-		if _, err := db.ExecContext(t.Context(), statement); err != nil {
-			t.Fatal(err)
-		}
-	}
+	teststorage.ChangeIdentity(t, db, statements...)
 	var location string
 	if err := db.QueryRowContext(t.Context(), `SELECT location FROM inventory_handles`).Scan(&location); err != nil {
 		t.Fatal(err)

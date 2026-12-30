@@ -57,7 +57,7 @@ func ownFolderPlace(ctx context.Context, queries *sqlcgen.Queries, home string) 
 	if !storagepath.ValidMachinePath(home) {
 		return storage.OwnFolderPlace{}, false, nil
 	}
-	rows, err := queries.ListRecordMachineFilesystemPlaces(ctx)
+	rows, err := queries.ListFilesystemPlaces(ctx, sql.NullInt64{})
 	if err != nil {
 		return storage.OwnFolderPlace{}, false, classify(err)
 	}
@@ -68,7 +68,7 @@ func ownFolderPlace(ctx context.Context, queries *sqlcgen.Queries, home string) 
 		if err != nil {
 			return storage.OwnFolderPlace{}, false, err
 		}
-		places[index] = storage.MachineFilesystemFromLocator(row.CurrentLocator, true, group)
+		places[index] = storage.MachineFilesystemFromLocator(row.FilesystemUri, true, group)
 	}
 	index, relative, ok := storagepath.NewMachine(places).Resolve(home)
 	if !ok {
@@ -123,12 +123,12 @@ func ownStorage(ctx context.Context, queries *sqlcgen.Queries, storagePK int64) 
 		return storage.OwnStorage{}, err
 	}
 
-	own := storage.OwnStorage{
-		ID:             id,
-		Slug:           row.Slug,
-		Provider:       storage.BucketProvider(row.Provider.String),
-		RemoteProtocol: row.RemoteProtocol.String,
-		MachineSlug:    row.MachineSlug.String,
+	own := storage.OwnStorage{ID: id, Slug: row.Slug, MachineSlug: row.MachineSlug.String}
+	switch row.Kind {
+	case kindBucket:
+		own.Provider = providerOf(row.Protocol.String)
+	case kindRemoteFilesystem:
+		own.RemoteProtocol = row.Protocol.String
 	}
 	if row.InventoryID != nil {
 		inUse, err := inventoryIDValue(row.InventoryID)

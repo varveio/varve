@@ -13,25 +13,28 @@ import (
 const getBucketRefreshTarget = `-- name: GetBucketRefreshTarget :one
 SELECT
   s.storage_pk,
-  b.provider,
-  b.namespace,
-  b.bucket_name,
-  b.settings,
-  a.settings AS cloud_account_settings
-FROM storage_resources AS s
-JOIN bucket_bindings AS b ON b.storage_pk = s.storage_pk
-LEFT JOIN cloud_accounts AS a ON a.cloud_account_pk = b.cloud_account_pk
-WHERE s.resource_kind = 'bucket'
+  s.protocol,
+  s.bucket_namespace,
+  s.bucket_name,
+  s.options,
+  s.pricing_settings,
+  s.anonymous,
+  a.account_settings
+FROM storages AS s
+LEFT JOIN cloud_accounts AS a ON a.cloud_account_pk = s.cloud_account_pk
+WHERE s.kind = 'bucket'
   AND s.storage_id = ?
 `
 
 type GetBucketRefreshTargetRow struct {
-	StoragePk            int64          `db:"storage_pk"`
-	Provider             string         `db:"provider"`
-	Namespace            string         `db:"namespace"`
-	BucketName           string         `db:"bucket_name"`
-	Settings             string         `db:"settings"`
-	CloudAccountSettings sql.NullString `db:"cloud_account_settings"`
+	StoragePk       int64          `db:"storage_pk"`
+	Protocol        sql.NullString `db:"protocol"`
+	BucketNamespace sql.NullString `db:"bucket_namespace"`
+	BucketName      sql.NullString `db:"bucket_name"`
+	Options         sql.NullString `db:"options"`
+	PricingSettings sql.NullString `db:"pricing_settings"`
+	Anonymous       sql.NullInt64  `db:"anonymous"`
+	AccountSettings sql.NullString `db:"account_settings"`
 }
 
 func (q *Queries) GetBucketRefreshTarget(ctx context.Context, storageID []byte) (GetBucketRefreshTargetRow, error) {
@@ -39,11 +42,13 @@ func (q *Queries) GetBucketRefreshTarget(ctx context.Context, storageID []byte) 
 	var i GetBucketRefreshTargetRow
 	err := row.Scan(
 		&i.StoragePk,
-		&i.Provider,
-		&i.Namespace,
+		&i.Protocol,
+		&i.BucketNamespace,
 		&i.BucketName,
-		&i.Settings,
-		&i.CloudAccountSettings,
+		&i.Options,
+		&i.PricingSettings,
+		&i.Anonymous,
+		&i.AccountSettings,
 	)
 	return i, err
 }
@@ -51,31 +56,30 @@ func (q *Queries) GetBucketRefreshTarget(ctx context.Context, storageID []byte) 
 const getFilesystemRefreshTarget = `-- name: GetFilesystemRefreshTarget :one
 SELECT
   s.storage_pk,
-  s.current_locator,
+  s.kind,
+  s.filesystem_uri,
   CASE
     WHEN s.machine_pk IS NULL THEN NULL
     WHEN s.machine_pk = (SELECT machine_pk FROM record_machine) THEN NULL
     ELSE COALESCE(machines.machine_id, X'')
   END AS other_machine_id,
-  rfb.protocol AS remote_protocol,
-  rfb.uri AS remote_uri,
-  rfb.settings AS remote_settings,
-  rfb.reader AS remote_reader
-FROM storage_resources AS s
+  s.protocol,
+  s.options,
+  s.reader
+FROM storages AS s
 LEFT JOIN machines ON machines.machine_pk = s.machine_pk
-LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = s.storage_pk
-WHERE s.resource_kind = 'filesystem'
+WHERE s.kind <> 'bucket'
   AND s.storage_id = ?
 `
 
 type GetFilesystemRefreshTargetRow struct {
 	StoragePk      int64          `db:"storage_pk"`
-	CurrentLocator interface{}    `db:"current_locator"`
+	Kind           string         `db:"kind"`
+	FilesystemUri  sql.NullString `db:"filesystem_uri"`
 	OtherMachineID interface{}    `db:"other_machine_id"`
-	RemoteProtocol sql.NullString `db:"remote_protocol"`
-	RemoteUri      sql.NullString `db:"remote_uri"`
-	RemoteSettings sql.NullString `db:"remote_settings"`
-	RemoteReader   sql.NullString `db:"remote_reader"`
+	Protocol       sql.NullString `db:"protocol"`
+	Options        sql.NullString `db:"options"`
+	Reader         sql.NullString `db:"reader"`
 }
 
 func (q *Queries) GetFilesystemRefreshTarget(ctx context.Context, storageID []byte) (GetFilesystemRefreshTargetRow, error) {
@@ -83,12 +87,12 @@ func (q *Queries) GetFilesystemRefreshTarget(ctx context.Context, storageID []by
 	var i GetFilesystemRefreshTargetRow
 	err := row.Scan(
 		&i.StoragePk,
-		&i.CurrentLocator,
+		&i.Kind,
+		&i.FilesystemUri,
 		&i.OtherMachineID,
-		&i.RemoteProtocol,
-		&i.RemoteUri,
-		&i.RemoteSettings,
-		&i.RemoteReader,
+		&i.Protocol,
+		&i.Options,
+		&i.Reader,
 	)
 	return i, err
 }

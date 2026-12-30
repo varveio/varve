@@ -1,0 +1,40 @@
+# One address is one Filesystem: it is recorded import-only or over its
+# protocol, never both, and a file address is never import-only.
+
+cp $SCENARIO_HELPERS/error.jq error.jq
+
+varve storage add hdfs://analytics --slug analytics
+! varve storage add --import-only hdfs://analytics --slug copied
+stderr 'hdfs://analytics is recorded already as the Filesystem analytics, over hdfs, and cannot be recorded import-only too'
+! varve storage add --import-only hdfs://analytics --slug copied -o json
+stdin stderr
+exec jq -c -f error.jq --args slug field
+cmp stdout want/listed-already.json
+
+varve storage add --import-only hdfs://archive --slug archive
+! varve storage add hdfs://archive -o json
+stdin stderr
+exec jq -c -f error.jq --args slug field
+cmp stdout want/import-only-already.json
+
+! varve storage add --import-only file:///srv/data --slug data
+stderr 'is a folder of a machine'
+! varve storage add --import-only FILE:///srv/data --slug data -o json
+stdin stderr
+exec jq -c -f error.jq --args field
+cmp stdout want/file.json
+
+varve storage list -o json
+stdin stdout
+exec jq -r '.items[] | [.slug, .protocol, .uri] | join(" ")'
+cmp stdout want/list.txt
+
+-- want/listed-already.json --
+["STORAGE_CONFLICT","analytics","protocol"]
+-- want/import-only-already.json --
+["STORAGE_CONFLICT","archive","protocol"]
+-- want/file.json --
+["INVALID_REQUEST","filesystem.external_uri"]
+-- want/list.txt --
+analytics hdfs hdfs://analytics
+archive external hdfs://archive

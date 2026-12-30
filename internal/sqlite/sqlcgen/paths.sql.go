@@ -428,7 +428,7 @@ SELECT
   p.path,
   p.registration_method
 FROM paths AS p
-JOIN storage_resources AS s ON s.storage_pk = p.storage_pk
+JOIN storages AS s ON s.storage_pk = p.storage_pk
 WHERE p.path_pk = ?1
   AND s.resource_kind = ?2
   AND s.storage_id = ?3
@@ -454,7 +454,7 @@ func (q *Queries) GetRegistrationPath(ctx context.Context, arg GetRegistrationPa
 
 const getStoragePKWithSlug = `-- name: GetStoragePKWithSlug :one
 SELECT storage_pk
-FROM storage_resources
+FROM storages
 WHERE resource_kind = ?1
   AND storage_id = ?2
   AND slug = CAST(?3 AS TEXT)

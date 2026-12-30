@@ -96,7 +96,7 @@ UNION ALL SELECT 'tags ' || count(*) FROM path_tags
 UNION ALL SELECT 'attributes ' || count(*) FROM path_attributes
 UNION ALL SELECT 'rules ' || count(*) FROM path_pattern_rules
 UNION ALL SELECT 'sequence ' || seq FROM sqlite_sequence WHERE name = 'paths'
-UNION ALL SELECT 'generation ' || registration_generation FROM storage_resources`
+UNION ALL SELECT 'generation ' || registration_generation FROM storages`
 
 // TestRebuildKeepsChildren rebuilds paths by the recipe in
 // docs/internals/record.md: every child row, the highest path_pk ever used

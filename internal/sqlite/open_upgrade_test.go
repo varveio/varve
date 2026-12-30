@@ -339,7 +339,7 @@ func TestObservedFromRoundTripAndChooseRegistrationClearsIt(t *testing.T) {
 	// Promoting an automatic registration to manual (ChooseRegistration) clears all observation columns to NULL.
 	execAll(t, store.db,
 		fmt.Sprintf("INSERT INTO paths (storage_pk, path, registered_at, updated_at, registration_method, observed_kind, observation_coverage, subtree_file_count, subtree_size_bytes, evidence_started_at, observed_at, current_through, observation_source) "+
-			"SELECT storage_pk, 'auto/', %[1]d, %[1]d, 'object_count', 'prefix', 'full', 3, 30, %[2]d, %[3]d, %[3]d, 'live' FROM storage_resources WHERE resource_kind = 'bucket'",
+			"SELECT storage_pk, 'auto/', %[1]d, %[1]d, 'object_count', 'prefix', 'full', 3, 30, %[2]d, %[3]d, %[3]d, 'live' FROM storages WHERE resource_kind = 'bucket'",
 			storedTime(regAt), storedTime(startAt), storedTime(endAt)),
 	)
 	autoBefore, err := store.GetRegisteredPath(ctx, bucket.Owner(), "auto/")

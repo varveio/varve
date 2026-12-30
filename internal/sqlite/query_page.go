@@ -107,7 +107,7 @@ SELECT
 FROM requested AS r
 JOIN paths AS p ON p.storage_pk = r.storage_pk
   AND p.path = r.path
-JOIN storage_resources AS s ON s.storage_pk = p.storage_pk
+JOIN storages AS s ON s.storage_pk = p.storage_pk
 LEFT JOIN inventory_handles AS h ON h.storage_pk = p.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk`)
 
@@ -280,7 +280,7 @@ SELECT
   t.key,
   t.value
 FROM requested AS r
-JOIN storage_resources AS s ON s.storage_pk = r.storage_pk
+JOIN storages AS s ON s.storage_pk = r.storage_pk
 JOIN paths AS p ON p.storage_pk = s.storage_pk
   AND p.path = r.path
 JOIN path_tags AS t ON t.path_pk = p.path_pk

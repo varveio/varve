@@ -113,7 +113,7 @@ func insertMachine(ctx context.Context, queries *sqlcgen.Queries, record storage
 	}
 	params := sqlcgen.InsertMachineParams{
 		MachineID: record.ID[:],
-		Name:      record.Name,
+		Slug:      record.Name,
 		Tags:      string(encoded),
 		CreatedAt: storedTime(record.CreatedAt),
 		UpdatedAt: storedTime(record.UpdatedAt),
@@ -178,7 +178,7 @@ func (store *Store) AddMachine(ctx context.Context, record storage.MachineRecord
 
 // renameMachine renames a machine. No Filesystem, row or tag changes.
 func renameMachine(ctx context.Context, queries *sqlcgen.Queries, current sqlcgen.GetRecordMachineRow, name string, now time.Time) error {
-	err := queries.RenameMachine(ctx, sqlcgen.RenameMachineParams{Name: name, UpdatedAt: storedTime(now), MachinePk: current.MachinePk})
+	err := queries.RenameMachine(ctx, sqlcgen.RenameMachineParams{Slug: name, UpdatedAt: storedTime(now), MachinePk: current.MachinePk})
 	if err != nil {
 		return nameConflict(ctx, queries, name, err)
 	}
@@ -228,7 +228,7 @@ func machineRecord(row sqlcgen.GetMachineByIDRow) (storage.MachineRecord, error)
 		Description:     description,
 		Tags:            tags,
 		ID:              id,
-		Name:            row.Name,
+		Name:            row.Slug,
 		FilesystemCount: row.FilesystemCount,
 		CreatedAt:       timeOf(row.CreatedAt),
 		UpdatedAt:       updatedAt,
@@ -236,11 +236,21 @@ func machineRecord(row sqlcgen.GetMachineByIDRow) (storage.MachineRecord, error)
 }
 
 // optionalText is a nullable TEXT argument.
-func optionalText(value *string) any {
+func optionalText(value *string) sql.NullString {
 	if value == nil {
-		return nil
+		return sql.NullString{}
 	}
-	return *value
+	return storedText(*value)
+}
+
+// storedText is a nullable TEXT argument that has a value.
+func storedText(value string) sql.NullString {
+	return sql.NullString{String: value, Valid: true}
+}
+
+// storedInt is a nullable INTEGER argument that has a value.
+func storedInt(value int64) sql.NullInt64 {
+	return sql.NullInt64{Int64: value, Valid: true}
 }
 
 // GetMachineBySlug finds one machine by its slug; none is
@@ -327,11 +337,11 @@ func commitMachineUpdate(ctx context.Context, tx *sql.Tx, queries *sqlcgen.Queri
 
 func writeMachineUpdate(ctx context.Context, queries *sqlcgen.Queries, key sqlcgen.GetMachineKeyRow, update storage.MachineUpdate, now time.Time) error {
 	stamp := storedTime(now)
-	if update.Slug != nil && *update.Slug != key.Name {
+	if update.Slug != nil && *update.Slug != key.Slug {
 		if err := renameMachine(ctx, queries, sqlcgen.GetRecordMachineRow(key), *update.Slug, now); err != nil {
 			return err
 		}
-		if err := rewriteMachineSlugTags(ctx, queries, key.Name, *update.Slug, stamp); err != nil {
+		if err := rewriteMachineSlugTags(ctx, queries, key.Slug, *update.Slug, stamp); err != nil {
 			return err
 		}
 	}

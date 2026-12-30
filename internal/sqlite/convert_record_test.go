@@ -57,9 +57,9 @@ func TestConvertedRecordOpens(t *testing.T) {
 		"attribute 1:lab/runs/42 lr n 0.00025",
 		"attribute 1:lab/runs/42 model s v1",
 		"attribute 1:lab/runs/42 seed n 7",
-		"bucket 2 {\"options\":{\"region\":\"us-east-1\",\"endpoint_url\":\"http://127.0.0.1:5566\",\"path_style\":\"true\"}}",
-		"bucket 3 {\"options\":{\"region\":\"eu-west-1\",\"path_style\":\"false\"}}",
-		"bucket 4 {\"pricing\":{\"location\":\"us-central1\",\"location_type\":\"region\"}}",
+		"bucket 2 s3 {\"region\":\"us-east-1\",\"endpoint_url\":\"http://127.0.0.1:5566\",\"path_style\":\"true\"} - 0",
+		"bucket 3 s3 {\"region\":\"eu-west-1\",\"path_style\":\"false\"} - 0",
+		"bucket 4 gcs {} {\"location\":\"us-central1\",\"location_type\":\"region\"} 0",
 		"path 1:lab manual directory 1 40960",
 		"path 1:lab/gone manual absent - -",
 		"path 1:lab/runs manual directory 1 40960",
@@ -155,8 +155,9 @@ UNION ALL
 SELECT 'attribute ' || storage_pk || ':' || path || ' ' || key || ' ' || kind || ' ' || value
 FROM path_attributes JOIN paths USING (path_pk)
 UNION ALL
-SELECT 'bucket ' || storage_pk || ' ' || settings
-FROM bucket_bindings
+SELECT 'bucket ' || storage_pk || ' ' || protocol || ' ' || options || ' ' || coalesce(pricing_settings, '-') || ' ' || anonymous
+FROM storages
+WHERE kind = 'bucket'
 UNION ALL
 SELECT 'path ' || storage_pk || ':' || path || ' ' || registration_method || ' ' || coalesce(observed_kind, '-')
   || ' ' || coalesce(subtree_file_count, '-') || ' ' || coalesce(subtree_size_bytes, '-')
@@ -174,7 +175,7 @@ FROM (
       AND h.profiles_manifest_sha256 = h.manifest_sha256
       AND h.figures_registration_generation = s.registration_generation AS analyzed
   FROM inventories AS i
-  JOIN storage_resources AS s USING (storage_pk)
+  JOIN storages AS s USING (storage_pk)
   LEFT JOIN inventory_handles AS h ON h.inventory_pk = i.inventory_pk
 )
 UNION ALL
@@ -188,9 +189,9 @@ SELECT 'last path number ' || seq
 FROM sqlite_sequence
 WHERE name = 'paths'`
 
-// withoutComments removes the comment lines of each statement.
+// withoutComments removes the comment and empty lines of each statement.
 func withoutComments(schema []string) []string {
-	comment := regexp.MustCompile(`(?m)^ *--.*\n`)
+	comment := regexp.MustCompile(`(?m)^ *(--.*)?\n`)
 	statements := make([]string, len(schema))
 	for i, statement := range schema {
 		statements[i] = comment.ReplaceAllString(statement, "")

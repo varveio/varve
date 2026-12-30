@@ -318,7 +318,7 @@ SELECT
   h.figures_manifest_sha256,
   h.figures_registration_generation,
   h.profiles_manifest_sha256
-FROM storage_resources AS s
+FROM storages AS s
 LEFT JOIN inventory_handles AS h
   ON h.storage_pk = s.storage_pk
 LEFT JOIN inventories AS i

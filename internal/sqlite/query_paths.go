@@ -39,7 +39,7 @@ const allocatedBytesExpression = `CASE
 // shown_bytes sorts and filters by: the space on disk of a file or folder of
 // a machine's Filesystem, and the length of a Bucket's object or key prefix
 // and of a file or folder of a remote or imported Filesystem; null without
-// one. The kind tells a Bucket's row apart, and the binding a remote
+// one. The kind tells a Bucket's row apart, and its storage's kind a remote
 // Filesystem's.
 const shownBytesExpression = `CASE
     WHEN observed_kind = 'object' THEN entry_size_bytes
@@ -48,8 +48,9 @@ const shownBytesExpression = `CASE
     WHEN observed_kind = 'directory' AND subtree_allocated_bytes IS NOT NULL THEN subtree_allocated_bytes
     WHEN observed_kind IN ('file', 'directory') AND EXISTS (
       SELECT 1
-      FROM remote_filesystem_bindings AS remote
-      WHERE remote.storage_pk = paths.storage_pk
+      FROM storages
+      WHERE storages.storage_pk = paths.storage_pk
+        AND storages.kind = 'remote_filesystem'
     ) THEN CASE observed_kind WHEN 'file' THEN entry_size_bytes ELSE subtree_size_bytes END
   END`
 

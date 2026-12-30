@@ -12,9 +12,9 @@ inspect actual rows, use the [scratch-record procedure](inspect-record.md).
 | Tables | Identity and writer |
 |---|---|
 | `machines`, `record_machine` | An integer key joins a machine to its Filesystems. The singleton selects the record's own machine. Its first Filesystem or a machine edit can create that machine. `addMachine` creates a row for another machine. [Machine writer](../../internal/sqlite/machines.go) |
-| `storage_resources` | One Filesystem or Bucket, with container-level JSON `attributes` (`'{}'` by default). A Filesystem has a machine and declared and current locators. A Bucket needs a slug and has no mount, marker or volume identity. Adding either storage registers its root. [Filesystem creation](../../internal/sqlite/filesystem_add.go) · [Bucket creation](../../internal/sqlite/bucket_create.go) |
-| `cloud_accounts`, `bucket_bindings` | Accounts have separate slugs. A binding relates one storage to its provider, namespace, Bucket name, reader (`server` or `client`) and optional account. Provider options and pricing live in JSON `settings`. [Account writer](../../internal/sqlite/cloud_accounts.go) |
-| `inventories`, `inventory_handles` | An inventory row records `inventory_id` (12 bytes), whose the files are (`ownership`), who made the listing (`origin`), `commit_key`, `report_format`, `hierarchical_namespace`, attempt metadata and result. `inventory_handles` selects the inventory in use by composite `(storage_pk, inventory_pk)` with no circular foreign key on `storage_resources`, and holds `manifest_sha256`, `figures_*`, `profiles_manifest_sha256` and `observation_lineage_sha256`. [Selection](inventory-selection.md) |
+| `storages` | One storage: a Filesystem of a machine, a remote Filesystem or a Bucket (`kind`), with container-level JSON `attributes` (`'{}'` by default). Adding one registers its root. [What a storage row holds](#storages) · [Filesystem creation](../../internal/sqlite/filesystem_add.go) · [Remote Filesystem creation](../../internal/sqlite/remote_filesystem_add.go) · [Bucket creation](../../internal/sqlite/bucket_create.go) |
+| `cloud_accounts` | An account of a cloud provider with its own slug, which a Bucket can belong to. What the client reads with it lives in JSON `account_settings`. [Account writer](../../internal/sqlite/cloud_accounts.go) |
+| `inventories`, `inventory_handles` | An inventory row records `inventory_id` (12 bytes), whose the files are (`ownership`), who made the listing (`origin`), `commit_key`, `report_format`, `hierarchical_namespace`, attempt metadata and result. `inventory_handles` selects the inventory in use by composite `(storage_pk, inventory_pk)` with no circular foreign key on `storages`, and holds `manifest_sha256`, `figures_*`, `profiles_manifest_sha256` and `observation_lineage_sha256`. [Selection](inventory-selection.md) |
 | `paths` | One registration per `(storage_pk, path)`, keyed internally by `path_pk INTEGER PRIMARY KEY AUTOINCREMENT`. Holds `description`, `registration_method` (`manual`, `object_count` or `parent`), `refresh_generation`, `varve_home`, 6 inline `own_*` figure columns and 16 inline observation columns. [Path writer](../../internal/sqlite/paths.go) · [Own folders](../../internal/sqlite/own_folders.go) |
 | `path_tags` | Direct inheriting tags keyed by `(path_pk, key)` in a `STRICT, WITHOUT ROWID` table, with secondary index `path_tags_key_path_idx(key, path_pk)`. [Tag writer](../../internal/sqlite/tags.go) |
 | `path_attributes` | Unified zero-JSON direct attributes keyed by `(path_pk, key, value)` in a `STRICT, WITHOUT ROWID` table (`kind` in `'s'`, `'n'`, `'b'`, `'m'`, with `num REAL` for numbers). The `varve.inventory_id` attribute stores the raw inventory ID with `kind = 's'`. [Path writer](../../internal/sqlite/paths.go) · [Attribute rules](../../internal/storage/attributes.go) |
@@ -23,11 +23,34 @@ inspect actual rows, use the [scratch-record procedure](inspect-record.md).
 The `paths` observation writers publish in [refresh_path.go](../../internal/sqlite/refresh_path.go), [first_observation.go](../../internal/sqlite/first_observation.go) and [inventory_version.go](../../internal/sqlite/inventory_version.go), and clear observations by removing rows in [paths_relink.go](../../internal/sqlite/paths_relink.go), [paths_unregister.go](../../internal/sqlite/paths_unregister.go) and [storage_remove.go](../../internal/sqlite/storage_remove.go).
 The `varve.` tag writers are [own_folders.go](../../internal/sqlite/own_folders.go), [inventory_attempt.go](../../internal/sqlite/inventory_attempt.go), [inventory_use.go](../../internal/sqlite/inventory_use.go), [resources.go](../../internal/sqlite/resources.go) and [machines.go](../../internal/sqlite/machines.go).
 
-Foreign keys are enabled. Deleting a storage cascades to bindings, paths, selected
+Foreign keys are enabled. Deleting a storage cascades to paths, selected
 listing locations and inventories. Deleting a path cascades by `path_pk` to its tags, attributes, own classes, profile and pattern rules.
 
-A machine referenced by a Filesystem or the singleton cannot be deleted. A bound
-account cannot be deleted. The composite foreign key on `inventory_handles(storage_pk, inventory_pk)` requires the selected inventory to belong to that storage and refuses deletion of the selected inventory (`ON DELETE NO ACTION`).
+A machine referenced by a Filesystem or the singleton cannot be deleted, and
+neither can an account that a Bucket belongs to. The composite foreign key on `inventory_handles(storage_pk, inventory_pk)` requires the selected inventory to belong to that storage and refuses deletion of the selected inventory (`ON DELETE NO ACTION`).
+
+## Storages
+
+The API has two kinds of storage and the record three. `storages.kind` is `machine_filesystem`, `remote_filesystem` or `bucket`, and the generated column `resource_kind` gives the API's `filesystem` or `bucket`. The CHECK constraints say which columns each kind has:
+
+| Columns | `machine_filesystem` | `remote_filesystem` | `bucket` |
+|---|---|---|---|
+| `slug` | may be NULL | set | set |
+| `filesystem_uri` | the place, as a `file:` URI | the address, never a `file:` URI | NULL |
+| `machine_pk`, `marker_required` | set | NULL | NULL |
+| `display_mount_uri`, `boot_volume_group`, `registered_volume_id_*` | may be set | NULL | NULL |
+| `protocol`, `options` | NULL | set | set |
+| `reader` | NULL | set, but NULL for `external` | set |
+| `bucket_namespace`, `bucket_name`, `anonymous` | NULL | NULL | set |
+| `cloud_account_pk`, `pricing_settings` | NULL | NULL | may be set |
+
+- `protocol` is the public name of the protocol (`s3`, `azure_blob`, `hdfs`), and `external` for an import-only Filesystem, which nobody reads: it has no reader and no options. The column takes any name, so that a protocol added later needs no new schema.
+- `display_mount_uri` is set only when the place is shown in another spelling than the one it is looked up by, as for a Windows share.
+- `options` and `pricing_settings` are JSON objects. Varve keeps a name it does not know, reads the storage without it, and refuses to change that storage. [Settings](../../internal/storage/stored_settings.go)
+- One partial unique index for each kind says what makes a storage the same one: machine and place, address, or protocol, namespace and name. A machine has at most one root: a boot volume group or `file:///`.
+- Triggers keep a storage the one it is. Its ID, kind, protocol, Bucket identity and remote address never change, a slug or a required marker is never taken away, and an `INSERT OR REPLACE` that would delete another storage with its paths is refused. Machines and storages share one namespace of slugs and IDs.
+
+The code, not the schema, checks what a provider allows: how a URI is normalized, which account fits which protocol, and the names and values of options.
 
 ## Physical layout and design choices
 
@@ -36,7 +59,7 @@ The v0.5 SQLite layout cuts redundant path text, avoids extra write amplificatio
 - **Surrogate `path_pk` everywhere.** Every `path_*` child table references `paths(path_pk) ON DELETE CASCADE`, so `paths.path` lives in one table only. Narrow 8-byte integer keys shrink child tables and secondary indexes substantially compared to repeating `(storage_pk, path)` across five child tables.
 - **`STRICT, WITHOUT ROWID` vs. rowid blob tables.** `path_tags`, `path_attributes` and `path_own_classes` are `STRICT, WITHOUT ROWID` tables whose rows are small and always probed by leading `path_pk`, so clustering on their primary key eliminates a hidden rowid B-tree. `path_profiles` and `path_pattern_rules` stay standard rowid `STRICT` tables because their compressed JSON BLOBs often span overflow pages, and rowid tables keep primary B-tree interior pages compact.
 - **Inline observations and `own_*` on `paths`.** Every observation publication already reads and checks `paths.refresh_generation`, and `own_*` shares the same 1:1 path lifecycle. Keeping the 16 observation columns and 6 `own_*` columns inline keeps each publish to one page write, avoids a foreign-key probe on every refresh and avoids `LEFT JOIN` null-coercion bugs across readers. `path_profiles` stays in a 1:1 side table because profiles are multi-kilobyte blobs rewritten wholesale during analysis and never read by `find`.
-- **No circular foreign key for selection.** `inventory_handles` holds `inventory_pk` and references `inventories(storage_pk, inventory_pk)` directly instead of storing a second `inventory_id` back-pointer on `storage_resources`. One table owns selection, and topological inserts need no deferred constraint workarounds.
+- **No circular foreign key for selection.** `inventory_handles` holds `inventory_pk` and references `inventories(storage_pk, inventory_pk)` directly instead of storing a second `inventory_id` back-pointer on `storages`. One table owns selection, and topological inserts need no deferred constraint workarounds.
 - **Ancestor-first effective-tag plan.** Because `path_tags` clusters on `(path_pk, key)` rather than `(key, storage_pk, path)`, SQL effective-tag filters resolve candidate paths and their registered ancestors through `paths(storage_pk, path)` first and probe `path_tags(path_pk, key)` by primary key. Scoped reads load ancestor and descendant tags in bounded chunks.
   [Effective-tag queries](../../internal/sqlite/query_effective_tags.go)
 
@@ -292,14 +315,14 @@ updates Varve's corresponding folder tags in the same transaction.
 
 ## Constraints across fields
 
-- The thirteen domain tables are `STRICT`. Counts and byte figures are nonnegative, and a recorded Filesystem total capacity must be positive. The handle's three capacity figures and their timestamp are present together.
+- The domain tables are `STRICT`. Counts and byte figures are nonnegative, and a recorded Filesystem total capacity must be positive. The handle's three capacity figures and their timestamp are present together.
 - A path with an observation sets `observed_kind`, `observation_coverage`, `observation_source`, `observed_at` and `current_through`. Entry and subtree fields depend on `observed_kind`. Disk entry allocation belongs to files and subtree allocation to directories. Live files and directories require length. A directory or prefix requires a file count. An object that is also a prefix has both entry and subtree facts.
 - A path with no observation leaves all 16 observation columns `NULL`. An absent path has `full` coverage and no sizes. Non-default exclusion counts, missing-measurement counts and `from_report` provenance live in nullable JSON `observation_details`, which is `NULL` when every field is zero or false; a positive `unread_entries_only_count` requires `truncated` coverage, and omitting it means the sole truncation cause was not established rather than zero. [Observation details](../../internal/storage/observation_details.go) · [Current through](../../internal/storage/time_compare.go)
 - Provenance keeps asymmetric lineage nullability: inventory observations require `observation_version_stamp_sha256` and allow `observation_inventory_id` to be `NULL`, while live observations carry both (when written into an inventory version) or neither. Neither provenance column has a foreign key, so deleting the source inventory leaves the observation intelligible. Readers translate an observation stamp matching `inventory_handles.observation_lineage_sha256` to the handle's current `manifest_sha256`. [Provenance tests](../../internal/sqlite/path_provenance_test.go)
-- `path_tags` requires nonempty keys (at most 128 UTF-8 bytes) and values. `path_attributes` enforces valid `kind`, `(kind = 'n') = (num IS NOT NULL)`, boolean `'true'`/`'false'` text and nonempty set members up to 1,024 UTF-8 bytes. Container `storage_resources.attributes`, machine tags and cloud-account tags are JSON objects. [Attribute validation](../../internal/storage/attributes.go)
+- `path_tags` requires nonempty keys (at most 128 UTF-8 bytes) and values. `path_attributes` enforces valid `kind`, `(kind = 'n') = (num IS NOT NULL)`, boolean `'true'`/`'false'` text and nonempty set members up to 1,024 UTF-8 bytes. Container `storages.attributes`, machine tags and cloud-account tags are JSON objects. [Attribute validation](../../internal/storage/attributes.go)
 - An inventory result's coverage, end and manifest digest are present together. An external or received inventory requires an import time and digest. An external one requires a location; a received one has none, its files being in its folder of the home. `imported_from` and `report_format` belong to `origin = 'imported'` alone, and a report states one instant (`observed_from IS observed_through`). Only external and received inventories can match by name alone, and only an external inventory has a snapshot. A non-imported attempt requires a request time, attempt number and auth mode. Internal phases refine only active statuses.
 - Unique indexes protect storage slugs, machine mount points, the boot volume group per machine, Bucket identity and provider account identity. Only one inventory per storage may be active. An inventory with a location is unique by storage, location and manifest, and a received inventory by storage and `commit_key`, the SHA-256 of its handle ([Repeats](inventories.md#repeats)).
-- A Filesystem of another machine keeps its path as a `file:` locator in that machine's form, by how the path begins and not by the server's system: `file:///D:/data` for `D:\data`, `file://nas/lab/data` for `\\NAS\Lab\data`, and `file:///C%3A/x` for a POSIX `/C:/x`. `current_locator` folds the case of a share's server and share and identifies the disk; `declared_locator` keeps the case given first, which is answered. [machine_path.go](../../internal/storagepath/machine_path.go) · [Path rules](../../api/v1/spec/api/addStorage.md#the-path-on-another-machine)
+- A Filesystem of another machine keeps its path as a `file:` locator in that machine's form, by how the path begins and not by the server's system: `file:///D:/data` for `D:\data`, `file://nas/lab/data` for `\\NAS\Lab\data`, and `file:///C%3A/x` for a POSIX `/C:/x`. `filesystem_uri` folds the case of a share's server and share and identifies the disk; `display_mount_uri` keeps the case given first, which is answered, when it differs. [machine_path.go](../../internal/storagepath/machine_path.go) · [Path rules](../../api/v1/spec/api/addStorage.md#the-path-on-another-machine)
 
 ## Opening and changing the schema
 

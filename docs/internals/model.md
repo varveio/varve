@@ -21,7 +21,7 @@ The [glossary](../glossary.md) has one line for each term, and the [OpenAPI sche
 
 ## Storage attributes and root paths
 
-A storage row holds its own container-level `attributes` map on `storage_resources`. Container attributes describe the storage itself, such as its role or publisher, and never inherit to paths.
+A storage row holds its own container-level `attributes` map on `storages`. Container attributes describe the storage itself, such as its role or publisher, and never inherit to paths.
 
 Container attributes stay separate from the root `""` path's tags and attributes. Running `varve storage edit --tag` continues to write inheriting tags on the root `""` path so they apply across the storage.
 

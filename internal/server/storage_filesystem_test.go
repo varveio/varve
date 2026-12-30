@@ -78,7 +78,7 @@ func (record diskRecord) paths(t *testing.T) []string {
   paths.registered_at,
   paths.updated_at
 FROM paths
-JOIN storage_resources AS resources ON resources.storage_pk = paths.storage_pk
+JOIN storages AS resources ON resources.storage_pk = paths.storage_pk
 ORDER BY 1, 2`)
 	if err != nil {
 		t.Fatal(err)
@@ -524,15 +524,15 @@ func (record diskRecord) moveToOtherMachine(t *testing.T, id string) {
 	stamp := time.Now().UnixMicro()
 	if _, err := db.Exec(`INSERT OR IGNORE INTO machines (
   machine_id,
-  name,
+  slug,
   created_at,
   updated_at
 ) VALUES (randomblob(12), 'rig', ?, ?)`, stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
 	value := storageValue(t, id)
-	if _, err := db.Exec(`UPDATE storage_resources
-SET machine_pk = (SELECT machine_pk FROM machines WHERE name = 'rig')
+	if _, err := db.Exec(`UPDATE storages
+SET machine_pk = (SELECT machine_pk FROM machines WHERE slug = 'rig')
 WHERE storage_id = ?`, value); err != nil {
 		t.Fatal(err)
 	}

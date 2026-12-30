@@ -51,7 +51,7 @@ func queryLines(t *testing.T, db *sql.DB, query string) []string {
 // TestFreshRecordIsAtLatestVersion opens a new record and verifies the v0.5
 // baseline layout: application_id = VRV1, user_version = 3, schema version 1,
 // path_pk surrogate keying, Option C path_attributes, 16-column observations,
-// storage_resources.attributes, and clean inventories/inventory_handles parity.
+// storages.attributes, and clean inventories/inventory_handles parity.
 func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	path := freshRecord(t)
 	assertSchemaVersion(t, path, latestSchemaVersion)
@@ -66,8 +66,8 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	assertPragma(t, store.db, "user_version", "3")
 
 	dropped := map[string][]string{
-		"machines":          {"slug"},
-		"storage_resources": {"inventory_id"},
+		"machines": {"name"},
+		"storages": {"inventory_id", "declared_locator", "current_locator", "marker_expected"},
 		"inventories": {
 			"id",
 			"progress_phase",
@@ -104,7 +104,7 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	for table, columns := range dropped {
 		for _, column := range columns {
 			var count int
-			err := store.db.QueryRow("SELECT count(*) FROM pragma_table_info(?) WHERE name = ?", table, column).Scan(&count)
+			err := store.db.QueryRow("SELECT count(*) FROM pragma_table_xinfo(?) WHERE name = ?", table, column).Scan(&count)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -115,11 +115,9 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	}
 
 	present := map[string][]string{
-		"storage_resources":          {"attributes", "registration_generation"},
-		"bucket_bindings":            {"reader"},
-		"remote_filesystem_bindings": {"storage_pk", "protocol", "uri", "settings", "reader"},
-		"inventories":                {"inventory_id", "origin", "commit_key", "committed_manifest_sha256", "imported_from", "report_format", "hierarchical_namespace", "unsized_files", "unmeasured_entries"},
-		"inventory_handles":          {"inventory_pk", "figures_manifest_sha256", "figures_registration_generation", "profiles_manifest_sha256", "observation_lineage_sha256"},
+		"storages":          {"kind", "resource_kind", "filesystem_uri", "protocol", "options", "reader", "attributes", "registration_generation"},
+		"inventories":       {"inventory_id", "origin", "commit_key", "committed_manifest_sha256", "imported_from", "report_format", "hierarchical_namespace", "unsized_files", "unmeasured_entries"},
+		"inventory_handles": {"inventory_pk", "figures_manifest_sha256", "figures_registration_generation", "profiles_manifest_sha256", "observation_lineage_sha256"},
 		"paths": {
 			"path_pk",
 			"observed_kind",
@@ -145,7 +143,7 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	for table, columns := range present {
 		for _, column := range columns {
 			var count int
-			if err := store.db.QueryRow("SELECT count(*) FROM pragma_table_info(?) WHERE name = ?", table, column).Scan(&count); err != nil {
+			if err := store.db.QueryRow("SELECT count(*) FROM pragma_table_xinfo(?) WHERE name = ?", table, column).Scan(&count); err != nil {
 				t.Fatalf("%s.%s: %v", table, column, err)
 			}
 			if count != 1 {
@@ -155,7 +153,10 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	}
 
 	objects := map[string]string{
-		"remote_filesystem_bindings":     "table",
+		"storages":                       "table",
+		"storage_resources":              "",
+		"bucket_bindings":                "",
+		"remote_filesystem_bindings":     "",
 		"paths":                          "table",
 		"path_tags":                      "table",
 		"path_attributes":                "table",
@@ -207,7 +208,7 @@ WHERE list."unique" = 1
 
 // TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes verifies every
 // table is STRICT and checks constraints on inventories, path_attributes
-// (Option C), storage_resources.attributes, and inventory_handles FK behavior.
+// (Option C), storages.attributes, and inventory_handles FK behavior.
 func TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes(t *testing.T) {
 	store := testStore(t)
 	id := testFilesystem(t, store)
@@ -215,7 +216,7 @@ func TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes(t *testing.T) {
 	registerTestPath(t, store, id, "runs/", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"owner": "ana"}}, now)
 	execAll(t, store.db, `INSERT INTO inventories (inventory_id, storage_pk, status, requested_at, attempt, auth_mode, ownership)
 SELECT X'000000000000000000000001', storage_pk, 'running', 0, 1, 'anonymous', 'managed'
-FROM storage_resources`)
+FROM storages`)
 
 	rows, err := store.db.Query("SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'goose_db_version'")
 	if err != nil {
@@ -236,8 +237,8 @@ FROM storage_resources`)
 	if err := rows.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if tables != 14 {
-		t.Errorf("found %d tables, want 14", tables)
+	if tables != 12 {
+		t.Errorf("found %d tables, want 12", tables)
 	}
 
 	writes := []struct {
@@ -260,7 +261,7 @@ FROM storage_resources`)
 		},
 		{
 			name:      "storage attributes",
-			statement: "UPDATE storage_resources SET attributes = %s",
+			statement: "UPDATE storages SET attributes = %s",
 			good:      []string{"'{}'", `'{"a":1}'`},
 			bad:       []string{"'[]'", "'null'", "'not json'"},
 		},
@@ -324,7 +325,7 @@ FROM storage_resources`)
 	if err := acceptedThenUndone(context.Background(), store, `DELETE FROM inventories`); err == nil || !isConstraint(err) {
 		t.Fatalf("deleting in-use inventory err = %v, want FK constraint error", err)
 	}
-	if err := acceptedThenUndone(context.Background(), store, `DELETE FROM storage_resources`); err != nil {
+	if err := acceptedThenUndone(context.Background(), store, `DELETE FROM storages`); err != nil {
 		t.Fatalf("deleting storage with in-use inventory failed: %v", err)
 	}
 }
@@ -353,9 +354,11 @@ func TestIDPayloadNamesOneMachineOrStorage(t *testing.T) {
 	)
 
 	const (
-		takenByStorage = "machine ID already in use by a storage"
-		takenByMachine = "storage ID already in use by a machine"
-		takenInStorage = "UNIQUE constraint failed: storage_resources.storage_id"
+		takenByStorage = "slug or id already in use by a storage"
+		takenByMachine = "slug or id already in use by a machine"
+		takenInStorage = "storage already present"
+		machineChanged = "or the machine id changed"
+		storageChanged = "a storage never changes its id, kind or identity"
 		textID         = "cannot store TEXT value in BLOB column"
 	)
 	writes := []struct {
@@ -365,16 +368,15 @@ func TestIDPayloadNamesOneMachineOrStorage(t *testing.T) {
 	}{
 		{"insert machine with Filesystem ID", machineInsert(filesystemID, "other"), takenByStorage},
 		{"insert machine with Bucket ID", machineInsert(bucketID, "other"), takenByStorage},
-		{"update machine to Bucket ID", "UPDATE machines SET machine_id = " + bucketID + " WHERE name = 'host'", takenByStorage},
+		{"update machine to Bucket ID", "UPDATE machines SET machine_id = " + bucketID + " WHERE slug = 'host'", machineChanged},
 		{"insert Filesystem with machine ID", filesystemInsert(machineID, "/b"), takenByMachine},
 		{"insert Bucket with machine ID", bucketInsert(machineID, "other"), takenByMachine},
-		{"update Bucket to machine ID", "UPDATE storage_resources SET storage_id = " + machineID + " WHERE slug = 'archive'", takenByMachine},
+		{"update Bucket to machine ID", "UPDATE storages SET storage_id = " + machineID + " WHERE slug = 'archive'", storageChanged},
 		{"insert Bucket with Filesystem ID", bucketInsert(filesystemID, "other"), takenInStorage},
 		{"insert Filesystem with Bucket ID", filesystemInsert(bucketID, "/b"), takenInStorage},
-		{"update Bucket to Filesystem ID", "UPDATE storage_resources SET storage_id = " + filesystemID + " WHERE slug = 'archive'", takenInStorage},
+		{"update Bucket to Filesystem ID", "UPDATE storages SET storage_id = " + filesystemID + " WHERE slug = 'archive'", storageChanged},
 		{"insert machine with text ID", machineInsert("'abcdefghijkl'", "other"), textID},
 		{"insert Bucket with text ID", bucketInsert("'abcdefghijkl'", "other"), textID},
-		{"update machine to text ID", "UPDATE machines SET machine_id = 'abcdefghijkl' WHERE name = 'host'", textID},
 	}
 	for _, write := range writes {
 		t.Run(write.name, func(t *testing.T) {
@@ -392,23 +394,21 @@ func TestIDPayloadNamesOneMachineOrStorage(t *testing.T) {
 	}
 
 	// A payload no other row holds is written.
-	execAll(t, store.db,
-		machineInsert(freeID, "other"),
-		"UPDATE storage_resources SET storage_id = X'00000000000000000000000a' WHERE slug = 'archive'",
-	)
+	execAll(t, store.db, machineInsert(freeID, "other"))
 }
 
 func machineInsert(id, name string) string {
-	return "INSERT INTO machines (machine_id, name, created_at, updated_at) VALUES (" + id + ", '" + name + "', 0, 0)"
+	return "INSERT INTO machines (machine_id, slug, created_at, updated_at) VALUES (" + id + ", '" + name + "', 0, 0)"
 }
 
-func filesystemInsert(id, locator string) string {
-	return "INSERT INTO storage_resources (storage_id, resource_kind, declared_locator, current_locator, machine_pk, created_at, updated_at) " +
-		"VALUES (" + id + ", 'filesystem', '" + locator + "', '" + locator + "', (SELECT machine_pk FROM machines WHERE name = 'host'), 0, 0)"
+func filesystemInsert(id, path string) string {
+	return "INSERT INTO storages (storage_id, kind, filesystem_uri, machine_pk, marker_required, created_at, updated_at) " +
+		"VALUES (" + id + ", 'machine_filesystem', 'file://" + path + "', (SELECT machine_pk FROM machines WHERE slug = 'host'), 0, 0, 0)"
 }
 
 func bucketInsert(id, slug string) string {
-	return "INSERT INTO storage_resources (storage_id, slug, resource_kind, created_at, updated_at) VALUES (" + id + ", '" + slug + "', 'bucket', 0, 0)"
+	return "INSERT INTO storages (storage_id, slug, kind, protocol, options, reader, bucket_namespace, bucket_name, anonymous, created_at, updated_at) " +
+		"VALUES (" + id + ", '" + slug + "', 'bucket', 's3', '{}', 'server', 'aws', '" + slug + "', 0, 0, 0)"
 }
 
 // TestTagAndInventoryFolderLookupsSeekTheirIndexes verifies SQLite uses the
@@ -645,7 +645,7 @@ func TestLeftOutCountsRoundTrip(t *testing.T) {
 // invariants end-to-end: scalar/set exclusion, singleton set preservation,
 // empty-string add refusal, non-canonical numeric query (@score:1.50),
 // prefix globs, --facet, CountAttributeKeys array_count, --sort @key on sets,
-// and storage_resources.attributes persistence.
+// and storages.attributes persistence.
 func TestOptionCAttributesFacetsAndStorageAttributes(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t)
@@ -1069,30 +1069,13 @@ func TestAttributeScalarSetExclusionAcrossMutations(t *testing.T) {
 	}, map[string]storage.AttributeValue{})
 }
 
-// TestRemoteFilesystemConstraintsAndRepeatInventoryHandle verifies the baseline
-// schema's CHECK constraints for remote Filesystems, remote_filesystem_bindings
-// invariants, and that repeating AddRemoteFilesystem returns InventoryHandle
-// when an inventory is in use.
-func TestRemoteFilesystemConstraintsAndRepeatInventoryHandle(t *testing.T) {
+// TestARepeatedRemoteFilesystemAddReturnsItsInventory adds a remote
+// Filesystem again when it has an inventory in use, and gets its inventory ID
+// and handle.
+func TestARepeatedRemoteFilesystemAddReturnsItsInventory(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t)
 	now := storedTime(time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC))
-
-	badID := extid.Payload{3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 1}
-	for _, tc := range []struct {
-		name string
-		sql  string
-	}{
-		{"missing slug", `INSERT INTO storage_resources (storage_id, slug, resource_kind, created_at, updated_at) VALUES (?, NULL, 'filesystem', ?, ?)`},
-		{"non-null locator", `INSERT INTO storage_resources (storage_id, slug, resource_kind, declared_locator, current_locator, created_at, updated_at) VALUES (?, 'bad-loc', 'filesystem', 'file:///a', 'file:///a', ?, ?)`},
-		{"marker_expected=1", `INSERT INTO storage_resources (storage_id, slug, resource_kind, marker_expected, created_at, updated_at) VALUES (?, 'bad-mark', 'filesystem', 1, ?, ?)`},
-		{"volume_id set", `INSERT INTO storage_resources (storage_id, slug, resource_kind, volume_id_kind, volume_id_value, created_at, updated_at) VALUES (?, 'bad-vol', 'filesystem', 'uuid', '123', ?, ?)`},
-		{"boot_volume_group set", `INSERT INTO storage_resources (storage_id, slug, resource_kind, boot_volume_group, created_at, updated_at) VALUES (?, 'bad-bvg', 'filesystem', '{}', ?, ?)`},
-	} {
-		if _, err := store.db.ExecContext(ctx, tc.sql, badID[:], now, now); err == nil {
-			t.Errorf("CHECK constraint failed to reject remote filesystem with %s", tc.name)
-		}
-	}
 
 	hdfsID := extid.Payload{2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 1}
 	slugAnalytics := "analytics"
@@ -1120,7 +1103,7 @@ func TestRemoteFilesystemConstraintsAndRepeatInventoryHandle(t *testing.T) {
 	invID := extid.Payload{2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 5}
 	manifest := strings.Repeat("b", 64)
 	var storagePK int64
-	if err := store.db.QueryRowContext(ctx, `SELECT storage_pk FROM storage_resources WHERE storage_id = ?`, hdfsID[:]).Scan(&storagePK); err != nil {
+	if err := store.db.QueryRowContext(ctx, `SELECT storage_pk FROM storages WHERE storage_id = ?`, hdfsID[:]).Scan(&storagePK); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.db.ExecContext(ctx,

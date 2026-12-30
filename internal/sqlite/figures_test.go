@@ -101,7 +101,7 @@ func (record figuresRecord) stored(t *testing.T) (own, classes, profiles []strin
 	classes = queryLines(t, db, "SELECT p.path FROM path_own_classes AS c JOIN paths AS p ON p.path_pk = c.path_pk ORDER BY p.path")
 	profiles = queryLines(t, db, "SELECT p.path FROM path_profiles AS pr JOIN paths AS p ON p.path_pk = pr.path_pk ORDER BY p.path")
 	stamp := queryLines(t, db, `SELECT coalesce(h.figures_manifest_sha256 = h.manifest_sha256 AND h.figures_registration_generation = s.registration_generation, 0)
-FROM storage_resources AS s
+FROM storages AS s
 JOIN inventory_handles AS h
   ON h.storage_pk = s.storage_pk`)
 	return own, classes, profiles, len(stamp) == 1 && stamp[0] == "1"

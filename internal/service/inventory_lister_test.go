@@ -390,10 +390,10 @@ type renamingStore struct {
 }
 
 func (store renamingStore) SettleListing(ctx context.Context, settlement storage.ListingSettlement, home string, plan storage.ListingFolderPlan) (bool, storage.SettledFolders, error) {
-	if _, err := store.db.ExecContext(ctx, `UPDATE storage_resources SET slug = 'renamed' WHERE storage_id = ?`, settlement.StorageID.Payload[:]); err != nil {
+	if _, err := store.db.ExecContext(ctx, `UPDATE storages SET slug = 'renamed' WHERE storage_id = ?`, settlement.StorageID.Payload[:]); err != nil {
 		return false, storage.SettledFolders{}, err
 	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE machines SET name = 'moved'`); err != nil {
+	if _, err := store.db.ExecContext(ctx, `UPDATE machines SET slug = 'moved'`); err != nil {
 		return false, storage.SettledFolders{}, err
 	}
 	return store.InventoryListStore.SettleListing(ctx, settlement, home, plan)

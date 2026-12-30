@@ -11,6 +11,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // TestAListingOfAnUnknownProviderIsNotListable reads, as createInventory
@@ -32,9 +33,7 @@ func TestAListingOfAnUnknownProviderIsNotListable(t *testing.T) {
 		UpdatedAt: now,
 	}
 	addTestBucket(t, store, bucket)
-	if _, err := store.db.ExecContext(ctx, "UPDATE bucket_bindings SET provider = 'r2'"); err != nil {
-		t.Fatal(err)
-	}
+	teststorage.ChangeIdentity(t, store.db, "UPDATE storages SET protocol = 'r2'")
 
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: bucket.ID}}
 	_, err := store.InventoryListingBinding(ctx, id)
@@ -87,8 +86,8 @@ func TestASettingIsReadOnlyByItsExactName(t *testing.T) {
 	store := testStore(t)
 	linkedS3Bucket(t, store)
 	statements := []string{
-		`UPDATE bucket_bindings SET settings = json_set(settings, '$.options.REGION', 'eu-west-1')`,
-		`UPDATE cloud_accounts SET settings = json_set(settings, '$.AWS_PROFILE', 'nightly')`,
+		`UPDATE storages SET options = json_set(options, '$.REGION', 'eu-west-1')`,
+		`UPDATE cloud_accounts SET account_settings = json_set(account_settings, '$.AWS_PROFILE', 'nightly')`,
 	}
 	for _, statement := range statements {
 		if _, err := store.db.ExecContext(ctx, statement); err != nil {
@@ -123,7 +122,7 @@ func TestAnUnknownSettingRefusesOnlyALiveRead(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t)
 	id := linkedS3Bucket(t, store)
-	if _, err := store.db.ExecContext(ctx, `UPDATE cloud_accounts SET settings = json_set(settings, '$.role_session', 'nightly')`); err != nil {
+	if _, err := store.db.ExecContext(ctx, `UPDATE cloud_accounts SET account_settings = json_set(account_settings, '$.role_session', 'nightly')`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -135,7 +134,7 @@ func TestAnUnknownSettingRefusesOnlyALiveRead(t *testing.T) {
 		t.Errorf("listing binding profile = %q, want lab", bucket.Options["profile"])
 	}
 
-	if _, err := store.db.ExecContext(ctx, `UPDATE bucket_bindings SET settings = json_set(settings, '$.options.jurisdiction', 'eu')`); err != nil {
+	if _, err := store.db.ExecContext(ctx, `UPDATE storages SET options = json_set(options, '$.jurisdiction', 'eu')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.InventoryAttachmentBinding(ctx, id); err != nil {
@@ -149,36 +148,39 @@ func TestAnUnknownSettingRefusesOnlyALiveRead(t *testing.T) {
 }
 
 // TestABucketOfAnUnknownProviderIsReadWithWhatEveryBucketHas gives a
-// Bucket and its cloud account providers this binary does not know, the
-// empty one among them, and settings it could not read for a provider it
-// knows. The Bucket is read with its provider as stored, its account's ID
-// and whether it is read anonymously, and the account with its provider.
+// Bucket and its cloud account providers this binary does not know, and
+// settings it could not read for a provider it knows. The Bucket is read
+// with its provider as stored and its account's ID, or without an account
+// that it is read anonymously, and the account with its provider.
 func TestABucketOfAnUnknownProviderIsReadWithWhatEveryBucketHas(t *testing.T) {
-	for _, providers := range [][2]string{{"r2", "oci"}, {"", ""}} {
-		ctx := t.Context()
-		store := testStore(t)
-		linkedS3Bucket(t, store)
-		statements := []string{
-			`UPDATE bucket_bindings SET provider = ?, settings = '{"anonymous": true, "jurisdiction": "eu"}'`,
-			`UPDATE cloud_accounts SET provider = ?, settings = '{"aws_profile": {"kind": "sso"}}'`,
-		}
-		for i, statement := range statements {
-			if _, err := store.db.ExecContext(ctx, statement, providers[i]); err != nil {
-				t.Fatal(err)
-			}
-		}
+	ctx := t.Context()
+	store := testStore(t)
+	linkedS3Bucket(t, store)
+	teststorage.ChangeIdentity(t, store.db,
+		`UPDATE storages SET protocol = 'r2', options = '{"jurisdiction": {"kind": "eu"}}'`,
+		`UPDATE cloud_accounts SET cloud_provider = 'oci', account_settings = '{"aws_profile": {"kind": "sso"}}'`,
+	)
 
+	read := func() storage.BucketRecord {
+		t.Helper()
 		buckets, err := store.ListBuckets(ctx)
-		if err != nil || len(buckets) != 1 {
-			t.Fatalf("providers %q: list buckets = %+v, %v", providers, buckets, err)
+		if err != nil || len(buckets) != 1 || buckets[0].Provider != "r2" {
+			t.Fatalf("list buckets = %+v, %v, want one of r2", buckets, err)
 		}
-		bucket := buckets[0]
-		if string(bucket.Provider) != providers[0] || !bucket.Anonymous || bucket.CloudAccount == nil || *bucket.CloudAccount != (extid.Payload{5}) {
-			t.Errorf("providers %q: bucket = %+v, want its provider as stored, anonymous and account 5", providers, bucket)
-		}
-		accounts, err := store.ListCloudAccounts(ctx)
-		if err != nil || len(accounts) != 1 || string(accounts[0].Provider) != providers[1] {
-			t.Errorf("providers %q: list cloud accounts = %+v, %v", providers, accounts, err)
-		}
+		return buckets[0]
+	}
+	if bucket := read(); bucket.Anonymous || bucket.CloudAccount == nil || *bucket.CloudAccount != (extid.Payload{5}) {
+		t.Errorf("bucket = %+v, want account 5 and not anonymous", bucket)
+	}
+	accounts, err := store.ListCloudAccounts(ctx)
+	if err != nil || len(accounts) != 1 || accounts[0].Provider != "oci" {
+		t.Errorf("list cloud accounts = %+v, %v, want one of oci", accounts, err)
+	}
+
+	if _, err := store.db.ExecContext(ctx, "UPDATE storages SET cloud_account_pk = NULL, anonymous = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if bucket := read(); !bucket.Anonymous || bucket.CloudAccount != nil {
+		t.Errorf("bucket = %+v, want it anonymous and without an account", bucket)
 	}
 }

@@ -77,7 +77,7 @@ varve storage add PATH|URI
 | `--gcs-data-location REGION` | Set one of the two regions in a dual-region location. Repeatable. For a `gs://` operand. |
 | `--gcs-location LOCATION` | Set the Bucket's location (for example, us-central1). For a `gs://` operand. |
 | `--gcs-location-type TYPE` | region, dual-region or multi-region. For a `gs://` operand. |
-| `--import-only` | Add an import-only external filesystem by its canonical URI (never fetched over the network). For a `a URI` operand. |
+| `--import-only` | Add an import-only external filesystem by its canonical URI, not a file URI (never fetched over the network). For a `a URI` operand. |
 | `--inventory-retention RETENTION` | Set retention for inventories Varve makes (latest, two by default, or all). |
 | `--live-listing` | Allow direct reads (the default for new storage). The Bucket owner pays for live listing requests. |
 | `--lookup-location` | Save the location from S3 or GCS in place of your settings. If Varve skips the S3 lookup, it keeps the region you gave. For a `a URI` operand. |

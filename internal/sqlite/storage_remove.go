@@ -51,7 +51,7 @@ func (store *Store) RemoveStorage(ctx context.Context, ref storage.StorageRef, h
 			return storage.StorageRemoval{}, nil, err
 		}
 	}
-	deleted, err := queries.DeleteStorageResource(ctx, storagePK)
+	deleted, err := queries.DeleteStorage(ctx, storagePK)
 	if err != nil {
 		return storage.StorageRemoval{}, nil, classify(err)
 	}

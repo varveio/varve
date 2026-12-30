@@ -157,16 +157,16 @@ func newReferenceRecord(t *testing.T, random *rand.Rand) *referenceRecord {
 	store := testStore(t)
 	record := &referenceRecord{store: store, rows: map[int64][]*referenceRow{}, direct: map[int64]directTagIndex{}}
 
-	// The machine's root volume holds usr, whose usr/local a firmlink
-	// writes to the Data volume, so a scope at /usr covers usr less
-	// usr/local on the root volume.
+	// One volume is mounted at /usr, and a firmlink writes /usr/local to the
+	// Data volume, which is shown at /, so a scope at /usr covers the first
+	// less its local.
 	group := &storage.BootVolumeGroup{Firmlinks: []storagepath.Firmlink{{MachinePath: "/usr/local", FilesystemPath: "usr/local"}}}
 	for _, filesystem := range []struct {
 		id      byte
 		locator string
 		group   *storage.BootVolumeGroup
 	}{
-		{id: 1, locator: "file:///"},
+		{id: 1, locator: "file:///usr"},
 		{id: 2, locator: "file:///System/Volumes/Data", group: group},
 	} {
 		added, err := store.AddFilesystem(ctx, bootAddition(filesystem.id, filesystem.locator, filesystem.group, false, referenceBase))
@@ -286,7 +286,7 @@ func (record *referenceRecord) observe(t *testing.T, random *rand.Rand) {
 	}
 	moment := func() any { return maybe(storedTime(referenceTime(random))) }
 	for _, id := range record.ids {
-		rows, err := tx.QueryContext(ctx, `SELECT paths.path FROM paths JOIN storage_resources AS resources ON resources.storage_pk = paths.storage_pk WHERE resources.storage_id = ?`, id.Payload[:])
+		rows, err := tx.QueryContext(ctx, `SELECT paths.path FROM paths JOIN storages AS resources ON resources.storage_pk = paths.storage_pk WHERE resources.storage_id = ?`, id.Payload[:])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -352,7 +352,7 @@ SET
   current_through = ?,
   observation_source = ?,
   registered_at = ?
-WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE storage_id = ?)
+WHERE storage_pk = (SELECT storage_pk FROM storages WHERE storage_id = ?)
   AND path = ?`, arguments...); err != nil {
 				t.Fatalf("observe %s:%q: %v", id, path, err)
 			}

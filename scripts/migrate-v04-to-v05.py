@@ -71,67 +71,31 @@ GOOSE_VERSION_TABLE_SQL = (
     "\t)"
 )
 
-# The bucket_bindings reshaping of legacy 00008_bucket_options.sql, without the
-# -> and ->> operators, which SQLite has only from 3.38.
-BUCKET_OPTIONS_UPDATE_SQL = """
-UPDATE bucket_bindings
-SET
-  settings = json_patch(
-    CASE provider
-      WHEN 's3' THEN json_remove(
-        settings,
-        '$.region',
-        '$.endpoint_url',
-        '$.use_path_style',
-        '$.aws_profile'
-      )
-      WHEN 'gcs' THEN json_remove(
-        settings,
-        '$.region',
-        '$.location_type',
-        '$.dual_regions'
-      )
-      WHEN 'azblob' THEN json_remove(
-        settings,
-        '$.region',
-        '$.account_kind',
-        '$.redundancy'
-      )
-    END,
-    json_object(
-      'options', json(
-        CASE
-          WHEN provider = 's3' THEN json_object(
-            'region', json_extract(settings, '$.region'),
-            'endpoint_url', json_extract(settings, '$.endpoint_url'),
-            'path_style', CASE json_extract(settings, '$.use_path_style')
-              WHEN 1 THEN 'true'
-              WHEN 0 THEN 'false'
-            END,
-            'profile', json_extract(settings, '$.aws_profile')
-          )
-        END
-      ),
-      'pricing', json(
-        CASE
-          WHEN provider = 'gcs' AND json_type(settings, '$.region') IS NOT NULL THEN json_object(
-            'location', json_extract(settings, '$.region'),
-            'location_type', json_extract(settings, '$.location_type'),
-            'data_locations', json_extract(settings, '$.dual_regions')
-          )
-          WHEN provider = 'azblob' AND json_type(settings, '$.region') IS NOT NULL THEN json_object(
-            'region', json_extract(settings, '$.region'),
-            'account_kind', json_extract(settings, '$.account_kind'),
-            'redundancy', json_extract(settings, '$.redundancy')
-          )
-        END
-      )
-    )
-  )
-WHERE provider IN ('s3', 'gcs', 'azblob')
-  AND json_type(settings, '$.options') IS NULL
-  AND json_type(settings, '$.pricing') IS NULL
-"""
+# The name of each protocol by the provider code an older record stores; any
+# other is stored as it is.
+PROTOCOL_OF_PROVIDER = {"azblob": "azure_blob"}
+
+# The settings a Bucket had before they were split into options and pricing, by
+# provider: the old name, whether it became an option or a pricing setting, and
+# its new name.
+OLD_BUCKET_SETTINGS = {
+    "s3": [
+        ("region", "options", "region"),
+        ("endpoint_url", "options", "endpoint_url"),
+        ("use_path_style", "options", "path_style"),
+        ("aws_profile", "options", "profile"),
+    ],
+    "gcs": [
+        ("region", "pricing", "location"),
+        ("location_type", "pricing", "location_type"),
+        ("dual_regions", "pricing", "data_locations"),
+    ],
+    "azblob": [
+        ("region", "pricing", "region"),
+        ("account_kind", "pricing", "account_kind"),
+        ("redundancy", "pricing", "redundancy"),
+    ],
+}
 
 
 class MigrationError(Exception):
@@ -376,6 +340,40 @@ def digest(text: Optional[str]) -> Optional[bytes]:
     if re.fullmatch(r"[0-9a-f]{64}", text) is None:
         raise ValueError(f"unexpected SHA-256 format: {text!r}")
     return bytes.fromhex(text)
+
+
+def bucket_settings(
+    provider: str, text: str
+) -> tuple[str, str, Optional[str], int]:
+    """The protocol, options, pricing settings and anonymous of a Bucket.
+
+    An older record holds the last three in one object, and one from before
+    00008 has no options or pricing in it but a setting for each.
+    """
+    settings = {k: v for k, v in json.loads(text).items() if v is not None}
+    anonymous = settings.pop("anonymous", False)
+    split: dict[str, dict[str, Any]] = {
+        "options": settings.pop("options", {}),
+        "pricing": settings.pop("pricing", {}),
+    }
+    for old, group, name in OLD_BUCKET_SETTINGS.get(provider, []):
+        if old in settings:
+            value = settings.pop(old)
+            if old == "use_path_style":
+                value = "true" if value else "false"
+            split[group].setdefault(name, value)
+    # One that this script does not know is kept, and Varve reports it.
+    split["options"].update(settings)
+
+    def encoded(value: dict[str, Any]) -> str:
+        return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+    return (
+        PROTOCOL_OF_PROVIDER.get(provider, provider),
+        encoded(split["options"]),
+        encoded(split["pricing"]) if split["pricing"] else None,
+        int(anonymous),
+    )
 
 
 def register_encodings(src: sqlite3.Connection) -> list[str]:
@@ -814,7 +812,7 @@ def copy_all_tables(
     dst.executemany(
         """
         INSERT INTO machines (
-          machine_pk, machine_id, name, description, tags, created_at, updated_at
+          machine_pk, machine_id, slug, description, tags, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
         rows,
@@ -844,64 +842,76 @@ def copy_all_tables(
     dst.executemany(
         """
         INSERT INTO cloud_accounts (
-          cloud_account_pk, cloud_account_id, slug, name, provider,
-          provider_account_id, description, tags, settings, created_at, updated_at
+          cloud_account_pk, cloud_account_id, slug, display_name, cloud_provider,
+          provider_account_id, description, tags, account_settings, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         rows,
     )
     counts["cloud_accounts"] = len(rows)
 
-    # 4. storage_resources (sets attributes = '{}', drops inventory_id)
+    # 4. storages, one row of storage_resources and its row of bucket_bindings
+    # (attributes stay '{}'; storage_resources.inventory_id is dropped).
     rows = src.execute(
         """
         SELECT
-          storage_pk, storage_id, slug, resource_kind, declared_locator,
-          current_locator, instant(created_at), instant(updated_at), machine_pk, live_listing,
-          marker_expected, boot_volume_group, volume_id_kind, volume_id_value,
-          inventory_retention, registration_generation
+          storage_pk, storage_id, slug, declared_locator,
+          current_locator, instant(created_at), instant(updated_at), machine_pk,
+          live_listing, marker_expected, boot_volume_group, volume_id_kind,
+          volume_id_value, inventory_retention, registration_generation
         FROM storage_resources
+        WHERE resource_kind = 'filesystem'
         ORDER BY storage_pk
         """
     ).fetchall()
     dst.executemany(
         """
-        INSERT INTO storage_resources (
-          storage_pk, storage_id, slug, resource_kind, declared_locator,
-          current_locator, created_at, updated_at, machine_pk, live_listing,
-          marker_expected, boot_volume_group, volume_id_kind, volume_id_value,
-          inventory_retention, registration_generation, attributes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')
+        INSERT INTO storages (
+          storage_pk, storage_id, slug, kind, display_mount_uri,
+          filesystem_uri, created_at, updated_at, machine_pk,
+          live_listing, marker_required, boot_volume_group, registered_volume_id_kind,
+          registered_volume_id_value, inventory_retention, registration_generation
+        ) VALUES (
+          ?1, ?2, nullif(?3, ''), 'machine_filesystem', nullif(?4, ?5),
+          ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15
+        )
         """,
         rows,
     )
-    counts["storage_resources"] = len(rows)
+    counts["filesystems"] = len(rows)
 
-    # 5. bucket_bindings (default reader = 'server' pre-00007; reshape settings pre-00008)
-    bb_cols = table_columns(src, "bucket_bindings")
-    reader_expr = "reader" if "reader" in bb_cols else "'server'"
+    # A record from before 00007 has no reader: the server read each Bucket.
+    reader_expr = (
+        "b.reader" if "reader" in table_columns(src, "bucket_bindings") else "'server'"
+    )
     rows = src.execute(
         f"""
         SELECT
-          storage_pk, provider, namespace, bucket_name,
-          cloud_account_pk, settings, {reader_expr}
-        FROM bucket_bindings
-        ORDER BY storage_pk
+          s.storage_pk, s.storage_id, s.slug, instant(s.created_at),
+          instant(s.updated_at), s.live_listing, s.inventory_retention,
+          s.registration_generation, b.namespace, b.bucket_name,
+          b.cloud_account_pk, {reader_expr}, b.provider, b.settings
+        FROM storage_resources AS s
+        JOIN bucket_bindings AS b ON b.storage_pk = s.storage_pk
+        ORDER BY s.storage_pk
         """
     ).fetchall()
     dst.executemany(
         """
-        INSERT INTO bucket_bindings (
-          storage_pk, provider, namespace, bucket_name,
-          cloud_account_pk, settings, reader
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO storages (
+          kind, storage_pk, storage_id, slug, created_at, updated_at, live_listing,
+          inventory_retention, registration_generation, bucket_namespace, bucket_name,
+          cloud_account_pk, reader, protocol, options, pricing_settings, anonymous
+        ) VALUES ('bucket', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        rows,
+        [
+            row[:-2] + bucket_settings(provider=row[-2], text=row[-1])
+            for row in rows
+        ],
     )
-    dst.execute(BUCKET_OPTIONS_UPDATE_SQL)
-    counts["bucket_bindings"] = len(rows)
+    counts["buckets"] = len(rows)
 
-    # 6. inventories (id -> inventory_id; drops 7 dead progress_*/dataset_bytes cols)
+    # 5. inventories (id -> inventory_id; drops 7 dead progress_*/dataset_bytes cols)
     inv_cols = table_columns(src, "inventories")
     origin_expr = (
         "origin"
@@ -965,7 +975,7 @@ def copy_all_tables(
     )
     counts["inventories"] = len(rows)
 
-    # 7. inventory_handles (resolves inventory_pk via storage_resources.inventory_id)
+    # 6. inventory_handles (resolves inventory_pk via storage_resources.inventory_id)
     ih_cols = table_columns(src, "inventory_handles")
     lineage_expr = (
         "h.observation_lineage_sha256"
@@ -1011,7 +1021,7 @@ def copy_all_tables(
     )
     counts["inventory_handles"] = len(rows)
 
-    # 8. paths (path_pk = registration_pk, 23..25 obs cols -> 16 v0.5 cols)
+    # 7. paths (path_pk = registration_pk, 23..25 obs cols -> 16 v0.5 cols)
     path_cols = table_columns(src, "paths")
     has_from_report = "observation_from_report" in path_cols
     has_observed_from = "observed_from" in path_cols
@@ -1143,7 +1153,7 @@ def copy_all_tables(
                 (high_water,),
             )
 
-    # 9. path_tags (re-keyed to path_pk, inserted in PK order for WITHOUT ROWID)
+    # 8. path_tags (re-keyed to path_pk, inserted in PK order for WITHOUT ROWID)
     tag_rows: list[tuple[int, str, str]] = []
     for spk, path, key, value in src.execute(
         "SELECT storage_pk, path, key, value FROM path_tags"
@@ -1157,7 +1167,7 @@ def copy_all_tables(
     counts["path_tags"] = len(tag_rows)
     tag_rows.clear()
 
-    # 10. path_attributes (re-keyed to path_pk, decoded into Option C rows)
+    # 9. path_attributes (re-keyed to path_pk, decoded into Option C rows)
     attr_rows: list[tuple[int, str, str, str, float | None]] = []
     for spk, path, key, value_json in src.execute(
         "SELECT storage_pk, path, key, value_json FROM path_attributes"
@@ -1177,7 +1187,7 @@ def copy_all_tables(
     counts["path_attributes"] = len(attr_rows)
     attr_rows.clear()
 
-    # 11. path_own_classes (re-keyed to path_pk)
+    # 10. path_own_classes (re-keyed to path_pk)
     class_rows: list[tuple[Any, ...]] = []
     for (
         spk, path, storage_class, obj_cnt, size_bytes,
@@ -1215,7 +1225,7 @@ def copy_all_tables(
     counts["path_own_classes"] = len(class_rows)
     class_rows.clear()
 
-    # 12. path_profiles (re-keyed to path_pk, streamed in batches to cap memory)
+    # 11. path_profiles (re-keyed to path_pk, streamed in batches to cap memory)
     profile_insert_sql = """
         INSERT INTO path_profiles (
           path_pk, inventory_id, profile_version, producer, profile, patterns
@@ -1241,7 +1251,7 @@ def copy_all_tables(
         profile_batch.clear()
     counts["path_profiles"] = profile_count
 
-    # 13. path_pattern_rules (re-keyed to path_pk)
+    # 12. path_pattern_rules (re-keyed to path_pk)
     rules_insert_sql = """
         INSERT INTO path_pattern_rules (path_pk, rules_format, rules)
         VALUES (?, ?, ?)

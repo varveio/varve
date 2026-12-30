@@ -158,7 +158,7 @@ func LeaveFiguresIncomplete(t *testing.T, record *ListerRecord) {
 	}
 	defer func() { _ = db.Close() }()
 	_, err = db.Exec(`UPDATE inventory_handles SET figures_manifest_sha256 = NULL, figures_registration_generation = NULL
-WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE slug = 'priced')`)
+WHERE storage_pk = (SELECT storage_pk FROM storages WHERE slug = 'priced')`)
 	if err != nil {
 		t.Fatal(err)
 	}

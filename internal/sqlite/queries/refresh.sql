@@ -1,34 +1,34 @@
 -- name: GetFilesystemRefreshTarget :one
 SELECT
   s.storage_pk,
-  s.current_locator,
+  s.kind,
+  s.filesystem_uri,
   CASE
     WHEN s.machine_pk IS NULL THEN NULL
     WHEN s.machine_pk = (SELECT machine_pk FROM record_machine) THEN NULL
     ELSE COALESCE(machines.machine_id, X'')
   END AS other_machine_id,
-  rfb.protocol AS remote_protocol,
-  rfb.uri AS remote_uri,
-  rfb.settings AS remote_settings,
-  rfb.reader AS remote_reader
-FROM storage_resources AS s
+  s.protocol,
+  s.options,
+  s.reader
+FROM storages AS s
 LEFT JOIN machines ON machines.machine_pk = s.machine_pk
-LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = s.storage_pk
-WHERE s.resource_kind = 'filesystem'
+WHERE s.kind <> 'bucket'
   AND s.storage_id = ?;
 
 -- name: GetBucketRefreshTarget :one
 SELECT
   s.storage_pk,
-  b.provider,
-  b.namespace,
-  b.bucket_name,
-  b.settings,
-  a.settings AS cloud_account_settings
-FROM storage_resources AS s
-JOIN bucket_bindings AS b ON b.storage_pk = s.storage_pk
-LEFT JOIN cloud_accounts AS a ON a.cloud_account_pk = b.cloud_account_pk
-WHERE s.resource_kind = 'bucket'
+  s.protocol,
+  s.bucket_namespace,
+  s.bucket_name,
+  s.options,
+  s.pricing_settings,
+  s.anonymous,
+  a.account_settings
+FROM storages AS s
+LEFT JOIN cloud_accounts AS a ON a.cloud_account_pk = s.cloud_account_pk
+WHERE s.kind = 'bucket'
   AND s.storage_id = ?;
 
 -- name: ListRefreshTargetPaths :many

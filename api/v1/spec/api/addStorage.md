@@ -21,11 +21,13 @@ For a local disk Filesystem, find the mount of the server's machine that holds `
 The Filesystem is already recorded when one on that machine has the mount's top as its `path`.
 For a Filesystem of another machine, `filesystem.path` is the mount's top, and the Filesystem is already recorded when one of that machine has it as its `path`.
 
-For an import-only external Filesystem (`filesystem.external_uri`), Varve checks that the URI carries a valid scheme with no embedded credentials, query string, or fragment, and never connects to it. Its identity is the pair `("external", filesystem.external_uri)`.
+For an import-only external Filesystem (`filesystem.external_uri`), Varve checks that the URI carries a valid scheme with no embedded credentials, query string, or fragment, and never connects to it. A `file` URI is a folder of a machine and gives `INVALID_REQUEST` with the field `filesystem.external_uri`. It is identified by its URI.
 
 The scheme of `uri` says a Bucket's or remote Filesystem's protocol, and the rest of it names the storage by the parts its protocol's address lists.
 A `uri` whose scheme no protocol of this server has, whose parts do not match, or that goes on to name a key or path is `INVALID_REQUEST` with the field `uri`. One `/` may end it.
-A remote Filesystem (such as `hdfs://NAMESERVICE`) is identified by `(protocol, uri)`.
+A remote Filesystem (such as `hdfs://NAMESERVICE`) is identified by its URI.
+
+One URI is one Filesystem. Adding a URI that is recorded import-only as a remote Filesystem, or the other way round, gives `STORAGE_CONFLICT` with the field `protocol`.
 
 A Bucket is one identity of three parts: its protocol, the scope in which that protocol keeps names unique, and its name. All three tell one Bucket of the record from another, and Varve looks a request up by all three.
 
@@ -62,7 +64,7 @@ Varve writes `description` and `tags` on the new storage. A member left out take
 ## A repeat is safe
 
 A successful request for an already recorded storage adds none. It answers 200 with `created: false`.
-The storage keeps its slug, options, pricing settings, description and tags, except for `marker_required` of a Filesystem of the server's machine and `boot_volume_group` of any Filesystem (see [The marker](#the-marker)).
+The storage keeps its slug, options, pricing settings, description and tags, except for `marker_required` and `volume_id` of a Filesystem of the server's machine and `boot_volume_group` of any Filesystem (see [The marker](#the-marker)).
 
 Varve validates the request before comparing it. On a repeat as on a new storage, it checks `cloud_account_id` first as [`Storage.cloud_account_id`](schemas/Storage.md#cloud_account_id) says.
 Under that rule, one that names no cloud account is `CLOUD_ACCOUNT_NOT_FOUND` and one that breaks the rule is `INVALID_REQUEST`.
@@ -70,7 +72,7 @@ Only a cloud account that the Bucket could belong to is compared with the one re
 
 Varve compares what a repeat gives with what is recorded and never applies it. A difference gives `STORAGE_CONFLICT`.
 The details name the storage and the first differing member (for example, `slug`, `options.region`, `tags.site`).
-Compare members in this order: `slug`, `description`, `live_listing`, `inventory_retention`, `cloud_account_id`, `anonymous`, `reader`, `options`, `pricing_settings`, `tags`.
+Compare members in this order: `protocol` of a remote or import-only Filesystem, `slug`, `description`, `live_listing`, `inventory_retention`, `cloud_account_id`, `anonymous`, `reader`, `options`, `pricing_settings`, `tags`.
 Compare the members of `options` by name, and those of `pricing_settings` in schema order.
 Compare the keys of `tags` in ascending byte order, so `tags.site` precedes `tags.team`.
 
@@ -235,9 +237,11 @@ On add, check the marker in this order:
 Finding the recorded Filesystem's own marker in place makes that Filesystem require it from then on.
 An answered request that finds that marker writes `marker_required:
 true` in the record when it was false, whether or not `write_marker` was given.
-A repeat records what it observes anew about the disk: the marker found, and the boot volume group (`boot_volume_group`), a fact of the machine read at each add. `updated_at` moves when either changes.
+A repeat records what it observes anew about the disk: the marker found, and the boot volume group (`boot_volume_group`), a fact of the machine read at each add.
+With the Filesystem's own marker it also records the ID of the volume there as `volume_id`, when the volume has one. This is how a disk that replaces another takes its place. Without that marker `volume_id` stays as it was.
+`updated_at` moves when any of these changes.
 A marker that a repeat writes counts as one found.
-For a Filesystem of another machine the server observes neither. A repeat records the `filesystem.boot_volume_group` it gives, which the client read, and changes nothing of either when it gives none.
+For a Filesystem of another machine the server observes none of them. A repeat records the `filesystem.boot_volume_group` it gives, which the client read, and changes nothing of them when it gives none.
 A request that is refused, with whatever code, leaves `marker_required` as it was.
 
 Varve never replaces and never removes a marker. It creates one only when asked, here with `write_marker` or later with `writeStorageMarker`, and only where there is none.

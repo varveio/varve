@@ -14,7 +14,7 @@ import (
 )
 
 // InventoryInUse reads the inventory a storage has in use
-// (storage_resources.inventory_id) with what a refresh from it needs: its
+// with what a refresh from it needs: its
 // listing's times and coverage, and the handle of its listing, all in one
 // read snapshot. It reports false when none is in use.
 func (store *Store) InventoryInUse(ctx context.Context, id extid.StorageID) (storage.InventoryInUse, bool, error) {

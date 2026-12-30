@@ -375,7 +375,7 @@ func TestStorageInventoryRetention(t *testing.T) {
 		t.Run(test.policy, func(t *testing.T) {
 			fixture := newSettleFixture(t)
 			if _, err := fixture.store.db.ExecContext(t.Context(),
-				"UPDATE storage_resources SET inventory_retention = ? WHERE storage_pk = ?", test.policy, fixture.storagePK(t)); err != nil {
+				"UPDATE storages SET inventory_retention = ? WHERE storage_pk = ?", test.policy, fixture.storagePK(t)); err != nil {
 				t.Fatal(err)
 			}
 

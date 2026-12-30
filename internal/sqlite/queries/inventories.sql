@@ -136,12 +136,12 @@ ORDER BY inventory_pk DESC;
 -- One inventory, with its storage and whether that storage has it in use.
 SELECT
   sqlc.embed(inventories),
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
   CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
-JOIN storage_resources
-  ON storage_resources.storage_pk = inventories.storage_pk
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
 LEFT JOIN inventory_handles AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE inventories.inventory_id = sqlc.arg(inventory_id);
@@ -152,12 +152,12 @@ WHERE inventories.inventory_id = sqlc.arg(inventory_id);
 -- takes every inventory.
 SELECT
   sqlc.embed(inventories),
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
   CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
-JOIN storage_resources
-  ON storage_resources.storage_pk = inventories.storage_pk
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
 LEFT JOIN inventory_handles AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE (
@@ -201,12 +201,12 @@ WHERE (
 -- at most one (inventories_live_idx).
 SELECT
   sqlc.embed(inventories),
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
   CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
-JOIN storage_resources
-  ON storage_resources.storage_pk = inventories.storage_pk
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
 LEFT JOIN inventory_handles AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE inventories.storage_pk = sqlc.arg(storage_pk)
@@ -217,12 +217,12 @@ WHERE inventories.storage_pk = sqlc.arg(storage_pk)
 -- its storage: those a reader asks whether a process still carries.
 SELECT
   sqlc.embed(inventories),
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
   CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
-JOIN storage_resources
-  ON storage_resources.storage_pk = inventories.storage_pk
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
 LEFT JOIN inventory_handles AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE inventories.ownership = 'managed'

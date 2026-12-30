@@ -27,7 +27,9 @@ import (
 //     Filesystem's own, synced first, moves it and makes it require its
 //     marker; any other marker or an unusable file is MARKER_CONFLICT; no
 //     marker refuses a Filesystem that requires one (missing) and moves
-//     any other on the caller's word.
+//     any other on the caller's word;
+//  6. a volume whose ID is known and is not the Filesystem's known one is
+//     another disk, whatever marker is on it (otherVolume).
 //
 // It reads target, the mount table and the marker at target, and writes
 // nothing to the disk.
@@ -73,6 +75,9 @@ func (s *Service) move(ctx context.Context, current, changed Resource, target st
 	if !own && moving.MarkerExpected {
 		return Resource{}, markerMissingConflict(mounted.top, moving)
 	}
+	if DifferentVolumeID(moving.VolumeID, mounted.top.VolumeID) {
+		return Resource{}, otherVolume(moving, mounted.folder)
+	}
 	if own {
 		if err := s.syncOwnMarker(ctx, mounted.top); err != nil {
 			return Resource{}, err
@@ -84,9 +89,19 @@ func (s *Service) move(ctx context.Context, current, changed Resource, target st
 	filesystem.CurrentLocator = locator
 	filesystem.BootVolumeGroup = mounted.group
 	filesystem.MarkerExpected = filesystem.MarkerExpected || own
+	if filesystem.VolumeID == nil {
+		filesystem.VolumeID = mounted.top.VolumeID
+	}
 	changed.Filesystem = &filesystem
 
 	return changed, nil
+}
+
+// otherVolume is INVALID_REQUEST for a move of the Filesystem moving to
+// folder, the top of a volume that is not its own. A repeat of its add, at the
+// place it is recorded at, records another volume that has its marker.
+func otherVolume(moving FilesystemRecord, folder string) error {
+	return invalidStorageMember("filesystem.path", fmt.Sprintf("is %s, whose volume is not the one recorded for the Filesystem %s: a volume that replaces it is mounted at %s with its marker and added there again", folder, filesystemName(moving), recordedPath(moving)))
 }
 
 // placeTaken is STORAGE_CONFLICT for a move to the place where other is

@@ -57,16 +57,16 @@ exec jq -e --arg id $OTHER '[.storage_id, .path] == [$id, "deep/child"]'
 import sqlite3
 import sys
 
-now = "2026-11-29T00:00:00Z"
+now = 1795910400000000  # 2026-11-29 in microseconds since 1970
 db = sqlite3.connect(sys.argv[1])
 with db:
     machine = db.execute(
-        "INSERT INTO machines (machine_id, name, created_at, updated_at) VALUES (?, 'other', ?, ?)",
+        "INSERT INTO machines (machine_id, slug, created_at, updated_at) VALUES (?, 'other', ?, ?)",
         (bytes(range(1, 13)), now, now),
     ).lastrowid
     storage = db.execute(
-        "INSERT INTO storage_resources (storage_id, resource_kind, declared_locator, current_locator, machine_pk, created_at, updated_at)"
-        " VALUES (?, 'filesystem', 'file:///srv/other', 'file:///srv/other', ?, ?, ?)",
+        "INSERT INTO storages (storage_id, kind, filesystem_uri, machine_pk, marker_required, created_at, updated_at)"
+        " VALUES (?, 'machine_filesystem', 'file:///srv/other', ?, 0, ?, ?)",
         (bytes(range(13, 25)), machine, now, now),
     ).lastrowid
     db.execute(

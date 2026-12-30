@@ -34,10 +34,17 @@ func nullableText(value string) any {
 	return value
 }
 
+// The values of storages.kind.
+const (
+	kindMachineFilesystem = "machine_filesystem"
+	kindRemoteFilesystem  = "remote_filesystem"
+	kindBucket            = "bucket"
+)
+
 // slugConflict reports the machine, Filesystem or Bucket that owns slug,
 // for classifying a unique-constraint failure on a write of a name.
 func slugConflict(ctx context.Context, queries *sqlcgen.Queries, slug string) (*storage.SlugConflictError, bool) {
-	row, err := queries.GetStorageResourceBySlug(ctx, slug)
+	row, err := queries.GetStorageOrMachineBySlug(ctx, slug)
 	if err != nil {
 		return nil, false
 	}

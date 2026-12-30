@@ -1,14 +1,14 @@
 -- name: InsertMachine :execresult
 INSERT INTO machines (
   machine_id,
-  name,
+  slug,
   description,
   tags,
   created_at,
   updated_at
 ) VALUES (
   sqlc.arg(machine_id),
-  sqlc.arg(name),
+  sqlc.arg(slug),
   sqlc.narg(description),
   sqlc.arg(tags),
   sqlc.arg(created_at),
@@ -18,14 +18,14 @@ INSERT INTO machines (
 -- name: GetMachineByID :one
 SELECT
   machines.machine_id,
-  machines.name,
+  machines.slug,
   machines.description,
   machines.tags,
   machines.created_at,
   machines.updated_at,
   (
     SELECT count(*)
-    FROM storage_resources AS fs
+    FROM storages AS fs
     WHERE fs.machine_pk = machines.machine_pk
   ) AS filesystem_count
 FROM machines
@@ -34,23 +34,23 @@ WHERE machines.machine_id = ?;
 -- name: ListMachines :many
 SELECT
   machines.machine_id,
-  machines.name,
+  machines.slug,
   machines.description,
   machines.tags,
   machines.created_at,
   machines.updated_at,
   (
     SELECT count(*)
-    FROM storage_resources AS fs
+    FROM storages AS fs
     WHERE fs.machine_pk = machines.machine_pk
   ) AS filesystem_count
 FROM machines
-ORDER BY machines.name;
+ORDER BY machines.slug;
 
 -- name: RenameMachine :exec
 UPDATE machines
 SET
-  name = sqlc.arg(name),
+  slug = sqlc.arg(slug),
   updated_at = sqlc.arg(updated_at)
 WHERE machine_pk = sqlc.arg(machine_pk);
 
@@ -58,18 +58,18 @@ WHERE machine_pk = sqlc.arg(machine_pk);
 SELECT
   fs.storage_pk,
   fs.storage_id,
-  CAST(fs.current_locator AS TEXT) AS current_locator,
+  CAST(fs.filesystem_uri AS TEXT) AS filesystem_uri,
   fs.boot_volume_group
-FROM storage_resources AS fs
+FROM storages AS fs
 JOIN machines ON machines.machine_pk = fs.machine_pk
-WHERE fs.resource_kind = 'filesystem'
+WHERE fs.kind = 'machine_filesystem'
   AND machines.machine_id = ?;
 
 -- name: GetRecordMachine :one
 SELECT
   machines.machine_pk,
   machines.machine_id,
-  machines.name
+  machines.slug
 FROM record_machine
 JOIN machines ON machines.machine_pk = record_machine.machine_pk
 WHERE record_machine.singleton = 1;
@@ -102,24 +102,24 @@ WHERE machine_id = sqlc.arg(machine_id)
 -- name: GetMachineBySlug :one
 SELECT
   machines.machine_id,
-  machines.name,
+  machines.slug,
   machines.description,
   machines.tags,
   machines.created_at,
   machines.updated_at,
   (
     SELECT count(*)
-    FROM storage_resources AS fs
+    FROM storages AS fs
     WHERE fs.machine_pk = machines.machine_pk
   ) AS filesystem_count
 FROM machines
-WHERE machines.name = ?;
+WHERE machines.slug = ?;
 
 -- name: GetMachineKey :one
 SELECT
   machines.machine_pk,
   machines.machine_id,
-  machines.name
+  machines.slug
 FROM machines
 WHERE machines.machine_id = ?;
 

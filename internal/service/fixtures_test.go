@@ -276,7 +276,7 @@ func moveToMachine(t *testing.T, db *sql.DB, id extid.Payload, name string) {
 	stamp := time.Now().UnixMicro()
 	if _, err := db.Exec(`INSERT INTO machines (
   machine_id,
-  name,
+  slug,
   created_at,
   updated_at
 )
@@ -285,12 +285,12 @@ SELECT
   ?,
   ?,
   ?
-WHERE NOT EXISTS (SELECT 1 FROM machines WHERE name = ?)`, name, stamp, stamp, name); err != nil {
+WHERE NOT EXISTS (SELECT 1 FROM machines WHERE slug = ?)`, name, stamp, stamp, name); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`UPDATE storage_resources
-SET machine_pk = (SELECT machine_pk FROM machines WHERE name = ?)
-WHERE resource_kind = 'filesystem' AND storage_id = ?`, name, id[:]); err != nil {
+	if _, err := db.Exec(`UPDATE storages
+SET machine_pk = (SELECT machine_pk FROM machines WHERE slug = ?)
+WHERE storage_id = ?`, name, id[:]); err != nil {
 		t.Fatal(err)
 	}
 }

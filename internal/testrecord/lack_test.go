@@ -143,7 +143,7 @@ func TestRunSkipsWhatTheStoreLacks(t *testing.T) {
 	if !slices.Equal(result.Skipped, want) {
 		t.Errorf("skipped =\n%s\nwant\n%s", strings.Join(result.Skipped, "\n"), strings.Join(want, "\n"))
 	}
-	const core = 148
+	const core = 150
 	ran := core
 	if storagepath.NativeWindows {
 		ran-- // Status/PlaceWithoutAnAddress
@@ -244,7 +244,7 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			open:   openBroken(func(addition *storage.FilesystemAddition) { addition.Record.VolumeID = nil }, nil),
 			lacks:  everyLack,
 			rules:  "Filesystems",
-			failed: []string{"Filesystems/ReadsAgree"},
+			failed: []string{"Filesystems/ReadsAgree", "Filesystems/RepeatRecordsAVolume"},
 			says:   "GetFilesystemByID =\n",
 		},
 		{
@@ -268,7 +268,7 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			}, nil),
 			lacks:  everyLack,
 			rules:  "Filesystems",
-			failed: []string{"Filesystems/AddAtARecordedPlace", "Filesystems/BootVolumeGroup", "Filesystems/RepeatOnAnotherMachine"},
+			failed: []string{"Filesystems/AddAtARecordedPlace", "Filesystems/BootVolumeGroup", "Filesystems/RepeatOnAnotherMachine", "Filesystems/RepeatRecordsAVolume"},
 			says:   "want slug disk and marker expected true",
 		},
 		{

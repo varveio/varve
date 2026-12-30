@@ -62,15 +62,14 @@ func inventoryRefreshTarget(ctx context.Context, queries *sqlcgen.Queries, id ex
 	if err != nil {
 		return storage.RefreshBinding{}, err
 	}
-	if target.RemoteProtocol.Valid {
+	if target.Kind == kindRemoteFilesystem {
 		return remoteFilesystemRefreshBinding(target)
 	}
 	_, elsewhere, err := otherMachineID(target.OtherMachineID)
 	if err != nil {
 		return storage.RefreshBinding{}, err
 	}
-	locator, _ := nullableString(target.CurrentLocator)
-	binding, err := storage.NewFilesystemRefreshBinding(locator)
+	binding, err := storage.NewFilesystemRefreshBinding(target.FilesystemUri.String)
 	if elsewhere {
 		binding = binding.OnAnotherMachine()
 	}
@@ -78,7 +77,7 @@ func inventoryRefreshTarget(ctx context.Context, queries *sqlcgen.Queries, id ex
 }
 
 func remoteFilesystemRefreshBinding(target sqlcgen.GetFilesystemRefreshTargetRow) (storage.RefreshBinding, error) {
-	binding, err := decodeRemoteFilesystemBinding(target.RemoteProtocol, target.RemoteUri, target.RemoteSettings, target.RemoteReader)
+	binding, err := remoteFilesystemBinding(target.Protocol, target.FilesystemUri, target.Options, target.Reader)
 	if err != nil {
 		return storage.RefreshBinding{}, err
 	}
@@ -115,7 +114,7 @@ func refreshTarget(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 		if err != nil {
 			return storage.RefreshBinding{}, err
 		}
-		if target.RemoteProtocol.Valid {
+		if target.Kind == kindRemoteFilesystem {
 			return remoteFilesystemRefreshBinding(target)
 		}
 		machine, elsewhere, err := otherMachineID(target.OtherMachineID)
@@ -125,17 +124,15 @@ func refreshTarget(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 		if elsewhere {
 			return storage.RefreshBinding{}, &storage.OtherMachineError{FilesystemID: id.Payload, MachineID: machine}
 		}
-		locator, _ := nullableString(target.CurrentLocator)
-		binding, err := storage.NewFilesystemRefreshBinding(locator)
-		return binding, err
+		return storage.NewFilesystemRefreshBinding(target.FilesystemUri.String)
 	case extid.Bucket:
 		target, err := queries.GetBucketRefreshTarget(ctx, id.Payload[:])
 		if err != nil {
 			return storage.RefreshBinding{}, err
 		}
-		provider := storage.BucketProvider(target.Provider)
-		record := storage.BucketRecord{Provider: provider, Namespace: target.Namespace, Name: target.BucketName}
-		decodeErr := storage.DecodeBucketSettings(&record, []byte(target.Settings))
+		provider := providerOf(target.Protocol.String)
+		record := storage.BucketRecord{Provider: provider, Namespace: target.BucketNamespace.String, Name: target.BucketName.String}
+		decodeErr := storage.DecodeBucketSettings(&record, bucketSettings(target.Options, target.PricingSettings, target.Anonymous))
 		// A provider not known is refused as that, whatever its settings
 		// hold.
 		if err := record.CheckListable(id, live); err != nil {
@@ -146,8 +143,8 @@ func refreshTarget(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 		}
 		// The linked account's settings must read for S3 and GCS, though
 		// only S3 uses them; an Azure container's are not read.
-		if provider != storage.BucketProviderAzure && target.CloudAccountSettings.Valid {
-			account, _, err := storage.DecodeCloudAccountSettings([]byte(target.CloudAccountSettings.String))
+		if provider != storage.BucketProviderAzure && target.AccountSettings.Valid {
+			account, _, err := storage.DecodeCloudAccountSettings([]byte(target.AccountSettings.String))
 			if err != nil {
 				return storage.RefreshBinding{}, err
 			}

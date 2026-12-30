@@ -16,7 +16,7 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// AddBucket adds a Bucket, its binding and its root with the root's
+// AddBucket adds a Bucket and its root with the root's
 // description and tags in one transaction, and answers it read back with
 // true. When the record holds a Bucket of the same provider, namespace and
 // name it adds nothing and answers that Bucket with false, unless
@@ -66,9 +66,9 @@ func (store *Store) AddBucket(ctx context.Context, addition storage.BucketAdditi
 // and name with its root, reporting false when there is none.
 func bucketAtIdentity(ctx context.Context, queries *sqlcgen.Queries, record storage.BucketRecord) (storage.Resource, bool, error) {
 	row, err := queries.GetBucketByIdentity(ctx, sqlcgen.GetBucketByIdentityParams{
-		Provider:   string(record.Provider),
-		Namespace:  record.Namespace,
-		BucketName: record.Name,
+		Protocol:        storedProtocol(record.Provider),
+		BucketNamespace: record.Namespace,
+		BucketName:      record.Name,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return storage.Resource{}, false, nil
@@ -89,7 +89,7 @@ func bucketAtIdentity(ctx context.Context, queries *sqlcgen.Queries, record stor
 	return resource, true, nil
 }
 
-// insertBucket writes a new Bucket's resource row, binding and root.
+// insertBucket writes a new Bucket's row and root.
 func insertBucket(ctx context.Context, queries *sqlcgen.Queries, addition storage.BucketAddition) error {
 	record := addition.Record
 	if conflict, ok := slugConflict(ctx, queries, record.Slug); ok {
@@ -113,31 +113,29 @@ func insertBucket(ctx context.Context, queries *sqlcgen.Queries, addition storag
 		return err
 	}
 
-	result, err := queries.InsertBucketResource(ctx, sqlcgen.InsertBucketResourceParams{
+	result, err := queries.InsertStorage(ctx, sqlcgen.InsertStorageParams{
 		StorageID:          record.ID[:],
-		Slug:               record.Slug,
+		Slug:               storedText(record.Slug),
+		Kind:               kindBucket,
+		CreatedAt:          storedTime(record.CreatedAt),
+		UpdatedAt:          storedTime(record.UpdatedAt),
 		LiveListing:        sqliteBool(record.LiveListing),
 		InventoryRetention: string(cmp.Or(record.InventoryRetention, storage.RetentionTwo)),
 		Attributes:         encodedAttrs,
-		CreatedAt:          storedTime(record.CreatedAt),
-		UpdatedAt:          storedTime(record.UpdatedAt),
+		Protocol:           storedText(storedProtocol(record.Provider)),
+		Options:            storedText(string(settings.Options)),
+		Reader:             storedText(string(record.Reader.OrServer())),
+		BucketNamespace:    storedText(record.Namespace),
+		BucketName:         storedText(record.Name),
+		Anonymous:          storedInt(sqliteBool(settings.Anonymous)),
+		CloudAccountPk:     account.pk,
+		PricingSettings:    storedPricing(settings.Pricing),
 	})
 	if err != nil {
 		return classify(err)
 	}
 	storagePK, err := result.LastInsertId()
 	if err != nil {
-		return classify(err)
-	}
-	if err := queries.InsertBucketBinding(ctx, sqlcgen.InsertBucketBindingParams{
-		StoragePk:      storagePK,
-		Provider:       string(record.Provider),
-		Namespace:      record.Namespace,
-		BucketName:     record.Name,
-		CloudAccountPk: account.pk,
-		Settings:       string(settings),
-		Reader:         string(record.Reader.OrServer()),
-	}); err != nil {
 		return classify(err)
 	}
 

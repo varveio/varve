@@ -58,7 +58,7 @@ func TestOpenPolicySchemaAndModes(t *testing.T) {
 		}
 		tables = append(tables, name)
 	}
-	want := []string{"bucket_bindings", "cloud_accounts", "goose_db_version", "inventories", "inventory_handles", "machines", "path_attributes", "path_own_classes", "path_pattern_rules", "path_profiles", "path_tags", "paths", "record_machine", "remote_filesystem_bindings", "storage_resources"}
+	want := []string{"cloud_accounts", "goose_db_version", "inventories", "inventory_handles", "machines", "path_attributes", "path_own_classes", "path_pattern_rules", "path_profiles", "path_tags", "paths", "record_machine", "storages"}
 	if !reflect.DeepEqual(tables, want) {
 		t.Fatalf("tables = %v, want %v", tables, want)
 	}
@@ -291,7 +291,7 @@ func TestEveryPathInsertRecordsRegistrationTime(t *testing.T) {
 		t.Helper()
 
 		var got int64
-		if err := store.db.QueryRowContext(ctx, "SELECT registered_at FROM paths WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE storage_id = ?) AND path = ?", id.Payload[:], path).Scan(&got); err != nil {
+		if err := store.db.QueryRowContext(ctx, "SELECT registered_at FROM paths WHERE storage_pk = (SELECT storage_pk FROM storages WHERE storage_id = ?) AND path = ?", id.Payload[:], path).Scan(&got); err != nil {
 			t.Fatal(err)
 		}
 		if got != storedTime(want) {
@@ -334,7 +334,7 @@ func TestEveryPathInsertRecordsRegistrationTime(t *testing.T) {
 		assertStamp(operation.path, operation.at)
 	}
 
-	if _, err := store.db.ExecContext(ctx, "DELETE FROM paths WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE storage_id = ?) AND path = ?", id.Payload[:], "explicit"); err != nil {
+	if _, err := store.db.ExecContext(ctx, "DELETE FROM paths WHERE storage_pk = (SELECT storage_pk FROM storages WHERE storage_id = ?) AND path = ?", id.Payload[:], "explicit"); err != nil {
 		t.Fatal(err)
 	}
 	reregisteredAt := rootTime.Add(time.Hour)
@@ -424,7 +424,7 @@ SET observed_kind = ?,
     current_through = ?
 WHERE storage_pk = (
   SELECT storage_pk
-  FROM storage_resources
+  FROM storages
   WHERE resource_kind = ? AND storage_id = ?
 ) AND path = ?`, invalidKind, invalidKind, storedTime(observedAt), storedTime(observedAt), resourceKind(id), id.Payload[:], path)
 	if err != nil {
@@ -540,16 +540,14 @@ func TestWriterContentionReturnsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`INSERT INTO storage_resources (
-  storage_id,
+	if _, err := tx.Exec(`INSERT INTO machines (
+  machine_id,
   slug,
-  resource_kind,
   created_at,
   updated_at
 ) VALUES (
   ?,
   'held',
-  'bucket',
   0,
   0
 )`, make([]byte, 12)); err != nil {

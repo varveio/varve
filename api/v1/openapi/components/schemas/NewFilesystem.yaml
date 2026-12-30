@@ -24,7 +24,8 @@ properties:
     description: >-
       The canonical URI of an import-only external filesystem (such as
       `https://opendata.dwd.de/`). Must carry a valid scheme and must not
-      contain embedded user credentials, a query string, or a fragment.
+      contain embedded user credentials, a query string, or a fragment. A
+      `file` URI is refused: it is a folder of a machine.
       Varve never connects to this URI; inventories are imported from
       Swath datasets whose `source.uri` matches it verbatim. Mutually
       exclusive with `path`, `machine_id`, `mount_only`, `write_marker`

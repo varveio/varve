@@ -5228,7 +5228,7 @@ export interface components {
             readonly marker_required: boolean;
             /** @description Null except on the Filesystem of a Mac's boot disk. */
             readonly boot_volume_group?: (components["schemas"]["BootVolumeGroup"] | components["schemas"]["NullValue"]) | null;
-            /** @description The volume ID observed when the Filesystem was added, or null when unknown. */
+            /** @description The ID of the Filesystem's volume, or null when unknown: the one observed when it was added or first moved, or by a later repeat of the add that found its marker (*The marker* in spec/api/addStorage.md). */
             readonly volume_id?: (components["schemas"]["FilesystemVolumeID"] | components["schemas"]["NullValue"]) | null;
         };
         /**
@@ -5352,7 +5352,7 @@ export interface components {
         NewFilesystem: {
             /** @description An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md). Mutually exclusive with `external_uri`. */
             path?: string;
-            /** @description The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`. */
+            /** @description The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. A `file` URI is refused: it is a folder of a machine. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`. */
             external_uri?: string;
             /** @description The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`. */
             machine_id?: components["schemas"]["MachineID"];

@@ -28,12 +28,12 @@ WITH counted_paths AS (
     )
 )
 SELECT
-  s.resource_kind,
+  CAST(s.resource_kind AS TEXT) AS resource_kind,
   s.storage_id,
   CAST(max(p.current_through) AS INTEGER) AS latest_current_through,
   i.observed_through,
   i.report_format
-FROM storage_resources AS s
+FROM storages AS s
 JOIN inventory_handles AS h
   ON h.storage_pk = s.storage_pk
 JOIN inventories AS i
@@ -144,8 +144,8 @@ WITH counted_paths AS (
     )
 )
 SELECT
-  (SELECT count(*) FROM storage_resources WHERE resource_kind = 'filesystem') AS filesystem_count,
-  (SELECT count(*) FROM storage_resources WHERE resource_kind = 'bucket') AS bucket_count,
+  (SELECT count(*) FROM storages WHERE kind <> 'bucket') AS filesystem_count,
+  (SELECT count(*) FROM storages WHERE kind = 'bucket') AS bucket_count,
   (SELECT count(*) FROM counted_paths) AS registered_path_count,
   (SELECT count(*) FROM counted_paths WHERE observed_at IS NULL) AS never_refreshed_path_count
 `

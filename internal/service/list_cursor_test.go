@@ -145,7 +145,7 @@ func addMachines(t *testing.T, home Home, slugs ...string) {
 	defer db.Close()
 
 	for _, slug := range slugs {
-		if _, err := db.ExecContext(t.Context(), `INSERT INTO machines (machine_id, name, created_at, updated_at)
+		if _, err := db.ExecContext(t.Context(), `INSERT INTO machines (machine_id, slug, created_at, updated_at)
 VALUES (randomblob(12), ?, 0, 0)`, slug); err != nil {
 			t.Fatal(err)
 		}

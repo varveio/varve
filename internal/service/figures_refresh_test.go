@@ -59,7 +59,7 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "own " + path, fmt.Sprintf("%d %d %d %d %d", files, size, unsized, newest, at)
 	})
-	read(`SELECT p.path, p.registration_method FROM paths AS p JOIN storage_resources AS s USING (storage_pk) WHERE s.slug = 'lake'`, func(r *sql.Rows) (string, string) {
+	read(`SELECT p.path, p.registration_method FROM paths AS p JOIN storages AS s USING (storage_pk) WHERE s.slug = 'lake'`, func(r *sql.Rows) (string, string) {
 		var path, method string
 		if err := r.Scan(&path, &method); err != nil {
 			t.Fatal(err)
@@ -104,7 +104,7 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "rules " + path, fmt.Sprintf("%x", sha256.Sum256(rules))
 	})
-	read(`SELECT 'complete', coalesce(h.figures_manifest_sha256 = h.manifest_sha256 AND h.figures_registration_generation = s.registration_generation, 0) FROM inventory_handles AS h JOIN storage_resources AS s USING (storage_pk)`, func(r *sql.Rows) (string, string) {
+	read(`SELECT 'complete', coalesce(h.figures_manifest_sha256 = h.manifest_sha256 AND h.figures_registration_generation = s.registration_generation, 0) FROM inventory_handles AS h JOIN storages AS s USING (storage_pk)`, func(r *sql.Rows) (string, string) {
 		var key string
 		var complete bool
 		if err := r.Scan(&key, &complete); err != nil {

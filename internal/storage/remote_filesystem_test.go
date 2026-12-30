@@ -94,6 +94,8 @@ func TestParseExternalURI(t *testing.T) {
 		"https://example.org/data/?",
 		"https://example.org/data/#supersecret",
 		"https://example.org/data/#",
+		"file:///srv/data",
+		"FILE://host/share",
 	} {
 		if _, _, err := ParseExternalURI(bad); err == nil {
 			t.Errorf("ParseExternalURI(%q) unexpectedly succeeded", bad)

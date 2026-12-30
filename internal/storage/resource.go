@@ -137,11 +137,12 @@ func CheckStorageIdentity(current, changed Resource) error {
 }
 
 // SameFilesystemPlace reports whether two states of one Filesystem have the
-// same place, boot volume group and marker requirement.
+// same place, boot volume group, volume ID and marker requirement.
 func SameFilesystemPlace(left, right FilesystemRecord) bool {
 	return left.CurrentLocator == right.CurrentLocator &&
 		left.DeclaredLocator == right.DeclaredLocator &&
 		left.MarkerExpected == right.MarkerExpected &&
+		reflect.DeepEqual(left.VolumeID, right.VolumeID) &&
 		reflect.DeepEqual(left.BootVolumeGroup, right.BootVolumeGroup)
 }
 

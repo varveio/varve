@@ -1,27 +1,23 @@
 -- name: GetOwnStorageFacts :one
 -- What Varve writes on a storage's own folder in its record, and the
 -- inventory the storage has in use: its ID, slug and kind, a Bucket's
--- provider and a Filesystem's machine or remote protocol.
+-- or a remote Filesystem's protocol and a Filesystem's machine.
 SELECT
-  storage_resources.resource_kind,
-  storage_resources.storage_id,
-  CAST(coalesce(storage_resources.slug, '') AS TEXT) AS slug,
+  storages.kind,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
+  CAST(coalesce(storages.slug, '') AS TEXT) AS slug,
   in_use.inventory_id,
-  bucket_bindings.provider,
-  remote_filesystem_bindings.protocol AS remote_protocol,
-  machines.name AS machine_slug
-FROM storage_resources
+  storages.protocol,
+  machines.slug AS machine_slug
+FROM storages
 LEFT JOIN inventory_handles AS h
-  ON h.storage_pk = storage_resources.storage_pk
+  ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use
   ON in_use.inventory_pk = h.inventory_pk
-LEFT JOIN bucket_bindings
-  ON bucket_bindings.storage_pk = storage_resources.storage_pk
-LEFT JOIN remote_filesystem_bindings
-  ON remote_filesystem_bindings.storage_pk = storage_resources.storage_pk
 LEFT JOIN machines
-  ON machines.machine_pk = storage_resources.machine_pk
-WHERE storage_resources.storage_pk = sqlc.arg(storage_pk);
+  ON machines.machine_pk = storages.machine_pk
+WHERE storages.storage_pk = sqlc.arg(storage_pk);
 
 -- name: ListEndedManagedInventories :many
 -- Every managed inventory of the record that the lister made, in its run
@@ -71,12 +67,12 @@ WHERE inventories.storage_pk = sqlc.arg(storage_pk)
   )
   AND NOT EXISTS (
     SELECT 1
-    FROM storage_resources
-    WHERE storage_resources.storage_pk = inventories.storage_pk
+    FROM storages
+    WHERE storages.storage_pk = inventories.storage_pk
       AND (
-        storage_resources.inventory_retention = 'all'
+        storages.inventory_retention = 'all'
         OR (
-          storage_resources.inventory_retention = 'two'
+          storages.inventory_retention = 'two'
           AND inventories.inventory_id IS sqlc.narg(kept_id)
         )
       )

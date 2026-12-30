@@ -1346,7 +1346,7 @@ commands:
       - name: import-only
         for: a URI
         sends: 'filesystem.external_uri'
-        help: Add an import-only external filesystem by its canonical URI (never fetched over the network)
+        help: Add an import-only external filesystem by its canonical URI, not a file URI (never fetched over the network)
       - name: anonymous
         for: a URI
         sends: 'anonymous: true'

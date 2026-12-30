@@ -68,8 +68,9 @@ type NewFilesystem struct {
 // update time to Now when it differs); a nil BootVolumeGroup clears the
 // recorded group on the record's own machine, whose mount table was read,
 // while on another machine nobody looked and the recorded group is kept.
-// A repeat that changes neither the group nor whether the marker is
-// expected leaves the Filesystem row and its update time unchanged (though
+// A repeat that finds the Filesystem's own marker replaces the recorded volume
+// ID with Record's, when that is known. A repeat that changes none of the
+// group, the volume ID and whether the marker is expected leaves the Filesystem row and its update time unchanged (though
 // it may still register Folder).
 type FilesystemAddition struct {
 	// Record is the new Filesystem, its ID, slug, place and times set.

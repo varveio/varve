@@ -63,7 +63,7 @@ SELECT
   p.path,
   p.registration_method
 FROM paths AS p
-JOIN storage_resources AS s ON s.storage_pk = p.storage_pk
+JOIN storages AS s ON s.storage_pk = p.storage_pk
 WHERE p.path_pk = sqlc.arg(path_pk)
   AND s.resource_kind = sqlc.arg(resource_kind)
   AND s.storage_id = sqlc.arg(storage_id);
@@ -287,7 +287,7 @@ WHERE path_pk = sqlc.arg(path_pk)
 
 -- name: GetStoragePKWithSlug :one
 SELECT storage_pk
-FROM storage_resources
+FROM storages
 WHERE resource_kind = sqlc.arg(resource_kind)
   AND storage_id = sqlc.arg(storage_id)
   AND slug = CAST(sqlc.arg(slug) AS TEXT);

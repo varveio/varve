@@ -13,18 +13,18 @@ func TestFreshSchemaInventoryRetention(t *testing.T) {
 	db := store.db
 
 	var retention string
-	if err := db.QueryRow(`SELECT inventory_retention FROM storage_resources`).Scan(&retention); err != nil {
+	if err := db.QueryRow(`SELECT inventory_retention FROM storages`).Scan(&retention); err != nil {
 		t.Fatal(err)
 	}
 	if retention != "two" {
 		t.Fatalf("inventory_retention = %q, want two", retention)
 	}
 	for _, value := range []string{"latest", "two", "all"} {
-		if _, err := db.Exec(`UPDATE storage_resources SET inventory_retention = ?`, value); err != nil {
+		if _, err := db.Exec(`UPDATE storages SET inventory_retention = ?`, value); err != nil {
 			t.Fatalf("inventory_retention = %q: %v", value, err)
 		}
 	}
-	if _, err := db.Exec(`UPDATE storage_resources SET inventory_retention = 'none'`); err == nil {
+	if _, err := db.Exec(`UPDATE storages SET inventory_retention = 'none'`); err == nil {
 		t.Fatal("inventory_retention = none was accepted")
 	}
 

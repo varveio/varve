@@ -108,7 +108,7 @@ func TestAFailedRemovalLeavesRowsAndFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	trigger := `CREATE TRIGGER hold_removal BEFORE DELETE ON storage_resources BEGIN SELECT RAISE(ABORT, 'held'); END`
+	trigger := `CREATE TRIGGER hold_removal BEFORE DELETE ON storages BEGIN SELECT RAISE(ABORT, 'held'); END`
 	if _, err := db.ExecContext(t.Context(), trigger); err != nil {
 		t.Fatal(err)
 	}

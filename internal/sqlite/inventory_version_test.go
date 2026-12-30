@@ -291,7 +291,7 @@ func (record versionRecord) state(t *testing.T) string {
 		`SELECT * FROM paths ORDER BY path`,
 		`SELECT * FROM inventories ORDER BY inventory_pk`,
 		`SELECT * FROM inventory_handles ORDER BY storage_pk`,
-		`SELECT storage_pk, registration_generation FROM storage_resources ORDER BY storage_pk`,
+		`SELECT storage_pk, registration_generation FROM storages ORDER BY storage_pk`,
 	} {
 		rows, err := record.store.db.QueryContext(t.Context(), query)
 		if err != nil {

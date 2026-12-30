@@ -79,7 +79,7 @@ func TestAStoredGroupWithoutItsShapeIsRefused(t *testing.T) {
 	ctx := context.Background()
 	id := testFilesystem(t, store)
 	for _, value := range []string{`{"root":"/x","firmlinks":[]}`, `{"root":"/"}`, `{"root":"/","firmlinks":[{"machine_path":"/","filesystem_path":"a"}]}`, `{"root":"/","firmlinks":[{"machine_path":"/b","filesystem_path":"b"},{"machine_path":"/a","filesystem_path":"a"}]}`} {
-		if _, err := store.db.Exec(`UPDATE storage_resources SET boot_volume_group = ? WHERE storage_id = ?`, value, id.Payload[:]); err != nil {
+		if _, err := store.db.Exec(`UPDATE storages SET boot_volume_group = ? WHERE storage_id = ?`, value, id.Payload[:]); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.GetFilesystemByID(ctx, id.Payload); err == nil {

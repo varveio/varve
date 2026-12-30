@@ -3130,7 +3130,7 @@ type FilesystemSettings struct {
 	// Path The absolute path of the top of its mount on that machine, as the machine spells it: `/mnt/work`, and on Windows a volume's root such as `C:\`. Changed only by `updateStorage`.
 	Path string `json:"path"`
 
-	// VolumeID The volume ID observed when the Filesystem was added, or null when unknown.
+	// VolumeID The ID of the Filesystem's volume, or null when unknown: the one observed when it was added or first moved, or by a later repeat of the add that found its marker (*The marker* in spec/api/addStorage.md).
 	VolumeID *FilesystemVolumeID `json:"volume_id,omitempty"`
 }
 
@@ -3988,7 +3988,7 @@ type NewFilesystem struct {
 	// BootVolumeGroup The boot volume group the client read on another machine, when `path` is the top of a Mac's boot disk. The server records it. For a folder of the server's machine, where the server reads the group itself, it is refused with `INVALID_REQUEST`.
 	BootVolumeGroup *BootVolumeGroup `json:"boot_volume_group,omitempty"`
 
-	// ExternalURI The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`.
+	// ExternalURI The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. A `file` URI is refused: it is a folder of a machine. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`.
 	ExternalURI *string `json:"external_uri,omitempty"`
 
 	// MachineID The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`.

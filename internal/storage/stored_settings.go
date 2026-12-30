@@ -12,41 +12,65 @@ import (
 	"strings"
 )
 
-// The settings a record stores as one JSON object beside a Bucket's or a
-// cloud account's identity. Every record of a storage service writes and
+// The settings a record stores as JSON beside a storage's or a cloud
+// account's identity. Every record of a storage service writes and
 // reads them here, so that one reads what another wrote.
 
-// bucketSettings is the JSON object a Bucket's binding stores in its settings
-// column: everything about the Bucket that the database neither enforces nor
-// looks a row up by. An absent key is no value; no key is ever null.
-type bucketSettings struct {
-	Options map[string]string `json:"options,omitempty"`
-	Pricing json.RawMessage   `json:"pricing,omitempty"`
-	// Anonymous is stored only when true: the Bucket is read without
-	// credentials.
-	Anonymous bool `json:"anonymous,omitempty"`
+// StoredBucketSettings are a Bucket's settings as its row holds them:
+// everything about the Bucket that the database does not look a row up by.
+// In both JSON objects an absent key is no value, and no key is ever null.
+type StoredBucketSettings struct {
+	// Options is the JSON object of the protocol's options, {} for none.
+	Options []byte
+	// Pricing is the JSON object of the pricing settings, nil for none.
+	Pricing []byte
+	// Anonymous reports that the Bucket is read without credentials.
+	Anonymous bool
 }
 
-// EncodeBucketSettings is record's settings as the stored JSON object. It
+// EncodeBucketSettings is record's settings as its row holds them. It
 // refuses a provider this binary does not know, which a record may hold,
 // and settings a read of the Bucket would reject, so nothing is stored
 // that cannot be read back, and an endpoint that is not in its normalized form
 // or a namespace its provider and endpoint do not give, so one real bucket has
 // one identity (ValidStoredBucket).
-func EncodeBucketSettings(record BucketRecord) ([]byte, error) {
+func EncodeBucketSettings(record BucketRecord) (StoredBucketSettings, error) {
 	if !ValidStoredBucket(record) {
-		return nil, errors.New("invalid bucket binding")
+		return StoredBucketSettings{}, errors.New("invalid bucket")
 	}
 
-	settings := bucketSettings{Options: record.Options, Anonymous: record.Anonymous}
-	if !record.Pricing.IsZero() {
-		pricing, err := encodeSettings(record.Pricing)
-		if err != nil {
-			return nil, err
-		}
-		settings.Pricing = pricing
+	options, err := EncodeStoredOptions(record.Options)
+	if err != nil {
+		return StoredBucketSettings{}, err
 	}
-	return encodeSettings(settings)
+	settings := StoredBucketSettings{Options: options, Anonymous: record.Anonymous}
+	if !record.Pricing.IsZero() {
+		if settings.Pricing, err = encodeSettings(record.Pricing); err != nil {
+			return StoredBucketSettings{}, err
+		}
+	}
+	return settings, nil
+}
+
+// EncodeStoredOptions is a storage's options, as text by name, as the
+// stored JSON object.
+func EncodeStoredOptions(options map[string]string) ([]byte, error) {
+	if len(options) == 0 {
+		return []byte("{}"), nil
+	}
+	return encodeSettings(options)
+}
+
+// DecodeStoredOptions reads a storage's stored options, nil for none.
+func DecodeStoredOptions(stored []byte) (map[string]string, error) {
+	var options map[string]string
+	if err := DecodeStoredObject(stored, &options); err != nil {
+		return nil, fmt.Errorf("database contains invalid options: %w", err)
+	}
+	if len(options) == 0 {
+		return nil, nil
+	}
+	return options, nil
 }
 
 // DecodeBucketSettings reads a Bucket's stored settings into record, whose
@@ -56,20 +80,20 @@ func EncodeBucketSettings(record BucketRecord) ([]byte, error) {
 // endpoint, and record.UnreadSettings reports it. Of a Bucket of a provider
 // it does not know it reads only whether the Bucket is read anonymously, the
 // one setting every Bucket has.
-func DecodeBucketSettings(record *BucketRecord, stored []byte) error {
-	var settings bucketSettings
-	unread, err := decodeSettings(stored, &settings)
-	if err != nil {
-		return fmt.Errorf("database contains invalid bucket settings: %w", err)
-	}
+func DecodeBucketSettings(record *BucketRecord, settings StoredBucketSettings) error {
 	record.Anonymous = settings.Anonymous
 	protocol, known := ProtocolOf(record.Provider)
 	if !known {
 		return nil
 	}
 
+	options, err := DecodeStoredOptions(settings.Options)
+	if err != nil {
+		return err
+	}
+	unread := false
 	record.Options, record.Pricing = nil, BucketPricing{}
-	for name, value := range settings.Options {
+	for name, value := range options {
 		if taken, err := protocol.optionValue(name, value); err != nil || taken != value {
 			unread = true
 			// A Bucket whose endpoint is not read is still not one of the
@@ -79,7 +103,7 @@ func DecodeBucketSettings(record *BucketRecord, stored []byte) error {
 			}
 		}
 		if record.Options == nil {
-			record.Options = make(map[string]string, len(settings.Options))
+			record.Options = make(map[string]string, len(options))
 		}
 		record.Options[name] = value
 	}

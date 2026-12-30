@@ -8,26 +8,16 @@ import (
 	"database/sql"
 )
 
-type BucketBinding struct {
-	StoragePk      int64       `db:"storage_pk"`
-	Provider       string      `db:"provider"`
-	Namespace      string      `db:"namespace"`
-	BucketName     string      `db:"bucket_name"`
-	CloudAccountPk interface{} `db:"cloud_account_pk"`
-	Settings       string      `db:"settings"`
-	Reader         string      `db:"reader"`
-}
-
 type CloudAccount struct {
 	CloudAccountPk    int64          `db:"cloud_account_pk"`
 	CloudAccountID    []byte         `db:"cloud_account_id"`
 	Slug              string         `db:"slug"`
-	Name              string         `db:"name"`
-	Provider          string         `db:"provider"`
-	ProviderAccountID interface{}    `db:"provider_account_id"`
+	DisplayName       string         `db:"display_name"`
+	CloudProvider     string         `db:"cloud_provider"`
+	ProviderAccountID sql.NullString `db:"provider_account_id"`
 	Description       sql.NullString `db:"description"`
 	Tags              string         `db:"tags"`
-	Settings          string         `db:"settings"`
+	AccountSettings   string         `db:"account_settings"`
 	CreatedAt         int64          `db:"created_at"`
 	UpdatedAt         int64          `db:"updated_at"`
 }
@@ -72,8 +62,8 @@ type Inventory struct {
 	ObservedThrough         sql.NullInt64  `db:"observed_through"`
 	UnreadEntriesOnly       sql.NullInt64  `db:"unread_entries_only"`
 	ManifestSha256          []byte         `db:"manifest_sha256"`
-	VolumeIDKind            interface{}    `db:"volume_id_kind"`
-	VolumeIDValue           interface{}    `db:"volume_id_value"`
+	VolumeIDKind            sql.NullString `db:"volume_id_kind"`
+	VolumeIDValue           sql.NullString `db:"volume_id_value"`
 	ArtifactState           sql.NullString `db:"artifact_state"`
 	UseError                sql.NullString `db:"use_error"`
 	UseErrorDetails         sql.NullString `db:"use_error_details"`
@@ -107,7 +97,7 @@ type InventoryHandle struct {
 type Machine struct {
 	MachinePk   int64          `db:"machine_pk"`
 	MachineID   []byte         `db:"machine_id"`
-	Name        string         `db:"name"`
+	Slug        string         `db:"slug"`
 	Description sql.NullString `db:"description"`
 	Tags        string         `db:"tags"`
 	CreatedAt   int64          `db:"created_at"`
@@ -193,14 +183,6 @@ type RecordMachine struct {
 	MachinePk int64 `db:"machine_pk"`
 }
 
-type RemoteFilesystemBinding struct {
-	StoragePk int64  `db:"storage_pk"`
-	Protocol  string `db:"protocol"`
-	Uri       string `db:"uri"`
-	Settings  string `db:"settings"`
-	Reader    string `db:"reader"`
-}
-
 type SqliteSchema struct {
 	Type     string         `db:"type"`
 	Name     string         `db:"name"`
@@ -214,22 +196,31 @@ type SqliteSequence struct {
 	Seq  int64  `db:"seq"`
 }
 
-type StorageResource struct {
-	StoragePk              int64         `db:"storage_pk"`
-	StorageID              []byte        `db:"storage_id"`
-	Slug                   interface{}   `db:"slug"`
-	ResourceKind           string        `db:"resource_kind"`
-	DeclaredLocator        interface{}   `db:"declared_locator"`
-	CurrentLocator         interface{}   `db:"current_locator"`
-	CreatedAt              int64         `db:"created_at"`
-	UpdatedAt              int64         `db:"updated_at"`
-	MachinePk              sql.NullInt64 `db:"machine_pk"`
-	LiveListing            int64         `db:"live_listing"`
-	MarkerExpected         int64         `db:"marker_expected"`
-	BootVolumeGroup        interface{}   `db:"boot_volume_group"`
-	VolumeIDKind           interface{}   `db:"volume_id_kind"`
-	VolumeIDValue          interface{}   `db:"volume_id_value"`
-	InventoryRetention     string        `db:"inventory_retention"`
-	RegistrationGeneration int64         `db:"registration_generation"`
-	Attributes             string        `db:"attributes"`
+type Storage struct {
+	StoragePk               int64          `db:"storage_pk"`
+	StorageID               []byte         `db:"storage_id"`
+	Slug                    sql.NullString `db:"slug"`
+	Kind                    string         `db:"kind"`
+	ResourceKind            string         `db:"resource_kind"`
+	CreatedAt               int64          `db:"created_at"`
+	UpdatedAt               int64          `db:"updated_at"`
+	LiveListing             int64          `db:"live_listing"`
+	InventoryRetention      string         `db:"inventory_retention"`
+	RegistrationGeneration  int64          `db:"registration_generation"`
+	Attributes              string         `db:"attributes"`
+	FilesystemUri           sql.NullString `db:"filesystem_uri"`
+	MachinePk               sql.NullInt64  `db:"machine_pk"`
+	DisplayMountUri         sql.NullString `db:"display_mount_uri"`
+	MarkerRequired          sql.NullInt64  `db:"marker_required"`
+	BootVolumeGroup         sql.NullString `db:"boot_volume_group"`
+	RegisteredVolumeIDKind  sql.NullString `db:"registered_volume_id_kind"`
+	RegisteredVolumeIDValue sql.NullString `db:"registered_volume_id_value"`
+	Protocol                sql.NullString `db:"protocol"`
+	Options                 sql.NullString `db:"options"`
+	Reader                  sql.NullString `db:"reader"`
+	BucketNamespace         sql.NullString `db:"bucket_namespace"`
+	BucketName              sql.NullString `db:"bucket_name"`
+	Anonymous               sql.NullInt64  `db:"anonymous"`
+	CloudAccountPk          sql.NullInt64  `db:"cloud_account_pk"`
+	PricingSettings         sql.NullString `db:"pricing_settings"`
 }

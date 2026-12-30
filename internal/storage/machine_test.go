@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,16 +80,16 @@ func insertOtherMachineFilesystem(t *testing.T, database, slug, machine, locator
 
 	stamp := time.Now().UnixMicro()
 	machinePK := ensureMachine(t, db, machine)
-	result, err := db.Exec(`INSERT INTO storage_resources (
+	result, err := db.Exec(`INSERT INTO storages (
   storage_id,
   slug,
-  resource_kind,
-  declared_locator,
-  current_locator,
+  kind,
+  filesystem_uri,
   machine_pk,
+  marker_required,
   created_at,
   updated_at
-) VALUES (?, ?, 'filesystem', ?, ?, ?, ?, ?)`, value[:], slug, locator, locator, machinePK, stamp, stamp)
+) VALUES (?, ?, 'machine_filesystem', ?, ?, 0, ?, ?)`, value[:], slug, locator, machinePK, stamp, stamp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,17 +118,17 @@ func TestOtherMachineLocatorIsUniquePerMachine(t *testing.T) {
 	// machines; a second on either machine is refused.
 	for _, machine := range []string{"laptop", testOwnMachine.Name} {
 		machinePK := ensureMachine(t, db, machine)
-		_, err := db.Exec(`INSERT INTO storage_resources (
+		_, err := db.Exec(`INSERT INTO storages (
   storage_id,
-  resource_kind,
-  declared_locator,
-  current_locator,
+  kind,
+  filesystem_uri,
   machine_pk,
+  marker_required,
   created_at,
   updated_at
-) VALUES (randomblob(12), 'filesystem', ?, ?, ?, 0, 0)`, locator, locator, machinePK)
-		if err == nil {
-			t.Fatalf("second Filesystem at %s on machine %s was accepted", locator, machine)
+) VALUES (randomblob(12), 'machine_filesystem', ?, ?, 0, 0, 0)`, locator, machinePK)
+		if err == nil || !strings.Contains(err.Error(), "storage already present") {
+			t.Fatalf("a second Filesystem at %s on machine %s = %v, want it refused as already present", locator, machine, err)
 		}
 	}
 }

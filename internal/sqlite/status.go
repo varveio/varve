@@ -217,7 +217,7 @@ func statusMachineFilesystems(ctx context.Context, queries *sqlcgen.Queries, id 
 		if err != nil {
 			return storagepath.Machine{}, nil, err
 		}
-		filesystems[index] = storage.MachineFilesystemFromLocator(row.CurrentLocator, own, group)
+		filesystems[index] = storage.MachineFilesystemFromLocator(row.FilesystemUri, own, group)
 	}
 
 	return storagepath.NewMachine(filesystems), rows, nil

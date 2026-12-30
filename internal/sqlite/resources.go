@@ -362,12 +362,12 @@ func checkReaderChange(ctx context.Context, queries *sqlcgen.Queries, current, c
 }
 
 // writeAzureAccountPricing updates the other containers of the account
-// through the binding writer used for the named container.
+// as the named container is changed.
 func writeAzureAccountPricing(ctx context.Context, queries *sqlcgen.Queries, named storage.BucketRecord, stamp int64, copyPricing storage.AzurePricingChange) error {
 	ids, err := queries.ListSiblingBucketIDs(ctx, sqlcgen.ListSiblingBucketIDsParams{
-		Provider:  string(named.Provider),
-		Namespace: named.Namespace,
-		StorageID: named.ID[:],
+		Protocol:        storedProtocol(named.Provider),
+		BucketNamespace: named.Namespace,
+		StorageID:       named.ID[:],
 	})
 	if err != nil {
 		return classify(err)
@@ -389,7 +389,7 @@ func writeAzureAccountPricing(ctx context.Context, queries *sqlcgen.Queries, nam
 		if storage.SameBucketSettings(sibling, changed) {
 			continue
 		}
-		if err := changeBucketBinding(ctx, queries, changed, stamp); err != nil {
+		if err := changeBucket(ctx, queries, changed, stamp); err != nil {
 			return err
 		}
 	}
@@ -457,7 +457,7 @@ func recordLookup(ctx context.Context, queries *sqlcgen.Queries) storage.RecordL
 			return *found.Filesystem, true, nil
 		},
 		FilesystemLocators: func() ([]string, error) {
-			locators, err := queries.ListFilesystemLocators(ctx)
+			locators, err := queries.ListFilesystemURIs(ctx)
 			return locators, classify(err)
 		},
 	}
@@ -470,7 +470,7 @@ func resolveStorageRef(ctx context.Context, queries *sqlcgen.Queries, ref storag
 		return *ref.ID, nil
 	}
 
-	row, err := queries.GetStorageResourceBySlug(ctx, ref.Slug)
+	row, err := queries.GetStorageOrMachineBySlug(ctx, ref.Slug)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && row.ResourceKind == "machine" {
 		return extid.StorageID{}, storage.ErrStorageNotFound
 	}
@@ -541,7 +541,7 @@ func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, 
 		}
 	}
 	if current.Filesystem != nil && current.Filesystem.Remote != nil && !storage.SameRemoteFilesystemBinding(current.Filesystem.Remote, changed.Filesystem.Remote) {
-		if err := changeRemoteFilesystemBinding(ctx, queries, *changed.Filesystem, stamp); err != nil {
+		if err := changeRemoteFilesystem(ctx, queries, *changed.Filesystem, stamp); err != nil {
 			return err
 		}
 	}
@@ -551,7 +551,7 @@ func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, 
 		}
 	}
 	if current.Bucket != nil && (!storage.SameBucketSettings(*current.Bucket, *changed.Bucket) || current.Bucket.Reader != changed.Bucket.Reader) {
-		if err := changeBucketBinding(ctx, queries, *changed.Bucket, stamp); err != nil {
+		if err := changeBucket(ctx, queries, *changed.Bucket, stamp); err != nil {
 			return err
 		}
 	}
@@ -601,21 +601,24 @@ func decodeStorageAttributes(raw string) (map[string]storage.AttributeValue, err
 	return result, nil
 }
 
-// setFilesystemPlace writes a Filesystem's place, boot volume group and
-// marker requirement, only while it is still at the place current read.
+// setFilesystemPlace writes a Filesystem's place, boot volume group, volume
+// ID and marker requirement, only while it is still at the place current read.
 func setFilesystemPlace(ctx context.Context, queries *sqlcgen.Queries, current, changed storage.FilesystemRecord, stamp int64) error {
 	group, err := encodeBootVolumeGroup(changed.BootVolumeGroup)
 	if err != nil {
 		return err
 	}
+	volumeKind, volumeValue := volumeIDColumns(changed.VolumeID)
 	written, err := queries.SetFilesystemPlace(ctx, sqlcgen.SetFilesystemPlaceParams{
-		DeclaredLocator: changed.DeclaredLocator,
-		CurrentLocator:  changed.CurrentLocator,
-		MarkerExpected:  sqliteBool(changed.MarkerExpected),
-		BootVolumeGroup: group,
-		UpdatedAt:       stamp,
-		StorageID:       changed.ID[:],
-		PreviousLocator: current.CurrentLocator,
+		FilesystemUri:           changed.CurrentLocator,
+		DisplayMountUri:         displayMountURI(changed),
+		MarkerRequired:          storedInt(sqliteBool(changed.MarkerExpected)),
+		BootVolumeGroup:         group,
+		RegisteredVolumeIDKind:  volumeKind,
+		RegisteredVolumeIDValue: volumeValue,
+		UpdatedAt:               stamp,
+		StorageID:               changed.ID[:],
+		PreviousUri:             current.CurrentLocator,
 	})
 	if err != nil {
 		return classify(err)
@@ -637,7 +640,7 @@ func renameStorage(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 		return conflict
 	}
 	written, err := queries.RenameStorage(ctx, sqlcgen.RenameStorageParams{
-		Slug:         slug,
+		Slug:         storedText(slug),
 		UpdatedAt:    stamp,
 		ResourceKind: resourceKind(id),
 		StorageID:    id.Payload[:],

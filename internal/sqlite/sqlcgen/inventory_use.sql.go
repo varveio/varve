@@ -36,7 +36,7 @@ func (q *Queries) DeleteInventoryHandle(ctx context.Context, storagePk int64) er
 const getStorageSelection = `-- name: GetStorageSelection :one
 SELECT
   i.inventory_id
-FROM storage_resources AS s
+FROM storages AS s
 LEFT JOIN inventory_handles AS h
   ON h.storage_pk = s.storage_pk
 LEFT JOIN inventories AS i
