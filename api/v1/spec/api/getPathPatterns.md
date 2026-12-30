@@ -128,10 +128,11 @@ The same inventory gives the same answer, whatever order it is read in.
 
 ## Folders alike inside
 
-In a row of file names, sibling folders that hold names of the same forms may be one varying part though their own names are spelled apart, as the runs `llama-7b-lr3e-4`, `qwen-ft-v2` and `baseline` are: `runs/{1}/step-{2}.pt`.
+In a row of file names, sibling folders that hold paths of the same forms may be one varying part though their own names are spelled apart: where the runs `llama-7b-lr3e-4`, `qwen-ft-v2` and `baseline` each hold numbered `step-01/model.pt` and `step-01/optim.pt`, a row is `runs/{1}/step-{2}/model.pt`.
 There must be three such folders or more, and four in five of the siblings compared must be alike.
-A folder whose name is a number, a date, an identifier or `key=value`, a hidden folder and a folder named as a descriptor are not compared.
-Siblings whose names already group by their spelling keep those groups.
+What four in five of them hold must be two forms or more, one of which varies, or one form that varies in two places, or three fixed paths that are no descriptors: folders that share only `step-{1}.pt` keep a row each.
+A folder whose name is a number, a date, an identifier or `key=value`, a hidden folder and a folder named as a descriptor are not compared, and more than half of the siblings must be compared.
+Siblings whose names already group by their spelling keep those groups: where a spelling has two of them or more on average, or one spelling has more than half.
 
 ## Repeated folders
 
