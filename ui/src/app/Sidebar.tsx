@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Fragment, type MouseEvent, useEffect, useRef, useState } from "react";
 import { machineListQuery, type Machine } from "../api/v1/machines";
-import { isBucket, type Storage, storageListQuery } from "../api/v1/storage";
+import { isBucket, isRemoteFilesystem, type Storage, storageListQuery } from "../api/v1/storage";
 import { useIsRail } from "../lib/use-mobile";
 import { ADD_STORAGE_HREF, machineHref, resourceHref, SETTINGS_HREF } from "../navigation";
 import { useRecordMachine } from "../storage/machines";
@@ -53,7 +53,11 @@ export function Sidebar() {
   // A read-only server adds no storage and has no Settings; until the record's read says this one writes, both wait.
   const canWrite = useCanWrite();
   const storageItems = storage.data ?? [];
-  const bucketItems = storageItems.filter(isBucket);
+  // A Filesystem of a machine is under its machine's page; every other storage is listed itself.
+  const groups = [
+    { kind: "bucket" as const, label: "Buckets", noun: "bucket", items: storageItems.filter(isBucket) },
+    { kind: "filesystem" as const, label: "Other filesystems", noun: "filesystem", items: storageItems.filter(isRemoteFilesystem) },
+  ].filter((group) => group.items.length > 0);
   // Until the record's own machine is read, it cannot be put first and marked.
   const entries = own.pending || machines.isPending ? [] : machineEntries(machines.data ?? [], own.machine);
   const activeMachine = addressedMachine(appPathname(), storageItems);
@@ -114,18 +118,19 @@ export function Sidebar() {
             {collapsed && index > 0 && <hr aria-hidden className="resource-divider" />}
             <MachineGroup active={activeMachine === entry.machine.id} entry={entry} onClick={closeOnSelection} pathname={pathname} />
           </Fragment>)}
-          {bucketItems.length > 0 && <>
-            {collapsed && entries.length > 0 && <hr aria-hidden className="resource-divider" />}
-            <h2 className={collapsed ? "sr-only" : "resource-label"}>Buckets</h2>
+          {groups.map((group, index) => <Fragment key={group.kind}>
+            {collapsed && entries.length + index > 0 && <hr aria-hidden className="resource-divider" />}
+            <h2 className={collapsed ? "sr-only" : "resource-label"}>{group.label}</h2>
             <SidebarMenu>
-              {bucketItems.map((bucket) => {
-                const href = resourceHref("bucket", bucket.slug, "");
-                return <SidebarMenuItem key={bucket.id}>
-                  <StorageLink active={pathname === href || pathname.startsWith(`${href}/`)} collapsed={collapsed} href={href} label={`Open bucket ${bucket.slug}`} name={bucket.slug} onClick={closeOnSelection} />
+              {group.items.map((item) => {
+                const name = item.slug ?? item.id;
+                const href = resourceHref(group.kind, name, "");
+                return <SidebarMenuItem key={item.id}>
+                  <StorageLink active={pathname === href || pathname.startsWith(`${href}/`)} collapsed={collapsed} href={href} kind={group.kind} label={`Open ${group.noun} ${name}`} name={name} onClick={closeOnSelection} />
                 </SidebarMenuItem>;
               })}
             </SidebarMenu>
-          </>}
+          </Fragment>)}
           {(storage.isError || machines.isError) && <p className="meta">Storage could not be loaded.</p>}
           {canWrite && <SidebarMenu className="resource-add">
             <SidebarMenuItem><SidebarMenuButton isActive={pathname === ADD_STORAGE_HREF} tooltip="Add storage" render={<Link to={ADD_STORAGE_HREF} onClick={closeOnSelection} />}><Plus /><span>Add storage</span></SidebarMenuButton></SidebarMenuItem>
@@ -200,13 +205,14 @@ function MachineGroup({ active, entry, onClick, pathname }: {
 }
 
 /**
- * StorageLink names one Bucket on one line by its slug. The tooltip, the whole name, appears when
+ * StorageLink names one Bucket, or one Filesystem of no machine, on one line by its slug. The tooltip, the whole name, appears when
  * the rail hides the name or the line shortens it.
  */
-function StorageLink({ active, collapsed, href, label, name, onClick }: {
+function StorageLink({ active, collapsed, href, kind, label, name, onClick }: {
   active: boolean;
   collapsed: boolean;
   href: string;
+  kind: "filesystem" | "bucket";
   /** The link's accessible name. */
   label: string;
   name: string;
@@ -222,7 +228,7 @@ function StorageLink({ active, collapsed, href, label, name, onClick }: {
     onFocus={measure}
     render={<Link to={href} aria-label={label} onClick={onClick} />}
   >
-    <StorageIcon kind="bucket" />
+    <StorageIcon kind={kind} />
     <span ref={text}>{name}</span>
   </SidebarMenuButton>;
 }

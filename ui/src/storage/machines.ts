@@ -7,13 +7,14 @@ import { type BucketProvider, type FilesystemPlacement, toStorageResource } from
 export type { BucketProvider };
 
 /**
- * THIS_MACHINE and BUCKETS are the reserved `machine` URL values beside a machine name:
- * `?machine=_this` keeps this machine's Filesystems, `?machine=_buckets` keeps every
- * Bucket, and `?machine=NAME` keeps that machine's Filesystems. A machine name follows the
+ * THIS_MACHINE, BUCKETS and OTHER_FILESYSTEMS are the reserved `machine` URL values beside a
+ * machine name: `?machine=_this` keeps this machine's Filesystems, `?machine=_buckets` keeps every
+ * Bucket, `?machine=_filesystems` keeps every Filesystem of no machine, and `?machine=NAME` keeps that machine's Filesystems. A machine name follows the
  * slug rule and begins with a letter or digit, so a value starting with `_` is never one.
  */
 export const THIS_MACHINE = "_this";
 export const BUCKETS = "_buckets";
+export const OTHER_FILESYSTEMS = "_filesystems";
 
 /** Firmlink is one firmlink of a Mac's boot volume group: a machine path and the Filesystem path it leads to. */
 export type Firmlink = { machine_path: string; filesystem_path: string };

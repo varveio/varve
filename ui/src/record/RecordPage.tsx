@@ -6,7 +6,7 @@ import { type ComponentProps, type CSSProperties, type ReactNode, useEffect, use
 import { type Machine, machineListQuery } from "../api/v1/machines";
 import type { PathQuery, PathQueryResult } from "../api/v1/query";
 import { APIFailure } from "../api/v1/request";
-import { type Storage, storageListQuery, storageSizeBasis } from "../api/v1/storage";
+import { isRemoteFilesystem, type Storage, storageListQuery, storageSizeBasis } from "../api/v1/storage";
 import { idSizeBasis, type SizeBasis } from "../paths/metrics";
 import { listColumnChoices, LoadingRows, PathListHeader, PathListRow, pathListStyle, promotedTags, resourceKind, rowColumns, useCompactList, useRowInspector } from "../components/PathList";
 import { useListDisplay } from "../components/ListDisplay";
@@ -38,7 +38,7 @@ import { GroupByMenu, MeasureSelect } from "./GroupControls";
 import { GroupTable } from "./GroupTable";
 import { NEST_SHOWN, nestBlock, pathInside, useHeldColumns, useNestedList } from "./nest";
 import { NestControl, NestedRow, NestLine } from "./Nested";
-import { BUCKETS, machineFilesystems, storageResource, THIS_MACHINE, useRecordMachine } from "../storage/machines";
+import { BUCKETS, machineFilesystems, OTHER_FILESYSTEMS, storageResource, THIS_MACHINE, useRecordMachine } from "../storage/machines";
 
 const LAST_VISIT_KEY = "varve.record.lastVisitAt";
 const FIRST_FILESYSTEM_COMMAND = "varve storage add /explicit/path";
@@ -117,7 +117,7 @@ type RecordMachineChoice = MachineChoice & { machineID?: string; otherMachine: b
 
 /**
  * machineChoices orders this machine's Filesystems, then each other machine's by slug, then
- * Buckets, as the Machine filter offers them. A choice without storage is left out.
+ * Buckets, then Filesystems of no machine, as the Machine filter offers them. A choice without storage is left out.
  */
 function machineChoices(storage: Storage[], machines: Machine[], own: Machine | null | undefined): RecordMachineChoice[] {
   const filesystems = (machine: Machine) => storage.filter((item) => item.filesystem?.machine_id === machine.id).map((item) => item.id);
@@ -126,6 +126,7 @@ function machineChoices(storage: Storage[], machines: Machine[], own: Machine | 
     ...(own ? [{ label: `${own.slug} (this machine)`, machineID: own.id, otherMachine: false, storageIDs: filesystems(own), token: THIS_MACHINE }] : []),
     ...others.map((machine) => ({ label: machine.slug, machineID: machine.id, otherMachine: true, storageIDs: filesystems(machine), token: machine.slug })),
     { label: "Buckets", otherMachine: false, storageIDs: storage.filter((item) => item.kind === "bucket").map((item) => item.id), token: BUCKETS },
+    { label: "Other filesystems", otherMachine: false, storageIDs: storage.filter(isRemoteFilesystem).map((item) => item.id), token: OTHER_FILESYSTEMS },
   ];
 
   return choices.filter((choice) => choice.storageIDs.length > 0);

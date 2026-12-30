@@ -829,6 +829,13 @@ it("filters by machine with the machine's ID, by Buckets with their storage, and
   expect(buckets.listQueries().at(-1)?.filter).toEqual({ storage_ids: [archive.id] });
 
   cleanup();
+  const others = renderRecord({ search: { machine: "_filesystems" }, paths: [...recordStory, registered(analytics, "events")], storage: [analytics, archive, lab, work] });
+  await recordList();
+  expect(others.listQueries().at(-1)?.filter).toEqual({ storage_ids: [analytics.id] });
+  await user.click(await screen.findByRole("button", { name: "Edit filter machine: Other filesystems" }));
+  expect(within(await screen.findByRole("menu")).getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual(["All", "devbox (this machine)", "labbox", "Buckets", "Other filesystems"]);
+
+  cleanup();
   const unknown = renderRecord({ search: { machine: "gone" } });
   expect(await screen.findByText(/No registered paths match/)).toBeTruthy();
   expect(unknown.listQueries()).toEqual([]);
