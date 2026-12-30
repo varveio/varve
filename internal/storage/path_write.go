@@ -9,12 +9,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathcond"
 	"github.com/varveio/varve/internal/storagepath"
 )
 
@@ -189,22 +186,6 @@ func (s *Service) lookAtNewPath(ctx context.Context, id extid.StorageID, path st
 	return stored, nil
 }
 
-// checkWriteKey refuses a key a request writes when it is outside the key
-// grammar or in Varve's namespace, which a request may not set or remove.
-func checkWriteKey(key string) error {
-	if err := pathcond.CheckReadKey(key); err != nil {
-		return err
-	}
-	if strings.HasPrefix(key, ReservedKeyPrefix) {
-		return apierr.New(apierr.CodeInvalidKey, fmt.Sprintf(`"%s" is written by Varve itself: a request may not set or remove a key beginning %q`, key, ReservedKeyPrefix), map[string]any{
-			"key":    key,
-			"reason": "reserved",
-		})
-	}
-
-	return nil
-}
-
 // pathPatchInput checks every member of the patch and returns it as the
 // repository writes it. Keys are checked before values, a removal's key
 // included, and members are checked in key order so the first refusal is
@@ -217,28 +198,21 @@ func pathPatchInput(patch PathPatch) (RegisterPathInput, error) {
 		ClearAttributes:  patch.RemoveAttributes,
 	}
 
-	if patch.Description != nil {
-		description, err := cleanDescription(*patch.Description)
-		if err != nil {
-			return RegisterPathInput{}, atField(err, "description")
-		}
-		input.Description = &description
+	var err error
+	if input.Description, err = cleanOptionalDescription(patch.Description); err != nil {
+		return RegisterPathInput{}, err
 	}
 
-	for _, key := range slices.Sorted(maps.Keys(patch.Tags)) {
-		if err := checkWriteKey(key); err != nil {
-			return RegisterPathInput{}, err
-		}
-		value := patch.Tags[key]
-		if value == nil {
+	tags, err := checkTagPatch(patch.Tags)
+	if err != nil {
+		return RegisterPathInput{}, err
+	}
+	for _, key := range slices.Sorted(maps.Keys(tags)) {
+		if value := tags[key]; value != nil {
+			input.Tags[key] = *value
+		} else {
 			input.RemoveTags = append(input.RemoveTags, key)
-			continue
 		}
-		cleaned, err := cleanTagValue(*value)
-		if err != nil {
-			return RegisterPathInput{}, atField(err, "tags."+key)
-		}
-		input.Tags[key] = cleaned
 	}
 
 	if patch.RemoveAttributes {
@@ -254,7 +228,7 @@ func pathPatchInput(patch PathPatch) (RegisterPathInput, error) {
 	}
 
 	for _, key := range slices.Sorted(maps.Keys(patch.Attributes)) {
-		if err := checkWriteKey(key); err != nil {
+		if err := CheckWriteKey(key); err != nil {
 			return RegisterPathInput{}, err
 		}
 		value := patch.Attributes[key]
@@ -273,7 +247,7 @@ func pathPatchInput(patch PathPatch) (RegisterPathInput, error) {
 	}
 
 	for _, key := range slices.Sorted(maps.Keys(patch.AddAttributes)) {
-		if err := checkWriteKey(key); err != nil {
+		if err := CheckWriteKey(key); err != nil {
 			return RegisterPathInput{}, err
 		}
 		if _, inSet := patch.Attributes[key]; inSet {
@@ -290,7 +264,7 @@ func pathPatchInput(patch PathPatch) (RegisterPathInput, error) {
 	}
 
 	for _, key := range slices.Sorted(maps.Keys(patch.RemoveAttributeValues)) {
-		if err := checkWriteKey(key); err != nil {
+		if err := CheckWriteKey(key); err != nil {
 			return RegisterPathInput{}, err
 		}
 		if _, inSet := patch.Attributes[key]; inSet {
@@ -310,26 +284,6 @@ func pathPatchInput(patch PathPatch) (RegisterPathInput, error) {
 	}
 
 	return input, nil
-}
-
-// cleanTagValue trims a tag value and refuses one that is empty, holds NUL,
-// is not UTF-8, or exceeds MaxTagValueBytes.
-func cleanTagValue(value string) (string, error) {
-	if !utf8.ValidString(value) {
-		return "", apierr.New(apierr.CodeInvalidRequest, "a tag value must be valid UTF-8", nil)
-	}
-	if strings.ContainsRune(value, '\x00') {
-		return "", apierr.New(apierr.CodeInvalidRequest, "a tag value must not contain NUL", nil)
-	}
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return "", apierr.New(apierr.CodeInvalidRequest, "a tag value must not be empty", nil)
-	}
-	if len(value) > MaxTagValueBytes {
-		return "", apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf("a tag value must be at most %d UTF-8 bytes", MaxTagValueBytes), nil)
-	}
-
-	return value, nil
 }
 
 // checkPatchedAttributes applies the attribute mutation rules and size limit

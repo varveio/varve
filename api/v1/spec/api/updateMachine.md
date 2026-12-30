@@ -13,7 +13,8 @@ nothing.
 
 **`description` and `tags`** are the machine's own. They are not
 written on any path, and no Filesystem or path of the machine
-inherits them.
+inherits them. [Descriptions and tags](tags-and-descriptions.md) gives their
+rules.
 
 The folders that carry `varve.machine_slug` are the own folders,
 inside Varve's record, of those of the machine's Filesystems

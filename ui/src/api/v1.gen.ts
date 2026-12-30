@@ -1405,7 +1405,7 @@ export interface components {
          *     | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
          *     | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
          *     | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
-         *     | `SLUG_REQUIRED` | 400 | A machine, Bucket or cloud account is added without a slug and its name gives none; a Filesystem needs none | `resource`: `machine`, `bucket` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
+         *     | `SLUG_REQUIRED` | 400 | A machine, Bucket, remote or external Filesystem or cloud account is added without a slug and its name gives none; a local disk Filesystem needs none | `resource`: `machine`, `bucket`, `filesystem` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
          *     | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
          *     | `UNAUTHORIZED` | 401 | No valid credential | |
          *     | `FORBIDDEN` | 403 | The credential does not allow this | |
@@ -1541,10 +1541,25 @@ export interface components {
          */
         Key: string;
         /**
-         * @description A tag's value: free text, not empty, without U+0000, at most 2,048 UTF-8 bytes. Leading and trailing white space is removed when it is stored.
+         * @description A tag's value: free text, not empty, at most 2,048 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed. The limit counts what is then stored, so no `maxLength` states it, and the pattern is of the text as it is sent (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
          * @example atlas
          */
         TagValue: string;
+        /**
+         * @description Changes to tags, by key; each key is a `Key`. A value sets one tag and null removes one; other tags are left alone (*An edit of tags* in spec/api/tags-and-descriptions.md).
+         * @example {
+         *       "site": "lab-3",
+         *       "owner": null
+         *     }
+         */
+        TagsPatch: {
+            [key: string]: (components["schemas"]["TagValue"] | components["schemas"]["NullValue"]) | null;
+        };
+        /**
+         * @description Free text about a path, a storage, a machine or a cloud account: not empty, at most 4,096 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed. The limit counts what is then stored, so no `maxLength` states it, and the pattern is of the text as it is sent (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
+         * @example The lab's shared dev box
+         */
+        Description: string;
         /**
          * @description Tag values by key. Each key is a `Key`.
          * @example {
@@ -1965,12 +1980,10 @@ export interface components {
          *     }
          */
         PathPatch: {
-            /** @description Null removes the description. An empty string is refused. */
-            description?: string | null;
-            /** @description A value sets one tag and null removes one; other tags are left alone. Null for the whole member removes every tag a request may remove: a tag whose key begins `varve.` stays, and its presence does not refuse the patch. */
-            tags?: {
-                [key: string]: string | null;
-            } | null;
+            /** @description Null removes the description. */
+            description?: (components["schemas"]["Description"] | components["schemas"]["NullValue"]) | null;
+            /** @description Null for the whole member removes every tag a request may remove: a tag whose key begins `varve.` stays, and its presence does not refuse the patch. */
+            tags?: (components["schemas"]["TagsPatch"] | components["schemas"]["NullValue"]) | null;
             /** @description A string, non-empty string array, number or boolean sets one attribute and `null` or `[]` removes one; other attributes are left alone. Null for the whole member removes every attribute a request may remove: one whose key begins `varve.` stays. Cannot be `null` alongside `add_attributes` or `remove_attribute_values`, and a key edited here cannot also appear in `add_attributes` or `remove_attribute_values`. */
             attributes?: {
                 [key: string]: components["schemas"]["AttributeWriteValue"];
@@ -2002,10 +2015,8 @@ export interface components {
             anonymous?: boolean;
             /** @description The path inside the storage. The root always exists and need not be registered. */
             path: string;
-            description?: string | null;
-            tags?: {
-                [key: string]: string | null;
-            } | null;
+            description?: (components["schemas"]["Description"] | components["schemas"]["NullValue"]) | null;
+            tags?: (components["schemas"]["TagsPatch"] | components["schemas"]["NullValue"]) | null;
             attributes?: {
                 [key: string]: components["schemas"]["AttributeWriteValue"];
             } | null;
@@ -2130,10 +2141,8 @@ export interface components {
          */
         PathBatchItem: {
             path: string;
-            description?: string | null;
-            tags?: {
-                [key: string]: string | null;
-            } | null;
+            description?: (components["schemas"]["Description"] | components["schemas"]["NullValue"]) | null;
+            tags?: (components["schemas"]["TagsPatch"] | components["schemas"]["NullValue"]) | null;
             attributes?: {
                 [key: string]: components["schemas"]["AttributeWriteValue"];
             } | null;
@@ -2388,7 +2397,7 @@ export interface components {
             path?: string;
         };
         /**
-         * @description Tag values to match, by key. A path matches when, for every key given, it has one of the values listed.
+         * @description Tag values to match, by key. A path matches when, for every key given, it has one of the values listed, as given or as a write stores it (*A filter by a tag's value* in spec/api/tags-and-descriptions.md). A value is any text, so that it can name one no request may give now.
          * @example {
          *       "project": [
          *         "atlas"
@@ -2400,7 +2409,7 @@ export interface components {
          *     }
          */
         TagFilter: {
-            [key: string]: components["schemas"]["TagValue"][];
+            [key: string]: string[];
         };
         /**
          * @description The answer to a `PathQuery`.
@@ -5196,7 +5205,7 @@ export interface components {
          */
         AzureRedundancy: "LRS" | "ZRS" | "GRS" | "RA-GRS" | "GZRS" | "RA-GZRS";
         /**
-         * @description The name of a profile in the AWS shared configuration on the machine that reads a Bucket (`Storage.reader`): the server's, or the client's for a Bucket read by the client, where a read fails when it has no such profile. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
+         * @description The name of a profile in the AWS shared configuration on the machine that reads a Bucket (`Storage.reader`): the server's, or the client's for a Bucket read by the client, where a read fails when it has no such profile. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration. It has no white space, U+FEFF included, and no control character.
          * @example lab-readonly
          */
         AWSProfile: string;
@@ -5315,8 +5324,7 @@ export interface components {
             pricing_settings?: components["schemas"]["PricingSettings"];
             /** @description The handle to give it. Without one, `addStorage` says what it takes. Null is taken only in a request that adds a local disk Filesystem, where it is the same as leaving `slug` out; a request that adds a Bucket or a remote/imported Filesystem and sends null is refused with `INVALID_REQUEST`. */
             slug?: (components["schemas"]["Slug"] | components["schemas"]["NullValue"]) | null;
-            /** @description Free text about the storage. */
-            description?: string;
+            description?: components["schemas"]["Description"];
             /** @description Tags to set on the storage, which every path in it inherits. */
             tags?: components["schemas"]["Tags"];
             /** @description Attributes to set on the storage container itself. Never inherited by paths, and distinct from attributes on the root path `""`. String arrays need not be sorted or deduplicated on input. */
@@ -5475,12 +5483,10 @@ export interface components {
         StoragePatch: {
             /** @description A new slug, in the form of `Slug`. */
             slug?: string;
-            /** @description Null removes the description. An empty string is refused. */
-            description?: string | null;
-            /** @description A value sets one tag and null removes one; other tags are left alone. Null for the whole member removes every tag. Tags are stored on the storage's root path `""` and inherited by paths in the storage. */
-            tags?: {
-                [key: string]: string | null;
-            } | null;
+            /** @description Null removes the description. */
+            description?: (components["schemas"]["Description"] | components["schemas"]["NullValue"]) | null;
+            /** @description Null for the whole member removes every tag a request may remove. Tags are stored on the storage's root path `""` and inherited by paths in the storage. */
+            tags?: (components["schemas"]["TagsPatch"] | components["schemas"]["NullValue"]) | null;
             /** @description Container attributes on the storage itself (never inherited by paths, and distinct from attributes on the root path `""`). A string, non-empty string array, number or boolean sets one attribute and `null` or `[]` removes one; other attributes are left alone. Null for the whole member removes every attribute a request may remove: one whose key begins `varve.` stays. Cannot be `null` alongside `add_attributes` or `remove_attribute_values`, and a key edited here cannot also appear in `add_attributes` or `remove_attribute_values`. */
             attributes?: {
                 [key: string]: components["schemas"]["AttributeWriteValue"];
@@ -6021,10 +6027,10 @@ export interface components {
         MachinePatch: {
             /** @description A new slug, in the form of `Slug`. One in use is `SLUG_IN_USE`. */
             slug?: string;
-            description?: string | null;
-            tags?: {
-                [key: string]: string | null;
-            } | null;
+            /** @description Null removes the description. */
+            description?: (components["schemas"]["Description"] | components["schemas"]["NullValue"]) | null;
+            /** @description Null for the whole member removes every tag a request may remove. */
+            tags?: (components["schemas"]["TagsPatch"] | components["schemas"]["NullValue"]) | null;
         };
         /**
          * @description A machine to add, known by its slug.
@@ -6036,8 +6042,7 @@ export interface components {
         CreateMachineRequest: {
             /** @description The machine's slug, which also says which machine the request is about. One that a Filesystem or a Bucket has is `SLUG_IN_USE`. */
             slug: components["schemas"]["Slug"];
-            /** @description Free text about the machine. */
-            description?: string;
+            description?: components["schemas"]["Description"];
             /** @description Tags to set on the machine. They apply to the machine alone. */
             tags?: components["schemas"]["Tags"];
         };
@@ -6339,7 +6344,7 @@ export interface components {
             slug?: components["schemas"]["Slug"];
             provider: components["schemas"]["CloudProvider"];
             provider_account_id?: string;
-            description?: string;
+            description?: components["schemas"]["Description"];
             tags?: components["schemas"]["Tags"];
             aws?: components["schemas"]["NewAWSAccount"];
         };
@@ -6395,10 +6400,10 @@ export interface components {
             name?: string;
             /** @description The provider's own ID for it. Null removes it. One that another cloud account of the same provider has is refused, as `updateCloudAccount` says. */
             provider_account_id?: string | null;
-            description?: string | null;
-            tags?: {
-                [key: string]: string | null;
-            } | null;
+            /** @description Null removes the description. */
+            description?: (components["schemas"]["Description"] | components["schemas"]["NullValue"]) | null;
+            /** @description Null for the whole member removes every tag a request may remove. */
+            tags?: (components["schemas"]["TagsPatch"] | components["schemas"]["NullValue"]) | null;
             aws?: components["schemas"]["AWSAccountPatch"];
         };
         /**
@@ -6408,8 +6413,8 @@ export interface components {
          *     }
          */
         AWSAccountPatch: {
-            /** @description An `AWSProfile`. Null removes it. */
-            profile?: string | null;
+            /** @description Null removes it. */
+            profile?: (components["schemas"]["AWSProfile"] | components["schemas"]["NullValue"]) | null;
         };
         /**
          * @description One listing of what a storage holds, kept as files. It covers
@@ -9401,7 +9406,7 @@ export interface operations {
                 include?: "conventions";
                 /** @description With `view=status`: limit the examples to one place and what is under it, as JSON (`RecordScope`), by exact identity: the client resolves what a person typed before it asks, as it does for `location`. Implies conventions. */
                 under?: string;
-                /** @description With `view=status`: limit the examples to the registered paths whose effective tags match, each condition as `KEY=VALUE`, split at the first `=`, as `TagFilter` matches: KEY is a `Key` and VALUE a non-empty `TagValue`, by those grammars and no other, the values given for one key are alternatives, and every key given must be matched. Any other condition is `INVALID_REQUEST` with `details.field` `tag`. Implies conventions. */
+                /** @description With `view=status`: limit the examples to the registered paths whose effective tags match, each condition as `KEY=VALUE`, split at the first `=`, as `TagFilter` matches: KEY is a `Key` and VALUE any text that is not empty and holds no U+0000, the values given for one key are alternatives, and every key given must be matched. Any other condition is `INVALID_REQUEST` with `details.field` `tag`. Implies conventions. */
                 tag?: string[];
             };
             header?: never;

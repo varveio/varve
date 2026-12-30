@@ -55,6 +55,9 @@ func (request *PathPatch) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
+	if err := checkTags(members, "", tagsMember{nullValues: true}); err != nil {
+		return err
+	}
 	if err := checkStringListMap(members, "add_attributes"); err != nil {
 		return err
 	}
@@ -68,8 +71,7 @@ func (request *PathPatch) UnmarshalJSON(data []byte) error {
 
 // UnmarshalJSON requires a non-null path and rejects unknown request members.
 func (request *CreatePathRequest) UnmarshalJSON(data []byte) error {
-	type closed CreatePathRequest
-	return decodeClosed(data, (*closed)(request), "", []objectMember{
+	members, err := readObject(data, "", []objectMember{
 		{name: "path", required: true},
 		{name: "description", nullable: true},
 		{name: "tags", nullable: true},
@@ -77,6 +79,15 @@ func (request *CreatePathRequest) UnmarshalJSON(data []byte) error {
 		{name: "anonymous"},
 		{name: "refresh"},
 	})
+	if err != nil {
+		return err
+	}
+	if err := checkTags(members, "", tagsMember{nullValues: true}); err != nil {
+		return err
+	}
+
+	type closed CreatePathRequest
+	return decodeObject(data, (*closed)(request), "")
 }
 
 // UnmarshalJSON rejects unknown and null request members.
@@ -109,7 +120,7 @@ func (request *TagFilter) UnmarshalJSON(data []byte) error {
 		if isJSONNull(raw) {
 			return memberError(key, "cannot be null")
 		}
-		var values []TagValue
+		var values []string
 		if err := json.Unmarshal(raw, &values); err != nil {
 			return memberError(key, "has the wrong type")
 		}

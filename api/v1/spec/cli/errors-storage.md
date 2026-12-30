@@ -143,7 +143,7 @@ For example, print `varve storage edit archive --path '/mnt/my disk'`. On Window
 
 ## The required slug sentence
 
-RESOURCE is `machine`, `Bucket` or `cloud account`. A Filesystem needs no slug.
+RESOURCE is `machine`, `Bucket`, `Filesystem` or `cloud account`. A local disk Filesystem needs no slug.
 When `candidate` is null, print `this RESOURCE needs a slug`.
 Otherwise begin with `"CANDIDATE" cannot be the slug of this RESOURCE: `.
 Append the reason in words: `it is not a valid slug`, `it is reserved` or `it is in use`.

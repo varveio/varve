@@ -268,6 +268,13 @@ func TestRecordStatusExamples(t *testing.T) {
 			t.Errorf("tag-filtered examples %v, filters %+v", examples(got), got.Conventions)
 		}
 	})
+	t.Run("a tag filter as a write stores its value", func(t *testing.T) {
+		got := status(t, childLocation+"&tag=project%3D%20b%0D%0A")
+		if got.Conventions == nil || !slices.Equal(examples(got), []string{"other"}) ||
+			!reflect.DeepEqual(got.Conventions.Tags, apiv1.TagFilter{"project": {" b\r\n"}}) {
+			t.Errorf("tag-filtered examples %v, filters %+v", examples(got), got.Conventions)
+		}
+	})
 	for _, tc := range []struct {
 		name  string
 		query string

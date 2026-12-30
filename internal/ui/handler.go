@@ -559,14 +559,11 @@ func v1SegmentAdmitted(part, segment string) bool {
 		id, err := extid.ParseInventoryID(segment)
 		return err == nil && isASCII(segment) && id.String() == strings.ToLower(segment)
 	case "{tag_key}":
-		return v1TagKey.MatchString(segment)
+		return storage.CheckReadKey(segment) == nil
 	default:
 		return part == segment
 	}
 }
-
-// v1TagKey is the contract's key grammar with its length limit.
-var v1TagKey = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 
 // v1Slug reports whether segment is a slug the contract allows: not the
 // shape of an ID, and none of the reserved `file`, `s3`, `gs`, `az` or a

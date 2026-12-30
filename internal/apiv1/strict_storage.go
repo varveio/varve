@@ -20,8 +20,9 @@ import (
 // details.field, nested as the contract writes it (options.region) and down to
 // the key of a tag (tags.team).
 
-// tagsMember says how a closed storage object takes its tags: values that
-// are strings, and in a patch null for a value too.
+// tagsMember says how a body takes its tags: values that are strings, and in
+// a patch null for a value too. A body that registers a path is a patch of the
+// path when it is registered already.
 type tagsMember struct {
 	nullValues bool
 }
@@ -94,7 +95,7 @@ func (request *CreateStorageRequest) UnmarshalJSON(data []byte) error {
 			return memberError(name, "is not taken by a Filesystem")
 		}
 	}
-	if err := checkStorageTags(members, tagsMember{}); err != nil {
+	if err := checkTags(members, "", tagsMember{}); err != nil {
 		return err
 	}
 	// PricingSettings are in answers too, where a member a later server adds
@@ -269,7 +270,7 @@ func (patch *StoragePatch) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := checkStorageTags(members, tagsMember{nullValues: true}); err != nil {
+	if err := checkTags(members, "", tagsMember{nullValues: true}); err != nil {
 		return err
 	}
 	if err := checkStringListMap(members, "add_attributes"); err != nil {
@@ -304,21 +305,23 @@ func (patch *FilesystemPatch) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// checkStorageTags refuses tags that are not an object of strings, naming
-// the key whose value is at fault. Keys themselves are left to tag
-// validation, which names them in its own way.
-func checkStorageTags(members map[string]json.RawMessage, rule tagsMember) error {
+// checkTags refuses the member tags of the object at the member path at, ""
+// for the body itself, when it is not an object of strings, naming the key
+// whose value is at fault. Every body that writes tags is checked here. Keys
+// themselves are left to tag validation, which names them in its own way.
+func checkTags(members map[string]json.RawMessage, at string, rule tagsMember) error {
 	raw, present := members["tags"]
 	if !present || isJSONNull(raw) {
 		return nil
 	}
 
-	tags, err := readMembers(raw, "tags")
+	at = memberPath(at, "tags")
+	tags, err := readMembers(raw, at)
 	if err != nil {
 		return err
 	}
 	for _, key := range slices.Sorted(maps.Keys(tags)) {
-		field := memberPath("tags", key)
+		field := memberPath(at, key)
 		if isJSONNull(tags[key]) {
 			if rule.nullValues {
 				continue

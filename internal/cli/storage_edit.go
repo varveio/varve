@@ -91,11 +91,11 @@ func (a *app) newStorageEdit() *cobra.Command {
 		if err := storageEditRules.check(command); err != nil {
 			return err
 		}
-		storage, err := parseOperand(a.host, operandStorage, args[0])
+		patch, protocol, cloudAccount, err := storageEditPatch(a.host, command, given, &metadata)
 		if err != nil {
 			return err
 		}
-		patch, protocol, cloudAccount, err := storageEditPatch(a.host, command, given, &metadata)
+		storage, err := parseOperand(a.host, operandStorage, args[0])
 		if err != nil {
 			return err
 		}
@@ -154,7 +154,7 @@ func (a *app) newStorageEdit() *cobra.Command {
 // --cloud-account waits for the reads of resolveStorageEdit.
 func storageEditPatch(h host, command *cobra.Command, given storageEditFlags, metadata *editFlags) (patch apiv1.StoragePatch, protocol, cloudAccount string, err error) {
 	typed := typedFlags(command.Flags())
-	if patch.Description, patch.Tags, err = thingMetadataPatch(command, metadata); err != nil {
+	if patch.Description, patch.Tags, err = metadata.metadataPatch(command); err != nil {
 		return patch, "", "", err
 	}
 	patch.Attributes, patch.AddAttributes, patch.RemoveAttributeValues = metadata.attributePatch()

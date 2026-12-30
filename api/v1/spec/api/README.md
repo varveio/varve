@@ -6,6 +6,7 @@ These pages are part of the HTTP contract in [`api/v1/openapi/`](../../openapi/)
 
 - [Wire values, paths and measures](wire-rules.md)
 - [Request checks and error precedence](request-checks.md)
+- [Descriptions and tags](tags-and-descriptions.md)
 - [Read an operation name](wire-rules.md#names-of-operations)
 
 ## Stability

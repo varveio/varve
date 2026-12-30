@@ -18,27 +18,25 @@ properties:
     x-go-type-skip-optional-pointer: true
     x-omitzero: true
   description:
-    type: string
+    oneOf:
+      - $ref: 'Description.yaml'
+      - $ref: 'NullValue.yaml'
     nullable: true
-    minLength: 1
-    description: Null removes the description. An empty string is refused.
+    description: Null removes the description.
     x-go-type: wire.Field[string]
     x-go-type-import:
       path: github.com/varveio/varve/internal/wire
     x-go-type-skip-optional-pointer: true
     x-omitzero: true
   tags:
-    type: object
+    oneOf:
+      - $ref: 'TagsPatch.yaml'
+      - $ref: 'NullValue.yaml'
     nullable: true
     description: >-
-      A value sets one tag and null removes one; other tags are left
-      alone. Null for the whole member removes every tag. Tags are
-      stored on the storage's root path `""` and inherited by paths in
-      the storage.
-    additionalProperties:
-      type: string
-      nullable: true
-      minLength: 1
+      Null for the whole member removes every tag a request may remove.
+      Tags are stored on the storage's root path `""` and inherited by
+      paths in the storage.
     x-go-type: wire.Field[map[string]*string]
     x-go-type-import:
       path: github.com/varveio/varve/internal/wire

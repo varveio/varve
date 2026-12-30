@@ -40,7 +40,7 @@ func (n *namedMachine) holds(id apiv1.MachineID) bool {
 // creatable reports whether the name is a slug a new machine can take. An ID
 // is not.
 func (n *namedMachine) creatable() bool {
-	return storage.CheckMachineSlug(n.named) == nil
+	return storage.CheckSlug(n.named) == nil
 }
 
 // slug is the machine's slug once recorded, else the name VARVE_MACHINE gives

@@ -73,3 +73,24 @@ func TestMachineAddReceipts(t *testing.T) {
 			"  to name the machine this command runs on: VARVE_MACHINE=SLUG\n",
 	})
 }
+
+// TestTagSetAndRemoved sets and removes one key in one call of each command
+// that edits tags: each refuses it alike, before any request.
+func TestTagSetAndRemoved(t *testing.T) {
+	server, stand := serveRoutes(t, nil)
+	for command, operand := range map[string][]string{
+		"edit":               {"edit", "work:"},
+		"storage edit":       {"storage", "edit", "work"},
+		"machine edit":       {"machine", "edit", "lab"},
+		"cloud-account edit": {"cloud-account", "edit", "lab"},
+	} {
+		args := append(operand, "--tag", "team=core", "--remove-tag", "team")
+		runAgainst(t, server, args...).check(t, commandRun{
+			stderr: "error: --tag and --remove-tag cannot be used together\n  see: varve " + command + " --help\n",
+			exit:   2,
+		})
+	}
+	if len(stand.sent) != 0 {
+		t.Errorf("sent %v, want no request", stand.sent)
+	}
+}

@@ -537,7 +537,7 @@ func TestDecodingRefusalNamesItsMember(t *testing.T) {
 	for _, test := range []struct {
 		name, method, target, body, field string
 	}{
-		{"a tag value that is a number", http.MethodPatch, "/api/v1/storage/work/path?path=atlas", `{"tags":{"project":7}}`, "tags"},
+		{"a tag value that is a number", http.MethodPatch, "/api/v1/storage/work/path?path=atlas", `{"tags":{"project":7}}`, "tags.project"},
 		{"a refresh that is not a boolean", http.MethodPatch, "/api/v1/storage/work/path?path=atlas&refresh=perhaps", `{}`, "refresh"},
 		{"no path", http.MethodGet, "/api/v1/storage/work/path", ``, "path"},
 	} {

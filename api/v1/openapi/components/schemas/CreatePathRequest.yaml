@@ -15,21 +15,20 @@ properties:
     type: string
     description: The path inside the storage. The root always exists and need not be registered.
   description:
-    type: string
+    oneOf:
+      - $ref: 'Description.yaml'
+      - $ref: 'NullValue.yaml'
     nullable: true
-    minLength: 1
     x-go-type: wire.Field[string]
     x-go-type-import:
       path: github.com/varveio/varve/internal/wire
     x-go-type-skip-optional-pointer: true
     x-omitzero: true
   tags:
-    type: object
+    oneOf:
+      - $ref: 'TagsPatch.yaml'
+      - $ref: 'NullValue.yaml'
     nullable: true
-    additionalProperties:
-      type: string
-      nullable: true
-      minLength: 1
     x-go-type: wire.Field[map[string]*string]
     x-go-type-import:
       path: github.com/varveio/varve/internal/wire

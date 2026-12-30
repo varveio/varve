@@ -222,6 +222,8 @@ components:
     Slug: {$ref: components/schemas/Slug.yaml}
     Key: {$ref: components/schemas/Key.yaml}
     TagValue: {$ref: components/schemas/TagValue.yaml}
+    TagsPatch: {$ref: components/schemas/TagsPatch.yaml}
+    Description: {$ref: components/schemas/Description.yaml}
     Tags: {$ref: components/schemas/Tags.yaml}
     AttributeValue: {$ref: components/schemas/AttributeValue.yaml}
     AttributeInputValue: {$ref: components/schemas/AttributeInputValue.yaml}

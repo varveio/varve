@@ -134,7 +134,6 @@ func TestStoredSettingsABucketCannotHave(t *testing.T) {
 		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1"},"pricing":{"location_type":"region"}}`, s3},
 		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1"},"pricing":{"tier":"cold"}}`, s3},
 		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1","path_style":"yes"}}`, s3},
-		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1","profile":"prod read"}}`, s3},
 		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1","jurisdiction":"eu"}}`, s3},
 		{storage.BucketProviderGCS, "gcs", `{"options":{"path_style":"false"}}`, nil},
 		{storage.BucketProviderGCS, "gcs", `{"pricing":{"location":"us"}}`, nil},

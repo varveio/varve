@@ -51,7 +51,8 @@ func TestParseSort(t *testing.T) {
 }
 
 // TestQuoteValueRoundTrips reads KEY:QuoteValue(s) for random text s:
-// the term is always one value, s to the letter.
+// the term is always one value, s to the letter, and what else a tag's
+// filter means by s.
 func TestQuoteValueRoundTrips(t *testing.T) {
 	alphabet := []rune(`ab ,*"\()-:.<>=@é😀` + "\t\n")
 	random := rand.New(rand.NewPCG(1, 2))
@@ -65,7 +66,7 @@ func TestQuoteValueRoundTrips(t *testing.T) {
 		if err != nil {
 			t.Fatalf("k:%s: %v", QuoteValue(text), err)
 		}
-		if got := query.Tags["k"]; !slices.Equal(got, []string{text}) {
+		if got := query.Tags["k"]; !slices.Equal(got, pathcond.TagValuesMeant(text)) {
 			t.Fatalf("k:%s reads as %q, want %q", QuoteValue(text), got, text)
 		}
 	}

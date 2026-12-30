@@ -10,9 +10,7 @@ properties:
       The machine's slug, which also says which machine the request is
       about. One that a Filesystem or a Bucket has is `SLUG_IN_USE`.
   description:
-    type: string
-    minLength: 1
-    description: Free text about the machine.
+    $ref: 'Description.yaml'
   tags:
     allOf:
       - $ref: 'Tags.yaml'
