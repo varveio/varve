@@ -1,48 +1,48 @@
 -- +goose Up
 
 PRAGMA application_id = 1448236593;
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 
 CREATE TABLE machines (
   machine_pk INTEGER PRIMARY KEY,
-  machine_id BLOB NOT NULL UNIQUE CHECK (typeof(machine_id) = 'blob' AND length(machine_id) = 12),
+  machine_id BLOB NOT NULL UNIQUE CONSTRAINT machines_machine_id CHECK (typeof(machine_id) = 'blob' AND length(machine_id) = 12),
   name TEXT NOT NULL UNIQUE,
-  description TEXT CHECK (length(description) > 0),
-  tags TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(tags) AND json_type(tags) = 'object'),
+  description TEXT CONSTRAINT machines_description CHECK (length(description) > 0),
+  tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT machines_tags CHECK (json_valid(tags) AND json_type(tags) = 'object'),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 ) STRICT;
 
 CREATE TABLE storage_resources (
   storage_pk INTEGER PRIMARY KEY,
-  storage_id BLOB NOT NULL CHECK (typeof(storage_id) = 'blob' AND length(storage_id) = 12),
+  storage_id BLOB NOT NULL CONSTRAINT storage_resources_storage_id CHECK (typeof(storage_id) = 'blob' AND length(storage_id) = 12),
   slug TEXT NULL,
-  resource_kind TEXT NOT NULL CHECK (resource_kind IN ('filesystem', 'bucket')),
+  resource_kind TEXT NOT NULL CONSTRAINT storage_resources_resource_kind CHECK (resource_kind IN ('filesystem', 'bucket')),
   declared_locator TEXT NULL,
   current_locator TEXT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   machine_pk INTEGER REFERENCES machines(machine_pk) ON DELETE RESTRICT,
-  live_listing INTEGER NOT NULL DEFAULT 1 CHECK (live_listing IN (0, 1)),
-  marker_expected INTEGER NOT NULL DEFAULT 0 CHECK (marker_expected IN (0, 1)),
+  live_listing INTEGER NOT NULL DEFAULT 1 CONSTRAINT storage_resources_live_listing CHECK (live_listing IN (0, 1)),
+  marker_expected INTEGER NOT NULL DEFAULT 0 CONSTRAINT storage_resources_marker_expected CHECK (marker_expected IN (0, 1)),
   boot_volume_group TEXT NULL,
   volume_id_kind TEXT NULL,
-  volume_id_value TEXT NULL CHECK (
+  volume_id_value TEXT NULL CONSTRAINT storage_resources_volume_id_pair CHECK (
     (volume_id_kind IS NULL) = (volume_id_value IS NULL)
     AND (volume_id_kind IS NULL OR (resource_kind = 'filesystem' AND machine_pk IS NOT NULL))
   ),
-  inventory_retention TEXT NOT NULL DEFAULT 'two' CHECK (inventory_retention IN ('latest', 'two', 'all')),
-  registration_generation INTEGER NOT NULL DEFAULT 0 CHECK (registration_generation >= 0),
-  attributes TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(attributes) AND json_type(attributes) = 'object'),
+  inventory_retention TEXT NOT NULL DEFAULT 'two' CONSTRAINT storage_resources_inventory_retention CHECK (inventory_retention IN ('latest', 'two', 'all')),
+  registration_generation INTEGER NOT NULL DEFAULT 0 CONSTRAINT storage_resources_registration_generation CHECK (registration_generation >= 0),
+  attributes TEXT NOT NULL DEFAULT '{}' CONSTRAINT storage_resources_attributes CHECK (json_valid(attributes) AND json_type(attributes) = 'object'),
   UNIQUE (storage_id),
-  CHECK (slug IS NOT NULL OR (resource_kind = 'filesystem' AND machine_pk IS NOT NULL)),
-  CHECK (resource_kind = 'filesystem' OR machine_pk IS NULL),
-  CHECK ((resource_kind = 'filesystem' AND machine_pk IS NOT NULL) OR marker_expected = 0),
-  CHECK (
+  CONSTRAINT storage_resources_slug_required CHECK (slug IS NOT NULL OR (resource_kind = 'filesystem' AND machine_pk IS NOT NULL)),
+  CONSTRAINT storage_resources_machine_is_filesystem CHECK (resource_kind = 'filesystem' OR machine_pk IS NULL),
+  CONSTRAINT storage_resources_marker_needs_machine CHECK ((resource_kind = 'filesystem' AND machine_pk IS NOT NULL) OR marker_expected = 0),
+  CONSTRAINT storage_resources_boot_volume_group CHECK (
     boot_volume_group IS NULL
     OR (resource_kind = 'filesystem' AND machine_pk IS NOT NULL AND json_valid(boot_volume_group))
   ),
-  CHECK (
+  CONSTRAINT storage_resources_locators_by_kind CHECK (
     (resource_kind = 'filesystem' AND machine_pk IS NOT NULL AND declared_locator IS NOT NULL AND current_locator IS NOT NULL)
     OR ((resource_kind = 'bucket' OR (resource_kind = 'filesystem' AND machine_pk IS NULL)) AND declared_locator IS NULL AND current_locator IS NULL)
   )
@@ -150,20 +150,20 @@ END;
 -- +goose StatementEnd
 
 CREATE TABLE record_machine (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  singleton INTEGER PRIMARY KEY CONSTRAINT record_machine_one_row CHECK (singleton = 1),
   machine_pk INTEGER NOT NULL REFERENCES machines(machine_pk) ON DELETE RESTRICT
 ) STRICT;
 
 CREATE TABLE cloud_accounts (
   cloud_account_pk INTEGER PRIMARY KEY,
-  cloud_account_id BLOB NOT NULL UNIQUE CHECK (length(cloud_account_id) = 12),
+  cloud_account_id BLOB NOT NULL UNIQUE CONSTRAINT cloud_accounts_cloud_account_id CHECK (length(cloud_account_id) = 12),
   slug TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   provider TEXT NOT NULL,
   provider_account_id TEXT NULL,
   description TEXT,
-  tags TEXT NOT NULL CHECK (json_valid(tags) AND json_type(tags) = 'object'),
-  settings TEXT NOT NULL CHECK (json_valid(settings)),
+  tags TEXT NOT NULL CONSTRAINT cloud_accounts_tags CHECK (json_valid(tags) AND json_type(tags) = 'object'),
+  settings TEXT NOT NULL CONSTRAINT cloud_accounts_settings CHECK (json_valid(settings)),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   UNIQUE (provider, provider_account_id)
@@ -175,10 +175,10 @@ CREATE TABLE bucket_bindings (
   namespace TEXT NOT NULL,
   bucket_name TEXT NOT NULL,
   cloud_account_pk INTEGER NULL REFERENCES cloud_accounts(cloud_account_pk),
-  settings TEXT NOT NULL CHECK (json_valid(settings)),
+  settings TEXT NOT NULL CONSTRAINT bucket_bindings_settings CHECK (json_valid(settings)),
   -- Who reads the Bucket: the server, or the client that runs the
   -- command, with its own credentials, which sends the server what it read.
-  reader TEXT NOT NULL DEFAULT 'server' CHECK (reader IN ('client', 'server')),
+  reader TEXT NOT NULL DEFAULT 'server' CONSTRAINT bucket_bindings_reader CHECK (reader IN ('client', 'server')),
   UNIQUE (provider, namespace, bucket_name)
 ) STRICT;
 
@@ -189,21 +189,21 @@ CREATE TABLE remote_filesystem_bindings (
   storage_pk INTEGER PRIMARY KEY REFERENCES storage_resources(storage_pk) ON DELETE CASCADE,
   protocol TEXT NOT NULL,
   uri TEXT NOT NULL,
-  settings TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(settings) AND json_type(settings) = 'object'),
+  settings TEXT NOT NULL DEFAULT '{}' CONSTRAINT remote_filesystem_bindings_settings CHECK (json_valid(settings) AND json_type(settings) = 'object'),
   -- Who reads a listable remote Filesystem: the server, or the client
   -- that runs the command. Import-only external Filesystems store 'server'.
-  reader TEXT NOT NULL DEFAULT 'server' CHECK (reader IN ('client', 'server')),
+  reader TEXT NOT NULL DEFAULT 'server' CONSTRAINT remote_filesystem_bindings_reader CHECK (reader IN ('client', 'server')),
   UNIQUE (protocol, uri)
 ) STRICT;
 
 CREATE TABLE inventories (
   inventory_pk INTEGER PRIMARY KEY,
-  inventory_id BLOB NOT NULL UNIQUE CHECK (length(inventory_id) = 12),
+  inventory_id BLOB NOT NULL UNIQUE CONSTRAINT inventories_inventory_id CHECK (length(inventory_id) = 12),
   storage_pk INTEGER NOT NULL REFERENCES storage_resources(storage_pk) ON DELETE CASCADE,
-  interruption_reason TEXT CHECK (
+  interruption_reason TEXT CONSTRAINT inventories_interruption_reason CHECK (
     interruption_reason IN ('stopped', 'folder_in_use', 'network', 'timeout', 'disk', 'configuration', 'process_lost', 'unknown')
   ),
-  status TEXT NOT NULL CHECK (
+  status TEXT NOT NULL CONSTRAINT inventories_status CHECK (
     status IN (
       'pending',
       'running',
@@ -215,61 +215,61 @@ CREATE TABLE inventories (
     )
   ),
   -- The existing lister uses these phases within the public statuses.
-  engine_phase TEXT CHECK (
+  engine_phase TEXT CONSTRAINT inventories_engine_phase CHECK (
     engine_phase IS NULL
     OR (engine_phase IN ('requested', 'starting') AND status = 'pending')
     OR (engine_phase = 'importing' AND status IN ('running', 'canceling'))
   ),
   engine_status TEXT GENERATED ALWAYS AS (coalesce(engine_phase, status)) VIRTUAL NOT NULL,
   scope_prefix TEXT,
-  auth_mode TEXT CHECK (auth_mode IN ('anonymous', 'signed')),
-  attempt INTEGER CHECK (attempt >= 1),
+  auth_mode TEXT CONSTRAINT inventories_auth_mode CHECK (auth_mode IN ('anonymous', 'signed')),
+  attempt INTEGER CONSTRAINT inventories_attempt CHECK (attempt >= 1),
   requested_at TEXT,
   imported_at TEXT,
-  ownership TEXT NOT NULL CHECK (ownership IN ('managed', 'external', 'received')),
+  ownership TEXT NOT NULL CONSTRAINT inventories_ownership CHECK (ownership IN ('managed', 'external', 'received')),
   location TEXT,
   snapshot BLOB NOT NULL DEFAULT X'',
   -- How an imported listing or managed report was found to be of its storage,
   -- when that was by less than its whole identity; null for every other inventory.
-  storage_match TEXT CHECK (
+  storage_match TEXT CONSTRAINT inventories_storage_match CHECK (
     storage_match IS NULL
     OR (storage_match = 'name_only' AND (ownership IN ('external', 'received') OR report_format IS NOT NULL))
   ),
   attempt_started_at TEXT,
   settled_at TEXT,
   cancel_requested_at TEXT,
-  launch_options TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(launch_options) AND json_type(launch_options) = 'array'),
-  resupply TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(resupply) AND json_type(resupply) = 'array'),
-  listing_error TEXT CHECK (
+  launch_options TEXT NOT NULL DEFAULT '[]' CONSTRAINT inventories_launch_options CHECK (json_valid(launch_options) AND json_type(launch_options) = 'array'),
+  resupply TEXT NOT NULL DEFAULT '[]' CONSTRAINT inventories_resupply CHECK (json_valid(resupply) AND json_type(resupply) = 'array'),
+  listing_error TEXT CONSTRAINT inventories_listing_error CHECK (
     CASE
       WHEN listing_error IS NULL THEN 1
       WHEN json_valid(listing_error) THEN json_type(listing_error) = 'object'
       ELSE 0
     END
   ),
-  coverage TEXT CHECK (coverage IN ('full', 'truncated')),
-  object_count INTEGER CHECK (object_count >= 0),
-  total_bytes INTEGER CHECK (total_bytes >= 0),
-  allocated_bytes INTEGER CHECK (
+  coverage TEXT CONSTRAINT inventories_coverage CHECK (coverage IN ('full', 'truncated')),
+  object_count INTEGER CONSTRAINT inventories_object_count CHECK (object_count >= 0),
+  total_bytes INTEGER CONSTRAINT inventories_total_bytes CHECK (total_bytes >= 0),
+  allocated_bytes INTEGER CONSTRAINT inventories_allocated_bytes CHECK (
     allocated_bytes IS NULL
     OR (typeof(allocated_bytes) = 'integer' AND allocated_bytes >= 0)
   ),
   -- The files of the result whose length, and the entries whose space on
   -- disk, the listing does not record; 0 without a result.
-  unsized_files INTEGER NOT NULL DEFAULT 0 CHECK (unsized_files >= 0),
-  unmeasured_entries INTEGER NOT NULL DEFAULT 0 CHECK (unmeasured_entries >= 0),
+  unsized_files INTEGER NOT NULL DEFAULT 0 CONSTRAINT inventories_unsized_files CHECK (unsized_files >= 0),
+  unmeasured_entries INTEGER NOT NULL DEFAULT 0 CONSTRAINT inventories_unmeasured_entries CHECK (unmeasured_entries >= 0),
   observed_from TEXT,
   observed_through TEXT,
-  unread_entries_only INTEGER CHECK (unread_entries_only IS NULL OR (unread_entries_only > 0 AND coverage IS 'truncated')),
-  manifest_sha256 TEXT CHECK (manifest_sha256 IS NULL OR length(manifest_sha256) = 64),
+  unread_entries_only INTEGER CONSTRAINT inventories_unread_entries_only CHECK (unread_entries_only IS NULL OR (unread_entries_only > 0 AND coverage IS 'truncated')),
+  manifest_sha256 TEXT CONSTRAINT inventories_manifest_sha256 CHECK (manifest_sha256 IS NULL OR length(manifest_sha256) = 64),
   volume_id_kind TEXT NULL,
-  volume_id_value TEXT NULL CHECK (
+  volume_id_value TEXT NULL CONSTRAINT inventories_volume_id_pair CHECK (
     (volume_id_kind IS NULL) = (volume_id_value IS NULL)
     AND (volume_id_kind IS NULL OR (ownership = 'managed' AND coverage IS NOT NULL))
   ),
-  artifact_state TEXT CHECK (artifact_state IN ('available', 'archived', 'deleted')),
+  artifact_state TEXT CONSTRAINT inventories_artifact_state CHECK (artifact_state IN ('available', 'archived', 'deleted')),
   use_error TEXT,
-  use_error_details TEXT CHECK (
+  use_error_details TEXT CONSTRAINT inventories_use_error_details CHECK (
     CASE
       WHEN use_error_details IS NULL THEN 1
       WHEN json_valid(use_error_details) THEN json_type(use_error_details) = 'object'
@@ -278,21 +278,21 @@ CREATE TABLE inventories (
   ),
   -- Who made the listing (Inventory.origin). It never changes. ownership
   -- says whose its files are.
-  origin TEXT NOT NULL DEFAULT 'server' CHECK (origin IN ('server', 'client', 'imported')),
+  origin TEXT NOT NULL DEFAULT 'server' CONSTRAINT inventories_origin CHECK (origin IN ('server', 'client', 'imported')),
   -- What names the commit that recorded a listing Varve copied, one for
   -- each of a storage's; null for every other inventory.
-  commit_key TEXT CHECK (commit_key IS NULL OR length(commit_key) = 64),
+  commit_key TEXT CONSTRAINT inventories_commit_key CHECK (commit_key IS NULL OR length(commit_key) = 64),
   -- The manifest digest the listing was committed with, which stays when a
   -- refresh changes manifest_sha256; null for one the server made.
-  committed_manifest_sha256 TEXT CHECK (
+  committed_manifest_sha256 TEXT CONSTRAINT inventories_committed_manifest_sha256 CHECK (
     committed_manifest_sha256 IS NULL
     OR length(committed_manifest_sha256) = 64
   ),
   -- Where an imported listing was before Varve copied it, as the client
   -- said; null when it did not say, and for every other inventory.
-  imported_from TEXT CHECK (imported_from IS NULL OR origin = 'imported'),
+  imported_from TEXT CONSTRAINT inventories_imported_from CHECK (imported_from IS NULL OR origin = 'imported'),
   -- Kind of store report converted by swath import; null for a listing.
-  report_format TEXT CHECK (
+  report_format TEXT CONSTRAINT inventories_report_format CHECK (
     report_format IS NULL
     OR (
       length(report_format) > 0
@@ -302,7 +302,7 @@ CREATE TABLE inventories (
   ),
   -- Canonical SHA-256 key of a pinned managed report conversion request
   -- while active; null for live listings, unpinned reports, and settled rows.
-  report_request_key TEXT CHECK (
+  report_request_key TEXT CONSTRAINT inventories_report_request_key CHECK (
     report_request_key IS NULL
     OR (
       length(report_request_key) = 64
@@ -313,21 +313,21 @@ CREATE TABLE inventories (
     )
   ),
   -- Whether an Azure storage account has a hierarchical namespace; 1/0 or null.
-  hierarchical_namespace INTEGER CHECK (
+  hierarchical_namespace INTEGER CONSTRAINT inventories_hierarchical_namespace CHECK (
     hierarchical_namespace IS NULL OR hierarchical_namespace IN (0, 1)
   ),
   UNIQUE (storage_pk, inventory_pk),
   UNIQUE (storage_pk, inventory_id),
-  CHECK ((coverage IS NULL) = (observed_through IS NULL)),
-  CHECK ((coverage IS NULL) = (manifest_sha256 IS NULL)),
-  CHECK (
+  CONSTRAINT inventories_coverage_with_observed_through CHECK ((coverage IS NULL) = (observed_through IS NULL)),
+  CONSTRAINT inventories_coverage_with_manifest CHECK ((coverage IS NULL) = (manifest_sha256 IS NULL)),
+  CONSTRAINT inventories_counts_need_result CHECK (
     coverage IS NOT NULL
     OR (
       unsized_files = 0
       AND unmeasured_entries = 0
     )
   ),
-  CHECK (
+  CONSTRAINT inventories_imported_or_attempted CHECK (
     imported_at IS NOT NULL
     OR (
       requested_at IS NOT NULL
@@ -338,7 +338,7 @@ CREATE TABLE inventories (
   -- An external inventory records where its listing is. A received one's
   -- files are in its folder of the home, which its IDs name, as a managed
   -- one's are.
-  CHECK (
+  CONSTRAINT inventories_kept_elsewhere CHECK (
     ownership = 'managed'
     OR (
       imported_at IS NOT NULL
@@ -346,7 +346,7 @@ CREATE TABLE inventories (
       AND (location IS NOT NULL) = (ownership = 'external')
     )
   ),
-  CHECK (
+  CONSTRAINT inventories_snapshot_external CHECK (
     ownership = 'external'
     OR length(snapshot) = 0
   )
@@ -377,38 +377,38 @@ WHERE commit_key IS NOT NULL;
 CREATE TABLE inventory_handles (
   storage_pk INTEGER PRIMARY KEY REFERENCES storage_resources(storage_pk) ON DELETE CASCADE,
   inventory_pk INTEGER NOT NULL UNIQUE,
-  location TEXT NOT NULL CHECK (length(location) > 0),
+  location TEXT NOT NULL CONSTRAINT inventory_handles_location CHECK (length(location) > 0),
   published_at TEXT NOT NULL,
-  manifest_sha256 TEXT NOT NULL CHECK (length(manifest_sha256) = 64),
+  manifest_sha256 TEXT NOT NULL CONSTRAINT inventory_handles_manifest_sha256 CHECK (length(manifest_sha256) = 64),
   attached_at TEXT NOT NULL,
   snapshot BLOB NOT NULL DEFAULT X'',
-  filesystem_total_bytes INTEGER CHECK (filesystem_total_bytes > 0),
-  filesystem_free_bytes INTEGER CHECK (filesystem_free_bytes >= 0),
-  filesystem_available_bytes INTEGER CHECK (filesystem_available_bytes >= 0),
+  filesystem_total_bytes INTEGER CONSTRAINT inventory_handles_filesystem_total_bytes CHECK (filesystem_total_bytes > 0),
+  filesystem_free_bytes INTEGER CONSTRAINT inventory_handles_filesystem_free_bytes CHECK (filesystem_free_bytes >= 0),
+  filesystem_available_bytes INTEGER CONSTRAINT inventory_handles_filesystem_available_bytes CHECK (filesystem_available_bytes >= 0),
   filesystem_measured_at TEXT,
   -- The manifest and registration generation the stored totals of the
   -- storage were counted for; both or neither.
-  figures_manifest_sha256 TEXT CHECK (
+  figures_manifest_sha256 TEXT CONSTRAINT inventory_handles_figures_manifest_sha256 CHECK (
     figures_manifest_sha256 IS NULL
     OR length(figures_manifest_sha256) = 64
   ),
-  figures_registration_generation INTEGER CHECK (
+  figures_registration_generation INTEGER CONSTRAINT inventory_handles_figures_stamp CHECK (
     (figures_registration_generation IS NULL) = (figures_manifest_sha256 IS NULL)
     AND (figures_registration_generation IS NULL OR figures_registration_generation >= 0)
   ),
   -- The manifest of the inventory in use whose keys the stored profiles hold.
-  profiles_manifest_sha256 TEXT CHECK (
+  profiles_manifest_sha256 TEXT CONSTRAINT inventory_handles_profiles_manifest_sha256 CHECK (
     profiles_manifest_sha256 IS NULL
     OR length(profiles_manifest_sha256) = 64
   ),
   -- The manifest stamp written on path observations belonging to the current
   -- version of the storage's inventory in use.
-  observation_lineage_sha256 TEXT CHECK (
+  observation_lineage_sha256 TEXT CONSTRAINT inventory_handles_observation_lineage_sha256 CHECK (
     observation_lineage_sha256 IS NULL
     OR length(observation_lineage_sha256) = 64
   ),
   FOREIGN KEY (storage_pk, inventory_pk) REFERENCES inventories(storage_pk, inventory_pk) ON DELETE NO ACTION,
-  CHECK (
+  CONSTRAINT inventory_handles_filesystem_space CHECK (
     (filesystem_total_bytes IS NULL) = (filesystem_free_bytes IS NULL)
     AND (filesystem_total_bytes IS NULL) = (filesystem_available_bytes IS NULL)
     AND (filesystem_total_bytes IS NULL) = (filesystem_measured_at IS NULL)
@@ -419,23 +419,23 @@ CREATE TABLE paths (
   path_pk INTEGER PRIMARY KEY AUTOINCREMENT,
   storage_pk INTEGER NOT NULL REFERENCES storage_resources(storage_pk) ON DELETE CASCADE,
   path TEXT NOT NULL COLLATE BINARY,
-  description TEXT NULL CHECK (description IS NULL OR length(description) > 0),
-  registration_method TEXT NOT NULL DEFAULT 'manual' CHECK (
+  description TEXT NULL CONSTRAINT paths_description CHECK (description IS NULL OR length(description) > 0),
+  registration_method TEXT NOT NULL DEFAULT 'manual' CONSTRAINT paths_registration_method CHECK (
     registration_method IN ('manual', 'object_count', 'parent')
   ),
   registered_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  refresh_generation INTEGER NOT NULL DEFAULT 0 CHECK (refresh_generation >= 0),
+  refresh_generation INTEGER NOT NULL DEFAULT 0 CONSTRAINT paths_refresh_generation CHECK (refresh_generation >= 0),
   -- 1 on the varve home's row when Varve registered it; set only by the
   -- transaction that inserts the row, and never sent on the wire.
-  varve_home INTEGER NOT NULL DEFAULT 0 CHECK (varve_home IN (0, 1)),
+  varve_home INTEGER NOT NULL DEFAULT 0 CONSTRAINT paths_varve_home CHECK (varve_home IN (0, 1)),
   -- Inline own-object stored totals (present together when own_coverage is set).
-  own_file_count INTEGER CHECK (own_file_count >= 0),
-  own_size_bytes INTEGER CHECK (own_size_bytes >= 0),
-  own_unsized_files INTEGER CHECK (own_unsized_files >= 0),
+  own_file_count INTEGER CONSTRAINT paths_own_file_count CHECK (own_file_count >= 0),
+  own_size_bytes INTEGER CONSTRAINT paths_own_size_bytes CHECK (own_size_bytes >= 0),
+  own_unsized_files INTEGER CONSTRAINT paths_own_unsized_files CHECK (own_unsized_files >= 0),
   own_last_modified_at TEXT,
-  own_newest_files INTEGER CHECK (own_newest_files >= 0),
-  own_coverage TEXT CHECK (
+  own_newest_files INTEGER CONSTRAINT paths_own_newest_files CHECK (own_newest_files >= 0),
+  own_coverage TEXT CONSTRAINT paths_own_figures_whole CHECK (
     (
       own_coverage IS NULL
       AND own_file_count IS NULL
@@ -457,7 +457,7 @@ CREATE TABLE paths (
     )
   ),
   -- Inline current observation (16 columns).
-  observed_kind TEXT NULL CHECK (
+  observed_kind TEXT NULL CONSTRAINT paths_observed_kind CHECK (
     observed_kind IN (
       'absent',
       'file',
@@ -469,33 +469,33 @@ CREATE TABLE paths (
       'object_and_prefix'
     )
   ),
-  observation_coverage TEXT NULL CHECK (observation_coverage IN ('full', 'truncated')),
-  entry_size_bytes INTEGER NULL CHECK (entry_size_bytes >= 0),
-  entry_allocated_bytes INTEGER NULL CHECK (entry_allocated_bytes >= 0),
+  observation_coverage TEXT NULL CONSTRAINT paths_observation_coverage CHECK (observation_coverage IN ('full', 'truncated')),
+  entry_size_bytes INTEGER NULL CONSTRAINT paths_entry_size_bytes CHECK (entry_size_bytes >= 0),
+  entry_allocated_bytes INTEGER NULL CONSTRAINT paths_entry_allocated_bytes CHECK (entry_allocated_bytes >= 0),
   entry_modified_at TEXT NULL,
-  subtree_file_count INTEGER NULL CHECK (subtree_file_count >= 0),
-  subtree_size_bytes INTEGER NULL CHECK (subtree_size_bytes >= 0),
-  subtree_allocated_bytes INTEGER NULL CHECK (subtree_allocated_bytes >= 0),
+  subtree_file_count INTEGER NULL CONSTRAINT paths_subtree_file_count CHECK (subtree_file_count >= 0),
+  subtree_size_bytes INTEGER NULL CONSTRAINT paths_subtree_size_bytes CHECK (subtree_size_bytes >= 0),
+  subtree_allocated_bytes INTEGER NULL CONSTRAINT paths_subtree_allocated_bytes CHECK (subtree_allocated_bytes >= 0),
   subtree_newest_modified_at TEXT NULL,
   evidence_started_at TEXT NULL,
   observed_at TEXT NULL,
   current_through TEXT NULL,
-  observation_source TEXT NULL CHECK (observation_source IN ('live', 'inventory')),
+  observation_source TEXT NULL CONSTRAINT paths_observation_source CHECK (observation_source IN ('live', 'inventory')),
   -- Historical provenance survives deletion of the inventory row.
-  observation_inventory_id BLOB NULL CHECK (
+  observation_inventory_id BLOB NULL CONSTRAINT paths_observation_inventory_id CHECK (
     observation_inventory_id IS NULL
     OR length(observation_inventory_id) = 12
   ),
-  observation_version_stamp_sha256 TEXT NULL CHECK (
+  observation_version_stamp_sha256 TEXT NULL CONSTRAINT paths_observation_version_stamp_sha256 CHECK (
     observation_version_stamp_sha256 IS NULL
     OR length(observation_version_stamp_sha256) = 64
   ),
-  observation_details TEXT NULL CHECK (
+  observation_details TEXT NULL CONSTRAINT paths_observation_details CHECK (
     observation_details IS NULL
     OR (json_valid(observation_details) AND json_type(observation_details) = 'object')
   ),
   UNIQUE (storage_pk, path),
-  CHECK (
+  CONSTRAINT paths_observation_whole CHECK (
     (
       observed_at IS NULL
       AND observed_kind IS NULL
@@ -525,7 +525,7 @@ CREATE TABLE paths (
   -- Asymmetric lineage nullability: inventory observations always carry a
   -- manifest stamp and may omit inventory_id; live observations carry both
   -- (when written into an inventory version) or neither.
-  CHECK (
+  CONSTRAINT paths_observation_lineage CHECK (
     observation_source IS NULL
     OR (
       observation_source = 'inventory'
@@ -536,16 +536,16 @@ CREATE TABLE paths (
       AND (observation_inventory_id IS NULL) = (observation_version_stamp_sha256 IS NULL)
     )
   ),
-  CHECK (observed_kind IN ('file', 'object', 'object_and_prefix') OR entry_size_bytes IS NULL),
-  CHECK (observed_kind = 'file' OR entry_allocated_bytes IS NULL),
-  CHECK (observed_kind = 'directory' OR subtree_allocated_bytes IS NULL),
-  CHECK (observed_kind <> 'file' OR observation_source = 'inventory' OR entry_size_bytes IS NOT NULL),
-  CHECK (observed_kind <> 'directory' OR observation_source = 'inventory' OR subtree_size_bytes IS NOT NULL),
-  CHECK (coalesce(entry_size_bytes, entry_allocated_bytes) IS NOT NULL OR entry_modified_at IS NULL),
-  CHECK (observed_kind IN ('directory', 'prefix', 'object_and_prefix') OR subtree_file_count IS NULL),
+  CONSTRAINT paths_entry_size_kind CHECK (observed_kind IN ('file', 'object', 'object_and_prefix') OR entry_size_bytes IS NULL),
+  CONSTRAINT paths_entry_allocated_kind CHECK (observed_kind = 'file' OR entry_allocated_bytes IS NULL),
+  CONSTRAINT paths_subtree_allocated_kind CHECK (observed_kind = 'directory' OR subtree_allocated_bytes IS NULL),
+  CONSTRAINT paths_live_file_size CHECK (observed_kind <> 'file' OR observation_source = 'inventory' OR entry_size_bytes IS NOT NULL),
+  CONSTRAINT paths_live_directory_size CHECK (observed_kind <> 'directory' OR observation_source = 'inventory' OR subtree_size_bytes IS NOT NULL),
+  CONSTRAINT paths_entry_modified_needs_size CHECK (coalesce(entry_size_bytes, entry_allocated_bytes) IS NOT NULL OR entry_modified_at IS NULL),
+  CONSTRAINT paths_subtree_kind CHECK (observed_kind IN ('directory', 'prefix', 'object_and_prefix') OR subtree_file_count IS NULL),
   -- A directory read from an inventory may record neither size, and a
   -- subtree records no length where no file it counts has one.
-  CHECK (
+  CONSTRAINT paths_subtree_whole CHECK (
     (subtree_file_count IS NULL AND subtree_size_bytes IS NULL AND subtree_allocated_bytes IS NULL AND subtree_newest_modified_at IS NULL)
     OR (
       subtree_file_count IS NOT NULL
@@ -556,11 +556,11 @@ CREATE TABLE paths (
       )
     )
   ),
-  CHECK (observed_kind <> 'absent' OR observation_coverage = 'full'),
-  CHECK (observed_kind <> 'absent' OR (entry_size_bytes IS NULL AND subtree_file_count IS NULL)),
-  CHECK (observed_kind NOT IN ('file', 'object') OR coalesce(entry_size_bytes, entry_allocated_bytes) IS NOT NULL),
-  CHECK (observed_kind NOT IN ('directory', 'prefix') OR subtree_file_count IS NOT NULL),
-  CHECK (observed_kind <> 'object_and_prefix' OR (coalesce(entry_size_bytes, entry_allocated_bytes) IS NOT NULL AND subtree_file_count IS NOT NULL))
+  CONSTRAINT paths_absent_is_full CHECK (observed_kind <> 'absent' OR observation_coverage = 'full'),
+  CONSTRAINT paths_absent_has_no_sizes CHECK (observed_kind <> 'absent' OR (entry_size_bytes IS NULL AND subtree_file_count IS NULL)),
+  CONSTRAINT paths_entry_measured CHECK (observed_kind NOT IN ('file', 'object') OR coalesce(entry_size_bytes, entry_allocated_bytes) IS NOT NULL),
+  CONSTRAINT paths_folder_counted CHECK (observed_kind NOT IN ('directory', 'prefix') OR subtree_file_count IS NOT NULL),
+  CONSTRAINT paths_object_and_prefix_measured CHECK (observed_kind <> 'object_and_prefix' OR (coalesce(entry_size_bytes, entry_allocated_bytes) IS NOT NULL AND subtree_file_count IS NOT NULL))
 ) STRICT;
 
 -- +goose StatementBegin
@@ -606,8 +606,8 @@ END;
 
 CREATE TABLE path_tags (
   path_pk INTEGER NOT NULL REFERENCES paths(path_pk) ON DELETE CASCADE,
-  key TEXT NOT NULL CHECK (length(key) > 0 AND octet_length(key) <= 128),
-  value TEXT NOT NULL CHECK (length(value) > 0),
+  key TEXT NOT NULL CONSTRAINT path_tags_key CHECK (length(key) > 0 AND octet_length(key) <= 128),
+  value TEXT NOT NULL CONSTRAINT path_tags_value CHECK (length(value) > 0),
   PRIMARY KEY (path_pk, key)
 ) STRICT, WITHOUT ROWID;
 
@@ -631,14 +631,14 @@ END;
 
 CREATE TABLE path_attributes (
   path_pk INTEGER NOT NULL REFERENCES paths(path_pk) ON DELETE CASCADE,
-  key TEXT NOT NULL CHECK (length(key) > 0 AND octet_length(key) <= 128),
-  kind TEXT NOT NULL CHECK (kind IN ('s', 'n', 'b', 'm')),
+  key TEXT NOT NULL CONSTRAINT path_attributes_key CHECK (length(key) > 0 AND octet_length(key) <= 128),
+  kind TEXT NOT NULL CONSTRAINT path_attributes_kind CHECK (kind IN ('s', 'n', 'b', 'm')),
   value TEXT NOT NULL,
   num REAL NULL,
   PRIMARY KEY (path_pk, key, value),
-  CHECK ((kind = 'n') = (num IS NOT NULL)),
-  CHECK (kind <> 'b' OR value IN ('true', 'false')),
-  CHECK (kind <> 'm' OR (value <> '' AND octet_length(value) <= 1024))
+  CONSTRAINT path_attributes_num_kind CHECK ((kind = 'n') = (num IS NOT NULL)),
+  CONSTRAINT path_attributes_boolean CHECK (kind <> 'b' OR value IN ('true', 'false')),
+  CONSTRAINT path_attributes_member CHECK (kind <> 'm' OR (value <> '' AND octet_length(value) <= 1024))
 ) STRICT, WITHOUT ROWID;
 
 CREATE UNIQUE INDEX path_attributes_scalar_key_idx
@@ -670,25 +670,25 @@ END;
 CREATE TABLE path_own_classes (
   path_pk INTEGER NOT NULL REFERENCES paths(path_pk) ON DELETE CASCADE,
   storage_class TEXT NOT NULL,
-  object_count INTEGER NOT NULL CHECK (object_count > 0),
-  size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
-  unsized_objects INTEGER NOT NULL CHECK (unsized_objects >= 0 AND unsized_objects <= object_count),
-  billable_bytes INTEGER NOT NULL CHECK (billable_bytes >= size_bytes),
-  objects_at_minimum INTEGER NOT NULL CHECK (objects_at_minimum >= 0 AND objects_at_minimum <= object_count - unsized_objects),
-  minimum_bytes INTEGER NOT NULL CHECK (minimum_bytes >= 0),
+  object_count INTEGER NOT NULL CONSTRAINT path_own_classes_object_count CHECK (object_count > 0),
+  size_bytes INTEGER NOT NULL CONSTRAINT path_own_classes_size_bytes CHECK (size_bytes >= 0),
+  unsized_objects INTEGER NOT NULL CONSTRAINT path_own_classes_unsized_objects CHECK (unsized_objects >= 0 AND unsized_objects <= object_count),
+  billable_bytes INTEGER NOT NULL CONSTRAINT path_own_classes_billable_bytes CHECK (billable_bytes >= size_bytes),
+  objects_at_minimum INTEGER NOT NULL CONSTRAINT path_own_classes_objects_at_minimum CHECK (objects_at_minimum >= 0 AND objects_at_minimum <= object_count - unsized_objects),
+  minimum_bytes INTEGER NOT NULL CONSTRAINT path_own_classes_minimum_bytes CHECK (minimum_bytes >= 0),
   PRIMARY KEY (path_pk, storage_class)
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE path_profiles (
   path_pk INTEGER PRIMARY KEY REFERENCES paths(path_pk) ON DELETE CASCADE,
-  inventory_id BLOB NOT NULL CHECK (length(inventory_id) = 12),
-  profile_version INTEGER NOT NULL CHECK (profile_version >= 1),
-  producer TEXT NOT NULL CHECK (length(producer) > 0),
-  profile BLOB NOT NULL CHECK (
+  inventory_id BLOB NOT NULL CONSTRAINT path_profiles_inventory_id CHECK (length(inventory_id) = 12),
+  profile_version INTEGER NOT NULL CONSTRAINT path_profiles_profile_version CHECK (profile_version >= 1),
+  producer TEXT NOT NULL CONSTRAINT path_profiles_producer CHECK (length(producer) > 0),
+  profile BLOB NOT NULL CONSTRAINT path_profiles_profile CHECK (
     length(profile) >= 2
     AND substr(profile, 1, 1) IN (X'00', X'01')
   ),
-  patterns BLOB CHECK (
+  patterns BLOB CONSTRAINT path_profiles_patterns CHECK (
     patterns IS NULL
     OR (
       length(patterns) >= 2
@@ -699,8 +699,8 @@ CREATE TABLE path_profiles (
 
 CREATE TABLE path_pattern_rules (
   path_pk INTEGER PRIMARY KEY REFERENCES paths(path_pk) ON DELETE CASCADE,
-  rules_format INTEGER NOT NULL CHECK (rules_format >= 1),
-  rules BLOB NOT NULL CHECK (
+  rules_format INTEGER NOT NULL CONSTRAINT path_pattern_rules_rules_format CHECK (rules_format >= 1),
+  rules BLOB NOT NULL CONSTRAINT path_pattern_rules_rules CHECK (
     length(rules) >= 2
     AND substr(rules, 1, 1) IN (X'00', X'01')
   )

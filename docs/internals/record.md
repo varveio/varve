@@ -303,11 +303,11 @@ updates Varve's corresponding folder tags in the same transaction.
 
 ## Opening and changing the schema
 
-Varve 0.5.0 starts the schema at one baseline migration, `00001_schema.sql`, which replaced the twelve migrations before it. It stamps the file header with `PRAGMA application_id = 0x56525631` and `PRAGMA user_version = 2`. Goose records applied migrations in `goose_db_version`, starting at version `1` for this baseline.
+Varve 0.5.0 starts the schema at one baseline migration, `00001_schema.sql`, which replaced the twelve migrations before it. It stamps the file header with `PRAGMA application_id = 0x56525631` and `PRAGMA user_version = 3`. Goose records applied migrations in `goose_db_version`, starting at version `1` for this baseline. `user_version` names the baseline that the migrations start from: development builds wrote 1 and 2 before the format was final, and a numbered migration leaves it alone.
 
-A release freezes the baseline. After it, every schema change is a new numbered migration, and `00001_schema.sql` never changes: two records of the same version numbers must have the same schema. The baseline changed under the same numbers before it was released, so `validateSchemaVersion` also checks for a column those changes added that queries need, and refuses the record of a development build that lacks it.
+A release freezes the baseline. After it, every schema change is a new numbered migration, and `00001_schema.sql` never changes: two records of the same version numbers must have the same schema. Two checks hold this. `TestBaselineNeverChanges` holds the SHA-256 of the file. An open compares the record's *schema fingerprint* with the one `schemaFingerprints` gives for its version: the SHA-256 of the `CREATE` statements in `sqlite_schema`, without comment lines and with white space folded, leaving out the tables of Goose and SQLite. A record with a column, index, trigger or table more, less or other than its version has is refused before a query fails on it. A migration adds its version's fingerprint to that map.
 
-Before invoking Goose, `validateSchemaVersion` inspects `application_id`, `user_version` and `goose_db_version` in one read transaction. It refuses a foreign application ID, a newer `user_version`, or a newer Goose version, and in a read-only open any mismatch. It also refuses a record from before the baseline (`application_id = 0x56525631`, `user_version = 0`, Goose versions 1..12) without touching the file, and names the guide [Upgrade a record](../guide/upgrade-a-record.md).
+Before invoking Goose, `validateSchemaVersion` inspects `application_id`, `user_version`, `goose_db_version` and the fingerprint in one read transaction. It refuses a foreign application ID, a newer `user_version`, an earlier one, a newer Goose version, or another fingerprint, and leaves the file as it is. It also refuses a record from before the baseline (`application_id = 0x56525631`, `user_version = 0`, Goose versions 1..12), and names the guide [Upgrade a record](../guide/upgrade-a-record.md).
 
 That guide converts a record of versions 6..12, which the 0.4 release candidates and later development builds wrote, with [`scripts/migrate-v04-to-v05.py`](../../scripts/migrate-v04-to-v05.py). Nothing converts versions 1..5, of 0.3.0 and earlier. The script refuses a record that another process has open, which it tells by the lock of an open connection on the `-shm` file. It opens the record read-only and checks every string limit before it creates an output file. It creates the destination directly from `00001_schema.sql` with `goose_db_version = 1`, and copies all tables in one transaction with triggers withheld, so `registration_generation` and automatic rows stay unchanged. It preserves the `paths` `sqlite_sequence` high-water mark, and runs `PRAGMA foreign_key_check` and `PRAGMA integrity_check`. Release archives do not hold it: it needs the schema of its own source tree, so the guide downloads the source of the release. [Conversion tests](../../internal/sqlite/convert_record_test.go)
 
@@ -319,4 +319,24 @@ Use the adapter's fixed UTC text format so timestamp comparisons retain subsecon
 [Open refusal tests](../../internal/sqlite/open_existing_refusal_test.go) ·
 [Baseline upgrade refusal tests](../../internal/sqlite/open_upgrade_test.go)
 
-For a future schema change, add a numbered migration in [internal/sqlite/migrations/](../../internal/sqlite/migrations/), edit the [SQL queries](../../internal/sqlite/queries/) and regenerate sqlc output. The adapter enforces that a selected inventory is completed and that `inventory_handles` agrees with it; any schema change must preserve that transaction and all foreign keys.
+[Schema identity tests](../../internal/sqlite/schema_identity_test.go)
+
+For a future schema change, add a numbered migration in [internal/sqlite/migrations/](../../internal/sqlite/migrations/), add its fingerprint, edit the [SQL queries](../../internal/sqlite/queries/) and run `make generate`. The adapter enforces that a selected inventory is completed and that `inventory_handles` agrees with it; any schema change must preserve that transaction and all foreign keys.
+
+sqlc reads `schema.gen.sql`, the schema that the migrations leave, and not the migrations, as it cannot read every statement they may use. [schemagen](../../internal/sqlite/schemagen/main.go) writes that file, and it is an input of sqlc alone.
+
+### Change a constraint or a table
+
+Every `CHECK` has a name, `<table>_<what>`, because SQLite drops one by its name alone. `ALTER TABLE ... DROP CONSTRAINT` and `ADD CONSTRAINT ... CHECK (...)` change one in place, and adding one reads every row. `DROP NOT NULL`, a new nullable column and a new unique index need no rebuild either. A `UNIQUE` or a foreign key inside the table does, which is why an identity that may change is a unique index.
+
+A rebuild that makes the new table, copies the rows, drops the old one and renames the new one **deletes every child row** when foreign keys are on: `DROP TABLE` deletes the rows first, and they cascade. Goose runs a migration in a transaction, where `PRAGMA foreign_keys = OFF` does nothing. Write the rebuild of a table that others refer to in this order, each statement between `-- +goose StatementBegin` and `-- +goose StatementEnd`:
+
+1. Begin the file with `-- +goose NO TRANSACTION`, then `PRAGMA foreign_keys = OFF` and `BEGIN IMMEDIATE`.
+2. Drop every trigger that names the table, those on other tables too. The rename fails otherwise.
+3. Create `<table>_new` with the new definition, and copy the rows with every column named and the primary key kept.
+4. For a table with `AUTOINCREMENT`, give `<table>_new` the row that the table has in `sqlite_sequence`, so that no key is used twice.
+5. Drop the table, rename `<table>_new`, and create its indexes and all the triggers again.
+6. Insert `(SELECT count(*) FROM pragma_foreign_key_check)` into a temporary table whose one column has `CHECK (found = 0)`, so that a broken reference stops the migration, and drop that table.
+7. Insert the migration's own version into `goose_db_version`, so that a crash before Goose writes its row does not run it again. Then `COMMIT` and `PRAGMA foreign_keys = ON`.
+
+`TestRebuildKeepsChildren` rebuilds `paths` so, with tags, attributes and rules on it. [Rebuild test](../../internal/sqlite/schema_rebuild_test.go)

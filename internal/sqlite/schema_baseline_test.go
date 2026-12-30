@@ -49,7 +49,7 @@ func queryLines(t *testing.T, db *sql.DB, query string) []string {
 }
 
 // TestFreshRecordIsAtLatestVersion opens a new record and verifies the v0.5
-// baseline layout: application_id = VRV1, user_version = 2, schema version 1,
+// baseline layout: application_id = VRV1, user_version = 3, schema version 1,
 // path_pk surrogate keying, Option C path_attributes, 16-column observations,
 // storage_resources.attributes, and clean inventories/inventory_handles parity.
 func TestFreshRecordIsAtLatestVersion(t *testing.T) {
@@ -63,7 +63,7 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	defer store.Close()
 
 	assertPragma(t, store.db, "application_id", "1448236593")
-	assertPragma(t, store.db, "user_version", "2")
+	assertPragma(t, store.db, "user_version", "3")
 
 	dropped := map[string][]string{
 		"machines":          {"slug"},

@@ -60,8 +60,7 @@ func TestReadOfAReadOnlyRecordKeepsCommittedFrames(t *testing.T) {
 	defer writer.Close()
 	execAll(t, writer,
 		"PRAGMA wal_autocheckpoint = 0",
-		"CREATE TABLE notes (body TEXT)",
-		"INSERT INTO notes VALUES ('committed')",
+		"INSERT INTO machines (machine_id, name, description, created_at, updated_at) VALUES (zeroblob(12), 'noted', 'committed', '', '')",
 	)
 
 	path := filepath.Join(t.TempDir(), "home", "varve.db")
@@ -93,7 +92,7 @@ func TestReadOfAReadOnlyRecordKeepsCommittedFrames(t *testing.T) {
 	}
 	defer store.Close()
 	assertNote(t, store)
-	if _, err := store.db.ExecContext(ctx, "INSERT INTO notes VALUES ('written')"); err != nil {
+	if _, err := store.db.ExecContext(ctx, "UPDATE machines SET description = 'written'"); err != nil {
 		t.Fatalf("write after restoring the mode: %v", err)
 	}
 }
@@ -149,7 +148,7 @@ func assertNote(t *testing.T, store *Store) {
 	t.Helper()
 
 	var body string
-	if err := store.db.QueryRowContext(context.Background(), "SELECT body FROM notes").Scan(&body); err != nil || body != "committed" {
+	if err := store.db.QueryRowContext(context.Background(), "SELECT description FROM machines").Scan(&body); err != nil || body != "committed" {
 		t.Fatalf("note = (%q, %v), want the committed row", body, err)
 	}
 }

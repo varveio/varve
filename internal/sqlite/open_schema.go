@@ -5,27 +5,35 @@ package sqlite
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
-	"embed"
+	"encoding/hex"
 	"fmt"
-	"io/fs"
 	"slices"
+	"strings"
 
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/database"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/sqlite/migrations"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 )
-
-//go:embed migrations/*.sql
-var migrations embed.FS
 
 const latestSchemaVersion = 1
 
 // varveUserVersion is the SQLite PRAGMA user_version the baseline schema
-// writes. Records of the releases before that baseline carry
-// application_id = VRV1 and user_version = 0.
-const varveUserVersion = 2
+// writes: the format that the numbered migrations start from. Records of the
+// releases before a baseline carry application_id = VRV1 and user_version = 0,
+// and those of development builds from before this one 1 or 2.
+const varveUserVersion = 3
+
+// schemaFingerprints is, for each schema version, the fingerprint of the
+// tables, indexes and triggers that the migrations up to it leave
+// (schemaFingerprint). An open refuses a record whose own differs. Each new
+// migration adds one, and none ever changes once a release has written it.
+var schemaFingerprints = map[int64]string{
+	1: "d09ec9cfb47a8a675194009e8d696ca790da0f13e1ea8c83ae05129844f389b1",
+}
 
 // firstConvertibleVersion is the lowest schema version from before the
 // baseline that scripts/migrate-v04-to-v05.py converts. Release candidates
@@ -48,11 +56,7 @@ const varveApplicationID = 0x56525631
 // goose writes the row: such a migration must be safe to apply again. The
 // caller closes db when migrate fails.
 func migrate(ctx context.Context, db *sql.DB) error {
-	migrationFiles, err := fs.Sub(migrations, "migrations")
-	if err != nil {
-		return fmt.Errorf("open embedded migrations: %w", err)
-	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrationFiles)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations.Files)
 	if err != nil {
 		return fmt.Errorf("create migration provider: %w", err)
 	}
@@ -182,18 +186,9 @@ func validateSchemaVersion(ctx context.Context, db *sql.DB, path string) (int64,
 			}
 			return 0, apierr.New(apierr.CodeUnavailable, message, nil)
 		}
-		if version.Int64 > 0 {
-			current := userVersion == varveUserVersion
-			if current {
-				current, err = hasReleasedBaseline(ctx, tx)
-				if err != nil {
-					return 0, fmt.Errorf("read database schema version: %w", err)
-				}
-			}
-			if !current {
-				message := fmt.Sprintf("%s: a development build of Varve wrote this record, before its format was final, and this release cannot open or convert it. Set VARVE_HOME to another folder for a new record", path)
-				return 0, apierr.New(apierr.CodeUnavailable, message, nil)
-			}
+		if version.Int64 > 0 && userVersion != varveUserVersion {
+			message := fmt.Sprintf("%s: a development build of Varve wrote this record, before its format was final, and this release cannot open or convert it. Set VARVE_HOME to another folder for a new record", path)
+			return 0, apierr.New(apierr.CodeUnavailable, message, nil)
 		}
 	}
 
@@ -211,21 +206,43 @@ func validateSchemaVersion(ctx context.Context, db *sql.DB, path string) (int64,
 		message := fmt.Sprintf("%s: schema version %d is newer than supported version %d. Use the newer Varve that wrote this record or set VARVE_HOME to another record folder", path, version.Int64, latestSchemaVersion)
 		return 0, apierr.New(apierr.CodeUnavailable, message, nil)
 	}
+	if version.Int64 > 0 {
+		fingerprint, err := schemaFingerprint(ctx, tx)
+		if err != nil {
+			return 0, fmt.Errorf("read database schema: %w", err)
+		}
+		if fingerprint != schemaFingerprints[version.Int64] {
+			message := fmt.Sprintf("%s: the tables of this record are not the ones Varve makes at schema version %d: a development build wrote it, or something else changed it. Set VARVE_HOME to another folder for a new record, or restore the record from a backup: see https://varve.io/docs/guide/restore", path, version.Int64)
+			return 0, apierr.New(apierr.CodeUnavailable, message, nil)
+		}
+	}
 	return version.Int64, nil
 }
 
-// hasReleasedBaseline reports whether a record at varveUserVersion has what
-// the released baseline schema needs. Development builds of December 2026
-// wrote drafts of the baseline under the same version numbers, and the
-// queries fail on a draft without this column.
-func hasReleasedBaseline(ctx context.Context, tx *sql.Tx) (bool, error) {
-	// Inline: a PRAGMA table function, which sqlc cannot express.
-	var columns int
-	err := tx.QueryRowContext(ctx, `SELECT
-	COUNT(*)
-FROM pragma_table_info('inventories')
-WHERE name = 'report_request_key'`).Scan(&columns)
-	return columns == 1, err
+// schemaFingerprint is the SHA-256 of the statements that made the tables,
+// indexes and triggers of the database, by type and name, without their
+// comment lines and with each run of white space as one space. The tables of
+// goose and of SQLite itself are not part of it.
+func schemaFingerprint(ctx context.Context, tx *sql.Tx) (string, error) {
+	statements, err := sqlcgen.New(tx).ListSchemaStatements(ctx, versionTable)
+	if err != nil {
+		return "", err
+	}
+
+	digest := sha256.New()
+	for _, statement := range statements {
+		for line := range strings.Lines(statement.String) {
+			if strings.HasPrefix(strings.TrimSpace(line), "--") {
+				continue
+			}
+			for _, word := range strings.Fields(line) {
+				digest.Write([]byte(word + " "))
+			}
+		}
+		digest.Write([]byte{0})
+	}
+
+	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
 // catalog is what readCatalog finds among the stored objects of the main

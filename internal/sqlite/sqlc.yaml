@@ -2,7 +2,7 @@ version: "2"
 sql:
   - engine: sqlite
     schema:
-      - migrations
+      - schema.gen.sql
       - sqlc_schema.sql
     queries:
       - queries/schema.sql
@@ -32,7 +32,7 @@ sql:
         emit_empty_slices: true
   - engine: sqlite
     schema:
-      - migrations
+      - schema.gen.sql
       - sqlc_schema.sql
     queries: queries/children.sql
     gen:

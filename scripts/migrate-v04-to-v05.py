@@ -2,7 +2,7 @@
 """Convert the record of a Varve 0.4 release candidate for Varve 0.5.
 
 Reads a Varve SQLite record of schema versions 6..12 (PRAGMA user_version = 0)
-and writes a new one at the 0.5 baseline schema (PRAGMA user_version = 2,
+and writes a new one at the 0.5 baseline schema (PRAGMA user_version = 3,
 goose_db_version = 1). v0.4.0-rc.1 and v0.4.0-rc.2 wrote version 6, and later
 development builds 7..12. It converts no record of 0.3.0 or earlier.
 
@@ -43,7 +43,7 @@ SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
 
 
 VARVE_APPLICATION_ID = 1448236593  # 0x56525631 ('VRV1')
-V05_USER_VERSION = 2
+V05_USER_VERSION = 3
 V05_SCHEMA_VERSION = 1
 MIN_LEGACY_SCHEMA_VERSION = 6
 MAX_LEGACY_SCHEMA_VERSION = 12

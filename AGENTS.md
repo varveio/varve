@@ -118,16 +118,17 @@ adjacent cleanup and deferred features out of the change.
   constraint, assignment or selected expression on its own line. Leave a
   blank line between statements and after migration directives.
 - Keep SQL in the SQLite adapter. Write queries in
-  `internal/sqlite/queries/*.sql` and regenerate with
-  `go tool sqlc generate -f internal/sqlite/sqlc.yaml` after changing SQL
-  inputs. For SQL that sqlc cannot express, document why it is inline.
-  Change generated code through its inputs.
+  `internal/sqlite/queries/*.sql` and regenerate with `make generate` after
+  changing SQL inputs. sqlc reads `internal/sqlite/schema.gen.sql`, which
+  that command writes from the migrations. For SQL that sqlc cannot express,
+  document why it is inline. Change generated code through its inputs.
 - For each future schema change, add one numbered SQL migration in
   `internal/sqlite/migrations/`. Follow the five-digit prefix used in
-  `internal/sqlite/migrations/00001_schema.sql`. Write each migration to
-  upgrade an existing record in place, in one transaction, and safe to
-  apply again; an open that is not read-only applies it
-  ([record internals](docs/internals/record.md)).
+  `internal/sqlite/migrations/00001_schema.sql`, which never changes once
+  released. Name every `CHECK` constraint. Write each migration to upgrade
+  an existing record in place, in one transaction, and safe to apply again;
+  an open that is not read-only applies it. A table is rebuilt by the recipe
+  in [record internals](docs/internals/record.md).
 
 ## Structural maintainability
 

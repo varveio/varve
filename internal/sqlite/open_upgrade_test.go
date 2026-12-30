@@ -92,17 +92,21 @@ func TestOpenRefusesV04Records(t *testing.T) {
 	}
 }
 
-// TestOpenRefusesDevelopmentRecords opens records of development builds that
-// share the released baseline's version numbers but not its schema, or
-// carry a lower format version. Every open refuses them, says so, and leaves
-// the files as they were.
+// TestOpenRefusesDevelopmentRecords opens records of development builds,
+// which carry a lower format version, or the released one and other tables.
+// Every open refuses them, says so, and leaves the files as they were.
 func TestOpenRefusesDevelopmentRecords(t *testing.T) {
+	const unlike = "the tables of this record are not the ones Varve makes at schema version 1"
 	for _, tc := range []struct {
-		name   string
-		change string
+		name    string
+		change  string
+		refusal string
 	}{
-		{"an earlier draft of the baseline", "ALTER TABLE inventories RENAME COLUMN report_request_key TO not_yet_added"},
-		{"a lower format version", "PRAGMA user_version = 1"},
+		{"an earlier format version", "PRAGMA user_version = 2", "a development build of Varve wrote this record"},
+		{"a column of another name", "ALTER TABLE inventories RENAME COLUMN report_request_key TO not_yet_added", unlike},
+		{"an index less", "DROP INDEX inventories_created_idx", unlike},
+		{"a trigger less", "DROP TRIGGER paths_registration_insert", unlike},
+		{"a table more", "CREATE TABLE notes (note TEXT)", unlike},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assertOpenRefusesUnchanged(t, func(t *testing.T) string {
@@ -113,7 +117,7 @@ func TestOpenRefusesDevelopmentRecords(t *testing.T) {
 					t.Fatal(err)
 				}
 				return path
-			}, "a development build of Varve wrote this record")
+			}, tc.refusal)
 		})
 	}
 }
@@ -123,7 +127,7 @@ func TestOpenRefusesDevelopmentRecords(t *testing.T) {
 func TestOpenRefusesNewerUserVersion(t *testing.T) {
 	path := freshRecord(t)
 	db := rawDatabase(t, path)
-	execAll(t, db, "PRAGMA user_version = 3", "PRAGMA journal_mode = DELETE")
+	execAll(t, db, "PRAGMA user_version = 4", "PRAGMA journal_mode = DELETE")
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +137,7 @@ func TestOpenRefusesNewerUserVersion(t *testing.T) {
 		if store != nil {
 			store.Close()
 		}
-		wantUnavailable(t, err, "record format version 3 is newer than supported version 2")
+		wantUnavailable(t, err, "record format version 4 is newer than supported version 3")
 	}
 
 	store, exists, err := OpenReadOnly(t.Context(), path)
@@ -143,7 +147,7 @@ func TestOpenRefusesNewerUserVersion(t *testing.T) {
 	if !exists {
 		t.Error("OpenReadOnly reported no record")
 	}
-	wantUnavailable(t, err, "record format version 3 is newer than supported version 2")
+	wantUnavailable(t, err, "record format version 4 is newer than supported version 3")
 }
 
 // TestObservedFromRoundTripAndChooseRegistrationClearsIt verifies that a fresh

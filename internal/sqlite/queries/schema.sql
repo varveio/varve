@@ -13,3 +13,13 @@ FROM main.sqlite_schema;
 SELECT
   CAST(name = sqlc.arg(version_table) COLLATE NOCASE AND seq IS 1 AS INTEGER) AS is_zero_version_row
 FROM main.sqlite_sequence;
+
+-- name: ListSchemaStatements :many
+SELECT sql
+FROM main.sqlite_schema
+WHERE sql IS NOT NULL
+  AND substr(name, 1, 7) <> 'sqlite_'
+  AND lower(name) <> sqlc.arg(version_table)
+ORDER BY
+  type,
+  name;
