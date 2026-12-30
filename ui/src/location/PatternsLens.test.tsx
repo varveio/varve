@@ -51,20 +51,20 @@ const folders = summary({
 const registeredBelow = page([{ ...archiveRoot, path: "atlas/2026/", description: "Atlas results kept for the 2026 paper" }]);
 
 /** Card is the tab with what the page reads for it: the usage and, where the server looks for patterns, the summary. */
-function Card({ inventoryID = atlasUsage.inventory_id, offered, path = "atlas/", selfRegistered, stored = false }: { inventoryID?: string; offered: boolean; path?: string; selfRegistered: boolean; stored?: boolean }) {
+function Card({ inventoryID = atlasUsage.inventory_id, kind = "bucket", offered, path = "atlas/", selfRegistered, stored = false }: { inventoryID?: string; kind?: "filesystem" | "bucket"; offered: boolean; path?: string; selfRegistered: boolean; stored?: boolean }) {
   const usage = useQuery(pageQuery(archive.id, path));
   // The page asks a registered path for its stored patterns at any size.
   const patterns = useQuery({ ...pathPatternsQuery(archive.id, path, inventoryID), enabled: offered && (stored || !isBigOverview(usage.data)) });
-  return <PatternsLens inventoryID={inventoryID} kind="bucket" offered={offered} patterns={patterns} relativePath={path} resource={{ id: archive.id, slug: archive.slug }} selfRegistered={selfRegistered} usage={usage} />;
+  return <PatternsLens inventoryID={inventoryID} kind={kind} offered={offered} patterns={patterns} relativePath={path} resource={{ id: archive.id, slug: archive.slug }} selfRegistered={selfRegistered} usage={usage} />;
 }
 
-function renderInside(answers: Record<string, unknown>, { features = ["path-patterns"], path, readOnly = false, selfRegistered = false, stored = false }: { features?: string[]; path?: string; readOnly?: boolean; selfRegistered?: boolean; stored?: boolean } = {}) {
+function renderInside(answers: Record<string, unknown>, { features = ["path-patterns"], kind, path, readOnly = false, selfRegistered = false, stored = false }: { features?: string[]; kind?: "filesystem" | "bucket"; path?: string; readOnly?: boolean; selfRegistered?: boolean; stored?: boolean } = {}) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const api = fakeAPI({ [usageURL]: atlasUsage, [pathsURL]: registeredBelow, ...answers });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(machineKeys.record, { ...record, server: { features, read_only: readOnly } });
   const root = createRootRoute({ component: () => <QueryClientProvider client={client}>
-    <Card offered={features.includes("path-patterns")} path={path} selfRegistered={selfRegistered} stored={stored} />
+    <Card kind={kind} offered={features.includes("path-patterns")} path={path} selfRegistered={selfRegistered} stored={stored} />
   </QueryClientProvider> });
   render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
   return { asked: (url: string) => api.fetcher.mock.calls.filter(([request]) => String(request).startsWith(url)).length };
@@ -89,6 +89,22 @@ it("says how much the patterns match and where most of the rest is, then each pa
   fireEvent.click(row);
   expect(within(inside.getByRole("list", { name: "Example files" })).getByRole("link").getAttribute("href")).toBe("/s/archive/atlas/2026/run-001.safetensors");
   expect(inside.getByText(/more than 256 values, 001 – 300, none missing/)).toBeTruthy();
+});
+
+it("counts a Filesystem's folders apart from its unmatched files, as the command does", async () => {
+  const files = (count: number, allocated: number) => measure(count, count, allocated);
+  const filesystem = summary({
+    subtree: files(2808, 83_820_544), other_entries: files(0, 851_968), covered: files(2748, 82_722_816), outside: files(60, 245_760),
+    immediate_folders: [{ name: "2026", subtree: files(2750, 83_000_000), pattern_confirmed: null }],
+    rows: [{ pattern: "2026/run-{1}.csv", group: 1, matched: files(2748, 82_722_816), fields: [counter], examples: [] }],
+  });
+  renderInside({ [patternsURL]: filesystem }, { kind: "filesystem" });
+
+  // varve patterns: Outside the pattern: 60 files · 240.0 KiB, then Folders and other entries: 832.0 KiB on disk.
+  expect((await screen.findByText(/^Unmatched$/)).textContent).toBe("Unmatched 240.0 KiB on disk · 60 files");
+  expect(screen.getByText(/^Folders and other entries/).textContent).toBe("Folders and other entries 832.0 KiB on disk");
+  // The two of them in 2026/ are not named, so their size is not taken from what is left of the folder.
+  expect(screen.getByRole("link", { name: "Unmatched files" }).parentElement?.textContent).toBe("Unmatched filesunknown2 files");
 });
 
 it("keeps the known bytes when a suffix has no sizes and says which files the sum leaves out", async () => {

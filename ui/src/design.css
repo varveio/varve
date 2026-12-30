@@ -1588,6 +1588,7 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .pattern-legend > span { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
 .pattern-legend > span::before { content: ""; align-self: center; width: 8px; height: 8px; border-radius: 2px; background: var(--chart-lead); }
 .pattern-legend > [data-tone="none"]::before { background: var(--chart-muted); }
+.pattern-legend > [data-tone="others"]::before { background: none; border: 1px solid var(--chart-muted); }
 .pattern-legend a { font-family: var(--font-mono); font-size: 12px; }
 .pattern-legend b { font-weight: 500; color: var(--foreground); font-variant-numeric: tabular-nums; }
 

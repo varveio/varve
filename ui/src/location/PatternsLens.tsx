@@ -170,7 +170,7 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
         : `Sizes exclude ${filesText(missing)} with no recorded length.`}</p>}
       {summary.outdated_algorithm && <Outdated canWrite={canWrite} resource={resource} />}
       {view.view === "empty" && <p className="inside-lead">{summary.coverage === "truncated" ? "No files observed." : "No files here."}</p>}
-      {view.view === "patterns" && <Coverage branch={view.branches[0] && { ...view.branches[0], href: at(folderPath(view.branches[0].name), "patterns") }} count={view.count} covered={view.covered} onDisk={onDisk} total={view.total}>
+      {view.view === "patterns" && <Coverage branch={view.branches[0] && { ...view.branches[0], href: at(folderPath(view.branches[0].name), "patterns") }} count={view.count} covered={view.covered} onDisk={onDisk} others={summary.other_entries} outside={view.outside} total={view.total}>
         {view.morePast !== undefined && <p className="inside-note">At most {view.morePast} patterns are shown. More exist, so some unmatched files have a pattern too: open a folder to see its own.</p>}
       </Coverage>}
       {view.view === "folders" && <>

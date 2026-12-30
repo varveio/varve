@@ -38,7 +38,7 @@ export type PatternSection = {
   /** folder is that name where it is one folder directly under the path, which the answer sizes. */
   folder?: string;
   total?: Amount;
-  /** outside is what the folder holds that fits none of the answer's patterns, where its total is known. */
+  /** outside is the files the folder holds that fit none of the answer's patterns, where its total is known; their size is null where the answer does not give it. */
   outside?: Amount;
   folders: PatternFolder[];
   /** smaller are the lines that each hold under 1% of the path, folded away. */
@@ -115,6 +115,38 @@ function rest(total: Amount, part: Amount): Amount {
   return { files: Math.max(0, total.files - part.files), bytes: total.bytes === null || part.bytes === null ? null : Math.max(0, total.bytes - part.bytes) };
 }
 
+/**
+ * unmatchedIn is the files of one folder that no pattern holds. A Bucket folder's total is its files alone,
+ * so what is left of it is theirs. On a Filesystem the total also holds the folders' own blocks
+ * (`other_entries`), so their size is read where the answer gives it: the folder's `unexplained_bytes`, or
+ * `outside_examples` when it names every one of them. Elsewhere it is null: what is left is not theirs alone.
+ */
+function unmatchedIn(report: Summary, folder: string, left: Amount, onDisk: boolean): Amount {
+  if (!onDisk) return left;
+  // The branches of an abstained answer are measured against one row at most, not against every pattern.
+  const branch = report.abstained === false ? report.uncovered_branches.find((each) => each.name === folder) : undefined;
+  if (branch) return { files: left.files, bytes: branch.unexplained_bytes };
+
+  const examples = report.outside_examples.filter((file) => file.path?.startsWith(`${folder}/`));
+  const named = examples.length === left.files && examples.every((file) => file.allocated_bytes !== null);
+  return { files: left.files, bytes: named ? examples.reduce((bytes, file) => bytes + file.allocated_bytes!, 0) : null };
+}
+
+/**
+ * unmatchedElsewhere is the files no pattern holds that are in none of the folders accounted for. A Filesystem's
+ * folders hold their own blocks too, so there it is not outside less theirs: it is all of outside where they hold
+ * none of its files, or the files directly in the path less what the patterns directly there hold (`own`).
+ */
+function unmatchedElsewhere(report: Summary, accounted: Amount[], own: Amount, onDisk: boolean): Amount {
+  const outside = amount(report.outside, onDisk);
+  const left = rest(outside, sum(accounted));
+  if (!onDisk) return left;
+  if (left.files === outside.files) return outside;
+
+  const direct = rest(amount(report.direct, true), own);
+  return direct.files === left.files ? direct : { files: left.files, bytes: null };
+}
+
 type Placed = { dir: Component[]; line: PatternLine };
 
 /** placed reads one group of rows as a line and the folder it is in. The endings of a folded group are told apart, so its name leaves the ending out. */
@@ -186,7 +218,7 @@ export function patternMap(report: Summary, onDisk: boolean): PatternMap {
     const allSmall = held.every(({ line }) => small(line));
     return {
       key, name, folder, total: whole,
-      outside: whole && !estimated ? rest(whole, holds) : undefined,
+      outside: folder !== undefined && whole && !estimated ? unmatchedIn(report, folder, rest(whole, holds), onDisk) : undefined,
       folders: byFolder(held.filter(({ line }) => allSmall || !small(line)), from),
       smaller: byFolder(held.filter(({ line }) => !allSmall && small(line)), from),
       amount: holds,
@@ -200,7 +232,8 @@ export function patternMap(report: Summary, onDisk: boolean): PatternMap {
   const holding = new Set(sections.map((section) => section.folder));
   const bare = named ? report.immediate_folders.filter((folder) => !holding.has(folder.name)).map((folder) => ({ name: folder.name, amount: amount(folder.subtree, onDisk) })).sort((left, right) => bySize({ amount: left.amount }, { amount: right.amount })) : undefined;
   const accounted = [...sections.flatMap((section) => section.outside ?? []), ...(bare ?? []).map((folder) => folder.amount)];
-  return { within, sections, bare, outside: estimated ? undefined : rest(amount(report.outside, onDisk), sum(accounted)) };
+  const own = sum(sections.filter((section) => section.name === undefined).map((section) => section.amount));
+  return { within, sections, bare, outside: estimated ? undefined : unmatchedElsewhere(report, accounted, own, onDisk) };
 }
 
 /** PartLabel is a varying part in a few characters: a short list, a range, or a value and how many others there are. */

@@ -12,6 +12,9 @@ type Summary = components["schemas"]["PathPatterns"];
 /** BARE_SHOWN is how many folders without a pattern are named before the button for the rest. */
 const BARE_SHOWN = 6;
 
+/** UNSIZED is why unmatched files of a Filesystem folder have no size: its total also holds its folders' own blocks. */
+const UNSIZED = "Not measured apart from the space the folders themselves take. Open the folder's own patterns for its size.";
+
 /** partTitle says what a part's few characters mean. */
 function partTitle({ more, text }: PartLabel) {
   if (more?.startsWith("+")) return `${text} and ${more.slice(1)} other values`;
@@ -72,12 +75,12 @@ function Bar({ held, part, scale }: { held?: Sized; part: Sized; scale: Scale })
 }
 
 /** Figures are a line's columns: its bar, its size and its files; an estimate has its share alone. */
-function Figures({ held, part, scale }: { held?: Sized; part: Sized; scale: Scale }) {
+function Figures({ held, part, scale, unsized }: { held?: Sized; part: Sized; scale: Scale; /** unsized says why the size is unknown, where it is. */ unsized?: string }) {
   return <>
     <Bar held={held} part={part} scale={scale} />
     {scale.estimated
       ? <span className="pattern-size">{aboutShare(part.share ?? 0)}<span className="visually-hidden"> of the files</span></span>
-      : <><span className="pattern-size">{sizeText(part.amount.bytes)}</span><span className="pattern-files">{part.amount.files.toLocaleString("en-US")}<span className="pattern-unit"> {part.amount.files === 1 ? "file" : "files"}</span></span></>}
+      : <><span className="pattern-size" title={part.amount.bytes === null ? unsized : undefined}>{sizeText(part.amount.bytes)}</span><span className="pattern-files">{part.amount.files.toLocaleString("en-US")}<span className="pattern-unit"> {part.amount.files === 1 ? "file" : "files"}</span></span></>}
   </>;
 }
 
@@ -167,15 +170,15 @@ function Section({ alone, fileHref, inside, patterns, scale, section }: {
     {count > 0 && <button aria-expanded={smaller} className="pattern-toggle" onClick={() => setSmaller(!smaller)} type="button">{smaller ? "Hide" : "Show"} {count} smaller {count === 1 ? "pattern" : "patterns"}</button>}
     {left && section.folder !== undefined && <div className="pattern-left">
       <LocationLink href={inside(section.folder)} title="Browse this folder on Inside">Unmatched files</LocationLink>
-      <Figures part={{ amount: left }} scale={scale} />
+      <Figures part={{ amount: left }} scale={scale} unsized={scale.onDisk ? UNSIZED : undefined} />
     </div>}
   </section>;
 }
 
 /**
  * PatternMap draws a path's patterns by the folder that holds them. A folder directly under the
- * path is given with all it holds, then each of its patterns, then what of it fits none, so the
- * parts of a folder add up to it; the folders no pattern is in follow.
+ * path is given with all it holds, then each of its patterns, then its files that fit none, so the
+ * parts of a folder add up to it, but for a Filesystem folder's own blocks; the folders no pattern is in follow.
  */
 export function PatternMap({ fileHref, here, inside, onDisk, patterns, summary }: {
   fileHref(path: string): string;
@@ -221,7 +224,7 @@ export function PatternMap({ fileHref, here, inside, onDisk, patterns, summary }
     </section>}
     {map.outside && map.outside.files > 0 && <div className="pattern-section pattern-rest"><div className="pattern-left">
       <LocationLink href={here} title="Browse this folder on Inside">{map.sections.some((section) => section.outside) || bare.length > 0 ? "Other unmatched files" : "Unmatched files"}</LocationLink>
-      <Figures part={{ amount: map.outside }} scale={scale} />
+      <Figures part={{ amount: map.outside }} scale={scale} unsized={onDisk ? UNSIZED : undefined} />
     </div></div>}
   </div>;
 }
@@ -241,7 +244,7 @@ function Legend() {
 }
 
 /** Coverage is the head of the tab: how much of the path its patterns match, as a sentence and a bar, and where most of the rest is. */
-export function Coverage({ branch, children, count, covered, onDisk, total }: {
+export function Coverage({ branch, children, count, covered, onDisk, others, outside, total }: {
   /** branch is the folder that holds the most of what no pattern matches, and the way to its own patterns. */
   branch?: { name: string; bytes: number; href: string };
   /** children are notes on how the patterns were found. */
@@ -249,11 +252,15 @@ export function Coverage({ branch, children, count, covered, onDisk, total }: {
   count: number;
   covered: Amount;
   onDisk: boolean;
+  /** others is what a Filesystem's folders, links and other entries that are no files take on disk. */
+  others?: Summary["other_entries"];
+  /** outside is the files no pattern matches. */
+  outside: Amount;
   total: Amount;
 }) {
   const sized = covered.bytes !== null && total.bytes !== null && total.bytes > 0;
   const portion = sized ? covered.bytes! / total.bytes! : covered.files / (total.files || 1);
-  const none: Amount = { files: Math.max(0, total.files - covered.files), bytes: sized ? Math.max(0, total.bytes! - covered.bytes!) : null };
+  const none: Amount = { files: outside.files, bytes: sized ? outside.bytes : null };
   const figures = (part: Amount) => `${part.bytes === null ? "" : `${sizeText(part.bytes)}${onDisk ? " on disk" : ""} · `}${filesText(part.files)}`;
   return <div className="pattern-coverage">
     <p className="pattern-lead">{count === 1 ? "1 pattern matches" : `${count} patterns match`} {sized && <><strong>{share(covered.bytes, total.bytes)}</strong> of the size and </>}<strong>{share(covered.files, total.files)}</strong> of the files</p>
@@ -261,6 +268,7 @@ export function Coverage({ branch, children, count, covered, onDisk, total }: {
     <p className="pattern-legend">
       <span data-tone="held">Matched <b>{figures(covered)}</b></span>
       {none.files > 0 && <span data-tone="none">Unmatched <b>{figures(none)}</b>{branch && <span>{share(branch.bytes, none.bytes)} of it in <LocationLink href={branch.href} title="See this folder's own patterns">{branch.name}/</LocationLink></span>}</span>}
+      {others && ((others.allocated_bytes ?? 0) > 0 || others.unmeasured_entries > 0) && <span data-tone="others">Folders and other entries <b>{sizeText(others.allocated_bytes)} on disk</b></span>}
     </p>
     {children}
   </div>;
