@@ -17,10 +17,10 @@ SELECT
   attribute.value,
   count(*) AS path_count
 FROM json_each(?1) AS matched
-JOIN paths AS p
+CROSS JOIN paths AS p
   ON p.storage_pk = ?2
   AND p.path = matched.value
-JOIN path_attributes AS attribute
+CROSS JOIN path_attributes AS attribute
   ON attribute.path_pk = p.path_pk
 WHERE attribute.key IN (/*SLICE:keys*/?)
 GROUP BY
@@ -202,10 +202,10 @@ SELECT
     ELSE min(attribute.value)
   END AS sort_key
 FROM json_each(?1) AS matched
-JOIN paths AS p
+CROSS JOIN paths AS p
   ON p.storage_pk = ?2
   AND p.path = matched.value
-JOIN path_attributes AS attribute
+CROSS JOIN path_attributes AS attribute
   ON attribute.path_pk = p.path_pk
   AND attribute.key = ?3
 GROUP BY p.path_pk, p.path
@@ -253,10 +253,10 @@ SELECT
   attribute.value,
   attribute.num
 FROM json_each(?1) AS member
-JOIN paths AS p
+CROSS JOIN paths AS p
   ON p.storage_pk = ?2
   AND p.path = member.value
-JOIN path_attributes AS attribute
+CROSS JOIN path_attributes AS attribute
   ON attribute.path_pk = p.path_pk
 WHERE attribute.key IN (/*SLICE:keys*/?)
 ORDER BY

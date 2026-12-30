@@ -6,10 +6,10 @@ SELECT
   attribute.value,
   attribute.num
 FROM json_each(sqlc.arg(paths)) AS member
-JOIN paths AS p
+CROSS JOIN paths AS p
   ON p.storage_pk = sqlc.arg(storage_pk)
   AND p.path = member.value
-JOIN path_attributes AS attribute
+CROSS JOIN path_attributes AS attribute
   ON attribute.path_pk = p.path_pk
 WHERE attribute.key IN (sqlc.slice('keys'))
 ORDER BY
@@ -41,10 +41,10 @@ SELECT
   attribute.value,
   count(*) AS path_count
 FROM json_each(sqlc.arg(paths)) AS matched
-JOIN paths AS p
+CROSS JOIN paths AS p
   ON p.storage_pk = sqlc.arg(storage_pk)
   AND p.path = matched.value
-JOIN path_attributes AS attribute
+CROSS JOIN path_attributes AS attribute
   ON attribute.path_pk = p.path_pk
 WHERE attribute.key IN (sqlc.slice('keys'))
 GROUP BY
@@ -74,10 +74,10 @@ SELECT
     ELSE min(attribute.value)
   END AS sort_key
 FROM json_each(sqlc.arg(paths)) AS matched
-JOIN paths AS p
+CROSS JOIN paths AS p
   ON p.storage_pk = sqlc.arg(storage_pk)
   AND p.path = matched.value
-JOIN path_attributes AS attribute
+CROSS JOIN path_attributes AS attribute
   ON attribute.path_pk = p.path_pk
   AND attribute.key = sqlc.arg(key)
 GROUP BY p.path_pk, p.path;
