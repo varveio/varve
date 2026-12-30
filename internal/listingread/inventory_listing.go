@@ -571,7 +571,7 @@ func (source *listingSource) readAdmittedVersion(ctx context.Context, inventory 
 // readDataset runs read on the validated lease's inventory.
 func (source *listingSource) readDataset(ctx, limited context.Context, lease *inventoryLease, inventoryID *extid.Payload, read inventoryRead) (bool, error) {
 	listing := lease.listing
-	inventory, err := source.listingInventory(listing)
+	inventory, err := source.openInventory(listing)
 	if err != nil {
 		return false, err
 	}

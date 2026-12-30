@@ -91,7 +91,7 @@ func openRecordedManifest(ctx context.Context, handle storage.InventoryHandleRec
 	if err != nil {
 		return nil, err
 	}
-	if digest := ManifestSHA256(listing.dataset.Metadata()); !strings.EqualFold(digest, handle.ManifestSHA256) {
+	if digest := ManifestSHA256(listing.Metadata()); !strings.EqualFold(digest, handle.ManifestSHA256) {
 		return nil, errors.Join(refuseManifestMismatch(digest, handle.ManifestSHA256), listing.Close())
 	}
 	return listing, nil

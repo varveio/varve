@@ -139,13 +139,29 @@ func (probe fixedVolumeProbe) ReadVolumeID(context.Context, *os.File) (*storage.
 
 // SetOpenInventoryForTest replaces reads' inventory opener hook for tests.
 func SetOpenInventoryForTest(reads Reads, open func(*reader.Dataset) (swathsource.Inventory, error)) {
-	reads.listingSource.openInventory = open
+	reads.listingSource.openInventory = openedPerRead(open)
 }
 
 // WrapOpenInventoryForTest wraps reads' inventory opener and returns the
 // previous opener.
 func WrapOpenInventoryForTest(reads Reads, wrap func(func(*reader.Dataset) (swathsource.Inventory, error)) func(*reader.Dataset) (swathsource.Inventory, error)) {
-	reads.listingSource.openInventory = wrap(reads.listingSource.openInventory)
+	source := reads.listingSource
+	previous := source.openInventory
+	source.openInventory = func(listing *swathListing) (swathsource.Inventory, error) {
+		return wrap(func(*reader.Dataset) (swathsource.Inventory, error) { return previous(listing) })(listing.dataset)
+	}
+}
+
+// openedPerRead opens a listing's inventory with open for each read, within
+// the listing's walkWorkers.
+func openedPerRead(open func(*reader.Dataset) (swathsource.Inventory, error)) func(*swathListing) (swathsource.Inventory, error) {
+	return func(listing *swathListing) (swathsource.Inventory, error) {
+		inventory, err := open(listing.dataset)
+		if err != nil {
+			return nil, err
+		}
+		return swathsource.BoundWorkers(inventory, listing.walkWorkers), nil
+	}
 }
 
 // DefaultSortEntryLimit is sortEntryLimit for external tests.

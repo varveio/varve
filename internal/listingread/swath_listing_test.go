@@ -16,6 +16,7 @@ import (
 	"time"
 
 	seekparquet "github.com/varveio/seekparquet/go"
+	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
@@ -252,5 +253,36 @@ func TestUnsupportedFeatureIsNamed(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled %s = %v, want the context's error", operation, err)
 		}
+	}
+}
+
+// A request on an open listing parses none of its manifest again: once the
+// first has, its inventory and its metadata are had without an allocation.
+func TestOpenListingKeepsItsInventory(t *testing.T) {
+	opened, err := openLocalDataset(t.Context(), swathtest.Dataset(t, swathtest.S3Objects), seekparquet.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+
+	request := func() {
+		inventory, err := opened.inventory()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = opened.Metadata()
+		if err := inventory.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if allocations := testing.AllocsPerRun(10, request); allocations != 0 {
+		t.Errorf("a later request allocates %v times, want none", allocations)
+	}
+	inventory, err := opened.inventory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summaries, _, err := inventory.Summarize(t.Context(), []listing.Target{{Subtree: true}}, listing.SummaryOptions{}); err != nil || summaries[0].Totals.Entries != 1109 {
+		t.Errorf("after earlier requests closed it, the inventory counts %+v, %v; want the fixture's 1109 objects", summaries, err)
 	}
 }

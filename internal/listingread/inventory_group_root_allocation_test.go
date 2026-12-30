@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	seekparquet "github.com/varveio/seekparquet/go"
-	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
@@ -29,7 +28,7 @@ func TestGroupListingCountsFilesystemRootAllocation(t *testing.T) {
 		measuredEntry("a", 8192, &device, 1, 2, false),
 		measuredEntry("b", 12288, &device, 1, 3, false),
 	}}
-	source := listingSource{openInventory: func(*reader.Dataset) (swathsource.Inventory, error) {
+	source := listingSource{openInventory: func(*swathListing) (swathsource.Inventory, error) {
 		return inventory, nil
 	}}
 	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}

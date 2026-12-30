@@ -130,7 +130,7 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 	}}
 
 	listing.lister = lister
-	metadata := opened.dataset.Metadata()
+	metadata := opened.Metadata()
 	listing.metadata = metadata
 	if id.Type == extid.Filesystem && collectedTier(metadata) == namesTier {
 		listing.namesOnly = true

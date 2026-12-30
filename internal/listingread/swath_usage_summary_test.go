@@ -39,8 +39,8 @@ func TestUsageListingSummarizesItsDataset(t *testing.T) {
 	source := newListingSource(staticHandleReader{handle: handle})
 	t.Cleanup(func() { _ = source.Close() })
 	calls := 0
-	source.openInventory = func(dataset *reader.Dataset) (swathsource.Inventory, error) {
-		inventory, err := swathsource.OpenInventory(dataset)
+	source.openInventory = func(listing *swathListing) (swathsource.Inventory, error) {
+		inventory, err := listing.inventory()
 		return countedSummaries{inventory, &calls}, err
 	}
 	opened, err := source.openUsageListing(t.Context(), bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket"), testBucketStorageID(), handle, false)

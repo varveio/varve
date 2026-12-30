@@ -61,6 +61,12 @@ type swathListing struct {
 	// read it.
 	parsed   sync.Once
 	metadata reader.Metadata
+
+	// viewed guards view and viewErr, the inventory of dataset as inventory
+	// first opened it.
+	viewed  sync.Once
+	view    swathsource.Inventory
+	viewErr error
 }
 
 // Metadata is the dataset's metadata, read once for the listing: swath's
@@ -74,9 +80,15 @@ func (listing *swathListing) Metadata() reader.Metadata {
 	return listing.metadata
 }
 
-// inventory is the lister of the listing's dataset, within its walkWorkers.
+// inventory is the lister of the listing's dataset, within its walkWorkers,
+// opened once for the listing: opening it parses and hashes the manifest
+// again. It is safe for concurrent use and reads until the listing closes;
+// its own Close does nothing (view.Open), so each reader may close it.
 func (listing *swathListing) inventory() (swathsource.Inventory, error) {
-	return swathsource.OpenBoundedInventory(listing.dataset, listing.walkWorkers)
+	listing.viewed.Do(func() {
+		listing.view, listing.viewErr = swathsource.OpenBoundedInventory(listing.dataset, listing.walkWorkers)
+	})
+	return listing.view, listing.viewErr
 }
 
 // openSwathListing admits the dataset at a local directory or remote location

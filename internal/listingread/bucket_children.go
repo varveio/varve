@@ -19,7 +19,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/varveio/swath/objfile"
-	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/explore"
@@ -33,11 +32,12 @@ import (
 // children listed live, and storage usages read from inventories; live
 // usage reports and path patterns are liveReads'.
 type listingSource struct {
-	inventories   *inventoryBrowser
-	cursorKey     [32]byte
-	cursorErr     error
-	openLive      func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error)
-	openInventory func(*reader.Dataset) (swathsource.Inventory, error)
+	inventories *inventoryBrowser
+	cursorKey   [32]byte
+	cursorErr   error
+	openLive    func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error)
+	// openInventory is swathListing.inventory; a test substitutes another.
+	openInventory func(*swathListing) (swathsource.Inventory, error)
 	// limits bound what a read of an inventory holds; nil is the default.
 	limits *settings
 	// sizeRows, sizeTime and sizeBatch bound the sums of a page of a
@@ -66,14 +66,6 @@ func (source *listingSource) UsageLimits() explore.UsageLimits {
 	return explore.UsageLimits{Rows: explore.UsageReadLimit, Folders: explore.UsageFolderLimit}
 }
 
-func (source *listingSource) listingInventory(opened *swathListing) (swathsource.Inventory, error) {
-	inventory, err := source.openInventory(opened.dataset)
-	if err != nil {
-		return nil, err
-	}
-	return swathsource.BoundWorkers(inventory, opened.walkWorkers), nil
-}
-
 // newListingSource builds the shared listing source. A nil handles reader
 // disables inventory browsing.
 func newListingSource(handles storage.InventoryRepository) *listingSource {
@@ -82,7 +74,7 @@ func newListingSource(handles storage.InventoryRepository) *listingSource {
 		openLive: func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error) {
 			return swathsource.Open(ctx, swathsource.Request{Bucket: &bucket, Anonymous: anonymous})
 		},
-		openInventory: swathsource.OpenInventory,
+		openInventory: (*swathListing).inventory,
 		sizeRows:      sizeRowLimit,
 		sizeTime:      sizeTimeLimit,
 		sizeBatch:     sizeBatchRows,
