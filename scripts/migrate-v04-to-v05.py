@@ -25,6 +25,7 @@ if sys.version_info < (3, 9):
 
 import argparse
 from datetime import datetime, timedelta
+import errno
 import json
 import math
 import os
@@ -48,6 +49,8 @@ MIN_LEGACY_SCHEMA_VERSION = 6
 MAX_LEGACY_SCHEMA_VERSION = 12
 # The new schema has STRICT tables.
 MIN_SQLITE_VERSION = (3, 37, 0)
+# SQLite's UNIX_SHM_DMS and WIN_SHM_DMS: an open connection locks this byte.
+SHM_OPEN_LOCK_BYTE = 128
 
 MAX_KEY_BYTES = 128
 MAX_TAG_VALUE_BYTES = 2048
@@ -407,6 +410,43 @@ def open_source_readonly(source_path: Path) -> sqlite3.Connection:
     return con
 
 
+def check_not_open(source_path: Path) -> None:
+    """Refuse a record that a Varve process still has open.
+
+    What that process writes after the copy would be in the old record alone.
+    In WAL mode each connection holds a shared lock on one byte of the -shm
+    file, so an exclusive lock on it fails. Call this before opening the
+    source: on Unix, closing the file drops this process's locks on it.
+    """
+    shm_path = source_path.resolve().with_name(source_path.resolve().name + "-shm")
+    try:
+        fd = os.open(shm_path, os.O_RDWR)
+    except OSError:
+        return  # No process has it open, or this one cannot tell.
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            os.lseek(fd, SHM_OPEN_LOCK_BYTE, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.lockf(
+                fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, SHM_OPEN_LOCK_BYTE
+            )
+    except OSError as exc:
+        if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+            raise MigrationError(
+                f"{source_path}: another process has this record open. Stop each "
+                "varve ui and varve serve, let other commands finish, and run "
+                "this script again"
+            ) from exc
+    finally:
+        os.close(fd)
+
+
 def check_dest_absent(dest_path: Path) -> None:
     """Refuse to run if destination or any SQLite sidecar already exists."""
     if os.path.lexists(dest_path):
@@ -576,7 +616,8 @@ def migrate_database(
         raise MigrationError(
             "this script needs SQLite 3.37 or later; this Python "
             f"({sys.executable}) has SQLite {sqlite3.sqlite_version}. "
-            "Run it with another Python"
+            "Run it with a newer one, such as with uv: "
+            "uv run --no-project --python 3.12 python SCRIPT SOURCE DEST"
         )
     if not source_path.is_file():
         raise MigrationError(f"source database does not exist: {source_path}")
@@ -591,6 +632,7 @@ def migrate_database(
     if resolved_src == resolved_dst:
         raise MigrationError("destination path must differ from source path")
     check_dest_absent(dest_path)
+    check_not_open(source_path)
 
     ddl = parse_goose_schema(schema_path)
     src = open_source_readonly(source_path)
@@ -1232,6 +1274,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     for table, count in result["counts"].items():
         print(f"    {table:20s} {count:,}")
     print("  checks: foreign_key_check=ok, integrity_check=ok")
+    home = args.source.resolve().parent.parent
+    beside = [name for name in ("inventories", "serve-token") if (home / name).exists()]
+    if beside and args.dest.resolve().parent.parent != home:
+        print(
+            "This converted the database alone. Also copy "
+            f"{' and '.join(beside)} from {home} to the home you put it in."
+        )
     return 0
 
 

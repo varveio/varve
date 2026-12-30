@@ -26,6 +26,8 @@ Check the two versions:
 python3 -c 'import sqlite3, sys; print(sys.version.split()[0], sqlite3.sqlite_version)'
 ```
 
+If either is older, use a newer Python for this alone. With [uv](https://docs.astral.sh/uv/), put `uv run --no-project --python 3.12 python` in place of `python3` below.
+
 [Install the new release](install.md), then download its source, which holds the script and the schema it needs:
 
 ```sh
@@ -37,7 +39,7 @@ curl -fsSL "https://github.com/varveio/varve/archive/refs/tags/$tag.tar.gz" |
 
 This block writes the new database, then puts it in place of the old one, which stays in the home as `db.old`.
 Everything in the record is carried over, and the listings stay where they are.
-Allow space for a second copy of `db/varve.db`. If the script stops with an error, the home is as it was.
+Allow space for a second copy of `db/varve.db`. The script refuses a record that a process still has open. If it stops with an error, the home is as it was.
 
 ```sh
 (
@@ -52,6 +54,8 @@ mv "$home/db.new" "$home/db"
 
 The script names each tag or attribute that is over a limit of the new release.
 Shorten those with the release candidate, then run the block again.
+
+The script converts the database alone. To put the new one in another home, also copy `inventories/` and `serve-token` there.
 
 On Windows, use PowerShell for the download and the conversion:
 

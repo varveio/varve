@@ -93,6 +93,41 @@ func TestConvertedRecordOpens(t *testing.T) {
 	}
 }
 
+// TestConvertRefusesAnOpenRecord gives the script a record that this process
+// has open, as a server of the release candidate does: what that server wrote
+// after the copy would be lost. Once it is closed, the record converts.
+func TestConvertRefusesAnOpenRecord(t *testing.T) {
+	python := pythonForScripts(t)
+	dump, err := os.ReadFile("testdata/record-v0.4.0-rc.2.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "varve.db")
+	db := rollbackDatabase(t, source)
+	execAll(t, db, string(dump))
+	execAll(t, db, "PRAGMA journal_mode = WAL; UPDATE path_tags SET value = value;")
+	folder := filepath.Join(t.TempDir(), "db.new")
+	convert := func() (string, error) {
+		output, err := exec.CommandContext(t.Context(), python, convertScript, source, filepath.Join(folder, "varve.db")).CombinedOutput()
+		return string(output), err
+	}
+
+	output, err := convert()
+	if err == nil || !strings.Contains(output, "another process has this record open") {
+		t.Errorf("convert an open record = %v\n%s", err, output)
+	}
+	if _, err := os.Lstat(folder); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("destination folder: %v, want none", err)
+	}
+
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := convert(); err != nil {
+		t.Errorf("convert the closed record: %v\n%s", err, output)
+	}
+}
+
 // TestConvertRefusesAnEarlierRecord gives the script a record at the schema
 // version of 0.3.0: it says that the record cannot be converted, and writes
 // nothing.
