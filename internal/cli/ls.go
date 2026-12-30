@@ -229,7 +229,7 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 		return writeTSV(out, options, columns, result.items)
 	}
 	if s.app.format != formatTSV {
-		if _, err := fmt.Fprintln(out, entrySourceText(s.app.host, now, listing, result.items, at.storage, word, flags.anonymous)); err != nil {
+		if _, err := fmt.Fprintln(out, entrySourceText(s.app.host, now, listing, result.items, at.storage, word, publicReadFlags(s.command))); err != nil {
 			return err
 		}
 	}
@@ -322,7 +322,7 @@ func (s *session) sortRefusal(ctx context.Context, at resolved, word string, err
 		if strings.HasPrefix(word, "-") {
 			dash = " --"
 		}
-		text.steps = []step{{"to list it by name", s.app.commandLine(programName+" ls"+dash, word)}}
+		text.steps = []step{{"to list it by name", s.app.targetLine(programName+" ls", word, publicReadFlags(s.command)...)}}
 		if field, _ := s.command.Flags().GetString("sort"); details.text("reason") == "files" && (field == "size" || field == "file_size" || field == "files") {
 			text.steps = append(text.steps, s.sortedFoldersSteps(ctx, at, word, dash, field)...)
 		}
@@ -397,7 +397,7 @@ func (s *session) explainNotInInventory(ctx context.Context, at resolved, err er
 	return explained(failure, text)
 }
 
-func entrySourceText(h host, now time.Time, listing apiv1.EntryListing, items []apiv1.Entry, st apiv1.Storage, word string, anonymous bool) string {
+func entrySourceText(h host, now time.Time, listing apiv1.EntryListing, items []apiv1.Entry, st apiv1.Storage, word string, public []string) string {
 	if listing.Source != apiv1.SourceLive {
 		return inventorySourceLine(now, listing.ObservedAt, false)
 	}
@@ -406,9 +406,9 @@ func entrySourceText(h host, now time.Time, listing apiv1.EntryListing, items []
 	if slices.ContainsFunc(items, func(e apiv1.Entry) bool {
 		return e.Kind == apiv1.EntryKindDirectory || e.Kind == apiv1.EntryKindPrefix || e.Kind == apiv1.EntryKindObjectAndPrefix
 	}) {
-		if st.ID == "" && st.URI != "" && st.Kind == apiv1.StorageKindBucket && anonymous {
-			line += "\nFor prefix totals: " + h.commandLine(programName+" du --anonymous", word)
-		} else if suggestDuAfterLs(st, anonymous) {
+		if st.ID == "" && st.URI != "" && st.Kind == apiv1.StorageKindBucket && public != nil {
+			line += "\nFor prefix totals: " + h.commandLine(programName+" du", append(public, word)...)
+		} else if suggestDuAfterLs(st, public != nil) {
 			prefix := programName + " du"
 			if strings.HasPrefix(word, "-") {
 				prefix += " --"

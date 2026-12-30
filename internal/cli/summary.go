@@ -472,12 +472,9 @@ func summaryReadFlags(command *cobra.Command, live bool) []string {
 		return nil
 	}
 	flags := command.Flags()
-	source := []string{"--live"}
-	if anonymous, _ := flags.GetBool("anonymous"); anonymous {
-		source[0] = "--anonymous"
-		if region, _ := flags.GetString("s3-region"); region != "" {
-			source = append(source, "--s3-region", region)
-		}
+	source := publicReadFlags(command)
+	if source == nil {
+		source = []string{"--live"}
 	}
 	if duration, _ := flags.GetString("max-duration"); duration != "" {
 		source = append(source, "--max-duration", duration)

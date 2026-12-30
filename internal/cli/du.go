@@ -343,22 +343,26 @@ func (s *session) duRefusal(ctx context.Context, at resolved, usage apiv1.PathUs
 		return s.nestedMountRefusal(ctx, at, usage.Path, target)
 	}
 
+	source := publicReadFlags(s.command)
 	if usage.Kind == nil {
 		if usage.Coverage == apiv1.CoverageTruncated {
 			return nil
 		}
-		source := "in this inventory"
-		if usage.InventoryID == nil && at.storage.Kind == apiv1.StorageKindFilesystem {
-			source = "on disk"
+		where := "in this inventory"
+		var steps []step
+		if usage.InventoryID == nil {
+			where = "on disk"
+			if at.storage.Kind == apiv1.StorageKindBucket {
+				where = "in this Bucket"
+			}
+			steps = s.keyPrefixSteps(at, usage.Path)
 		}
-		if at.public != nil {
-			source = "in this Bucket"
-		}
-		text := missingPathText(s.app.host, source, target, above)
+		text := missingPathText(s.app.host, where, target, above, source...)
+		text.steps = append(steps, text.steps...)
 		return newFailure(apierr.CodeInvalidPath, nil, text.sentence, text.steps...)
 	}
 
-	inFolder := step{"to see it in its folder", s.app.commandLine(programName+" ls", above)}
+	inFolder := step{"to see it in its folder", s.app.commandLine(programName+" ls", append(source, above)...)}
 	switch *usage.Kind {
 	case apiv1.EntryKindFile, apiv1.EntryKindObject:
 		var size, allocated *int64
@@ -404,9 +408,11 @@ func (s *session) nestedMountRefusal(ctx context.Context, at resolved, path, tar
 	}
 }
 
-func missingPathText(h host, source, target, parent string) failureText {
-	return failureText{sentence: "no such path " + source + ": " + target,
-		steps: []step{{"to see what is there", h.commandLine(programName+" ls", parent)}}}
+// missingPathText says that target is not where, and lists parent, the folder
+// above it, with the read flags source.
+func missingPathText(h host, where, target, parent string, source ...string) failureText {
+	return failureText{sentence: "no such path " + where + ": " + target,
+		steps: []step{{"to see what is there", h.commandLine(programName+" ls", append(source, parent)...)}}}
 }
 
 // shown is another path of the same storage as du's table and wide and

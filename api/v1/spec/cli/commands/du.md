@@ -77,9 +77,13 @@ When `kind` is null and `coverage` is `full`, exit 1 with no row.
 | Missing TARGET in a full answer | Error text |
 |---|---|
 | Inventory answer | `error: no such path in this inventory: slug:path` |
-| Live answer | `error: no such path on disk: slug:path` |
+| Live answer of a Filesystem | `error: no such path on disk: slug:path` |
+| Live answer of a Bucket | `error: no such path in this Bucket: slug:path` |
 
 For a missing TARGET in a full answer, give the step `to see what is there: varve ls ` and the folder above.
+With `--anonymous`, that step has `--anonymous` and the `--s3-region` given.
+A live read takes a Bucket path [as typed](../targets-forms.md#a-bucket-path-without-its-final-slash).
+Where such a path has no final slash, first give [its step](../targets-forms.md#a-bucket-path-without-its-final-slash).
 For a key prefix of a Bucket, the parent prefix ends before the last component (`plain:` for `plain:nothing/`).
 The missing-path rule holds for a Bucket as for a Filesystem. A key prefix that no key begins with is a path the inventory does not have.
 

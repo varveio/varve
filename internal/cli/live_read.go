@@ -157,6 +157,30 @@ func (s *session) serverReadOnly(ctx context.Context) bool {
 	return err == nil && record.Server.ReadOnly
 }
 
+// publicReadFlags are the flags of command that read a Bucket without
+// credentials: a suggested command needs them to reach the same Bucket.
+func publicReadFlags(command *cobra.Command) []string {
+	if anonymous, _ := command.Flags().GetBool("anonymous"); !anonymous {
+		return nil
+	}
+	source := []string{"--anonymous"}
+	if region, _ := command.Flags().GetString("s3-region"); region != "" {
+		source = append(source, "--s3-region", region)
+	}
+	return source
+}
+
+// keyPrefixSteps is the step that reads path as a key prefix, where a live
+// read of a Bucket took it as a key for want of its final slash
+// (api/v1/spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).
+func (s *session) keyPrefixSteps(at resolved, path string) []step {
+	if at.storage.Kind != apiv1.StorageKindBucket || path == "" || strings.HasSuffix(path, "/") {
+		return nil
+	}
+	words := append(summaryReadFlags(s.command, true), at.at(path+"/"))
+	return []step{{"to read it as a key prefix", s.app.commandLine(programName+" "+s.command.Name(), words...)}}
+}
+
 func (s *session) liveReadRefusal(at resolved, word string, err error) error {
 	var failure *apierr.Error
 	if s.app.format == formatJSON || !errors.As(err, &failure) {
@@ -169,6 +193,11 @@ func (s *session) liveReadRefusal(at resolved, word string, err error) error {
 		}
 		text := missingPathText(s.app.host, "on disk", printableTarget(spell(at.path)), spell(duParent(at.storage.Kind, at.path)))
 		return explained(failure, text)
+	}
+	if failure.Code() == apierr.CodeInvalidPath && failure.Details()["reason"] == nil && s.readingLive() {
+		if steps := s.keyPrefixSteps(at, at.path); steps != nil {
+			return explained(failure, failureText{sentence: failure.Message(), steps: steps})
+		}
 	}
 	if failure.Code() != apierr.CodeInventoryNotUsable || failure.Details()["reason"] != "outside_prefix" ||
 		at.storage.Kind != apiv1.StorageKindFilesystem || !at.storage.LiveListing {

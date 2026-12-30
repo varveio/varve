@@ -428,6 +428,48 @@ func TestDuReadsLiveWithoutAnInventory(t *testing.T) {
 	}
 }
 
+// TestLiveReadOfAMissingKey says that a Bucket has nothing at the key a live
+// read took as typed, and gives the same read of the key prefix and the
+// folder above, each with the flags that reach a Bucket read without
+// credentials.
+func TestLiveReadOfAMissingKey(t *testing.T) {
+	const missing = `"kind":null,"path":"runs/42","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"children":[]`
+	notAPrefix := refusal(http.StatusBadRequest, "INVALID_PATH", `{"path":"runs/42"}`)
+	routes := map[string][]standInAnswer{
+		"GET /api/v1/storage":                             {ok(`{"items":[],"next_cursor":null,"total":0}`)},
+		"GET /api/v1/storage/archive":                     {ok(standInArchive)},
+		"GET /api/v1/storage/" + duArchiveID:              {ok(standInArchive)},
+		"GET /api/v1/storage/" + duArchiveID + "/usage":   {ok(`{"storage_id":"` + duArchiveID + `","inventory_id":null,"observed_at":"` + duListed + `",` + missing + `}`)},
+		"GET /api/v1/storage/" + duArchiveID + "/entries": {notAPrefix},
+		"GET /api/v1/public-bucket/usage":                 {ok(`{"uri":"s3://pub","options":{"region":"eu-west-1"},"observed_at":"` + duListed + `",` + missing + `}`)},
+		"GET /api/v1/public-bucket/entries":               {notAPrefix},
+	}
+	server, _ := serveRoutes(t, routes)
+
+	for _, tc := range []struct{ line, stderr string }{
+		{"du archive:runs/42 --live", "error: no such path in this Bucket: archive:runs/42\n" +
+			"  to read it as a key prefix: varve du --live archive:runs/42/\n" +
+			"  to see what is there: varve ls archive:runs/\n"},
+		{"ls archive:runs/42 --live", "error: the server's own words\n" +
+			"  to read it as a key prefix: varve ls --live archive:runs/42/\n"},
+		{"du s3://pub/runs/42 --anonymous", "error: no such path in this Bucket: s3://pub/runs/42\n" +
+			"  to read it as a key prefix: varve du --anonymous s3://pub/runs/42/\n" +
+			"  to see what is there: varve ls --anonymous s3://pub/runs/\n"},
+		{"du s3://pub/runs/42 --anonymous --s3-region eu-west-1", "error: no such path in this Bucket: s3://pub/runs/42\n" +
+			"  to read it as a key prefix: varve du --anonymous --s3-region eu-west-1 s3://pub/runs/42/\n" +
+			"  to see what is there: varve ls --anonymous --s3-region eu-west-1 s3://pub/runs/\n"},
+		{"ls s3://pub/runs/42 --anonymous --s3-region eu-west-1", "error: the server's own words\n" +
+			"  to read it as a key prefix: varve ls --anonymous --s3-region eu-west-1 s3://pub/runs/42/\n"},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			got := runAgainst(t, server, strings.Fields(tc.line)...)
+			if got.exit != 1 || got.stderr != tc.stderr {
+				t.Errorf("exit %d, stderr:\n%swant exit 1:\n%s", got.exit, got.stderr, tc.stderr)
+			}
+		})
+	}
+}
+
 // TestDuDatesNewerRows says once, on the source line of the fixed table,
 // that some rows shown draw on a read newer than the listing, and dates
 // every row in OBSERVED, a pipe and a terminal alike; rows two levels
