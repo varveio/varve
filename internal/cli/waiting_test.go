@@ -309,19 +309,20 @@ func TestAWaitOutlastsAServerThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// TestAWaitOutlastsADroppedConnection closes the connection of one getInventory
-// request unanswered. The command asks again.
+// TestAWaitOutlastsADroppedConnection closes the connection of three getInventory
+// requests in a row unanswered. The command asks again. The client's transport
+// itself sends a request again only once, on a new connection.
 func TestAWaitOutlastsADroppedConnection(t *testing.T) {
 	inner, stand := serveRoutes(t, map[string][]standInAnswer{inventoryRoute: {ok(standInListing), ok(standInCompleted)}})
-	var dropped atomic.Bool
+	var dropped atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if len(stand.queries(inventoryRoute)) == 1 && dropped.CompareAndSwap(false, true) {
+		if len(stand.queries(inventoryRoute)) == 1 && dropped.Add(1) <= 3 {
 			panic(http.ErrAbortHandler)
 		}
 		inner.Config.Handler.ServeHTTP(w, r)
 	}))
 	defer server.Close()
-	if got := runAgainst(t, server, "inventory", "show", standInInventoryID, "--wait", "-o", "json"); got.exit != 0 || got.stderr != "" || !dropped.Load() {
+	if got := runAgainst(t, server, "inventory", "show", standInInventoryID, "--wait", "-o", "json"); got.exit != 0 || got.stderr != "" || dropped.Load() != 4 {
 		t.Errorf("inventory show --wait = %+v, want it to wait on after the connection dropped", got)
 	}
 	if asked := len(stand.queries(inventoryRoute)); asked != 2 {
