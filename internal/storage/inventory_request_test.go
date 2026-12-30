@@ -16,9 +16,8 @@ func TestCheckInventoryOnce(t *testing.T) {
 	runs := 0
 	pass := func() error { runs++; return nil }
 	failure := errors.New("the manifest is gone")
-	request, end := WithInventoryRequest(t.Context())
-	other, endOther := WithInventoryRequest(t.Context())
-	defer endOther()
+	request := WithInventoryRequest(t.Context())
+	other := WithInventoryRequest(t.Context())
 
 	if err := CheckInventoryOnce(request, handle, func() error { return failure }); !errors.Is(err, failure) {
 		t.Fatalf("failed check = %v", err)
@@ -40,14 +39,6 @@ func TestCheckInventoryOnce(t *testing.T) {
 		runs = 0
 		if err := CheckInventoryOnce(step.ctx, step.handle, pass); err != nil || runs != step.runs {
 			t.Errorf("%s: %d checks, %v; want %d", step.name, runs, err, step.runs)
-		}
-	}
-
-	end()
-	for range 2 {
-		runs = 0
-		if err := CheckInventoryOnce(context.WithoutCancel(request), handle, pass); err != nil || runs != 1 {
-			t.Errorf("after the request ended: %d checks, %v; want 1", runs, err)
 		}
 	}
 }

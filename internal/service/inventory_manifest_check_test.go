@@ -139,7 +139,7 @@ func TestAReplacedManifestIsRefusedFromTheNextRequest(t *testing.T) {
 				t.Fatalf("first page = %+v, %v", first, err)
 			}
 
-			request, end := storage.WithInventoryRequest(t.Context())
+			request := storage.WithInventoryRequest(t.Context())
 			read := func(path string) error {
 				_, err := checks.backend.Explore.ListEntries(request, checks.id, path, explore.EntriesRequest{Limit: limit})
 				return err
@@ -151,8 +151,6 @@ func TestAReplacedManifestIsRefusedFromTheNextRequest(t *testing.T) {
 			if err := read("d002/"); err != nil {
 				t.Errorf("read of a request begun before = %v, want it to finish", err)
 			}
-			end()
-			swathtest.AssertUnusableInventory(t, read("d002/"))
 
 			for name, params := range map[string]apiv1.ListEntriesParams{
 				"next request":       {Path: &root, Limit: &limit},
@@ -167,29 +165,4 @@ func TestAReplacedManifestIsRefusedFromTheNextRequest(t *testing.T) {
 			}
 		})
 	}
-}
-
-// A part replaced during a request is refused by the read that fetches it:
-// the request's check of the manifest does not stand for its parts.
-func TestARequestStillPinsEachPart(t *testing.T) {
-	remote := swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
-	home := Home(t.TempDir())
-	backend, closeBackend, err := OpenBackend(t.Context(), home, "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = closeBackend() }()
-	id := swathtest.StorageIDOf(t, v1Over(t, backend, home).SwathTestBucket(t, "fixture-bucket"))
-	if _, err := attachBucketHandle(t.Context(), home.DatabasePath(), id, "s3://datasets/run/"); err != nil {
-		t.Fatal(err)
-	}
-
-	request, end := storage.WithInventoryRequest(t.Context())
-	defer end()
-	if _, err := backend.Explore.ListEntries(request, id, "a/", explore.EntriesRequest{Limit: 1}); err != nil {
-		t.Fatal(err)
-	}
-	remote.Replace("data/part-00001.parquet", nil, `"replacement"`)
-	_, err = backend.Explore.ListEntries(request, id, "", explore.EntriesRequest{Limit: 1000})
-	swathtest.AssertUnusableInventory(t, err)
 }

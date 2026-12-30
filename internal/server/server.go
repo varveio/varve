@@ -277,9 +277,7 @@ func newHandler(backend Backend, fixed *operations, bind func(*http.Request) (*o
 	}
 
 	return apiHandler{readOnly: backend.ReadOnly, Handler: http.HandlerFunc(func(original http.ResponseWriter, r *http.Request) {
-		ctx, end := storage.WithInventoryRequest(context.WithValue(r.Context(), loggerKey{}, logger))
-		defer end()
-		r = r.WithContext(ctx)
+		r = r.WithContext(storage.WithInventoryRequest(context.WithValue(r.Context(), loggerKey{}, logger)))
 		w := &startedWriter{ResponseWriter: original}
 		defer recoverPanic(w, r)
 		ops := fixed
