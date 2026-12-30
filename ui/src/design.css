@@ -970,10 +970,10 @@ button.metadata-value:hover { background: var(--hover); }
 .contents-table .contents-unreadable { text-align: center; }
 .contents-table td { --line: var(--row-divider); height: 36px; padding-block: 0; vertical-align: middle; white-space: nowrap; }
 /* Name and Description are one line each, cut with an ellipsis; Description's count of registered paths ends it.
-   A listing with nothing to say there, no description, mark, count or note, narrows it to its Register
-   buttons, and has no Description column where it has none of those either. */
-.contents-table:not(:has(td.contents-about > :not(.contents-register))) :is(td, th).contents-about { width: 1%; max-width: none; }
-.contents-table:not(:has(td.contents-about > :not(.contents-register))) .contents-about-label { display: none; }
+   A listing with nothing to say there, no description, count or note, narrows it to its bookmarks and
+   Register buttons, and has no Description column where it has none of those either. */
+.contents-table:not(:has(td.contents-about > :not(.contents-register, .row-mark))) :is(td, th).contents-about { width: 1%; max-width: none; }
+.contents-table:not(:has(td.contents-about > :not(.contents-register, .row-mark))) .contents-about-label { display: none; }
 .contents-table:not(:has(td.contents-about > *)) .contents-about { display: none; }
 .contents-table td.contents-name { width: 35%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .contents-table td.contents-about { width: 45%; max-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--secondary-text); }
@@ -1480,8 +1480,12 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .share-bar > span { display: block; height: 100%; min-width: 2px; border-radius: 3px; background: var(--chart-lead); }
 .contents-table[data-inside] .row-mark { color: var(--accent); }
 @media (min-width: 769px) {
-  .contents-table[data-inside] td.contents-name { width: 26%; }
-  .contents-table[data-inside] td.contents-about { width: 74%; }
+  .contents-table[data-inside] td.contents-name { width: 45%; }
+  .contents-table[data-inside] td.contents-about { width: 55%; }
+  /* A note of a newer refresh stands beside a Register button, and is worth more than the count of registered paths. */
+  .contents-table[data-inside]:has(.contents-note) td.contents-name { width: 36%; }
+  .contents-table[data-inside]:has(.contents-note) td.contents-about { width: 64%; }
+  .contents-table[data-inside] td.contents-about:has(.contents-note) .contents-below { display: none; }
 }
 .contents-table[data-inside] th.contents-size { width: 72px; }
 .contents-table[data-inside] th.contents-items { width: 56px; }
@@ -1536,8 +1540,8 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .contents-table[data-inside] td[data-objects] { color: var(--secondary-text); }
 .header-unnamed { cursor: help; }
 /* With no description to show, or Description switched off, the name takes the row's free width. */
-.contents-table[data-inside]:not(:has(td.contents-about > :not(.contents-register))) td.contents-name, .contents-table[data-inside][data-no-about] td.contents-name { width: 100%; }
-.contents-table[data-inside]:not(:has(td.contents-about > :not(.contents-register))) td.contents-about { width: 1%; }
+.contents-table[data-inside]:not(:has(td.contents-about > :not(.contents-register, .row-mark))) td.contents-name, .contents-table[data-inside][data-no-about] td.contents-name { width: 100%; }
+.contents-table[data-inside]:not(:has(td.contents-about > :not(.contents-register, .row-mark))) td.contents-about { width: 1%; }
 /* A location's Overview leads with its totals on one quiet line and Ask this record: the storage's
    saved views as questions, one open at a time with its answer, the command that prints it and
    a way to all of it. The folders follow, then every other panel folded to one row. */

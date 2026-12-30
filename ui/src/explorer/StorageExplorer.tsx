@@ -969,7 +969,7 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
 
   return <TableRow className="contents-row" data-inspectable={onOpen ? true : undefined} data-placeholder={placeholder || undefined} data-selected={selected || undefined} onClick={onOpen ? openFromRow : undefined}>
     <TableCell className="contents-icon"><PathKindIcon kind={folder ? "directory" : "file"} /></TableCell>
-    <TableCell className="contents-name">{href ? <LocationLink aria-label={`Open path ${name}`} href={href} className="path-link"><PathText value={shownName} /></LocationLink> : <span className="path-link"><PathText value={shownName} /></span>}
+    <TableCell className="contents-name">{href ? <LocationLink aria-label={`Open path ${name}`} href={href} className="path-link" title={shownName}><PathText value={shownName} /></LocationLink> : <span className="path-link" title={shownName}><PathText value={shownName} /></span>}
       {placeholder && <span className="contents-placeholder" title="A 0-byte object whose key ends in /: a placeholder a store writes so that an empty folder shows. Nothing is under it.">empty folder</span>}
       {share && child.registered && <span aria-hidden className="contents-mobile-mark">{mark}</span>}
       {recordOnly && <>{" "}<Badge title="Registered, and not in this listing. That alone does not say it is gone from storage.">Record only</Badge></>}

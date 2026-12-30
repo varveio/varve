@@ -3298,6 +3298,21 @@ it("lets the source line wrap at phone width, and says a row's newer refresh in 
   expect(note.closest(".contents-note")?.closest("td")?.classList.contains("contents-about")).toBe(true);
 });
 
+it("gives a name the width that bookmarks alone leave, and its whole text in its hover", async () => {
+  const { readFileSync } = await vi.importActual<{ readFileSync(path: URL, encoding: "utf8"): string }>("node:fs");
+  const { URL: NodeURL } = await vi.importActual<{ URL: typeof URL }>("node:url");
+  const css = readFileSync(new NodeURL("../design.css", import.meta.url), "utf8");
+  const wordless = ".contents-table[data-inside]:not(:has(td.contents-about > :not(.contents-register, .row-mark)))";
+  expect(css).toContain(`${wordless} td.contents-name, .contents-table[data-inside][data-no-about] td.contents-name { width: 100%; }`);
+  expect(css).toContain(`${wordless} td.contents-about { width: 1%; }`);
+
+  const folder = "a-very-long-folder-name-that-keeps-going";
+  mockReads(pathRow(), [child(folder, { type: "directory", kind: "directory" }), child("notes-of-the-whole-season.txt", { type: "file", kind: "file" })]);
+  renderExplorer({ search: { view: "contents" } });
+  expect((await screen.findByRole("link", { name: `Open path ${folder}` })).title).toBe(`${folder}/`);
+  expect(screen.getByRole("row", { name: /notes-of/ }).querySelector<HTMLElement>(".path-link")?.title).toBe("notes-of-the-whole-season.txt");
+});
+
 it("opens a loaded newer descendant beside its unchanged inventory figure", async () => {
   const measured = child("reports/daily", { registered: true, kind: "directory", coverage: "full", observed_at: "2026-09-19T09:00:00Z", current_through: "2026-09-19T09:00:00Z", stats: { count: 8, bytes: 2048, allocated_bytes: 8192, modified_at: null } });
   stubFetch(async (input) => {
