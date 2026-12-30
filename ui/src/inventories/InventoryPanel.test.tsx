@@ -438,7 +438,7 @@ describe("states and actions", () => {
     serve([{ ...archiveInterrupted, interruption_reason: "stopped", resume_reason: "checkpoint_available" }]);
     await renderPanel();
 
-    expect(screen.getByText("stopped")).toBeTruthy();
+    expect(screen.getByText("It was stopped.")).toBeTruthy();
     expect(screen.getByText("The listing stopped before it finished. It can resume where it stopped.")).toBeTruthy();
     expect(buttonNames()).toEqual(["Resume", "Start again", "Import"]);
 

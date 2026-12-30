@@ -297,13 +297,24 @@ function pendingState(stage: InventoryStage | null): InventoryState {
   }
 }
 
+/** interruptionReasons say why a listing was interrupted; a reason that says nothing more has no words. */
+const interruptionReasons: Partial<Record<string, string>> = {
+  stopped: "It was stopped.",
+  folder_in_use: "Another listing held its folder.",
+  network: "It could not reach the storage over the network.",
+  timeout: "It timed out.",
+  disk: "The disk ran out of space.",
+  configuration: "Its configuration did not work.",
+  process_lost: "The process that made it ended.",
+};
+
 /**
  * interruptedState says what Resume would do with an interrupted inventory, by its `resume_reason`
  * where the server sets one, and offers Resume only while the inventory is `resumable`.
  */
 function interruptedState(inventory: Inventory): InventoryState {
   const reason = inventory.resume_reason ?? null;
-  const interrupted = { ...settled, status: "Interrupted", tone: "warning" as const, detail: inventory.interruption_reason ?? null };
+  const interrupted = { ...settled, status: "Interrupted", tone: "warning" as const, detail: interruptionReasons[inventory.interruption_reason ?? "unknown"] ?? null };
   if (reason) return { ...interrupted, shown: resumeReasons[reason], actions: inventory.resumable ? ["resume", "start"] : ["start"] };
 
   return inventory.resumable
