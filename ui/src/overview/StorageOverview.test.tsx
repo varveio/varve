@@ -176,6 +176,16 @@ it("notes a registered path here measured after the inventory, as Inside does, a
   expect(screen.queryByText(/Newer refresh/)).toBeNull();
 });
 
+it.each([
+  [{}, "varve du archive:atlas/"],
+  [{ "o.q": "ext:bam file_size:>=1GiB" }, "varve du archive:atlas/ -q 'ext:bam file_size:>=1GiB'"],
+])("prints the du command of what the Overview counts, its filter %j included", async (search, command) => {
+  renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: atlasUsage }, { asks: true, relativePath: "atlas/", search });
+
+  const folders = await screen.findByRole("region", { name: "Folders" });
+  expect(folders.querySelector(".overview-command")?.getAttribute("title")).toBe(command);
+});
+
 it("says a folder counted whole from the stored totals above it lists no folders, and reads no entries for them", async () => {
   const whole = { ...atlasUsage, direct: { ...directFiles(measure(0, 0)), file_count: null, size_bytes: null, allocated_bytes: null, estimated_storage_cost: null }, children: [], totals_only: true } satisfies PathUsage;
   const { fetcher } = renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: whole, [`/api/v1/storage/${archive.id}/path`]: archiveRoot }, { relativePath: "atlas/" });
