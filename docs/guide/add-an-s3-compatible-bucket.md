@@ -28,6 +28,10 @@ Choose the command for your store. Replace the sample bucket name,
 slug and endpoint with your own. Use HTTPS so that later requests
 carry credentials over an encrypted connection.
 
+The address is the bucket's name alone. Varve refuses a port or a credential in
+it, as in `s3://photos:9000`, and takes a colon only for the bucket of a Ceph
+tenant, `s3://TENANT:BUCKET`, with its endpoint.
+
 For Backblaze B2, use the endpoint and region shown for the bucket.
 Varve saves the endpoint and region in the record.
 

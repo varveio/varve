@@ -139,6 +139,10 @@ A Swath listing of file names alone has no sizes Varve can use. The import
 can record it without putting it in use. Make a new listing with Swath's
 `stat` metadata and keep it to one filesystem, then import it.
 
+`the listing ended before it covered the storage` means that the listing or
+report says it lacks entries. Varve keeps it, and does not read the storage
+from it. Import a complete one.
+
 For a completed whole-storage listing, `inventory create` prints the reason
 after `was not put in use:`. Inspect that ID with `varve inventory show ID`.
 See
@@ -305,7 +309,8 @@ stderr> error: Remove the signature query from the address and try again.
 stderr>   see: varve register --help
 ```
 
-Remove the signing query and try the plain address. If the query text is
+The same goes for one pasted with `#` or an encoded `?` (`%3F`), and for a token
+in the query. Remove the signing query and try the plain address. If the query text is
 part of the real object key, use `SLUG:KEY` as described in
 [Targets](../concepts/targets.md). Keep signed addresses already saved in
 descriptions out of shared logs.
