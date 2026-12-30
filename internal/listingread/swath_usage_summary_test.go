@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	seekparquet "github.com/varveio/seekparquet/go"
@@ -99,11 +101,6 @@ func TestPrefixListingReportReadsEachObject(t *testing.T) {
 		t.Errorf("children %+v, want one of an unknown newest time", result.Children)
 	}
 
-	// One of the whole Bucket is summarized from the same rows.
-	if rows, err := openPrefixUsage(t, "", keys).run.Summaries.Rows(t.Context(), []byte("p/")); err != nil || rows != int64(len(keys)) {
-		t.Errorf("whole listing's rows = %d, %v; want %d", rows, err, len(keys))
-	}
-
 	keys["p/a/b/c\x00d"] = 1
 	if _, err := usage.Compute(t.Context(), openPrefixUsage(t, "p/", keys).run, usage.Request{Scope: "p/", ChildDepth: 1}); !refusedUsage(err) {
 		t.Errorf("a key with a NUL = %v, want a refusal", err)
@@ -113,10 +110,11 @@ func TestPrefixListingReportReadsEachObject(t *testing.T) {
 // A Bucket inventory's summary from Summarize is its scan's, field for
 // field, over the S3 and GCS fixtures: at the root and each folder of it,
 // with registrations at, under, above and beside each, and class minimums.
-// One Summarize counts the scope, its children and the registered paths
-// below it. The fixtures' one object of 0 bytes, the folder marker "a/", is
-// counted at the root by one more, which reads the keys of the child that
-// holds it, and in "a/", where it is the scope's own object, from the first.
+// The scope is summarized alone, then its children and the registered
+// paths below it, if any. The fixtures' one object of 0 bytes, the folder
+// marker "a/", is counted at the root by a last Summarize, which reads the
+// keys of the child that holds it, and in "a/", where it is the scope's
+// own object, from the first.
 func TestInventorySummaryMatchesItsScan(t *testing.T) {
 	for _, fixture := range []string{swathtest.S3Objects, swathtest.GCSObjects} {
 		dataset, err := reader.OpenDir(t.Context(), swathtest.Dataset(t, fixture), seekparquet.OpenOptions{})
@@ -154,12 +152,15 @@ func TestInventorySummaryMatchesItsScan(t *testing.T) {
 					t.Fatalf("%s: scan: %v", name, err)
 				}
 				calls := 0
-				run := usage.Run{Objects: usage.Walked(inventory), Summaries: inventorySummaries{countedSummaries{inventory, &calls}, datasetPrefixRows(dataset)}}
+				run := usage.Run{Objects: usage.Walked(inventory), Summaries: countedSummaries{inventory, &calls}}
 				got, err := usage.Compute(t.Context(), run, request)
 				if err != nil {
 					t.Fatalf("%s: summary: %v", name, err)
 				}
 				want := 1
+				if below(t, inventory, scope, request.Registrations) {
+					want++
+				}
 				if scope == "" {
 					want++
 				}
@@ -179,4 +180,20 @@ func TestInventorySummaryMatchesItsScan(t *testing.T) {
 			}
 		}
 	}
+}
+
+// below reports whether a summary of scope has targets besides the
+// scope's own: a child, or a registered path below it that a key can name.
+func below(t *testing.T, inventory swathsource.Inventory, scope string, registrations []usage.Registration) bool {
+	t.Helper()
+	for _, registration := range registrations {
+		if registration.Path != scope && strings.HasPrefix(registration.Path, scope) && !strings.Contains(registration.Path, "\x00") {
+			return true
+		}
+	}
+	page, err := inventory.Page(t.Context(), listing.PageRequest{Prefix: []byte(scope), Limit: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(page.Entries, func(entry listing.Entry) bool { return entry.Kind == listing.KindPrefix })
 }

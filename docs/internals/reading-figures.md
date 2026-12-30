@@ -25,11 +25,10 @@ What a Bucket level reads from its inventory depends on its order:
 
 A usage report of a Bucket inventory reads as follows:
 
-- A report of the summary alone, with no panel, filter or deeper level, first counts the scope's
-  objects from the key index, which reads no sizes. The scope must hold at least 2,048 objects
-  for itself and for each child and registered path below it. One Summarize then sums them all
-  instead of the walk, and a second counts folder markers under the children that hold an object
-  of 0 bytes.
+- A report of the summary alone, with no panel, filter or deeper level, first sums the scope in
+  one Summarize. When the scope holds at least 2,048 objects for itself and for each child and
+  registered path below it, a second Summarize sums those instead of the walk. A third counts
+  folder markers under the children that hold an object of 0 bytes.
 - That summary does not refuse a key that holds a NUL byte below the path's own level, as the
   walk does. A time outside the years 1 to 9999 behind a later one leaves its folder dated,
   where the walk does not.

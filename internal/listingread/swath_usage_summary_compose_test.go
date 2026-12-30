@@ -27,11 +27,11 @@ func (inventory countedSummaries) Summarize(ctx context.Context, targets []listi
 	return inventory.Inventory.Summarize(ctx, targets, options)
 }
 
-// A Bucket's usage report from its attached inventory is scanned without a
-// Summarize when the inventory holds fewer objects than SummaryTargetRows
-// for each target, as the fixture does, its folder marker included, and so
-// is a report with a panel.
-func TestBucketUsageScansASmallInventory(t *testing.T) {
+// A Bucket's usage report from its attached inventory counts its path
+// with Summarize. The fixture holds fewer objects than SummaryTargetRows
+// for each target, so its report is then scanned, its folder marker
+// included; a panel's is scanned without a Summarize.
+func TestBucketUsageSummarizesItsInventory(t *testing.T) {
 	harness := newBrowseHarness(t)
 	id := harness.OfflineBucket(t, "fixture-bucket")
 	harness.ImportSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
@@ -45,8 +45,8 @@ func TestBucketUsageScansASmallInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls != 0 || summary.Subtree.Files != 1109 || summary.Subtree.SizeBytes != 606685 || summary.FolderMarkers != 1 {
-		t.Fatalf("%d Summarize calls, subtree %+v, %d folder markers; want none, and the fixture's 1109 objects, 606685 bytes and one marker", calls, summary.Subtree, summary.FolderMarkers)
+	if calls != 1 || summary.Subtree.Files != 1109 || summary.Subtree.SizeBytes != 606685 || summary.FolderMarkers != 1 {
+		t.Fatalf("%d Summarize calls, subtree %+v, %d folder markers; want the root's alone, and the fixture's 1109 objects, 606685 bytes and one marker", calls, summary.Subtree, summary.FolderMarkers)
 	}
 
 	calls = 0
