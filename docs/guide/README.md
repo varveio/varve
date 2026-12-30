@@ -71,6 +71,7 @@ Two commands can show different figures for one folder. See [The source of a fig
 ## More with inventories
 
 - [Import a listing](import-a-listing.md)
+- [Import a report](import-a-report.md) that the store made
 - [Switch the inventory in use](switch-inventories.md)
 - [Compare two inventories](compare-inventories.md)
 
@@ -87,6 +88,7 @@ Two commands can show different figures for one folder. See [The source of a fig
 - [Back up the record](backup.md)
 - [Back up a record that is in use](back-up-a-running-record.md)
 - [Restore the record](restore.md)
+- [Upgrade a record](upgrade-a-record.md)
 
 ## When something is wrong
 

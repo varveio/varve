@@ -1,0 +1,182 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package sqlite
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const convertScript = "../../scripts/migrate-v04-to-v05.py"
+
+// TestConvertedRecordOpens converts a populated record of a 0.4 release
+// candidate with the script the upgrade guide names, and opens the result.
+// The fixture is an SQL dump of a record that v0.4.0-rc.2 wrote, with
+// neutral paths and names.
+func TestConvertedRecordOpens(t *testing.T) {
+	python := pythonForScripts(t)
+
+	dump, err := os.ReadFile("testdata/record-v0.4.0-rc.2.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "varve.db")
+	db := rollbackDatabase(t, source)
+	execAll(t, db, string(dump))
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshotFiles(t, []string{source, source + "-wal", source + "-shm", source + "-journal"})
+
+	// The folder does not exist, as in the guide's steps.
+	converted := filepath.Join(t.TempDir(), "db.new", "varve.db")
+	if output, err := exec.CommandContext(t.Context(), python, convertScript, source, converted).CombinedOutput(); err != nil {
+		t.Fatalf("convert: %v\n%s", err, output)
+	}
+	requireFilesUnchanged(t, "the conversion", before)
+
+	store, err := Open(t.Context(), converted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := queryLines(t, store.db, convertedRows)
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"tag 1:lab/runs/42 owner=dana",
+		"attribute 1:lab/runs/42 done b true",
+		"attribute 1:lab/runs/42 lr n 0.00025",
+		"attribute 1:lab/runs/42 model s v1",
+		"attribute 1:lab/runs/42 seed n 7",
+		"bucket 2 {\"options\":{\"region\":\"us-east-1\",\"endpoint_url\":\"http://127.0.0.1:5566\",\"path_style\":\"true\"}}",
+		"bucket 3 {\"options\":{\"region\":\"eu-west-1\",\"path_style\":\"false\"}}",
+		"bucket 4 {\"pricing\":{\"location\":\"us-central1\",\"location_type\":\"region\"}}",
+		"path 1:lab manual directory 1 40960",
+		"path 1:lab/gone manual absent - -",
+		"path 1:lab/runs manual directory 1 40960",
+		"path 1:lab/runs/42 manual directory 1 40960",
+		"path 2: manual prefix 62 18400",
+		"path 2:runs/ parent prefix 60 18390",
+		"path 2:runs/00/ manual prefix 10 2890",
+		"path 3: manual - - -",
+		"path 4: manual - - -",
+		"inventory 1 completed",
+		"inventory 2 completed in use",
+		"inventory 3 completed in use, analyzed",
+		"class 2: STANDARD 2",
+		"class 2:runs/ STANDARD 40",
+		"class 2:runs/ STANDARD_IA 10",
+		"class 2:runs/00/ STANDARD_IA 10",
+		"profile 2:",
+		"profile 2:runs/",
+		"profile 2:runs/00/",
+		// Over the count of the paths: the number of a removed one is not used again.
+		"last path number 13",
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("converted record =\n%q\nwant\n%q", got, want)
+	}
+	// The script leaves the comments of the schema out.
+	if got, want := withoutComments(schemaOf(t, converted)), withoutComments(schemaOf(t, freshRecord(t))); !slices.Equal(got, want) {
+		t.Errorf("schema =\n%q\nwant\n%q", got, want)
+	}
+}
+
+// TestConvertRefusesAnEarlierRecord gives the script a record at the schema
+// version of 0.3.0: it says that the record cannot be converted, and writes
+// nothing.
+func TestConvertRefusesAnEarlierRecord(t *testing.T) {
+	python := pythonForScripts(t)
+	source := seedV04Record(t, 2)
+	folder := filepath.Join(t.TempDir(), "db.new")
+
+	output, err := exec.CommandContext(t.Context(), python, convertScript, source, filepath.Join(folder, "varve.db")).CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "Varve 0.3.0 or earlier wrote this record (schema version 2), and it cannot be converted") {
+		t.Errorf("convert = %v\n%s", err, output)
+	}
+	if _, err := os.Lstat(folder); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("destination folder: %v, want none", err)
+	}
+}
+
+// convertedRows names what a converted record holds, one line a row. It
+// leaves out the root of storage 1, whose figures are of the machine that
+// made the fixture.
+const convertedRows = `
+SELECT 'tag ' || storage_pk || ':' || path || ' ' || key || '=' || value
+FROM path_tags JOIN paths USING (path_pk)
+UNION ALL
+SELECT 'attribute ' || storage_pk || ':' || path || ' ' || key || ' ' || kind || ' ' || value
+FROM path_attributes JOIN paths USING (path_pk)
+UNION ALL
+SELECT 'bucket ' || storage_pk || ' ' || settings
+FROM bucket_bindings
+UNION ALL
+SELECT 'path ' || storage_pk || ':' || path || ' ' || registration_method || ' ' || coalesce(observed_kind, '-')
+  || ' ' || coalesce(subtree_file_count, '-') || ' ' || coalesce(subtree_size_bytes, '-')
+FROM paths
+WHERE (storage_pk, path) <> (1, '')
+UNION ALL
+SELECT 'inventory ' || inventory_pk || ' ' || status || iif(location_in_use, ' in use', '') || iif(analyzed, ', analyzed', '')
+FROM (
+  SELECT
+    i.inventory_pk,
+    i.status,
+    h.inventory_pk IS NOT NULL AS location_in_use,
+    h.figures_manifest_sha256 IS NOT NULL
+      AND h.figures_manifest_sha256 = h.manifest_sha256
+      AND h.profiles_manifest_sha256 = h.manifest_sha256
+      AND h.figures_registration_generation = s.registration_generation AS analyzed
+  FROM inventories AS i
+  JOIN storage_resources AS s USING (storage_pk)
+  LEFT JOIN inventory_handles AS h ON h.inventory_pk = i.inventory_pk
+)
+UNION ALL
+SELECT 'class ' || storage_pk || ':' || path || ' ' || storage_class || ' ' || object_count
+FROM path_own_classes JOIN paths USING (path_pk)
+UNION ALL
+SELECT 'profile ' || storage_pk || ':' || path
+FROM path_profiles JOIN paths USING (path_pk)
+UNION ALL
+SELECT 'last path number ' || seq
+FROM sqlite_sequence
+WHERE name = 'paths'`
+
+// withoutComments removes the comment lines of each statement.
+func withoutComments(schema []string) []string {
+	comment := regexp.MustCompile(`(?m)^ *--.*\n`)
+	statements := make([]string, len(schema))
+	for i, statement := range schema {
+		statements[i] = comment.ReplaceAllString(statement, "")
+	}
+	return statements
+}
+
+// pythonForScripts returns a Python that can run the repository's scripts.
+// Without one the test is skipped, except in CI.
+func pythonForScripts(t *testing.T) string {
+	t.Helper()
+
+	for _, name := range []string{"python3", "python"} {
+		// Running it tells Python from the stub Windows can have in its place.
+		if exec.CommandContext(t.Context(), name, "-c", "import sqlite3").Run() == nil {
+			return name
+		}
+	}
+	if os.Getenv("CI") != "" {
+		t.Fatal("no Python to run the conversion script")
+	}
+	t.Skip("no Python to run the conversion script")
+	return ""
+}

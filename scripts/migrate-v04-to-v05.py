@@ -1,16 +1,27 @@
 #!/usr/bin/env python3
-"""Standalone v0.4 -> v0.5 Varve SQLite record migration script.
+"""Convert the record of a Varve 0.4 release candidate for Varve 0.5.
 
-Converts an existing v0.4 Varve SQLite record (schema versions 6..12,
-PRAGMA user_version = 0) into a brand-new v0.5 SQLite record
-(PRAGMA user_version = 2, goose_db_version = 1).
+Reads a Varve SQLite record of schema versions 6..12 (PRAGMA user_version = 0)
+and writes a new one at the 0.5 baseline schema (PRAGMA user_version = 2,
+goose_db_version = 1). v0.4.0-rc.1 and v0.4.0-rc.2 wrote version 6, and later
+development builds 7..12. It converts no record of 0.3.0 or earlier.
 
 The source database is opened read-only and never modified. All legacy rows are
 preflighted before creating the destination database; oversized strings or
 invalid encodings are reported clearly and never truncated.
+
+Needs Python 3.9 or later with SQLite 3.37 or later, and no other package. It
+reads the new schema from internal/sqlite/migrations/ in the same source tree.
 """
 
-from __future__ import annotations
+import sys
+
+# Before anything an older Python cannot run, so it says why it stopped.
+if sys.version_info < (3, 9):
+    sys.exit(
+        "error: this script needs Python 3.9 or later; this is Python %d.%d"
+        % sys.version_info[:2]
+    )
 
 import argparse
 from datetime import datetime, timedelta
@@ -22,9 +33,8 @@ import re
 import shutil
 import sqlite3
 import stat
-import sys
 import tempfile
-from typing import Any
+from typing import Any, Optional, Union
 from urllib.parse import quote
 
 
@@ -36,6 +46,8 @@ V05_USER_VERSION = 2
 V05_SCHEMA_VERSION = 1
 MIN_LEGACY_SCHEMA_VERSION = 6
 MAX_LEGACY_SCHEMA_VERSION = 12
+# The new schema has STRICT tables.
+MIN_SQLITE_VERSION = (3, 37, 0)
 
 MAX_KEY_BYTES = 128
 MAX_TAG_VALUE_BYTES = 2048
@@ -54,7 +66,8 @@ GOOSE_VERSION_TABLE_SQL = (
     "\t)"
 )
 
-# Exact bucket_bindings reshaping logic from legacy 00008_bucket_options.sql.
+# The bucket_bindings reshaping of legacy 00008_bucket_options.sql, without the
+# -> and ->> operators, which SQLite has only from 3.38.
 BUCKET_OPTIONS_UPDATE_SQL = """
 UPDATE bucket_bindings
 SET
@@ -84,35 +97,35 @@ SET
       'options', json(
         CASE
           WHEN provider = 's3' THEN json_object(
-            'region', settings ->> '$.region',
-            'endpoint_url', settings ->> '$.endpoint_url',
-            'path_style', CASE settings ->> '$.use_path_style'
+            'region', json_extract(settings, '$.region'),
+            'endpoint_url', json_extract(settings, '$.endpoint_url'),
+            'path_style', CASE json_extract(settings, '$.use_path_style')
               WHEN 1 THEN 'true'
               WHEN 0 THEN 'false'
             END,
-            'profile', settings ->> '$.aws_profile'
+            'profile', json_extract(settings, '$.aws_profile')
           )
         END
       ),
       'pricing', json(
         CASE
-          WHEN provider = 'gcs' AND settings -> '$.region' IS NOT NULL THEN json_object(
-            'location', settings ->> '$.region',
-            'location_type', settings ->> '$.location_type',
-            'data_locations', settings -> '$.dual_regions'
+          WHEN provider = 'gcs' AND json_type(settings, '$.region') IS NOT NULL THEN json_object(
+            'location', json_extract(settings, '$.region'),
+            'location_type', json_extract(settings, '$.location_type'),
+            'data_locations', json_extract(settings, '$.dual_regions')
           )
-          WHEN provider = 'azblob' AND settings -> '$.region' IS NOT NULL THEN json_object(
-            'region', settings ->> '$.region',
-            'account_kind', settings ->> '$.account_kind',
-            'redundancy', settings ->> '$.redundancy'
+          WHEN provider = 'azblob' AND json_type(settings, '$.region') IS NOT NULL THEN json_object(
+            'region', json_extract(settings, '$.region'),
+            'account_kind', json_extract(settings, '$.account_kind'),
+            'redundancy', json_extract(settings, '$.redundancy')
           )
         END
       )
     )
   )
 WHERE provider IN ('s3', 'gcs', 'azblob')
-  AND settings -> '$.options' IS NULL
-  AND settings -> '$.pricing' IS NULL
+  AND json_type(settings, '$.options') IS NULL
+  AND json_type(settings, '$.pricing') IS NULL
 """
 
 
@@ -224,7 +237,7 @@ def parse_goose_schema(schema_path: Path) -> dict[str, list[str]]:
     return parsed
 
 
-def canonical_number(val: int | float) -> tuple[str, float]:
+def canonical_number(val: Union[int, float]) -> tuple[str, float]:
     """Match Go storage.canonicalNumber (encoding/json float64 formatting).
 
     Rejects non-finite values and integer-valued numbers outside the
@@ -289,7 +302,7 @@ def canonical_number(val: int | float) -> tuple[str, float]:
     return f"{sign}0." + ("0" * (-split)) + digits, num
 
 
-def decode_attribute_json(value_json: str) -> list[tuple[str, str, float | None]]:
+def decode_attribute_json(value_json: str) -> list[tuple[str, str, Optional[float]]]:
     """Decode legacy value_json into Option C (kind, value, num) tuples."""
     try:
         decoded = json.loads(value_json)
@@ -346,16 +359,16 @@ def subtract_48h(ts: str) -> str:
 
 
 def build_observation_details(
-    permission_denied_count: int | None,
-    nested_mount_count: int | None,
-    symlink_count: int | None,
-    over_budget_count: int | None,
-    io_error_count: int | None,
-    unread_entries_only: int | None,
-    subtree_unsized_files: int | None,
-    subtree_unmeasured_entries: int | None,
+    permission_denied_count: Optional[int],
+    nested_mount_count: Optional[int],
+    symlink_count: Optional[int],
+    over_budget_count: Optional[int],
+    io_error_count: Optional[int],
+    unread_entries_only: Optional[int],
+    subtree_unsized_files: Optional[int],
+    subtree_unmeasured_entries: Optional[int],
     from_report: int,
-) -> str | None:
+) -> Optional[str]:
     """Build compact observation_details JSON omitting default values, or None."""
     details: dict[str, Any] = {}
     if permission_denied_count:
@@ -411,7 +424,7 @@ def check_dest_absent(dest_path: Path) -> None:
 def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
     """Validate source format and every legacy row before touching destination.
 
-    Returns the detected legacy schema version (6..12).
+    Returns the detected legacy schema version.
     """
     app_id = src.execute("PRAGMA application_id").fetchone()[0]
     if app_id != VARVE_APPLICATION_ID:
@@ -423,11 +436,11 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
     user_version = src.execute("PRAGMA user_version").fetchone()[0]
     if user_version == V05_USER_VERSION:
         raise MigrationError(
-            f"{source_path}: already in v0.5 format (PRAGMA user_version = {user_version})"
+            f"{source_path}: already in this release's format (PRAGMA user_version = {user_version})"
         )
     if user_version != 0:
         raise MigrationError(
-            f"{source_path}: unsupported PRAGMA user_version = {user_version} (expected 0 for v0.4)"
+            f"{source_path}: unsupported PRAGMA user_version = {user_version} (expected 0)"
         )
 
     has_goose = src.execute(
@@ -435,22 +448,28 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
     ).fetchone()
     if not has_goose:
         raise MigrationError(
-            f"{source_path}: missing goose_db_version table; not a valid v0.4 Varve record"
+            f"{source_path}: missing goose_db_version table; not a valid Varve record"
         )
 
     schema_version = src.execute(
         "SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version WHERE is_applied = 1"
     ).fetchone()[0]
-    if not (MIN_LEGACY_SCHEMA_VERSION <= schema_version <= MAX_LEGACY_SCHEMA_VERSION):
+    if schema_version < MIN_LEGACY_SCHEMA_VERSION:
         raise MigrationError(
-            f"{source_path}: unsupported v0.4 schema version {schema_version} "
+            f"{source_path}: Varve 0.3.0 or earlier wrote this record (schema "
+            f"version {schema_version}), and it cannot be converted. Create a new "
+            "record: see https://varve.io/docs/guide/upgrade-a-record"
+        )
+    if schema_version > MAX_LEGACY_SCHEMA_VERSION:
+        raise MigrationError(
+            f"{source_path}: unsupported schema version {schema_version} "
             f"(supported: {MIN_LEGACY_SCHEMA_VERSION}..{MAX_LEGACY_SCHEMA_VERSION})"
         )
 
     path_cols = table_columns(src, "paths")
     if "registration_pk" not in path_cols:
         raise MigrationError(
-            f"{source_path}: paths table has no registration_pk column; not a v0.4 record"
+            f"{source_path}: paths table has no registration_pk column; not a Varve record"
         )
 
     storage_labels: dict[int, str] = {}
@@ -552,11 +571,20 @@ def migrate_database(
     dest_path: Path,
     schema_path: Path,
 ) -> dict[str, Any]:
-    """Run preflight, migrate all tables into a fresh v0.5 DB, and verify it."""
+    """Run preflight, migrate all tables into a fresh record, and verify it."""
+    if sqlite3.sqlite_version_info < MIN_SQLITE_VERSION:
+        raise MigrationError(
+            "this script needs SQLite 3.37 or later; this Python "
+            f"({sys.executable}) has SQLite {sqlite3.sqlite_version}. "
+            "Run it with another Python"
+        )
     if not source_path.is_file():
         raise MigrationError(f"source database does not exist: {source_path}")
     if not schema_path.is_file():
-        raise MigrationError(f"schema SQL file does not exist: {schema_path}")
+        raise MigrationError(
+            f"schema SQL file does not exist: {schema_path}. Run the script "
+            "from the whole source tree of the Varve release you installed"
+        )
 
     resolved_src = source_path.resolve()
     resolved_dst = dest_path.resolve()
@@ -584,6 +612,11 @@ def migrate_database(
             os.chmod(staging_path, 0o600)
 
             dst = sqlite3.connect(str(staging_path), isolation_level=None)
+            if sqlite3.sqlite_version_info < (3, 43, 0):
+                # The new schema's CHECK constraints call it.
+                dst.create_function(
+                    "octet_length", 1, octet_length, deterministic=True
+                )
             dst.execute("PRAGMA journal_mode = DELETE")
             dst.execute("PRAGMA foreign_keys = ON")
             for pragma in ddl["pragmas"]:
@@ -644,8 +677,9 @@ def migrate_database(
                 ) from exc
             os.unlink(staging_path)
 
+            # Windows keeps access in ACLs, and reports other mode bits.
             mode = stat.S_IMODE(os.stat(dest_path).st_mode)
-            if mode != 0o600:
+            if os.name != "nt" and mode != 0o600:
                 raise MigrationError(
                     f"unexpected destination permissions: {oct(mode)} (expected 0o600)"
                 )
@@ -1141,6 +1175,13 @@ def copy_all_tables(
     return counts
 
 
+def octet_length(value: Any) -> Optional[int]:
+    """Do what SQLite's octet_length does, which SQLite has from 3.43."""
+    if value is None:
+        return None
+    return len(value if isinstance(value, bytes) else str(value).encode("utf-8"))
+
+
 def format_mib(num_bytes: int) -> str:
     return f"{num_bytes / (1024 * 1024):.1f} MiB ({num_bytes:,} bytes)"
 
@@ -1148,22 +1189,22 @@ def format_mib(num_bytes: int) -> str:
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Convert a v0.4 Varve SQLite record (schema 6..12, user_version=0) "
-            "into a new v0.5 record (user_version=2, goose_db_version=1)."
+            "Convert the record of a Varve 0.4 release candidate (schema 6..12) "
+            "into a new Varve 0.5 record. The source is only read."
         )
     )
-    parser.add_argument("source", type=Path, help="Path to existing v0.4 varve.db")
-    parser.add_argument("dest", type=Path, help="Path to write new v0.5 varve.db")
+    parser.add_argument("source", type=Path, help="The varve.db of the 0.4 release candidate")
+    parser.add_argument("dest", type=Path, help="The varve.db to write; it must not exist")
     parser.add_argument(
         "--schema",
         type=Path,
         default=default_schema_path(),
-        help="Path to v0.5 00001_schema.sql (default: %(default)s)",
+        help="The new schema, 00001_schema.sql (default: %(default)s)",
     )
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: Optional[list[str]] = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
 
@@ -1182,8 +1223,8 @@ def main(argv: list[str] | None = None) -> int:
     delta_pct = ((dst_bytes - src_bytes) / src_bytes * 100.0) if src_bytes else 0.0
 
     print(
-        f"Migrated v0.4 (schema {result['legacy_schema_version']}) -> "
-        f"v0.5 (user_version={V05_USER_VERSION}, schema={V05_SCHEMA_VERSION})"
+        f"Converted a record of schema {result['legacy_schema_version']} "
+        f"to record format {V05_USER_VERSION}"
     )
     print(f"  source: {args.source}  {format_mib(src_bytes)}")
     print(f"  dest:   {args.dest}  {format_mib(dst_bytes)} ({delta_pct:+.1f}%)")
