@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -703,6 +704,18 @@ func (s *session) noteUncarriedFacets(ctx context.Context, filter *apiv1.PathFil
 	}
 }
 
+// searchTerm is a word of a search as a query a user types: as it is where it
+// is plain, since PowerShell can be given no double quote, and quoted where it
+// is not.
+func searchTerm(word string) string {
+	if plainTerm.MatchString(word) && !slices.Contains([]string{"and", "or", "not", "in"}, strings.ToLower(word)) {
+		return word
+	}
+	return pathquery.QuoteValue(word)
+}
+
+var plainTerm = regexp.MustCompile(`^[A-Za-z0-9]+$`)
+
 // groupByCommand is the find that totals the values of the tag key over the
 // paths this find or search matches: with its TARGET and each flag that says
 // which paths match, and the words of a search as a query.
@@ -722,7 +735,7 @@ func (s *session) groupByCommand(key string) string {
 		target, _ = flags.GetString("in")
 		terms := make([]string, flags.NArg())
 		for i, word := range flags.Args() {
-			terms[i] = pathquery.QuoteValue(word)
+			terms[i] = searchTerm(word)
 		}
 		query = pathquery.And(strings.Join(terms, " "), query)
 	}

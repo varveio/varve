@@ -258,20 +258,22 @@ func TestFindFacetsCLI(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name, command string
-		args          []string
+		name    string
+		command []string
+		args    []string
 	}{
-		{"a target", "varve find work: --group-by env", []string{"find", "work:", "--facet", "env"}},
-		{"the flags that match paths, and no other", "varve find work: --include-automatic --min-size 1KiB --tag a=b --tag 'c=d e' --query 'size:>1' --group-by env",
+		{"a target", []string{"work:", "--group-by", "env"}, []string{"find", "work:", "--facet", "env"}},
+		{"the flags that match paths, and no other", []string{"work:", "--include-automatic", "--min-size", "1KiB", "--tag", "a=b", "--tag", "c=d e", "--query", "size:>1", "--group-by", "env"},
 			[]string{"find", "work:", "--facet", "env", "--facet-limit", "5", "--tag", "a=b", "--tag", "c=d e", "--min-size", "1KiB", "--include-automatic", "-q", "size:>1", "--no-header"}},
-		{"a search", `varve find work: --query '"two words" "lab" size:>1' --group-by env`, []string{"search", "two words", "lab", "--in", "work:", "-q", "size:>1", "--facet", "env"}},
+		{"a search of plain words", []string{"work:", "--query", "lab runs", "--group-by", "env"}, []string{"search", "lab", "runs", "--in", "work:", "--facet", "env"}},
+		{"a search", []string{"work:", "--query", `lab "OR" runs7 size:>1`, "--group-by", "env"}, []string{"search", "lab", "OR", "runs7", "--in", "work:", "-q", "size:>1", "--facet", "env"}},
 	} {
 		t.Run("a tag key counted over the same paths/"+tc.name, func(t *testing.T) {
 			server, _ := serveRoutes(t, map[string][]standInAnswer{
 				"GET /api/v1/storage/work": {ok(standInWork)},
 				"POST /api/v1/paths/query": {ok(noValues), ok(envTag)},
 			})
-			want := "note: no matching path has the attribute \"env\", which is a tag key\n  to count its values: " + tc.command + "\n"
+			want := "note: no matching path has the attribute \"env\", which is a tag key\n  to count its values: " + thisHost().commandLine("varve find", tc.command...) + "\n"
 			if got := runAgainst(t, server, tc.args...); got.stderr != want {
 				t.Errorf("stderr = %q, want %q", got.stderr, want)
 			}
