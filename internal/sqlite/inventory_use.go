@@ -71,7 +71,8 @@ func (store *Store) putInventoryInUse(ctx context.Context, use storage.Inventory
 
 // RecordInventoryUseRefusal records why an automatic use of a completed
 // inventory was refused before its transaction began: its listing could
-// not be read. Nothing else changes.
+// not be read. Nothing else changes. A listing that leaves the inventory in use
+// as it is keeps the use error it had, unless it is refused as incomplete.
 func (store *Store) RecordInventoryUseRefusal(ctx context.Context, inventory extid.Payload, refusal storage.InventoryError) error {
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -102,7 +103,7 @@ func (store *Store) RecordInventoryUseRefusal(ctx context.Context, inventory ext
 	if err != nil {
 		return err
 	}
-	if kept {
+	if kept && !refusal.Incomplete() {
 		if err := clearUseNotFinished(ctx, queries, item.Record); err != nil {
 			return err
 		}

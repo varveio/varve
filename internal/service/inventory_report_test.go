@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -206,6 +207,40 @@ func TestReportImportKeepsAPartialListing(t *testing.T) {
 	_, stderr, exit = varve("inventory", "use", item.ID)
 	if want := "error: " + item.ID + " cannot be put in use: its listing ended before it covered the storage\n"; exit != 1 || stderr != want {
 		t.Errorf("inventory use = %d %q, want 1 %q", exit, stderr, want)
+	}
+
+	// A refresh that names it says the same.
+	if _, stderr, exit := varve("register", "opendata:dir", "--no-refresh"); exit != 0 {
+		t.Fatalf("register = %d %s", exit, stderr)
+	}
+	_, stderr, exit = varve("refresh", "opendata:dir", "--inventory", item.ID)
+	if want := "error: " + item.ID + " cannot be read here: its listing ended before it covered the storage\n" +
+		"  to see the listings of opendata: varve inventory list opendata\n"; exit != 1 || stderr != want {
+		t.Errorf("refresh --inventory = %d %q, want 1 %q", exit, stderr, want)
+	}
+	_, stderr, _ = varve("refresh", "opendata:dir", "--inventory", item.ID, "-o", "json")
+	var refused struct {
+		Error struct{ Details map[string]any }
+	}
+	if err := json.Unmarshal([]byte(stderr), &refused); err != nil || refused.Error.Details["reason"] != "unreadable" || refused.Error.Details["cause"] != "incomplete" {
+		t.Errorf("refresh --inventory -o json = %s (%v), want unreadable with the cause incomplete", stderr, err)
+	}
+
+	// With a newer listing in use, an older one is refused for what it is, not
+	// passed over as older: it can never be put in use.
+	if _, stderr, exit := varve("inventory", "import", "opendata", location, "--format", "listing", "--option", "listed_at=2026-12-02"); exit != 0 {
+		t.Fatalf("import of a complete listing = %d %s", exit, stderr)
+	}
+	stdout, stderr, exit = varve("inventory", "import", "opendata", location, "--format", "listing", "--option", "partial=true", "--option", "listed_at=2026-01-01")
+	older, _, _ := strings.Cut(stdout, " ")
+	if want := "error: " + older + " was not put in use: the listing ended before it covered the storage\n"; exit != 1 || stderr != want {
+		t.Errorf("import of an older partial listing = %d %q, want 1 %q", exit, stderr, want)
+	}
+	// A complete one that is older is only noted, and can be put in use.
+	stdout, stderr, exit = varve("inventory", "import", "opendata", location, "--format", "listing", "--option", "listed_at=2026-01-02")
+	older, _, _ = strings.Cut(stdout, " ")
+	if want := "note: " + older + " was not put in use: opendata has a newer listing in use\n  to browse it: varve inventory use " + older + "\n"; exit != 0 || stderr != want {
+		t.Errorf("import of an older listing = %d %q, want 0 %q", exit, stderr, want)
 	}
 }
 

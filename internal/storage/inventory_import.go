@@ -120,6 +120,10 @@ type ImportedListing struct {
 	// not say. A refresh gives what it observes that time.
 	PublishedAt *time.Time
 
+	// Incomplete is true when the listing says that it ended before it covered
+	// its scope: it can never be put in use (ErrListingIncomplete).
+	Incomplete bool
+
 	// Full is true when the listing reached the end of the storage, read
 	// every entry, filtered nothing, and every entry it holds was counted.
 	Full bool
@@ -216,7 +220,9 @@ type InventoryImportStore interface {
 
 	// RecordInventoryUseRefusal records why the inventory was not put in
 	// use, when that was refused before its transaction. An inventory that
-	// PutInventoryInUse would pass over is passed over, and no refusal recorded.
+	// PutInventoryInUse would pass over is passed over, and no refusal recorded,
+	// but for that of an incomplete listing (InventoryError.Incomplete), which no
+	// later call can put in use.
 	// For one that is gone it writes nothing and returns nil.
 	RecordInventoryUseRefusal(ctx context.Context, inventory extid.Payload, refusal InventoryError) error
 }
@@ -420,8 +426,12 @@ func (listing ImportedListing) usesStoreReportLag() bool {
 }
 
 // keepsInUse reports whether the commit of listing leaves the inventory that
-// the storage id has in use as it is (ImportKeepsInUse).
+// the storage id has in use as it is (ImportKeepsInUse). An incomplete listing is
+// refused instead, whatever is in use.
 func (importer *InventoryImporter) keepsInUse(ctx context.Context, id extid.StorageID, listing ImportedListing) (bool, error) {
+	if listing.Incomplete {
+		return false, nil
+	}
 	selected, found, err := importer.store.InventoryInUse(ctx, id)
 	if err != nil || !found {
 		return false, err

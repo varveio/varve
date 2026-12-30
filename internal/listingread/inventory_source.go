@@ -258,6 +258,23 @@ func (source inventorySource) acceptRecordedScope(metadata reader.Metadata, pref
 	return source.acceptCoverage(metadata)
 }
 
+// incompleteCoverage refuses, as storage.ErrListingIncomplete, a listing whose
+// manifest says that it ended before it covered its scope: it did not reach the
+// end, or is not complete with no unread entry to account for that. What the
+// manifest does not say is no such refusal.
+func incompleteCoverage(metadata reader.Metadata) error {
+	coverage := metadata.Coverage
+	switch {
+	case coverage == nil:
+		return nil
+	case coverage.StopReason != nil && *coverage.StopReason != "end_of_scope":
+		return refuseInventory("%w: coverage.stop_reason %q", storage.ErrListingIncomplete, *coverage.StopReason)
+	case coverage.Complete != nil && !*coverage.Complete && coverage.Unreadable != nil && *coverage.Unreadable == 0:
+		return refuseInventory("%w: coverage.complete false", storage.ErrListingIncomplete)
+	}
+	return nil
+}
+
 // acceptCoverage checks the evidence of completeness and publication time
 // independently of the listing's coordinates.
 func (source inventorySource) acceptCoverage(metadata reader.Metadata) error {
@@ -270,8 +287,8 @@ func (source inventorySource) acceptCoverage(metadata reader.Metadata) error {
 		return missingMember("coverage.complete")
 	case coverage.StopReason == nil:
 		return missingMember("coverage.stop_reason")
-	case *coverage.StopReason != "end_of_scope":
-		return refuseInventory("%w: coverage.stop_reason %q", storage.ErrListingIncomplete, *coverage.StopReason)
+	case incompleteCoverage(metadata) != nil:
+		return incompleteCoverage(metadata)
 	case coverage.Unreadable == nil:
 		return missingMember("coverage.unreadable")
 	case *coverage.Unreadable < 0:
@@ -280,8 +297,6 @@ func (source inventorySource) acceptCoverage(metadata reader.Metadata) error {
 		// A partial refreshed range counts too: Varve reads a Bucket's
 		// listing as one that could read every key.
 		return refuseInventory("coverage.unreadable: %d entries could not be read", unreadEntries(metadata))
-	case !*coverage.Complete && *coverage.Unreadable == 0:
-		return refuseInventory("%w: coverage.complete false", storage.ErrListingIncomplete)
 	case coverage.Filters == nil:
 		return missingMember("coverage.filters")
 	case !source.acceptsFilters(coverage.Filters):

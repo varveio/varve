@@ -127,6 +127,12 @@ func (e *InventoryError) UseNotFinished() bool {
 	return e != nil && e.Details["reason"] == UseRefusedNotFinished
 }
 
+// Incomplete reports whether e, nil for none, refuses a listing that ended before
+// it covered its scope (ErrListingIncomplete).
+func (e *InventoryError) Incomplete() bool {
+	return e != nil && e.Details["reason"] == UseRefusedUnreadable && e.Details["cause"] == UseCauseIncomplete
+}
+
 // CheckUsable refuses putting inventory in use for the storage id, by the
 // contract's checks after the inventory is found, in its order: of this
 // storage, eligible by scope and origin, and completed.
@@ -215,14 +221,19 @@ func UseRefusal(err error) (InventoryError, bool) {
 // empty_listing while the storage has one with files in use, or one whose files
 // were not counted: an empty folder left by a disk that is not mounted lists as
 // such, and so does a new disk. Only updateStorage with its inventory_id puts it
-// in use.
+// in use. One that is incomplete is refused as that: nothing puts it in use.
 func (service *Refresher) PrepareAutomaticUse(ctx context.Context, inventory UsableInventory, location string) (InventoryUse, error) {
 	record := inventory.Record
 	if result := record.Result; result != nil && result.FileCount != nil && *result.FileCount == 0 {
-		if err := service.checkEmptyUse(ctx, record); err != nil {
-			return InventoryUse{}, err
+		empty := service.checkEmptyUse(ctx, record)
+		if empty != nil && result.Coverage == InventoryCoverageFull {
+			return InventoryUse{}, empty
 		}
-		return service.PrepareInventoryUse(ctx, inventory, location)
+		use, err := service.PrepareInventoryUse(ctx, inventory, location)
+		if refusal, refused := UseRefusal(err); empty != nil && !(refused && refusal.Incomplete()) {
+			return InventoryUse{}, empty
+		}
+		return use, err
 	}
 
 	use, err := service.PrepareInventoryUse(ctx, inventory, location)

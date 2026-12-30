@@ -33,6 +33,24 @@ varve inventory import opendata listing.parquet --format listing --option partia
 stdout 'completed \(at least 5 files, 1.5 KiB\)$'
 ! stderr .
 
+# A refresh that names it says why too.
+varve register opendata:dir --no-refresh
+! varve refresh opendata:dir --inventory $ID
+cmpvars stderr want/refresh.txt ID
+
+# With a newer listing in use, an older partial one is refused for the same
+# reason: it is not noted as one that can be put in use.
+varve inventory import opendata listing.parquet --format listing --option listed_at=2026-12-02
+! stderr .
+! varve inventory import opendata listing.parquet --format listing --option partial=true --option listed_at=2026-01-01
+capture OLDER stdout '^(inv_[0-9a-v]{19}[0g]) '
+cmpvars stderr want/older.txt OLDER
+
+-- want/refresh.txt --
+error: @ID@ cannot be read here: its listing ended before it covered the storage
+  to see the listings of opendata: varve inventory list opendata
+-- want/older.txt --
+error: @OLDER@ was not put in use: the listing ended before it covered the storage
 -- want/not-in-use.txt --
 error: @ID@ was not put in use: the listing ended before it covered the storage
 -- want/recorded.json --

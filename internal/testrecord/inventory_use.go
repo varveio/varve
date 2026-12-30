@@ -316,7 +316,8 @@ func (u inventoryUseRecord) refuse(inventory storage.InventoryRecord, reason str
 // use. The inventory reads the refusal as its use error, by ID and in the
 // list; it stays completed, and the one in use stays. Put in use since,
 // automatically or by a patch, it has no use error, and none is recorded
-// on it then. A listing of a prefix keeps the use error it had, or none.
+// on it then. A listing of a prefix keeps the use error it had, or none,
+// but for that of a listing that is incomplete, which is recorded.
 // Recording the refusal of an inventory that is gone writes nothing and is
 // no error.
 func testInventoryUseRefusal(t *testing.T, s *suite) {
@@ -377,6 +378,18 @@ func testInventoryUseRefusal(t *testing.T, s *suite) {
 			wantHeld(t, "after the refusal", u.everything(), held)
 		})
 	}
+	t.Run("PrefixIncomplete", func(t *testing.T) {
+		u := newInventoryUseRecord(t, s)
+		u.useWhole()
+		want := u.everything()
+		refusal := storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": storage.UseRefusedUnreadable, "cause": storage.UseCauseIncomplete}}
+		if err := u.store.RecordInventoryUseRefusal(u.ctx(), u.prefix.ID, refusal); err != nil {
+			t.Fatalf("RecordInventoryUseRefusal = %v", err)
+		}
+		u.prefix.UseError = &refusal
+		want[inventoryName(u.prefix)] = u.prefix
+		wantHeld(t, "after the refusal", u.everything(), want)
+	})
 }
 
 // testAutomaticPrefixUse puts a listing of a prefix in use automatically

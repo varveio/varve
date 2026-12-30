@@ -319,6 +319,9 @@ func (s *session) describeNamedNotUsable(ctx context.Context, details failureDet
 			printableTarget(s.pathTarget(ctx, details)))
 	case "unreadable":
 		reason = "its listing cannot be used as it is"
+		if details.text("cause") == storage.UseCauseIncomplete {
+			reason = "its listing ended before it covered the storage"
+		}
 	case "index_too_large":
 		reason = indexLimitReason
 	default:

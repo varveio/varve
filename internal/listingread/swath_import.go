@@ -195,6 +195,7 @@ func (listing *swathListing) importManifest(ctx context.Context, source inventor
 		Versions:       listsVersions(metadata.SchemaID),
 		StatedBytes:    statedBytes(metadata),
 		Whole:          wholeScope(metadata.Scope),
+		Incomplete:     incompleteCoverage(metadata) != nil,
 	}
 	read.OfStorage, read.StorageMatch = listsStorage(source, metadata)
 	provenance := swathsource.ProvenanceOf(metadata)
