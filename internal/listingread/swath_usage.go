@@ -119,7 +119,7 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 		return usageListing{}, explore.ErrInventoryMoved
 	}
 	opened := lease.openInventory.listing
-	lister, err := source.listingInventory(opened)
+	lister, err := source.openInventory(opened)
 	if err != nil {
 		lease.release()
 		return usageListing{}, err
@@ -199,8 +199,9 @@ func manifestRootAllocatedBytes(metadata reader.Metadata) *int64 {
 	return metadata.RootDirectory.AllocatedBytes
 }
 
-// readRowEvidence dates the requested tree in one fold. The existing usage report
-// tally still supplies the figures, including its bounds and hard-link rules.
+// readRowEvidence dates the requested tree in one Summarize that counts
+// nothing. The existing usage report tally still supplies the figures,
+// including its bounds and hard-link rules.
 func (input usageListing) readRowEvidence(ctx context.Context, request usage.Request, result *usage.Result) error {
 	var targets []listing.Target
 	var finishes []**time.Time
@@ -255,7 +256,10 @@ func (input usageListing) readRowEvidence(ctx context.Context, request usage.Req
 		return nil
 	}
 
-	summaries, _, err := input.lister.Summarize(objfile.WithCacheMode(ctx, objfile.CacheBypass), targets, listing.SummaryOptions{})
+	// Only the evidence is used, which the manifest gives. No row of kind
+	// KindPrefix is counted, so asking for that kind alone reads no totals.
+	options := listing.SummaryOptions{Kinds: []listing.Kind{listing.KindPrefix}}
+	summaries, _, err := input.lister.Summarize(objfile.WithCacheMode(ctx, objfile.CacheBypass), targets, options)
 	if err != nil {
 		return err
 	}
