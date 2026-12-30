@@ -21,6 +21,13 @@ import (
 // from a server that answers as S3 does.
 func KeyListing(t *testing.T, sizes map[string]int64) string {
 	t.Helper()
+	return PrefixListing(t, "", sizes)
+}
+
+// PrefixListing is a KeyListing of prefix alone, which begins every key of
+// sizes.
+func PrefixListing(t *testing.T, prefix string, sizes map[string]int64) string {
+	t.Helper()
 	keys := slices.Sorted(func(yield func(string) bool) {
 		for key := range sizes {
 			if !yield(key) {
@@ -42,7 +49,7 @@ func KeyListing(t *testing.T, sizes map[string]int64) string {
 
 	location := filepath.Join(t.TempDir(), "listing")
 	if _, err := swath.List(t.Context(), swath.ListOptions{
-		Source:     "s3://fixture-bucket",
+		Source:     "s3://fixture-bucket/" + prefix,
 		Connection: &source.Options{Endpoint: provider.URL, Anonymous: true, S3: source.S3Options{Region: "us-east-1", PathStyle: true}},
 		Output:     location,
 	}); err != nil {

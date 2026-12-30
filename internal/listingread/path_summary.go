@@ -143,7 +143,7 @@ func (source *listingSource) bucketPatterns(ctx context.Context, bucket storage.
 
 // scanBucketPatterns is bucketPatterns, admitted.
 func (source *listingSource) scanBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, limit int64, early bool) (summary pathshape.Summary, stopped bool, err error) {
-	listing, err := source.openUsageListing(ctx, recordInventorySource(bucket), id, handle, false)
+	listing, err := source.openUsageListing(ctx, recordInventorySource(bucket), id, handle, usage.Request{Scope: path})
 	if err != nil {
 		return pathshape.Summary{}, false, usageCause(inventoryListingRefusal(id, handle, err))
 	}

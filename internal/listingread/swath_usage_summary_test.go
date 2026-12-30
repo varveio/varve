@@ -43,7 +43,7 @@ func TestUsageListingSummarizesItsDataset(t *testing.T) {
 		inventory, err := listing.inventory()
 		return countedSummaries{inventory, &calls}, err
 	}
-	opened, err := source.openUsageListing(t.Context(), bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket"), testBucketStorageID(), handle, false)
+	opened, err := source.openUsageListing(t.Context(), bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket"), testBucketStorageID(), handle, usage.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +62,83 @@ func TestUsageListingSummarizesItsDataset(t *testing.T) {
 		t.Fatalf("%d Summarize calls, total %+v, %d folder markers; want 2, 1109 objects, 606685 bytes and one marker", calls, got.Total, got.TotalMarkers)
 	}
 }
+
+// A listing of one prefix counts a report at or below it by key prefix, and
+// scans for one above or beside it: field for field the same report, with
+// registrations above, at, below and beside the scope, and one whose exact
+// key is only a stem of it.
+func TestPrefixListingSummaryMatchesItsScan(t *testing.T) {
+	keys := map[string]int64{
+		"lab/a/": 0, "lab/a/top": 3, "lab/a/x/": 0, "lab/a/x/1": 5, "lab/a/x/y/2": 7, "lab/a/x/y/3": 0,
+		"lab/a/ab/4": 11, "lab/a/b": 13, "lab/a/b/5": 17, "lab/a/m/": 0,
+	}
+	for index := range summaryPage + 1 {
+		keys[fmt.Sprintf("lab/a/wide/%04d/o", index)] = int64(index)
+	}
+	location := swathtest.PrefixListing(t, "lab/a/", keys)
+	recorded, err := openDataset(t.Context(), location, nil, nil, DatasetReads{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata := recorded.dataset.Metadata()
+	if err := recorded.Close(); err != nil {
+		t.Fatal(err)
+	}
+	handle := storage.InventoryHandleRecord{Location: location, ScopePrefix: "lab/a/", PublishedAt: *metadata.PublishedAt, ManifestSHA256: ManifestSHA256(metadata)}
+	source := newListingSource(staticHandleReader{handle: handle})
+	t.Cleanup(func() { _ = source.Close() })
+
+	var registrations []usage.Registration
+	for _, path := range []string{"", "lab/", "lab", "lab/a", "lab/a/", "lab/ab/", "lab/a/b", "lab/a/b/", "lab/a/x/", "lab/a/x/y/", "lab/a/x/y/2", "lab/a/m/", "lab/a/none/"} {
+		registrations = append(registrations, usage.Registration{Path: path, Description: "of " + path, Tags: map[string]string{"path": path}})
+	}
+	for scope, test := range map[string]struct {
+		files  int64
+		byName bool
+	}{
+		"":            {files: int64(len(keys))},
+		"lab/":        {files: int64(len(keys))},
+		"lab/a/":      {files: int64(len(keys)), byName: true},
+		"lab/a/x/":    {files: 4, byName: true},
+		"lab/a/ab/":   {files: 1, byName: true},
+		"lab/a/m/":    {files: 1, byName: true},
+		"lab/a/wide/": {files: summaryPage + 1, byName: true},
+		"lab/a/none/": {byName: true},
+		"lab/ab/":     {},
+		"other/":      {},
+	} {
+		for name, request := range map[string]usage.Request{
+			"the summary":  {TopChildren: math.MaxInt, ChildDepth: 1, ClassMinimums: map[string]int64{"STANDARD": 8}},
+			"a sole child": {CollapseSingleChild: true, Parts: usage.PartTypes, ChildDepth: 1},
+		} {
+			request.Scope, request.Registrations = scope, registrations
+			opened, err := source.openUsageListing(t.Context(), bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket"), testBucketStorageID(), handle, request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if byName := opened.run.Summaries != nil; byName != test.byName {
+				t.Errorf("%q: counted by key prefix %t, want %t", scope, byName, test.byName)
+			}
+			opened.run.SummaryTargetRows = 0
+			got, err := usage.Compute(t.Context(), opened.run, request)
+			if err != nil {
+				t.Fatalf("%q: %v", scope, err)
+			}
+			opened.run.Summaries = nil
+			scanned, err := usage.Compute(t.Context(), opened.run, request)
+			opened.close()
+			if err != nil {
+				t.Fatalf("%q: scan: %v", scope, err)
+			}
+			if got.Scoped.Objects != test.files || !reflect.DeepEqual(got, scanned) {
+				t.Errorf("%s of %q: %d files, want %d\nsummary %+v\nscanned %+v", name, scope, got.Scoped.Objects, test.files, got, scanned)
+			}
+		}
+	}
+}
+
+// summaryPage is how many entries of a level one page of a summary reads.
+const summaryPage = 1024
 
 // A Bucket inventory's summary from Summarize is its scan's, field for
 // field, over the S3 and GCS fixtures: at the root and each folder of it,
