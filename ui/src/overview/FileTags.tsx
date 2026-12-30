@@ -4,9 +4,9 @@ import { LocationLink } from "../components/LocationLink";
 import { Button } from "../components/ui/button";
 import { useCanEdit } from "../app/access";
 import { useAddTag } from "../paths/addTag";
-import { savedSizeBound, type SizeBasis, sizeBasisFor } from "../paths/metrics";
-import { measureText, Panel, shareLabel, Strip, type StripPart } from "./charts";
-import { filesLabel, descending, bounded, costFact, micros, type OverviewMeasure, sizeLabel, tagsTitle, UsdText } from "./cost";
+import { savedSizeBound, type SizeBasis, sizeBasisFor, shareLabel } from "../paths/metrics";
+import { measureText, Panel, Strip, type StripPart } from "./charts";
+import { filesLabel, descending, bounded, costFact, type OverviewMeasure, sizeLabel, tagsTitle, UsdText, amountOf, bytesOf } from "./cost";
 import { tagField, valueTerms } from "../record/query";
 import { type FilterLinks, NO_VALUE } from "./filters";
 
@@ -20,24 +20,9 @@ type Amount = FileTag["none"];
 
 type Kind = "filesystem" | "bucket";
 
-/** bytesOf is a part's size according to its SizeBasis. */
-function bytesOf(part: Amount, sizeBasis: SizeBasis) {
-  return sizeBasis === "allocated" ? part.subtree.allocated_bytes : part.subtree.size_bytes;
-}
-
-/** amount is a part's figure in the measure, null where it has none, as a value with no price. */
-function amount(part: Amount, measure: OverviewMeasure, sizeBasis: SizeBasis) {
-  if (measure === "cost") {
-    const cost = micros(part.estimated_storage_cost);
-    return cost === undefined ? null : Number(cost) / 1e6;
-  }
-
-  return measure === "bytes" ? bytesOf(part, sizeBasis) : part.subtree.file_count;
-}
-
 /** AmountText is a part's figure in the measure, a dash where it has none, "≥" before a lower bound under a truncated listing. */
 function AmountText({ measure, part, sizeBasis, truncated }: { measure: OverviewMeasure; part: Amount; sizeBasis: SizeBasis; truncated: boolean }) {
-  if (measure === "bytes") return <>{sizeLabel(bytesOf(part, sizeBasis), truncated)}</>;
+  if (measure === "bytes") return <>{sizeLabel(bytesOf(part.subtree, sizeBasis), truncated)}</>;
   if (measure === "objects") return <>{part.subtree.file_count === null ? "—" : `${truncated ? "≥" : ""}${part.subtree.file_count.toLocaleString()}`}</>;
 
   return <UsdText bounded={bounded(part.estimated_storage_cost, truncated)} cost={part.estimated_storage_cost} />;
@@ -46,7 +31,7 @@ function AmountText({ measure, part, sizeBasis, truncated }: { measure: Overview
 /** otherTitle is a part's figures in the measures other than the one shown, as its hover. */
 function otherTitle(part: Amount, measure: OverviewMeasure, truncated: boolean, sizeBasis: SizeBasis) {
   return [
-    measure === "bytes" ? undefined : sizeLabel(bytesOf(part, sizeBasis), truncated),
+    measure === "bytes" ? undefined : sizeLabel(bytesOf(part.subtree, sizeBasis), truncated),
     measure === "objects" ? undefined : filesLabel(part.subtree.file_count, truncated),
     measure === "cost" ? undefined : costFact(part.estimated_storage_cost, bounded(part.estimated_storage_cost, truncated)),
   ].filter((fact) => fact !== undefined).join(" · ");
@@ -54,7 +39,7 @@ function otherTitle(part: Amount, measure: OverviewMeasure, truncated: boolean, 
 
 /** shareText is a part's share of the files here in the measure. */
 function shareText(part: Amount, overview: PathUsage, measure: OverviewMeasure, sizeBasis: SizeBasis) {
-  return shareLabel(amount(part, measure, sizeBasis), amount({ subtree: overview.subtree, estimated_storage_cost: overview.estimated_storage_cost }, measure, sizeBasis));
+  return shareLabel(amountOf(part.subtree, measure, sizeBasis, part.estimated_storage_cost), amountOf(overview.subtree, measure, sizeBasis, overview.estimated_storage_cost));
 }
 
 /**
@@ -73,15 +58,15 @@ function noValueText(share: string, measure: OverviewMeasure, sizeBasis: SizeBas
  * ordered by their own totals among those listed, and with more values the note says so.
  */
 function TagBlock({ groupHref, links, measure, overview, sizeBasis, tag }: { groupHref?(key: string): string; links: FilterLinks; measure: OverviewMeasure; overview: PathUsage; sizeBasis: SizeBasis; tag: FileTag }) {
-  const values = [...tag.values].sort((left, right) => descending(amount(left, measure, sizeBasis) ?? undefined, amount(right, measure, sizeBasis) ?? undefined));
+  const values = [...tag.values].sort((left, right) => descending(amountOf(left.subtree, measure, sizeBasis, left.estimated_storage_cost) ?? undefined, amountOf(right.subtree, measure, sizeBasis, right.estimated_storage_cost) ?? undefined));
   const truncated = savedSizeBound(overview);
   const parts: StripPart[] = values.slice(0, 4).flatMap((value, step) => {
-    const figure = amount(value, measure, sizeBasis);
+    const figure = amountOf(value.subtree, measure, sizeBasis, value.estimated_storage_cost);
     return figure === null ? [] : [{ key: value.value, label: `${value.value}: ${measureText(value.subtree, sizeBasis, truncated)}`, step, value: figure }];
   });
-  const remaining = [...values.slice(4), tag.other].map((value) => amount(value, measure, sizeBasis));
+  const remaining = [...values.slice(4), tag.other].map((value) => amountOf(value.subtree, measure, sizeBasis, value.estimated_storage_cost));
   const unlisted = remaining.every((value) => value !== null) ? remaining.reduce((sum, value) => sum + value, 0) : null;
-  const withoutTag = amount(tag.none, measure, sizeBasis);
+  const withoutTag = amountOf(tag.none.subtree, measure, sizeBasis, tag.none.estimated_storage_cost);
 
   if (unlisted !== null && unlisted > 0) parts.push({ key: "other", label: "Other values", muted: true, step: 3, value: unlisted });
   if (withoutTag !== null && withoutTag > 0) parts.push({ key: "none", label: `${NO_VALUE}: ${measureText(tag.none.subtree, sizeBasis, truncated)}`, muted: true, step: 0, value: withoutTag });

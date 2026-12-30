@@ -4,9 +4,10 @@ import { LocationLink } from "../components/LocationLink";
 import type { RecordSearch } from "../navigation";
 import { tagField } from "../record/query";
 import { scopeCountQuery } from "../record/reads";
-import { Panel, shareLabel } from "./charts";
+import { Panel } from "./charts";
 import { useStorageDisplay } from "../views/model";
 import { useTagGroups } from "./TagsPanel";
+import { shareLabel } from "../paths/metrics";
 
 /** EMPTY_KEYS is how many keys of the key order Tags with no value names. */
 const EMPTY_KEYS = 3;

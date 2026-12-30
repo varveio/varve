@@ -1,6 +1,6 @@
 import type { Protocol, ProtocolAlias, ProtocolOption } from "../api/v1/protocols";
 import type { BucketOptions, NewBucket } from "../api/v1/storage";
-import { clientSystem, shellWord, type ShellSystem } from "./marker";
+import type { Word } from "../lib/command";
 
 /** BucketDraft is a Bucket as typed into the form. Values are sent exactly, never trimmed. */
 export type BucketDraft = {
@@ -167,32 +167,27 @@ const placeholder = (name: string) => name.toUpperCase();
 export const addressPlaceholder = (protocol: Protocol, scheme = protocol.scheme) =>
   `${scheme}://${protocol.address.map(({ name }) => placeholder(name)).join("/")}`;
 
-/** commandWord is text as one word of a command, or `missing` when it is empty or the client's shell cannot be given it. */
-export function commandWord(text: string, missing: string, system: ShellSystem = clientSystem() ?? "posix") {
-  return (text && shellWord(text, system)) || missing;
-}
-
 /**
  * bucketWords are the address and the flags that `varve storage add` and `varve storage check`
- * take for the draft. The address, a named store's endpoint, and with `complete` each required
+ * take for the draft, as words for varveCommand. The address, a named store's endpoint, and with `complete` each required
  * option, has a word in capitals for a value not typed yet; a check can do without a required
  * option and suggest it. Non-static aliases and any alias without an endpoint keep their alias
  * scheme in the command so provider-specific validation and region derivation remain intact.
  */
-export function bucketWords(protocol: Protocol, draft: BucketDraft, complete: boolean, system?: ShellSystem) {
+export function bucketWords(protocol: Protocol, draft: BucketDraft, complete: boolean): Word[] {
   const alias = aliasOf(protocol, draft);
   const hasEndpoint = protocol.options.some((option) => option.class === "endpoint" && Boolean(draft.options[option.name]));
   const preserveAlias = alias !== undefined && (alias.resolution !== "static" || !hasEndpoint);
   const scheme = preserveAlias ? alias.scheme : protocol.scheme;
   const address = protocol.address.map(({ name }) => draft.address[name] || placeholder(name)).join("/");
-  const words = [commandWord(`${scheme}://${address}`, addressPlaceholder(protocol, scheme), system)];
+  const words: Word[] = [{ value: `${scheme}://${address}`, missing: addressPlaceholder(protocol, scheme) }];
   const endpoint = storeEndpoint(protocol, draft);
   for (const option of offeredOptions(protocol, draft)) {
     const value = draft.options[option.name] ?? "";
     if (typeof value === "boolean") words.push(`--${value ? "" : "no-"}${option.flag}`);
-    else if (value || (!preserveAlias && complete && option.required) || option === endpoint) words.push(`--${option.flag} ${commandWord(value, placeholder(option.name), system)}`);
+    else if (value || (!preserveAlias && complete && option.required) || option === endpoint) words.push(`--${option.flag}`, { value, missing: placeholder(option.name) });
   }
-  if (draft.cloudAccount && offersCloudAccount(protocol, draft)) words.push(`--cloud-account ${commandWord(draft.cloudAccount, "CLOUD_ACCOUNT", system)}`);
+  if (draft.cloudAccount && offersCloudAccount(protocol, draft)) words.push("--cloud-account", { value: draft.cloudAccount, missing: "CLOUD_ACCOUNT" });
   if (isAnonymous(protocol, draft)) words.push("--anonymous");
   return words;
 }

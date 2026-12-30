@@ -5,6 +5,7 @@ import { machineAddressPath, type MountedAt, parseMachinePathname, parseStorageP
 import { type Filesystem, recordFilesystems } from "./machines";
 import { locatorComponents, placementOf, rootOf } from "./placement";
 import { filesystemMountedAt, locatorPath, namedStorage } from "./storageLabels";
+import { isTypedID } from "../lib/slug";
 
 /** KnownMachine is a machine the browser can name and address. */
 export type KnownMachine = { id: string; name: string };
@@ -39,9 +40,6 @@ export function storageLists(storage: Storage[], machines: Machine[], own: Machi
   };
 }
 
-/** TYPED_ID is the shape of a typed ID: a type code, an underscore, and 20 base32hex characters (the ID patterns of `api/v1/openapi.yaml`). */
-const TYPED_ID = /^[a-z][a-z0-9_]*_[0-9a-v]{20}$/i;
-
 /** StorageLists are the browser's loaded lists an address is resolved against. */
 export type StorageLists = { buckets: Storage[]; filesystems: Filesystem[]; machines: KnownMachine[] };
 
@@ -62,7 +60,7 @@ export type SegmentReading =
  * name. Lists still loading simply match nothing.
  */
 export function readSegment(segment: string, lists: StorageLists): SegmentReading {
-  if (TYPED_ID.test(segment)) {
+  if (isTypedID(segment)) {
     const id = segment.toLowerCase();
     return { bucket: lists.buckets.find((item) => item.id === id), filesystem: lists.filesystems.find((item) => item.id === id), kind: "id" };
   }

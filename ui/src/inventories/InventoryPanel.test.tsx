@@ -284,7 +284,7 @@ describe("states and actions", () => {
     const { calls } = serve([archiveRunning], { [`POST ${collection}/${archiveRunning.id}/cancel`]: { body: { inventory: archiveCanceling, changed: true } } });
     await renderPanel();
 
-    expect(text(".inventory-progress")).toContain("31,200 objects listed · 786 GiB");
+    expect(text(".inventory-progress")).toContain("31,200 objects listed · 786.1 GiB");
     expect(buttonNames()).toEqual(["Stop", "Import"]);
 
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
@@ -414,7 +414,7 @@ describe("states and actions", () => {
     serve([{ ...archiveInUse, result: { ...archiveInUse.result, coverage: "truncated", unread_entries_only: unread } }]);
     await renderPanel();
 
-    const size = unread ? "1.2 TiB" : "≥1.1 TiB";
+    const size = unread ? "1.2 TiB" : "≥1.2 TiB";
     expect.soft(collapsedProgress()).toBe(`48,210 objects · ${size} · partial listing`);
     expect(document.querySelector(".inventory-progress [title]")?.getAttribute("title")).toBe(`Size: ${size}`);
     expect(document.querySelector(".inventory-progress details")).toBeNull();
@@ -873,7 +873,7 @@ describe("a Filesystem whose machine page was read before another inventory came
     cleanup();
 
     machinePage();
-    await waitFor(async () => expect(await size()).toBe("12 KiB"));
+    await waitFor(async () => expect(await size()).toBe("12.0 KiB"));
   });
 
   it("does not offer Start for import-only external or client-read remote filesystems", async () => {

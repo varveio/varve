@@ -11,7 +11,7 @@ import { protocolsQuery, type Protocol } from "../api/v1/protocols";
 import { addStorage, checkNewStorage, type NewStorage, storageKeys, storageListQuery } from "../api/v1/storage";
 import { invalidateAfterUse } from "../inventories/InventoryPanel";
 import { ReportFormatsUnavailable, ReportImportError, ReportImportFields } from "../inventories/ReportImport";
-import { emptyReportDraft, formatsForStorage, type ReportDraft, type ReportErrors, reportExecutionMode, reportImportCommand, reportRequest, type ReportTarget, selectedReportFormat, serverEligibility } from "../inventories/reportDraft";
+import { emptyReportDraft, formatsForStorage, type ReportDraft, type ReportErrors, reportExecutionMode, reportImportCommand, reportImportWords, reportRequest, type ReportTarget, selectedReportFormat, serverEligibility } from "../inventories/reportDraft";
 import { AppError, isUnreachable, Unreachable, useOffline } from "../app/App";
 import { CommandLineOnly } from "../components/CommandLineOnly";
 import { LocationLink } from "../components/LocationLink";
@@ -21,14 +21,16 @@ import { LoadingRegion, Notice } from "../components/ui/region";
 import { inventoriesHref, resourceHref, SETTINGS_HREF, SETUP_HREF, type StorageAddress } from "../navigation";
 import { invalidatePathReads } from "../paths/pathMetadataCache";
 import { filesystemPageAddress, rowAddress } from "./addresses";
-import { type BucketDraft, bucketErrors, type BucketErrors, bucketRequest, bucketWords, commandWord, needsCommandLine } from "./bucketDraft";
+import { type BucketDraft, bucketErrors, type BucketErrors, bucketRequest, bucketWords, needsCommandLine } from "./bucketDraft";
 import { BucketCheck, BucketFields, leftToClients } from "./BucketFields";
 import { Choice } from "./Choice";
 import { inFormWords } from "./formWords";
 import { recordFilesystems } from "./machines";
-import { type MarkerChoice, markerChoice, markerLabel, markerMove, rememberMarker, type ShellSystem } from "./marker";
-import { isSlug, suggestedSlug } from "./slug";
+import { type MarkerChoice, markerChoice, markerLabel, markerMove, rememberMarker } from "./marker";
+import { type ShellSystem, varveCommand, type Word, type Command } from "../lib/command";
+import { suggestedSlug } from "./slug";
 import { namedStorage, storageName, storageRef } from "./storageLabels";
+import { isSlug } from "../lib/slug";
 
 type Kind = "filesystem" | "bucket";
 
@@ -119,16 +121,17 @@ export function addCommands(
 ) {
   const last = bucket.address[protocol.address.at(-1)?.name ?? ""] ?? "";
   const rawSlug = slug || (isSlug(last) ? last : "");
-  const storage = commandWord(rawSlug, "SLUG", system);
-  const named = slug || contents !== "none" ? [`--slug ${storage}`] : [];
-  const add = ["varve storage add", ...bucketWords(protocol, bucket, true, system), ...named].join(" ");
+  const storage = { value: rawSlug, missing: "SLUG" };
+  const named = slug || contents !== "none" ? ["--slug", storage] : [];
+  const add = ["storage", "add", ...bucketWords(protocol, bucket, true), ...named];
   // The second command runs only when the add succeeded; a Bucket recorded under another slug
   // fails the add with STORAGE_CONFLICT, so the second never runs against a Bucket of that name.
-  if (contents === "list") return `${add} && varve inventory create ${storage}`;
-  if (contents === "existing") return `${add} && varve inventory import ${storage} ${commandWord(inventoryLocation, vocabulary["location"].term, system)}`;
-  if (contents === "report" && reportFormat && report) return `${add} && ${reportImportCommand(reportFormat, rawSlug, report, system, "SLUG")}`;
+  const then: Word[][] = [];
+  if (contents === "list") then.push(["inventory", "create", storage]);
+  if (contents === "existing") then.push(["inventory", "import", storage, { value: inventoryLocation, missing: vocabulary["location"].term }]);
+  if (contents === "report" && reportFormat && report) then.push(reportImportWords(reportFormat, rawSlug, report, system, "SLUG"));
 
-  return add;
+  return varveCommand(add, { system, then });
 }
 
 function AddStorageForm() {
@@ -404,7 +407,7 @@ function ContentsChoice({ checked, label, note, onChoose }: { checked: boolean; 
  * would suggest, which `onSlug` puts in the slug field. A disk that is a Filesystem recorded at
  * another path gets the line that moves it here.
  */
-function AddError({ added, error, onSlug, protocol, reportCommand, reportFormat }: { added?: Added; error: Error; onSlug(slug: string): void; protocol?: Protocol; reportCommand?: string; reportFormat?: ReportFormat }) {
+function AddError({ added, error, onSlug, protocol, reportCommand, reportFormat }: { added?: Added; error: Error; onSlug(slug: string): void; protocol?: Protocol; reportCommand?: Command; reportFormat?: ReportFormat }) {
   if (added) {
     return <>
       <Notice kind="warning">

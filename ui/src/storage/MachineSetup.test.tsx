@@ -69,7 +69,7 @@ type Stub = {
   inventories?: Record<string, Reply>;
   /** The reads of a Filesystem's inventory by Filesystem ID, in turn; the last repeats. Unlisted, it is completed. */
   reads?: Record<string, InventoryRead[]>;
-  /** A refresh's reply by its path; others measure 12 GiB in 34 files. */
+  /** A refresh's reply by its path; others measure 12.0 GiB in 34 files. */
   refreshes?: Record<string, Reply>;
   items?: MachineMount[];
   /** Which reads of the proposal fail: those with the hidden mounts, or every read after the first. */
@@ -310,7 +310,7 @@ describe("MachineSetupPage", () => {
     expect(within(rowOf("app/node_modules")).getByText("Recommended")).toBeTruthy();
     expect(within(rowOf("app/node_modules")).getByText(/scanned separately/)).toBeTruthy();
     await openRow("/media/usb");
-    expect(within(rowOf("/media/usb")).getByText(/16 GiB available of 64 GiB/)).toBeTruthy();
+    expect(within(rowOf("/media/usb")).getByText(/16.0 GiB available of 64.0 GiB/)).toBeTruthy();
     await openRow("/data/resident");
     expect(checkbox(".auth").checked).toBe(false);
     expect(checkbox(".packages").checked).toBe(false);
@@ -570,7 +570,7 @@ describe("MachineSetupPage", () => {
     expect(screen.getByText("One could not be scanned; see why below.")).toBeTruthy();
     const scanned = screen.getByRole("list", { name: "Scanned places" });
     expect([...scanned.querySelectorAll(":scope > li > .setup-result .setup-title")].map((title) => title.textContent)).toEqual(["/big", "/unread", "/small", "/bad"]);
-    expect(within(rowOf("/big")).getByText("90 files here · 10 GiB on disk")).toBeTruthy();
+    expect(within(rowOf("/big")).getByText("90 files here · 10.0 GiB on disk")).toBeTruthy();
     expect(screen.queryByText("inner")).toBeNull();
     await openRow("/big");
     expect(rowOf("/big").contains(rowOf("inner"))).toBe(true);

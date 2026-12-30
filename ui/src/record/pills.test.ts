@@ -48,7 +48,7 @@ it("splits each item into what it is about and its value", () => {
 
 it("writes the sizes of a files query as the page does", () => {
   expect(parts("file_size:>=16KiB file_size:<1MiB on_disk:>1GB size:<2.5TB")).toEqual([
-    { key: "file_size ≥", value: "16 KiB" },
+    { key: "file_size ≥", value: "16.0 KiB" },
     { key: "file_size <", value: "1.0 MiB" },
     { key: "on_disk >", value: "1 GB" },
     { key: "size <", value: "2.5 TB" },

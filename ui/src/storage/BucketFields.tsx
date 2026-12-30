@@ -6,6 +6,7 @@ import { type BucketOptions, type NewBucket, type StorageCheck } from "../api/v1
 import { vocabulary } from "../api/vocabulary.gen";
 import { AppError, isUnreachable } from "../app/App";
 import { CommandLineOnly } from "../components/CommandLineOnly";
+import { varveCommand } from "../lib/command";
 import { Button } from "../components/ui/button";
 import { LabeledInput } from "../components/ui/field";
 import { Notice } from "../components/ui/region";
@@ -143,7 +144,7 @@ export const leftToClients = (check: AccessCheck, uri: string) =>
 export function BucketCheck({ check, draft, onOptions, protocol, serverReads }: { check: AccessCheck; draft: BucketDraft; onOptions(options: BucketOptions): void; protocol: Protocol; serverReads: boolean }) {
   const request = bucketRequest(protocol, draft);
   if (!serverReads || needsCommandLine(protocol, draft)) {
-    return <CommandLineOnly command={["varve storage check", ...bucketWords(protocol, draft, false)].join(" ")}>
+    return <CommandLineOnly command={varveCommand(["storage", "check", ...bucketWords(protocol, draft, false)])}>
       {serverReads ? "Check first that Varve can read it:" : "The server leaves this Bucket to its clients. Check from a terminal that it can be read:"}
     </CommandLineOnly>;
   }

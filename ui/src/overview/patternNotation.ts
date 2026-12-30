@@ -1,4 +1,6 @@
 import type { components } from "../api/v1.gen";
+import {  } from "../paths/metrics";
+import { bytesOf } from "./cost";
 
 /**
  * The notation of `varve patterns`, made from the same answer (`getPathPatterns`) by the same
@@ -17,7 +19,7 @@ export type Amount = { files: number; bytes: number | null };
 
 /** amount reads a measure by the size the table prints: space on disk on a Filesystem, length on a Bucket. */
 export function amount(measure: WireMeasure, onDisk: boolean): Amount {
-  return { files: measure.file_count ?? 0, bytes: onDisk ? measure.allocated_bytes : measure.size_bytes };
+  return { files: measure.file_count ?? 0, bytes: bytesOf(measure, onDisk ? "allocated" : "length") };
 }
 
 /** Subtract disjoint, counted parts of a Bucket. A zero sum can mean every remaining length is missing. */
@@ -47,36 +49,6 @@ function sumAmounts(parts: Amount[]): Amount {
 /** filesText is a count of files: `1 file`, `2,402 files`. */
 export function filesText(count: number) {
   return count === 1 ? "1 file" : `${count.toLocaleString("en-US")} files`;
-}
-
-/** sizeText writes a size in powers of 1024 with one decimal, as the command does: `105.8 GiB`. */
-export function sizeText(bytes: number | null) {
-  if (bytes === null || bytes < 0) return "unknown";
-  if (bytes < 1024) return `${bytes} B`;
-
-  const prefixes = "KMGTPE";
-  let unit = 1024;
-  let exponent = 0;
-  while (exponent < prefixes.length - 1 && bytes >= unit * 1024) {
-    unit *= 1024;
-    exponent++;
-  }
-  let tenths = Math.floor((bytes * 10) / unit + 0.5);
-  if (tenths === 10240) {
-    tenths = 10;
-    exponent++;
-  }
-  return `${Math.floor(tenths / 10).toLocaleString("en-US")}.${tenths % 10} ${prefixes[exponent]}iB`;
-}
-
-/** share is a whole percentage; one that rounds to 100% and is not all of it is `>99%`, one above nothing that rounds to 0% is `<1%`. */
-export function share(part: number | null, whole: number | null) {
-  if (part === null || whole === null || whole <= 0 || part < 0) return "n/a";
-
-  const percent = Math.floor((100 * part) / whole + 0.5);
-  if (part < whole && percent === 100) return ">99%";
-  if (part > 0 && percent === 0) return "<1%";
-  return `${percent}%`;
 }
 
 /** atLeast reports whether `part` is at least `whole`/`parts`, rounded up. */
@@ -422,7 +394,7 @@ const MAX_PATTERN_ROWS = 15;
 /** namedFiles are the files the answer names that have a name to show and a size above nothing: an empty placeholder is no largest file. */
 function namedFiles(files: Summary["largest_files"], onDisk: boolean): NamedFile[] {
   return files.flatMap((file) => {
-    const bytes = onDisk ? file.allocated_bytes : file.size_bytes;
+    const bytes = bytesOf(file, onDisk ? "allocated" : "length");
     return file.path !== null && bytes !== null && bytes > 0 ? [{ path: file.path, bytes }] : [];
   });
 }
@@ -433,7 +405,7 @@ function namedFiles(files: Summary["largest_files"], onDisk: boolean): NamedFile
  * folders, which a Bucket has none of (`patterns-report`, *Choose patterns or folders*).
  */
 function filesHoldBytes(report: Summary, onDisk: boolean) {
-  const bytes = (measure: WireMeasure | undefined) => (measure && (onDisk ? measure.allocated_bytes : measure.size_bytes)) ?? 0;
+  const bytes = (measure: WireMeasure | undefined) => (measure && bytesOf(measure, onDisk ? "allocated" : "length")) ?? 0;
   const unknown = (measure: WireMeasure | undefined) => (measure && (onDisk ? measure.unmeasured_entries : measure.unsized_files)) ?? 0;
   const others = report.other_entries;
   return bytes(report.subtree) > bytes(others) || unknown(report.subtree) > unknown(others);

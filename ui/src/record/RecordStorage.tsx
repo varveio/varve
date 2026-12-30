@@ -14,16 +14,13 @@ import { formatBytes } from "../paths/metrics";
 import { storageRef } from "../storage/storageLabels";
 import { useSeen, useUnfailed } from "../storage/volumes";
 import { useRecordMachine } from "../storage/machines";
+import { countOf } from "../lib/count";
 
 /** SHOWN_ROWS is how many rows the section shows before it opens as one summary line. */
 const SHOWN_ROWS = 6;
 
 /** visits counts the record home's visits, which key its root reads. */
 let visits = 0;
-
-function plural(count: number, one: string, many: string) {
-  return `${count.toLocaleString()} ${count === 1 ? one : many}`;
-}
 
 /**
  * rootQuery is the record home's read of one storage's root for its size: once per visit to the
@@ -85,7 +82,7 @@ export function RecordStorage() {
     const bytes = root.data ? subtreeOf(root.data)?.size_bytes : null;
     return bytes == null ? [] : [bytes];
   }));
-  const summary = [entries.length > 0 && plural(entries.length, "machine", "machines"), bucketItems.length > 0 && plural(bucketItems.length, "bucket", "buckets"), filesystemItems.length > 0 && plural(filesystemItems.length, "other filesystem", "other filesystems")].filter(Boolean).join(" · ");
+  const summary = [entries.length > 0 && countOf(entries.length, "machine", "machines"), bucketItems.length > 0 && countOf(bucketItems.length, "bucket", "buckets"), filesystemItems.length > 0 && countOf(filesystemItems.length, "other filesystem", "other filesystems")].filter(Boolean).join(" · ");
 
   return <section aria-labelledby={`${listID}-heading`} className="record-storage">
     <div className="record-storage-head">
@@ -113,7 +110,7 @@ function MachineRow({ entry }: { entry: MachineEntry }) {
       {entry.own && <span className="resource-own-dot" role="img" aria-label="the record’s own machine" title="The record’s own machine" />}
     </span>
     <span aria-hidden className="record-storage-bar" />
-    <span className="record-storage-fact secondary">{count === 0 ? "no filesystems" : plural(count, "filesystem", "filesystems")}</span>
+    <span className="record-storage-fact secondary">{count === 0 ? "no filesystems" : countOf(count, "filesystem", "filesystems")}</span>
   </li>;
 }
 

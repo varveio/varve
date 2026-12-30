@@ -1,11 +1,5 @@
 import { APIFailure } from "../api/v1/request";
-
-// slugShape is a slug the server takes; idShape is an ID, which no slug may look like.
-const slugShape = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/;
-const idShape = /^(fs|bk|mch)_[0-9a-v]{19}[0g]$/;
-
-/** isSlug says that text can be a slug: it has the form of one and is not an ID. */
-export const isSlug = (text: string) => slugShape.test(text) && !idShape.test(text);
+import { isSlug } from "../lib/slug";
 
 /**
  * suggestedSlug is the slug to offer after adding a Bucket was refused with `SLUG_REQUIRED`: the

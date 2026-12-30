@@ -525,7 +525,7 @@ it("draws a share bar on every row of Inside, a file's too, against the largest 
   const table = await screen.findByRole("table", { name: "Files" });
   await within(table).findByRole("link", { name: "Open path 2026" });
   // The words are the share of the folder.
-  await waitFor(() => expect(shareBars(table).map(([words]) => words)).toEqual(["100% of atlas/", "under 1% of atlas/", "under 1% of atlas/"]));
+  await waitFor(() => expect(shareBars(table).map(([words]) => words)).toEqual([">99% of atlas/", "<1% of atlas/", "<1% of atlas/"]));
   const bars = within(table).getAllByRole("img", { name: /of atlas\/$/ });
   expect(bars.every((bar) => bar.getAttribute("title") === bar.getAttribute("aria-label"))).toBe(true);
   // The largest row is a full bar, and a file has one as a folder does.

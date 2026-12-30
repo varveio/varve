@@ -4,22 +4,11 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import type { Measure as Counted } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
-import { APPARENT_SIZE, ON_DISK, type SizeBasis as StorageSizeBasis, sizeFacts } from "../paths/metrics";
-import { filesLabel, sizeLabel } from "./cost";
+import { APPARENT_SIZE, ON_DISK, type SizeBasis as StorageSizeBasis, sizeFacts, shareLabel } from "../paths/metrics";
+import { filesLabel, sizeLabel, amountOf, bytesOf } from "./cost";
 
 export type Measure = { bytes: number; objects: number };
 export type MeasureKey = keyof Measure;
-
-/** shareLabel writes part of a whole: a share that is neither none nor all never rounds to 0% or 100%. */
-export function shareLabel(part: number | null, whole: number | null) {
-  if (part === null || whole === null) return "—";
-
-  const value = whole === 0 ? 0 : (part / whole) * 100;
-  if (value > 0 && value < 1) return "<1%";
-  if (value >= 99.5 && value < 100) return ">99%";
-
-  return `${Math.round(value)}%`;
-}
 
 /** StorageKind is what a chart measures: a Filesystem, whose files take space on disk, or a Bucket. */
 export type StorageKind = "filesystem" | "bucket";
@@ -62,11 +51,6 @@ export function wholeOf(total: Counted, partition: Counted[]): Counted {
  */
 export function rowBasis(target: StorageSizeBasis | StorageKind | undefined, parts: Counted[]): SizeBasis {
   return prefersAllocated(target) && (parts.length === 0 || parts.some((part) => part.allocated_bytes !== null)) ? "allocated" : "length";
-}
-
-/** bytesOf is a part's size on the basis. */
-export function bytesOf(part: Counted, basis: SizeBasis) {
-  return basis === "allocated" ? part.allocated_bytes : part.size_bytes;
 }
 
 /** basisName names the size a chart draws: On disk or Apparent size for allocated storage, Size for logical storage. */
@@ -151,11 +135,6 @@ export function PairedBands({ bands, basis, bound = false, kind, label, sizeBasi
   </ul>;
 }
 
-/** amountOf is a band's figure in the measure, its bytes on the basis. */
-function amountOf(band: Band, measure: MeasureKey, basis: SizeBasis) {
-  return measure === "bytes" ? bytesOf(band.subtree, basis) : band.subtree.file_count;
-}
-
 /**
  * Columns plots ordered bands on one baseline, sized against the tallest. Each column filters. Its
  * bytes are on the basis, a Filesystem's space on disk where every band has one. Under a truncated
@@ -164,12 +143,12 @@ function amountOf(band: Band, measure: MeasureKey, basis: SizeBasis) {
 export function Columns({ axis, bands, basis, bound = false, kind, label, measure, sizeBasis: storageBasis }: { axis: [string, string]; bands: Band[]; basis: SizeBasis; bound?: boolean; kind?: StorageKind; label: string; measure: MeasureKey; sizeBasis?: StorageSizeBasis }) {
   const target = storageBasis ?? kind;
   const tableID = useId();
-  const tallest = Math.max(...bands.map((band) => amountOf(band, measure, basis)).filter((amount) => amount !== null), 0);
+  const tallest = Math.max(...bands.map((band) => amountOf(band.subtree, measure, basis)).filter((amount) => amount !== null), 0);
 
   return <>
     <div aria-describedby={tableID} aria-label={label} className="overview-columns" role="group">
       {bands.map((band) => {
-        const amount = amountOf(band, measure, basis);
+        const amount = amountOf(band.subtree, measure, basis);
 
         return <LocationLink aria-label={`${band.label}: ${measureText(band.subtree, target, bound)}`} className="overview-column" href={band.href} key={band.key} title={`${band.label}: ${measureText(band.subtree, target, bound)}`}>
           {amount !== null && <span style={{ height: tallest === 0 ? 0 : `${Math.max((amount / tallest) * 100, 1)}%` }} />}

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { APIFailure } from "../api/v1/request";
-import { markerMove, markerSentence, shellWord } from "./marker";
+import { shellWord } from "../lib/command";
+import { markerMove, markerSentence } from "./marker";
 
 /** recordedElsewhere is the refusal of adding a disk whose marker names work, recorded at another path. */
 function recordedElsewhere(found: string) {
