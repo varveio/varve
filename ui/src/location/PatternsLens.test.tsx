@@ -320,7 +320,7 @@ it("shows an estimate as one: shares of the files, no sizes, no verdict, and the
   expect(readOnly.queryByText("Get exact counts")).toBeNull();
 });
 
-it("shows a counted summary the record stored for a path over a million files, under the summary command", async () => {
+it("shows a counted summary the record stored for a path over a million files, under the patterns command", async () => {
   const big = { ...atlasUsage, subtree: { ...atlasUsage.subtree, file_count: 1_500_000 } };
   renderInside({ [usageURL]: big, [patternsURL]: { ...patternsAnswer, subtree: big.subtree } }, { selfRegistered: true, stored: true });
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));
@@ -404,7 +404,7 @@ it("says a read that ran out of its time found no pattern, with what it read", a
   expect(inside.queryByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeNull();
 });
 
-it("says the same of a Bucket's root, under the summary command, with Read anyway", async () => {
+it("says the same of a Bucket's root, under the patterns command, with Read anyway", async () => {
   const root = { ...atlasUsage, path: "", subtree: measure(5003071, 63000000000000) };
   renderInside({ [usageURL]: root, [patternsURL]: largeFolder("not_analyzed", 5003071) }, { path: "" });
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));

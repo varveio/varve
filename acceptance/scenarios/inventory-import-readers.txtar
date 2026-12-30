@@ -1,7 +1,7 @@
 # An imported listing of one prefix is read at and under its prefix, for a
 # Filesystem and for a Bucket. Above it, the root included, du gives the
-# prefix's figures as a lower bound and summary refuses. A path outside it
-# is refused by du, ls, refresh and summary.
+# prefix's figures as a lower bound and patterns refuses. A path outside it
+# is refused by du, ls, refresh and patterns.
 
 # seed.py adds the Filesystem work at $WORK/tree, not the mount that holds it.
 varve machine edit --slug devbox

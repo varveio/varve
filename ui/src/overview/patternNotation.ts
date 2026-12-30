@@ -430,7 +430,7 @@ function namedFiles(files: Summary["largest_files"], onDisk: boolean): NamedFile
 /**
  * filesHoldBytes reports whether the files under the path hold bytes, or may where a size is
  * unknown: the path holds more of them than its other entries, the own blocks of a Filesystem's
- * folders, which a Bucket has none of (`summary-report`, *Choose patterns or folders*).
+ * folders, which a Bucket has none of (`patterns-report`, *Choose patterns or folders*).
  */
 function filesHoldBytes(report: Summary, onDisk: boolean) {
   const bytes = (measure: WireMeasure | undefined) => (measure && (onDisk ? measure.allocated_bytes : measure.size_bytes)) ?? 0;
