@@ -6,6 +6,7 @@ package pathquery
 import (
 	"encoding/json"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/varveio/varve/internal/quantity"
 )
+
+var spacedTime = regexp.MustCompile(`[0-9-]+ [0-9:]+ UTC`)
 
 // TestComparisons checks what each comparison of the table of sizes, durations
 // and times means, which the browser's reading is checked against too
@@ -42,7 +45,8 @@ func TestComparisons(t *testing.T) {
 	for _, row := range table.Comparisons {
 		term := "size:" + row.Size
 		if row.Time != "" {
-			term = "modified:" + row.Time
+			// A query quotes a value that holds a space.
+			term = "modified:" + spacedTime.ReplaceAllString(row.Time, `"$0"`)
 		}
 		query, err := Parse(term, table.Now)
 		if err != nil {
@@ -85,13 +89,14 @@ func byteWritten(bytes *int64) string {
 func TestQuantityMistakes(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	for query, want := range map[string]string{
-		"size:>8EiB":                     "8EiB: too large; a size is at most 9223372036854775807 bytes, just under 8 EiB",
-		"modified:>2026-02-29":           "2026-02-29: no such day",
-		"modified:>2026-13-01":           "2026-13-01: no such day",
-		"modified:>2026-02-29T00:00:00Z": "2026-02-29T00:00:00Z: no such day",
-		"modified:>now-300y":             "a time is " + quantity.TimeTakes,
-		"modified:>now-15251w":           "now-15251w: too long; a duration is at most 9223372036.854775807s, about 292 years",
-		"size:>1X":                       "a size is " + quantity.SizeTakes,
+		"size:>8EiB":                       "8EiB: too large; a size is at most 9223372036854775807 bytes, just under 8 EiB",
+		"modified:>2026-02-29":             "2026-02-29: no such day",
+		"modified:>2026-13-01":             "2026-13-01: no such day",
+		`modified:>"2026-02-29 16:48 UTC"`: "2026-02-29 16:48 UTC: no such day",
+		"modified:>2026-02-29T00:00:00Z":   "2026-02-29T00:00:00Z: no such day",
+		"modified:>now-300y":               "a time is " + quantity.TimeTakes,
+		"modified:>now-15251w":             "now-15251w: too long; a duration is at most 9223372036.854775807s, about 292 years",
+		"size:>1X":                         "a size is " + quantity.SizeTakes,
 	} {
 		_, err := Parse(query, now)
 		if err == nil || !strings.HasPrefix(err.Error(), want) {
@@ -117,6 +122,20 @@ func TestSpacedQuantity(t *testing.T) {
 		"refreshed:<now-42 s":        `"now-42 s" or now-42s`,
 		"registered:<1d 4h":          `"now-1d 4h" or now-1d4h`,
 		"modified:now-1d 4h..now":    `"now-1d 4h" or now-1d4h`,
+
+		"modified:>2026-11-25 16:48":                          `"2026-11-25 16:48 UTC" or 2026-11-25T16:48:00Z`,
+		"modified:>2026-11-25 16:48 UTC a:b":                  `"2026-11-25 16:48 UTC" or 2026-11-25T16:48:00Z`,
+		"-modified:<=2026-11-25 16:48 Z":                      `"2026-11-25 16:48 UTC" or 2026-11-25T16:48:00Z`,
+		"modified:>2026-11-25 16:48Z UTC":                     `"2026-11-25 16:48 UTC" or 2026-11-25T16:48:00Z`,
+		`refreshed:"2026-11-25" 16:48`:                        `"2026-11-25 16:48 UTC" or 2026-11-25T16:48:00Z`,
+		"modified:2026-11-25 16:48 UTC..2026-11-26 10:00 UTC": `"2026-11-25 16:48 UTC" or 2026-11-25T16:48:00Z`,
+		"modified:2026-11-25..2026-11-26 10:00 UTC":           `"2026-11-26 10:00 UTC" or 2026-11-26T10:00:00Z`,
+		"(registered:<2026-11-25 16:48:05 OR a:b)":            "2026-11-25T16:48:05Z",
+		"modified:>2026-11-25 16:48:05 UTC":                   "2026-11-25T16:48:05Z",
+		"modified:>2026-11-25 16:48:05.25Z":                   "2026-11-25T16:48:05.25Z",
+		"modified:>2026-11-25 16:48+02:00":                    "2026-11-25T16:48:00+02:00",
+		"modified:>2026-11-25 UTC":                            "2026-11-25",
+		"modified:>=2026-11-25 Z 16:48":                       "2026-11-25",
 	} {
 		_, err := Parse(query, now)
 		if want := "a value ends at a space: write " + form; err == nil || err.Error() != want {
@@ -126,6 +145,9 @@ func TestSpacedQuantity(t *testing.T) {
 	for _, query := range []string{
 		`size:>10 "GiB"`, "size:>10GiB B", "size:>10 Ti", "size:>10 5", "size:>10 bam", "files:>10 k", "env:10 GiB", "@n:>10 GiB",
 		"modified:>now-1d 4", "modified:>now 4h", "modified:>2026-12-01 4h", "modified:>now-1d AND 4h", `size:>"1.2 TiB"`, `modified:>"now-1d 4h"`,
+		`modified:>"2026-11-25 16:48 UTC"`, `modified:"2026-11-25 16:48 UTC".."2026-11-26 10:00 UTC"`, `modified:>2026-11-25 "16:48"`, `modified:>2026-11-25 "UTC"`,
+		"modified:>2026-11-25 AND 16:48", "modified:>2026-11-25 1:48", "modified:>2026-11-25 25:00", "modified:>2026-11-25 utc", "modified:>2026-11-25 x UTC", "modified:>now UTC",
+		"modified:>2026-11-25T16:48:00Z UTC", "env:2026-11-25 16:48",
 	} {
 		if _, err := Parse(query, now); err != nil {
 			t.Errorf("%s: %v", query, err)

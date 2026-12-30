@@ -1,6 +1,6 @@
 import type { components } from "../api/v1.gen";
 import { KEY } from "./fields";
-import { comparedSpan, isDurationForm, isSizeForm, parseSize, type QuantitySpan } from "./quantities";
+import { DATE, comparedSpan, isDurationForm, isSizeForm, parseSize, type QuantitySpan } from "./quantities";
 
 /**
  * A query is a filter in Varve's search syntax, the text of the search bar, sent as
@@ -129,13 +129,35 @@ function item(text: string, { start, end }: Lexeme): QueryToken {
 export const SIZE_FIELDS = ["size", "file_size", "on_disk"];
 const TIME_FIELDS = ["modified", "registered", "refreshed"];
 
-/** SpacedValue is a size or a time that goes on after a space, from its start to its end in the query, and the value it was meant as. */
-type SpacedValue = Span & { value: string };
+/** SpacedValue is a size or a time that goes on after a space, from its start to its end in the query, and the forms that say it, the last with no space. */
+type SpacedValue = Span & { forms: string[] };
+
+const CLOCK = /^((?:[01][0-9]|2[0-3]):[0-5][0-9])(:[0-5][0-9](?:\.[0-9]{1,9})?)?(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?$/;
+const isUTC = (word: string | undefined) => word === "UTC" || word === "Z";
+
+/**
+ * clockedForms reads on from a date through a time of day and its zone, UTC where it has none, as in
+ * `2026-11-25 16:48 UTC`: the forms that say the time, and how many of the words are of it. A date
+ * is in UTC already, so one with a zone alone is the date.
+ */
+function clockedForms(date: string, words: string[]): { forms: string[]; count: number } | undefined {
+  if (!DATE.test(date) || !words.length) return undefined;
+  if (isUTC(words[0])) return { forms: [date], count: 1 };
+  const clock = CLOCK.exec(words[0]);
+  if (!clock) return undefined;
+  const [, minute, second, zone = "Z"] = clock;
+  const instant = `${date}T${minute}${second ?? ":00"}${zone}`;
+  return {
+    forms: second === undefined && zone === "Z" ? [`"${date} ${minute} UTC"`, instant] : [instant],
+    count: zone === "Z" && isUTC(words[1]) ? 2 : 1,
+  };
+}
 
 /**
  * spacedValue finds the value of a size or time term that goes on in the words after it, as
- * `size:>1.2 TiB` copied from a table does: read apart, it is 1.2 bytes and a word to look for. The
- * server refuses the same (`parser.spaced`, internal/pathquery/parse.go).
+ * `size:>1.2 TiB` copied from a table does: read apart, it is 1.2 bytes and a word to look for. So
+ * does a date and the time of day after it, which would be a condition on a tag. The server refuses
+ * the same (`parser.spaced`, internal/pathquery/parse.go).
  */
 function spacedValue(text: string, lexemes: Lexeme[], index: number): SpacedValue | undefined {
   const token = item(text, lexemes[index]);
@@ -145,20 +167,31 @@ function spacedValue(text: string, lexemes: Lexeme[], index: number): SpacedValu
   const operator = /^[<>]=?/.exec(token.match)?.[0].length ?? 0;
   const from = operator || token.match.lastIndexOf("..") < 0 ? operator : token.match.lastIndexOf("..") + 2;
 
-  let joined = literal(token.match.slice(from));
-  let found: SpacedValue | undefined;
-  let misses = 0;
-  // The parts of a duration are at most two words apart.
-  for (let at = index + 1; at < lexemes.length && lexemes[at].kind === "item" && misses < 2; at++) {
-    const word = text.slice(lexemes[at].start, lexemes[at].end);
+  const words: string[] = [];
+  for (const lexeme of lexemes.slice(index + 1)) {
+    if (lexeme.kind !== "item") break;
+    const word = text.slice(lexeme.start, lexeme.end);
     // The low end of a range ends at its two dots.
     const low = word.split("..", 1)[0];
-    joined += ` ${low}`;
-    if (size ? isSizeForm(joined) : isDurationForm(joined)) {
-      found = { start: token.end - token.match.length + from, end: lexemes[at].start + low.length, value: size || joined.startsWith("now-") ? joined : `now-${joined}` };
-      misses = 0;
-    } else misses++;
+    words.push(low);
     if (low !== word) break;
+  }
+  const upTo = (count: number, forms: string[]): SpacedValue => ({
+    start: token.end - token.match.length + from, end: lexemes[index + count].start + words[count - 1].length, forms,
+  });
+
+  let joined = literal(token.match.slice(from));
+  const clocked = size ? undefined : clockedForms(joined, words);
+  if (clocked) return upTo(clocked.count, clocked.forms);
+  let found: SpacedValue | undefined;
+  let count = 0;
+  // The parts of a duration are at most two words apart.
+  for (let at = 0; at < words.length && at < count + 2; at++) {
+    joined += ` ${words[at]}`;
+    if (!(size ? isSizeForm(joined) : isDurationForm(joined))) continue;
+    count = at + 1;
+    const whole = size || joined.startsWith("now-") ? joined : `now-${joined}`;
+    found = upTo(count, [`"${whole}"`, whole.replaceAll(" ", "")]);
   }
   return found;
 }
@@ -173,7 +206,7 @@ function topLevel(text: string): { tokens: QueryToken[]; or: boolean; problem?: 
   let or = false;
   for (const [index, lexeme] of lexemes.entries()) {
     const spaced = lexeme.kind === "item" ? spacedValue(text, lexemes, index) : undefined;
-    if (spaced) return { tokens: [], or: false, problem: { start: spaced.start, end: spaced.end, message: `a value ends at a space: write "${spaced.value}" or ${spaced.value.replaceAll(" ", "")}` } };
+    if (spaced) return { tokens: [], or: false, problem: { start: spaced.start, end: spaced.end, message: `a value ends at a space: write ${spaced.forms.join(" or ")}` } };
     if (lexeme.kind === "open") open.push(lexeme);
     else if (lexeme.kind === "close") {
       const from = open.pop();
@@ -492,14 +525,14 @@ export function utf16Offset(text: string, codePoint: number) {
   return Math.min(at, text.length);
 }
 
-/** joinSpaced writes each size or time that goes on after a space without its spaces, `size:>50 GiB` as `size:>50GiB`. */
+/** joinSpaced writes each size or time that goes on after a space with no space, `size:>50 GiB` as `size:>50GiB`. */
 function joinSpaced(text: string): string {
   const lexemes = lex(text);
   if (!Array.isArray(lexemes)) return text;
   const index = lexemes.findIndex((lexeme, at) => lexeme.kind === "item" && spacedValue(text, lexemes, at));
   if (index < 0) return text;
-  const { start, end, value } = spacedValue(text, lexemes, index)!;
-  return joinSpaced(text.slice(0, start) + value.replaceAll(" ", "") + text.slice(end));
+  const { start, end, forms } = spacedValue(text, lexemes, index)!;
+  return joinSpaced(text.slice(0, start) + forms.at(-1) + text.slice(end));
 }
 
 /**

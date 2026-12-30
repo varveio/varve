@@ -56,6 +56,21 @@ exec jq -e '.total == 3'
 status 1
 stderr 'write "now-1w 2d" or now-1w2d'
 
+# A time is typed back as Varve prints it, and stands for its whole minute: the
+# file of the minute 12:00 is in it, not after it. A flag takes its start.
+varve find lab -q 'modified:"2026-12-01 12:00 UTC"' -o json
+stdin stdout
+exec jq -e '([.items[].path | split("/") | last] | sort) == ["noon"]'
+varve find lab -q 'modified:>"2026-12-01 12:00 UTC"' -o json
+stdin stdout
+exec jq -e '([.items[].path | split("/") | last] | sort) == ["after"]'
+varve find lab --modified-since '2026-12-01 12:00 UTC' -o json
+stdin stdout
+exec jq -e '([.items[].path | split("/") | last] | sort) == ["after", "noon"]'
+! varve find lab -q 'modified:>2026-12-01 12:00 UTC'
+status 1
+stderr 'a value ends at a space: write "2026-12-01 12:00 UTC" or 2026-12-01T12:00:00Z \(at character 11\)'
+
 # A size or a date of the form that names nothing says why.
 ! varve find lab --min-size 8EiB
 status 2

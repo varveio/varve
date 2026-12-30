@@ -64,7 +64,9 @@ export function isDurationForm(text: string) {
   return DURATION.test(text.replace(/^now-/, ""));
 }
 
-const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+/** DATE is a day, and MINUTE a time as Varve prints one, as `2026-11-25 16:48 UTC`. */
+export const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+const MINUTE = /^([0-9]{4}-[0-9]{2}-[0-9]{2}) ((?:[01][0-9]|2[0-3]):[0-5][0-9]) UTC$/;
 const INSTANT = /^([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]((?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9])(?:\.([0-9]{1,9}))?(?:[Zz]|([+-])([01][0-9]|2[0-3]):([0-5][0-9]))$/;
 const [YEAR_0, YEAR_10000] = [BigInt(Date.parse("0000-01-01T00:00:00Z")) * 1_000_000n, 253_402_300_800_000_000_000n];
 
@@ -89,6 +91,11 @@ export function parseTime(text: string, now: bigint): QuantitySpan & { relative:
   if (DATE.test(text)) {
     const day = secondOf(text, "00:00:00");
     return day === undefined ? undefined : span(day, NANOSECONDS.d, false);
+  }
+  const minute = MINUTE.exec(text);
+  if (minute) {
+    const start = secondOf(minute[1], `${minute[2]}:00`);
+    return start === undefined ? undefined : span(start, NANOSECONDS.m, false);
   }
   const match = INSTANT.exec(text);
   const second = match ? secondOf(match[1], match[2]) : undefined;

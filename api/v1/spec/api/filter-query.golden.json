@@ -3207,6 +3207,74 @@
    }
   },
   {
+   "query": "é modified:\u003e2026-11-25 16:48 UTC env:prod",
+   "error": {
+    "start": 12,
+    "end": 32
+   }
+  },
+  {
+   "query": "modified:2026-11-25 16:48:05..now",
+   "error": {
+    "start": 9,
+    "end": 28
+   }
+  },
+  {
+   "query": "refreshed:\u003c2026-11-25 UTC",
+   "error": {
+    "start": 11,
+    "end": 25
+   }
+  },
+  {
+   "query": "(registered:2026-11-25..2026-11-26 10:00Z)",
+   "error": {
+    "start": 24,
+    "end": 41
+   }
+  },
+  {
+   "query": "modified:\u003e\"2026-11-25 16:48 UTC\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 32,
+     "kind": "term",
+     "field": "modified"
+    }
+   ],
+   "filter": {
+    "last_modified_at": {
+     "gte": "2026-11-25T16:49:00Z"
+    }
+   }
+  },
+  {
+   "query": "modified:\u003c=2026-11-25 \"16:48\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 21,
+     "kind": "term",
+     "field": "modified"
+    },
+    {
+     "start": 22,
+     "end": 29,
+     "kind": "word"
+    }
+   ],
+   "filter": {
+    "terms": [
+     "16:48"
+    ],
+    "last_modified_at": {
+     "lt": "2026-11-26T00:00:00Z"
+    }
+   }
+  },
+  {
    "query": "size:\u003e10 \"GiB\"",
    "tokens": [
     {

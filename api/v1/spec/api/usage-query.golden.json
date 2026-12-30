@@ -790,6 +790,29 @@
    }
   },
   {
+   "query": "modified:\u003c=2026-11-25 16:48",
+   "error": {
+    "start": 11,
+    "end": 27
+   }
+  },
+  {
+   "query": "modified:\u003c=\"2026-11-25 16:48 UTC\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 33,
+     "kind": "term",
+     "field": "modified"
+    }
+   ],
+   "filter": {
+    "last_modified_at": {
+     "lt": "2026-11-25T16:49:00Z"
+    }
+   }
+  },
+  {
    "query": "file_size:\u003e=\"1.2 TiB\"",
    "tokens": [
     {

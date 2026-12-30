@@ -23,7 +23,7 @@ import (
 const (
 	SizeTakes     = "a number and a unit, as 10GiB, 500M or 1.5TB"
 	DurationTakes = "a number and s, m, h, d or w, as 90s, 1.5h, 1h30m or 2w"
-	TimeTakes     = "a day in UTC as 2026-01-31, an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d"
+	TimeTakes     = "a day in UTC as 2026-01-31, a minute as \"2026-01-31 09:00 UTC\", an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d"
 )
 
 // errForm is a size, a duration or a time not in its form.
@@ -137,9 +137,10 @@ func ParseDuration(text string) (time.Duration, error) {
 }
 
 // Span is what a time stands for, the instants from From up to and not
-// including To: a date's whole day in UTC, and one nanosecond for any other
-// time. Open is set where the span reaches past the latest time a record
-// writes, year 9999, and To is then no bound.
+// including To: a date's whole day in UTC, a whole minute for a time as Varve
+// prints it, and one nanosecond for any other. Open is set where the span
+// reaches past the latest time a record writes, year 9999, and To is then no
+// bound.
 type Span struct {
 	From, To time.Time
 	Open     bool
@@ -148,10 +149,12 @@ type Span struct {
 	Relative bool
 }
 
-var datePattern = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:$|[Tt])`)
+// timePattern matches a date and what may follow it: nothing, the T of an
+// RFC 3339 time, or a minute as Varve prints a time.
+var timePattern = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:$|[Tt]| ((?:[01][0-9]|2[0-3]):[0-5][0-9]) UTC$)`)
 
-// ParseTime reads a time: a date, an RFC 3339 time as a request spells one
-// (wire.Time), now, or now- and a duration.
+// ParseTime reads a time: a date, a minute as Varve prints one, an RFC 3339
+// time as a request spells one (wire.Time), now, or now- and a duration.
 func ParseTime(now time.Time, text string) (Span, error) {
 	if text == "now" {
 		return spanOf(now, now.Add(time.Nanosecond), true), nil
@@ -164,13 +167,21 @@ func ParseTime(now time.Time, text string) (Span, error) {
 		at := now.Add(-before)
 		return spanOf(at, at.Add(time.Nanosecond), true), nil
 	}
-	if date := datePattern.FindStringSubmatch(text); date != nil {
-		day, err := time.Parse(time.DateOnly, date[1])
+	if parts := timePattern.FindStringSubmatch(text); parts != nil {
+		date, minute := parts[1], parts[2]
+		day, err := time.Parse(time.DateOnly, date)
 		if err != nil {
 			return Span{}, errNoSuchDay
 		}
-		if date[1] == text {
+		if date == text {
 			return spanOf(day, day.AddDate(0, 0, 1), false), nil
+		}
+		if minute != "" {
+			at, err := time.Parse("2006-01-02 15:04", date+" "+minute)
+			if err != nil {
+				return Span{}, errForm
+			}
+			return spanOf(at, at.Add(time.Minute), false), nil
 		}
 	}
 

@@ -4,7 +4,7 @@ values:
   N: A whole number, written in digits.
   SIZE: A number and an optional unit, in either letter case. `K`, `M`, `G`, `T`, `P`, `E` and `KiB`… are powers of 1024; `KB`, `MB`… powers of 1000; no unit or `B` is bytes. `1.5G` and `1k` are allowed ([the grammar](spec/quantities.md)).
   DURATION: One or more parts written together, each a number and `s`, `m`, `h`, `d` or `w`, at least one second in all (`90s`, `1.5h`, `1h30m`, `2w`). The parts are added up ([the grammar](spec/quantities.md)).
-  TIME: A date (`2026-12-01`), which is that day in UTC, an RFC 3339 instant, `now` or `now-DURATION`, or a DURATION alone, meaning that long ago ([the grammar](spec/quantities.md)).
+  TIME: A date (`2026-12-01`), which is that day in UTC, a time as Varve prints one (`"2026-12-01 09:30 UTC"`), which is that minute, an RFC 3339 instant, `now` or `now-DURATION`, or a DURATION alone, meaning that long ago ([the grammar](spec/quantities.md)).
   FORMAT: One of the formats the command takes.
   NAMES: Names of the columns of `ls`, of `paths` or of `storage list`, separated by commas with no space (`path,size_bytes`), as *Choosing columns* reads them.
   PREFIX: A folder's path inside a Filesystem, as it follows the storage's slug in a TARGET (`atlas/runs` of `work:atlas/runs`). It is sent as it was typed, and the operation checks it.

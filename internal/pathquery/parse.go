@@ -4,6 +4,7 @@
 package pathquery
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"strings"
@@ -244,7 +245,8 @@ func (reader *parser) item(tok token) (item, error) {
 
 // spaced refuses a term on a size or a time whose value goes on in the words
 // after it, as in size:>1.2 TiB copied from a table: read apart, it would be
-// 1.2 bytes and a word to look for. The browser refuses the same
+// 1.2 bytes and a word to look for. So is a date and the time of day after
+// it, which would be a condition on a tag. The browser refuses the same
 // (ui/src/record/query.ts).
 func (reader *parser) spaced(term *termNode) error {
 	if !term.kind.isSize() && !term.kind.isTime() || term.kind == fieldFiles || len(term.values) > 1 && !term.isRange {
@@ -267,6 +269,11 @@ func (reader *parser) spaced(term *termNode) error {
 		words, ends = append(words, low), append(ends, tok.start+len(low))
 		if ranged {
 			break
+		}
+	}
+	if term.kind.isTime() {
+		if forms, count := clocked(v.text(), words); count > 0 {
+			return queryError(v.start, ends[count-1], "a value ends at a space: write %s", forms)
 		}
 	}
 	whole, count := spaced(v.text(), words, term.kind.isTime())
@@ -298,6 +305,40 @@ func spaced(value string, words []string, clock bool) (whole string, count int) 
 	}
 
 	return whole, count
+}
+
+var (
+	datePattern  = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+	clockPattern = regexp.MustCompile(`^((?:[01][0-9]|2[0-3]):[0-5][0-9])(:[0-5][0-9](?:\.[0-9]{1,9})?)?(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?$`)
+)
+
+// clocked reads on from a date that a query has cut at a space through a time
+// of day and its zone, UTC where it has none, as in 2026-11-25 16:48 UTC: the
+// forms that say the time, and how many words are of it, 0 when none is. A
+// date is in UTC already, so one with a zone alone is the date.
+func clocked(date string, words []string) (forms string, count int) {
+	if !datePattern.MatchString(date) || len(words) == 0 {
+		return "", 0
+	}
+	utc := func(word string) bool { return word == "UTC" || word == "Z" }
+	if utc(words[0]) {
+		return date, 1
+	}
+	clock := clockPattern.FindStringSubmatch(words[0])
+	if clock == nil {
+		return "", 0
+	}
+	minute, second, zone := clock[1], clock[2], cmp.Or(clock[3], "Z")
+	count = 1
+	if zone == "Z" && len(words) > 1 && utc(words[1]) {
+		count = 2
+	}
+	forms = date + "T" + minute + cmp.Or(second, ":00") + zone
+	if second == "" && zone == "Z" {
+		forms = fmt.Sprintf(`"%s %s UTC" or %s`, date, minute, forms)
+	}
+
+	return forms, count
 }
 
 // ofPath is the refusal, in a usage report's query, of a field a file

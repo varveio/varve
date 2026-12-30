@@ -110,7 +110,7 @@ func TestFindRefusesFlagsBeforeAnyRequest(t *testing.T) {
 	const notKey = ` is not a key: a key is at most 128 lowercase letters, digits, '.', '_' and '-', starting with a letter or digit`
 	const (
 		sizeStep = "\n  SIZE: a number and a unit, as 10GiB, 500M or 1.5TB"
-		timeStep = "\n  TIME: a day in UTC as 2026-01-31, an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d; 90d alone is now-90d"
+		timeStep = "\n  TIME: a day in UTC as 2026-01-31, a minute as \"2026-01-31 09:00 UTC\", an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d; 90d alone is now-90d"
 	)
 	for _, test := range []struct {
 		args []string

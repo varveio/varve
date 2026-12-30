@@ -27,7 +27,7 @@ No table and no line abbreviates a count (`1.2M`): only the adaptive view of `du
 A `tsv` value is the number as JSON has it, digits alone.
 The one note `tsv` keeps uses table wording.
 
-A line prints a time as `2026-11-25 16:48 UTC`, always UTC.
+A line prints a time as `2026-11-25 16:48 UTC`, always UTC. Quoted, it can be [typed back](../quantities.md#times) as that minute.
 A cell prints an age (`40s ago`, `3m ago`, `5h ago`, `12d ago`), or `never` for none.
 
 ## Source lines

@@ -205,7 +205,7 @@ Values are written in double quotes, so they are read to the letter.
 | `--refresh-status STATUS` | `refresh:STATUS`, several in one term, as `refresh:never,absent` |
 | `--min-size SIZE`, `--max-size SIZE` | `size:>=BYTES`, `size:<=BYTES`, BYTES with its unit, as `1024B` |
 | `--min-file-size SIZE`, `--max-file-size SIZE` | `file_size:>=BYTES`, `file_size:<=BYTES` |
-| `--registered-since TIME`, `--registered-before TIME` | `registered:>=TIME`, `registered:<TIME`, TIME as an RFC 3339 instant, a date as the [start of its day](../../quantities.md#times) |
+| `--registered-since TIME`, `--registered-before TIME` | `registered:>=TIME`, `registered:<TIME`, TIME as an RFC 3339 instant, a date as the [start of its day](../../quantities.md#times), a minute as its start |
 | `--refreshed-since TIME`, `--refreshed-before TIME` | `refreshed:>=TIME`, `refreshed:<TIME` |
 | `--modified-since TIME`, `--modified-before TIME` | `modified:>=TIME`, `modified:<TIME` |
 | `search` TERM | the TERM in double quotes, as free text, before the flags' terms |

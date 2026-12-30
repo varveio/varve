@@ -14,7 +14,8 @@ function codePointOffset(text: string, offset: number) {
 const BROWSER_REFUSALS = [
   "(a:b", "a:b)", "\"unclosed",
   "file_size:>=1.2 TiB env:prod", "sigma size:1 GiB..2 GiB", "-size:>10 k", "(size:>9 EiB)", "é modified:>now-1d 4h 30m", "registered:<1d 4h", "refreshed:now-42 s..now",
-  "ext:bam file_size:>=1.2 TiB", "modified:>now-1d 4h",
+  "é modified:>2026-11-25 16:48 UTC env:prod", "modified:2026-11-25 16:48:05..now", "refreshed:<2026-11-25 UTC", "(registered:2026-11-25..2026-11-26 10:00Z)",
+  "ext:bam file_size:>=1.2 TiB", "modified:>now-1d 4h", "modified:<=2026-11-25 16:48",
 ];
 
 /** goldenRows are the rows of both golden tables, of paths queries and of a usage report's, which split alike. */
@@ -64,8 +65,12 @@ describe("tokenizeQuery", () => {
     for (const [query, form] of [
       ["file_size:>=1.2 TiB", "\"1.2 TiB\" or 1.2TiB"], ["on_disk:\"10\" GiB", "\"10 GiB\" or 10GiB"], ["size:1GiB..2 GiB", "\"2 GiB\" or 2GiB"], ["size:1 GiB..2 GiB", "\"1 GiB\" or 1GiB"],
       ["modified:>now-1d 4h 30 m x", "\"now-1d 4h 30 m\" or now-1d4h30m"], ["registered:<1d 4h", "\"now-1d 4h\" or now-1d4h"],
+      ["modified:>2026-11-25 16:48", "\"2026-11-25 16:48 UTC\" or 2026-11-25T16:48:00Z"], ["modified:>2026-11-25 16:48Z UTC", "\"2026-11-25 16:48 UTC\" or 2026-11-25T16:48:00Z"],
+      ["modified:2026-11-25..2026-11-26 10:00 UTC", "\"2026-11-26 10:00 UTC\" or 2026-11-26T10:00:00Z"], ["modified:>2026-11-25 16:48:05.25 UTC", "2026-11-25T16:48:05.25Z"],
+      ["modified:>2026-11-25 16:48+02:00", "2026-11-25T16:48:00+02:00"], ["modified:>2026-11-25 UTC", "2026-11-25"],
     ]) expect(tokenizeQuery(query).problem?.message).toBe(`a value ends at a space: write ${form}`);
-    for (const query of ["size:>10 \"GiB\"", "size:>10GiB B", "size:>10 Ti", "size:>10 5", "files:>10 k", "env:10 GiB", "@n:>10 GiB", "\"size\":10 GiB", "modified:>now-1d 4", "modified:>2026-12-01 4h", "modified:>now-1d AND 4h", "size:>\"1.2 TiB\""]) {
+    for (const query of ["size:>10 \"GiB\"", "size:>10GiB B", "size:>10 Ti", "size:>10 5", "files:>10 k", "env:10 GiB", "@n:>10 GiB", "\"size\":10 GiB", "modified:>now-1d 4", "modified:>2026-12-01 4h", "modified:>now-1d AND 4h", "size:>\"1.2 TiB\"",
+      "modified:>\"2026-11-25 16:48 UTC\"", "modified:>2026-11-25 \"16:48\"", "modified:>2026-11-25 AND 16:48", "modified:>2026-11-25 25:00", "modified:>2026-11-25 utc", "modified:>now UTC", "env:2026-11-25 16:48"]) {
       expect(tokenizeQuery(query).problem, query).toBeUndefined();
     }
   });
@@ -237,6 +242,7 @@ it("rewrites a comparison written as other languages write it, and leaves this l
   expect(syntaxHint("cost > 50")).toBe("cost:>50");
   // The rewrite is a query the server takes: a value with a space is joined.
   expect(syntaxHint("size > 50 GiB sigma")).toBe("size:>50GiB sigma");
+  expect(syntaxHint("modified > 2026-11-25 16:48 UTC sigma")).toBe("modified:>2026-11-25T16:48:00Z sigma");
   expect(syntaxHint('owner = "Ana Diaz" size>=1GiB')).toBe('owner:"Ana Diaz" size:>=1GiB');
   for (const query of ["env:prod size:>10GiB", "@task.exit-code:137", "sigma", 'note:"a = b"', ""]) expect(syntaxHint(query)).toBeUndefined();
 });

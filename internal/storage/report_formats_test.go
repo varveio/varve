@@ -228,9 +228,10 @@ func TestReportOptionsReadInTheOneGrammar(t *testing.T) {
 		{option: "max_bytes_billed", value: "", refused: "option max_bytes_billed: empty: leave the option out for its default"},
 		{option: "listed_at", value: "2026-12-01", want: "2026-12-01T00:00:00Z"},
 		{option: "listed_at", value: "2026-12-01t09:30:00.5+02:00", want: "2026-12-01T07:30:00.5Z"},
+		{option: "listed_at", value: "2026-12-01 09:30 UTC", want: "2026-12-01T09:30:00Z"},
 		{option: "listed_at", value: "2026-02-29", refused: "option listed_at: no such day"},
-		{option: "listed_at", value: "2026-12-01T09:30:00,5Z", refused: "option listed_at: want a day in UTC as 2026-01-31, an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d"},
-		{option: "listed_at", value: "7d", refused: "option listed_at: want a day in UTC as 2026-01-31, an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d"},
+		{option: "listed_at", value: "2026-12-01T09:30:00,5Z", refused: "option listed_at: want a day in UTC as 2026-01-31, a minute as \"2026-01-31 09:00 UTC\", an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d"},
+		{option: "listed_at", value: "7d", refused: "option listed_at: want a day in UTC as 2026-01-31, a minute as \"2026-01-31 09:00 UTC\", an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d"},
 	} {
 		format, location, options := "gcs-insights", "bq://proj.dataset", map[string]string{"bucket": "lake"}
 		if tc.option == "listed_at" {
