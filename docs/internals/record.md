@@ -16,7 +16,7 @@ inspect actual rows, use the [scratch-record procedure](inspect-record.md).
 | `cloud_accounts` | An account of a cloud provider with its own slug, which a Bucket can belong to. What the client reads with it lives in JSON `account_settings`. [Account writer](../../internal/sqlite/cloud_accounts.go) |
 | `inventories`, `inventory_handles` | An inventory row records `inventory_id` (12 bytes), whose the files are (`ownership`), who made the listing (`origin`), `commit_key`, `report_format`, `hierarchical_namespace`, attempt metadata and result, and, once it was in use, when its manifest was published and the space of its Filesystem. `inventory_handles` selects the inventory in use by composite `(storage_pk, inventory_pk, manifest_sha256)` with no circular foreign key on `storages`, and holds `figures_*`, `profiles_manifest_sha256` and `observation_lineage_sha256`. [Selection](inventory-selection.md) |
 | `paths` | One registration per `(storage_pk, path)`, keyed internally by `path_pk INTEGER PRIMARY KEY AUTOINCREMENT`. Holds `description`, `registration_method` (`manual`, `object_count` or `parent`), `refresh_generation`, `varve_home`, 5 inline `own_*` figure columns and 16 inline observation columns. [Path writer](../../internal/sqlite/paths.go) · [Own folders](../../internal/sqlite/own_folders.go) |
-| `path_tags` | Direct inheriting tags keyed by `(path_pk, key)` in a `STRICT, WITHOUT ROWID` table, with secondary index `path_tags_key_path_idx(key, path_pk)`. [Tag writer](../../internal/sqlite/tags.go) |
+| `path_tags` | Direct inheriting tags keyed by `(path_pk, key)` in a `STRICT, WITHOUT ROWID` table, with secondary index `path_tags_key_value_idx(key, value, path_pk)`. [Tag writer](../../internal/sqlite/tags.go) |
 | `path_attributes` | Unified zero-JSON direct attributes keyed by `(path_pk, key, value)` in a `STRICT, WITHOUT ROWID` table (`kind` in `'s'`, `'n'`, `'b'`, `'m'`, with `num REAL` for numbers). The `varve.inventory_id` attribute stores the raw inventory ID with `kind = 's'`. [Path writer](../../internal/sqlite/paths.go) · [Attribute rules](../../internal/storage/attributes.go) |
 | `path_own_classes`, `path_profiles`, `path_pattern_rules` | Stored figures of a Bucket's paths, all keyed by `path_pk` (`ON DELETE CASCADE`): own totals by storage class (`WITHOUT ROWID`), one compressed JSON subtree profile and pattern summary per path, and learned pattern rules that survive inventory swaps. [Stored totals](#stored-totals) |
 
@@ -62,6 +62,10 @@ The v0.5 SQLite layout cuts redundant path text, avoids extra write amplificatio
 - **No circular foreign key for selection.** `inventory_handles` holds `inventory_pk` and references `inventories(storage_pk, inventory_pk, manifest_sha256)` directly instead of storing a second `inventory_id` back-pointer on `storages`. One table owns selection, and topological inserts need no deferred constraint workarounds.
 - **Ancestor-first effective-tag plan.** Because `path_tags` clusters on `(path_pk, key)` rather than `(key, storage_pk, path)`, SQL effective-tag filters resolve candidate paths and their registered ancestors through `paths(storage_pk, path)` first and probe `path_tags(path_pk, key)` by primary key. Scoped reads load ancestor and descendant tags in bounded chunks.
   [Effective-tag queries](../../internal/sqlite/query_effective_tags.go)
+- **The index of automatic registrations is partial.** `paths_automatic_idx` holds only the rows whose method is not `manual`, which each path list and each publication of totals reads. A query uses it only when it says `registration_method <> 'manual'` itself, not when it compares that with an argument.
+- **No planner statistics.** Varve runs neither `ANALYZE` nor `PRAGMA optimize`. The conditions name their join order where it matters (`CROSS JOIN`), and in one measurement statistics alone made filters on common values about three times slower. Whoever adds them measures equality, range, set-member and facet queries first.
+- **Free pages go back to the file system.** A record is created with `auto_vacuum = INCREMENTAL`, which SQLite accepts only before the first table. After a storage is removed or its totals replaced, Varve gives the free pages back when they are at least 1 MiB and a tenth of the record; until then later writes use them. Deleted text can stay in free pages.
+  [Reclaiming space](../../internal/sqlite/reclaim.go)
 
 ## Unified zero-JSON attributes
 
@@ -72,7 +76,7 @@ Two indexes and a trigger beside the primary key serve writes and queries withou
 - `PRIMARY KEY (path_pk, key, value)` clusters all rows of a path together and deduplicates set members.
 - The trigger `path_attributes_one_value` refuses a second row of a key unless both are set members. It reads the rows of the key by the primary key, where an index would copy them.
 - `path_attributes_key_value_idx` on `(key, value, kind)` serves equality, prefix globs, `--facet` counts and `varve.inventory_id` lookups.
-- `path_attributes_key_num_idx` on `(key, num) WHERE num IS NOT NULL` serves numeric ranges and numeric sorts.
+- `path_attributes_key_num_idx` on `(key, num) WHERE kind = 'n'` serves numeric equality and ranges. A query uses it only when it says `kind = 'n'` itself.
 
 Five invariants keep writes, reads and queries consistent across SQLite and Go:
 

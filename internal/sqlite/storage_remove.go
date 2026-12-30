@@ -62,6 +62,7 @@ func (store *Store) RemoveStorage(ctx context.Context, ref storage.StorageRef, h
 	if err := tx.Commit(); err != nil {
 		return storage.StorageRemoval{}, nil, classify(err)
 	}
+	store.reclaimSpace(ctx)
 	return plan.Removal, plan.Listings, nil
 }
 

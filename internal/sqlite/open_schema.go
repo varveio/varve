@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -32,7 +33,7 @@ const varveUserVersion = 3
 // (schemaFingerprint). An open refuses a record whose own differs. Each new
 // migration adds one, and none ever changes once a release has written it.
 var schemaFingerprints = map[int64]string{
-	1: "d7e117ff4e361bc62ed38df8de63f6163a22227cc62fe601cd0a33910c9e9b2e",
+	1: "4af164cb4e9e9114a5f75dcf09189e9106b0c04ef6b3fa7e9e041b387e30d657",
 }
 
 // firstConvertibleVersion is the lowest schema version from before the
@@ -67,16 +68,15 @@ func migrate(ctx context.Context, db *sql.DB) error {
 }
 
 func migrateExistingDatabase(ctx context.Context, path string) (*sql.DB, error) {
-	db, err := openExistingMigrationDatabase(ctx, path)
+	db, err := openDatabase(ctx, writableDataSourceName(path, "rw"), "database")
 	if err != nil {
 		return nil, err
 	}
+	if err := errors.Join(enableIncrementalVacuum(ctx, db), enableWAL(ctx, db)); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 
 	return migrateOpenedDatabase(ctx, db)
-}
-
-func openExistingMigrationDatabase(ctx context.Context, path string) (*sql.DB, error) {
-	return openDatabase(ctx, existingDataSourceName(path), "database")
 }
 
 func migrateOpenedDatabase(ctx context.Context, db *sql.DB) (*sql.DB, error) {

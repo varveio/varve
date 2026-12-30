@@ -558,13 +558,17 @@ ON inventories(storage_pk, coalesce(requested_at, imported_at) DESC, inventory_i
 
 CREATE INDEX path_attributes_key_num_idx
 ON path_attributes(key, num)
-WHERE num IS NOT NULL;
+WHERE kind = 'n';
 
 CREATE INDEX path_attributes_key_value_idx
 ON path_attributes(key, value, kind);
 
-CREATE INDEX path_tags_key_path_idx
-ON path_tags(key, path_pk);
+CREATE INDEX path_tags_key_value_idx
+ON path_tags(key, value, path_pk);
+
+CREATE INDEX paths_automatic_idx
+ON paths(storage_pk, path, registration_method)
+WHERE registration_method <> 'manual';
 
 CREATE UNIQUE INDEX storages_bucket_idx ON storages(protocol, bucket_namespace, bucket_name) WHERE kind = 'bucket';
 

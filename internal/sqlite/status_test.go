@@ -31,7 +31,7 @@ func TestStatusMachineAndCountsShareSnapshot(t *testing.T) {
 
 	var writeErr error
 	connector := &interleavingConnector{
-		dsn:    existingDataSourceName(path),
+		dsn:    writableDataSourceName(path, "rw"),
 		inner:  &sqliteDriver.Driver{},
 		before: "-- name: ListOwnContentsRows",
 		run: func() {

@@ -212,6 +212,7 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 	if err := tx.Commit(); err != nil {
 		return 0, classify(err)
 	}
+	store.reclaimSpace(ctx)
 	return len(automatic), nil
 }
 

@@ -129,7 +129,7 @@ func appendConditionAttributes(statement *strings.Builder, arguments *[]any, con
 // appendAttributeConjuncts keeps the rows that meet each attribute test
 // the filter's condition implies, using Option C's covering B-tree indexes
 // path_attributes_key_value_idx(key, value, kind) and
-// path_attributes_key_num_idx(key, num).
+// path_attributes_key_num_idx(key, num), which holds the numbers alone.
 func appendAttributeConjuncts(statement *strings.Builder, arguments *[]any, condition storage.PathCondition) {
 	if condition == nil {
 		return
@@ -211,7 +211,6 @@ func appendAttributeRangeCondition(statement *strings.Builder, arguments *[]any,
       WHERE attribute.path_pk = paths.path_pk
         AND attribute.key = ?
         AND attribute.kind = 'n'
-        AND attribute.num IS NOT NULL
         AND attribute.num >= ?
         AND attribute.num <= ?
     )`)
@@ -222,7 +221,6 @@ func appendAttributeRangeCondition(statement *strings.Builder, arguments *[]any,
       FROM path_attributes AS attribute
       WHERE attribute.key = ?
         AND attribute.kind = 'n'
-        AND attribute.num IS NOT NULL
         AND attribute.num >= ?
         AND attribute.num <= ?
     )`)
@@ -287,7 +285,6 @@ func appendAttributeComparisonCondition(statement *strings.Builder, arguments *[
       WHERE attribute.path_pk = paths.path_pk
         AND attribute.key = ?
         AND attribute.kind = 'n'
-        AND attribute.num IS NOT NULL
         AND attribute.num ` + comparisonOperator(term.Operator) + ` ?
     )`)
 		} else {
@@ -297,7 +294,6 @@ func appendAttributeComparisonCondition(statement *strings.Builder, arguments *[
       FROM path_attributes AS attribute
       WHERE attribute.key = ?
         AND attribute.kind = 'n'
-        AND attribute.num IS NOT NULL
         AND attribute.num ` + comparisonOperator(term.Operator) + ` ?
     )`)
 		}
@@ -382,10 +378,10 @@ func appendNegatedAttributeValueCondition(statement *strings.Builder, arguments 
 	}
 
 	if len(numbers) == 1 {
-		predicates = append(predicates, "(attribute.kind = 'n' AND attribute.num IS NOT NULL AND attribute.num = ?)")
+		predicates = append(predicates, "(attribute.kind = 'n' AND attribute.num = ?)")
 		predArgs = append(predArgs, numbers[0])
 	} else if len(numbers) > 1 {
-		predicates = append(predicates, "(attribute.kind = 'n' AND attribute.num IS NOT NULL AND attribute.num IN (SELECT value FROM json_each(?)))")
+		predicates = append(predicates, "(attribute.kind = 'n' AND attribute.num IN (SELECT value FROM json_each(?)))")
 		predArgs = append(predArgs, jsonArgument(numbers))
 	}
 
@@ -513,7 +509,6 @@ func appendPositiveAttributeValueCondition(statement *strings.Builder, arguments
       FROM path_attributes AS attribute
       WHERE attribute.key = ?
         AND attribute.kind = 'n'
-        AND attribute.num IS NOT NULL
         AND attribute.num = ?`)
 		branchArgs = append(branchArgs, term.Key, numbers[0])
 	} else if len(numbers) > 1 {
@@ -521,7 +516,6 @@ func appendPositiveAttributeValueCondition(statement *strings.Builder, arguments
       FROM path_attributes AS attribute
       WHERE attribute.key = ?
         AND attribute.kind = 'n'
-        AND attribute.num IS NOT NULL
         AND attribute.num IN (SELECT value FROM json_each(?))`)
 		branchArgs = append(branchArgs, term.Key, jsonArgument(numbers))
 	}

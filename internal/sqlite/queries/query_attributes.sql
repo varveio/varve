@@ -27,10 +27,10 @@ SELECT
   CAST(coalesce(min(CASE WHEN attribute.kind = 'n' THEN attribute.num END), 0) AS REAL) AS least,
   CAST(coalesce(max(CASE WHEN attribute.kind = 'n' THEN attribute.num END), 0) AS REAL) AS greatest
 FROM json_each(sqlc.arg(paths)) AS matched
-JOIN paths AS p
+CROSS JOIN paths AS p
   ON p.storage_pk = sqlc.arg(storage_pk)
   AND p.path = matched.value
-JOIN path_attributes AS attribute
+CROSS JOIN path_attributes AS attribute
   ON attribute.path_pk = p.path_pk
 GROUP BY attribute.key;
 

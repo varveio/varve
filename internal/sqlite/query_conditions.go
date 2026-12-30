@@ -104,8 +104,12 @@ func appendCandidateConditions(statement *strings.Builder, arguments *[]any, res
 		appendObservedCondition(statement, filter.Observed)
 	}
 	if filter.Automatic != nil {
-		statement.WriteString(" AND (registration_method <> 'manual') = ?")
-		*arguments = append(*arguments, *filter.Automatic)
+		// Written out, so that SQLite can answer it from paths_automatic_idx.
+		if *filter.Automatic {
+			statement.WriteString(" AND registration_method <> 'manual'")
+		} else {
+			statement.WriteString(" AND registration_method = 'manual'")
+		}
 	}
 	if len(filter.RegistrationMethods) > 0 {
 		statement.WriteString(" AND registration_method IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(filter.RegistrationMethods)), ", ") + ")")
@@ -173,20 +177,17 @@ func appendDirectTagCondition(statement *strings.Builder, arguments *[]any, stor
     AND paths.path_pk IN (
       SELECT direct.path_pk
       FROM json_each(?) AS wanted
+      CROSS JOIN json_each(wanted.value) AS one
       CROSS JOIN path_tags AS direct
         ON direct.key = wanted.key
+        AND direct.value = one.value
       CROSS JOIN paths AS dp
         ON dp.path_pk = direct.path_pk
       WHERE dp.storage_pk = ?
-        AND (direct.key, direct.value) IN (
-          SELECT tag.key, value.value
-          FROM json_each(?) AS tag, json_each(tag.value) AS value
-        )
       GROUP BY direct.path_pk
-      HAVING count(*) = ?
+      HAVING count(DISTINCT direct.key) = ?
     )`)
-	wanted := jsonArgument(tags)
-	*arguments = append(*arguments, wanted, storagePK, wanted, len(tags))
+	*arguments = append(*arguments, jsonArgument(tags), storagePK, len(tags))
 }
 
 // jsonArgument is value as one JSON text, bound once whatever its length

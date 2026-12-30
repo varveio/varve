@@ -119,7 +119,7 @@ func TestQueryDirectTagsOnBucket(t *testing.T) {
 
 // Free text and direct tags each read a set of the storage's paths once:
 // no subquery of theirs is correlated with the row it filters, and the
-// direct tags' set is found by the keys' index.
+// direct tags' set is found by the index on key and value.
 func TestQueryTermAndDirectTagSetsAreNotCorrelated(t *testing.T) {
 	store := testStore(t)
 	resource := selectedStorage{StoragePK: 1, ID: testFilesystem(t, store)}
@@ -148,7 +148,7 @@ func TestQueryTermAndDirectTagSetsAreNotCorrelated(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.Join(plan, "\n")
-	if strings.Contains(text, "CORRELATED") || strings.Count(text, "LIST SUBQUERY") < 4 || !strings.Contains(text, "path_tags_key_path_idx (key=?)") {
+	if strings.Contains(text, "CORRELATED") || strings.Count(text, "LIST SUBQUERY") < 3 || !strings.Contains(text, "path_tags_key_value_idx (key=? AND value=?)") {
 		t.Fatalf("plan:\n%s", text)
 	}
 }

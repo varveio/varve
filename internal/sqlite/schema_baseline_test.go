@@ -160,10 +160,11 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 		"paths":                          "table",
 		"path_tags":                      "table",
 		"path_attributes":                "table",
-		"path_tags_key_path_idx":         "index",
+		"path_tags_key_value_idx":        "index",
 		"path_attributes_one_value":      "trigger",
 		"path_attributes_key_value_idx":  "index",
 		"path_attributes_key_num_idx":    "index",
+		"paths_automatic_idx":            "index",
 		"path_tags_key_storage_path_idx": "",
 		"path_attributes_inventory_idx":  "",
 	}
@@ -431,12 +432,14 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 		query string
 		want  string
 	}{
-		{"query_tags.sql", "ListOwnContentsRows", "USING COVERING INDEX path_tags_key_path_idx (key=?)"},
+		{"query_tags.sql", "ListOwnContentsRows", "USING COVERING INDEX path_tags_key_value_idx (key=?)"},
 		{"inventory_attempt.sql", "SetInventoryFolderStatus", "USING COVERING INDEX path_attributes_key_value_idx (key=? AND value=? AND kind=?)"},
 		{"figures.sql", "ListOwnFiguresUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
 		{"figures.sql", "SumOwnFilesUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
 		{"figures.sql", "ListOwnClassesUnder", "SEARCH p USING COVERING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
 		{"query_attributes.sql", "ListAttributesOfKeys", "SCAN member VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
+		{"query_attributes.sql", "CountAttributeKeys", "SCAN matched VIRTUAL TABLE INDEX 1:\nSEARCH p USING COVERING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path=?)\nSEARCH attribute USING PRIMARY KEY (path_pk=?)"},
+		{"figures.sql", "ListAutomaticPaths", "USING COVERING INDEX paths_automatic_idx (storage_pk=?)"},
 		{"query_attributes.sql", "CountAttributeFacets", "SCAN matched VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
 		{"query_attributes.sql", "ListAttributeSortKeysOfPaths", "SCAN matched VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
 	}

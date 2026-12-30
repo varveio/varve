@@ -156,11 +156,11 @@ func TestOpenReadAfterMigrationLockReturnsCurrentReadOnly(t *testing.T) {
 	assertStoreReadOnly(t, store)
 }
 
-func TestOpenExistingMigrationDatabaseMissingDoesNotCreateDatabase(t *testing.T) {
+func TestMigrateExistingDatabaseMissingDoesNotCreateDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.db")
-	db, err := openExistingMigrationDatabase(context.Background(), path)
+	db, err := migrateExistingDatabase(context.Background(), path)
 	if err == nil || db != nil {
-		t.Fatalf("openExistingMigrationDatabase = (%v, %v), want missing-database error", db, err)
+		t.Fatalf("migrateExistingDatabase = (%v, %v), want missing-database error", db, err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("existing-only migration open created database: %v", err)

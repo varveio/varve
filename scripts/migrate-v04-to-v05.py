@@ -736,6 +736,8 @@ def migrate_database(
                 dst.create_function(
                     "octet_length", 1, octet_length, deterministic=True
                 )
+            # Taken only while the file has no table, as in a record varve creates.
+            dst.execute("PRAGMA auto_vacuum = INCREMENTAL")
             dst.execute("PRAGMA journal_mode = DELETE")
             dst.execute("PRAGMA foreign_keys = ON")
             for pragma in ddl["pragmas"]:

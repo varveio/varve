@@ -620,6 +620,10 @@ CREATE TABLE paths (
   CONSTRAINT paths_object_and_prefix_measured CHECK (observed_kind <> 'object_and_prefix' OR (coalesce(entry_size_bytes, entry_allocated_bytes) IS NOT NULL AND subtree_file_count IS NOT NULL))
 ) STRICT;
 
+CREATE INDEX paths_automatic_idx
+ON paths(storage_pk, path, registration_method)
+WHERE registration_method <> 'manual';
+
 -- +goose StatementBegin
 
 CREATE TRIGGER paths_registration_insert
@@ -689,8 +693,8 @@ CREATE TABLE path_tags (
   PRIMARY KEY (path_pk, key)
 ) STRICT, WITHOUT ROWID;
 
-CREATE INDEX path_tags_key_path_idx
-ON path_tags(key, path_pk);
+CREATE INDEX path_tags_key_value_idx
+ON path_tags(key, value, path_pk);
 
 -- +goose StatementBegin
 
@@ -766,7 +770,7 @@ ON path_attributes(key, value, kind);
 
 CREATE INDEX path_attributes_key_num_idx
 ON path_attributes(key, num)
-WHERE num IS NOT NULL;
+WHERE kind = 'n';
 
 -- +goose StatementBegin
 
