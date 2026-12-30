@@ -7397,11 +7397,14 @@ components:
         - covered
         - outside
         - outside_unnamed_count
+        - outside_folder_marker_count
+        - outside_skipped_count
         - outside_examples
         - descriptors
         - descriptor_files
         - immediate_folders
         - uncovered_branches
+        - next_folder
         - largest_files
       properties:
         path:
@@ -7469,8 +7472,8 @@ components:
           type: string
           minLength: 1
           description: >-
-            The name of the way the rows were made, `sample-frozen-19`
-            in this version, or `sample-estimate-13` for an estimate
+            The name of the way the rows were made, `sample-frozen-21`
+            in this version, or `sample-estimate-15` for an estimate
             (`PathPatterns.estimate`). It is another name wherever an analysis may
             give other rows, or other field details, for the
             same inventory: a client that keeps an answer compares the
@@ -7547,9 +7550,8 @@ components:
             The patterns: the candidates of at most 15 groups, of the
             up to 50 that were counted (`getPathPatterns`). They are in
             the order in which a client shows them, and a client keeps
-            it: as a rule a row that was counted to have more comes
-            before one that has less, and the rows of one group need
-            not follow one another. They are given whether or not
+            it: group after group, the group with the most bytes first, or
+            the most files where no size is known. They are given whether or not
             `abstained` is true. A pattern that was found and is no row
             adds its files to `outside`.
           items:
@@ -7577,6 +7579,23 @@ components:
             name, one that cannot be read as a name, or the marker of
             a folder. They are counted in `outside` and in `subtree`
             as every file is.
+        outside_folder_marker_count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            How many of the files `outside_unnamed_count` counts are markers of
+            a folder: objects of a Bucket with no bytes and a key that ends in
+            `/`. `abstained` leaves them out of the files under the path.
+        outside_skipped_count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            How many of the files `outside` counts, beside those of
+            `outside_unnamed_count`, have a name that was compared with no
+            pattern: one longer than 1,024 bytes, one more than 31 folders deep,
+            one with a NUL, or a key that ends in `/` with a size.
         outside_examples:
           type: array
           maxItems: 32
@@ -7640,6 +7659,16 @@ components:
             The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
           items:
             $ref: '#/components/schemas/PathPatternBranch'
+        next_folder:
+          type: string
+          nullable: true
+          description: >-
+            The folder to look at next: of the folders whose own summary would
+            show patterns that this one does not, the one with the most bytes
+            left out, or files where a size is unknown. It is spelled as
+            `PathPatternFolder.name` is, without a `/` at its end, and may be
+            more than one folder down (`big/alpha`). Null where no folder has
+            enough of them.
         largest_files:
           type: array
           maxItems: 4
@@ -7678,7 +7707,9 @@ components:
             Present, and true, when the answer is a stored one whose
             `algorithm_version` is not this release's: an analysis of
             another release found its rows. Its counts and sizes are of
-            the inventory in use all the same. An analysis
+            the inventory in use all the same. It says nothing of gaps and
+            combinations: each `range_status`, `missing_count` and
+            `possible_combination_count` is null. An analysis
             (`analyzeInventory`) finds the rows again. Absent otherwise.
       example:
         storage_id: bk_d6jc2u0fctc5g3p2m7hg
@@ -7699,7 +7730,7 @@ components:
           allocated_bytes: null
           unsized_files: 0
           unmeasured_entries: 0
-        algorithm_version: sample-frozen-19
+        algorithm_version: sample-frozen-21
         sampled_file_count: 310
         candidate_count: 2
         caps: []
@@ -7713,6 +7744,8 @@ components:
               allocated_bytes: null
               unsized_files: 0
               unmeasured_entries: 0
+            combination_count: 300
+            possible_combination_count: 300
             fields:
               - placeholder: 1
                 name: null
@@ -7723,8 +7756,10 @@ components:
                 same_as_field: null
                 distinct: 30
                 distinct_more_than: null
+                distinct_numbers: null
                 range_status: complete
                 missing_count: 0
+                missing_examples: []
                 fixed_width: 3
                 calendar_timestamp: false
                 top_values:
@@ -7747,8 +7782,10 @@ components:
                 same_as_field: null
                 distinct: 10
                 distinct_more_than: null
-                range_status: incomplete
-                missing_count: 8991
+                distinct_numbers: null
+                range_status: null
+                missing_count: null
+                missing_examples: []
                 fixed_width: 5
                 calendar_timestamp: false
                 top_values:
@@ -7774,6 +7811,8 @@ components:
               allocated_bytes: null
               unsized_files: 0
               unmeasured_entries: 0
+            combination_count: null
+            possible_combination_count: null
             fields:
               - placeholder: 1
                 name: null
@@ -7784,8 +7823,10 @@ components:
                 same_as_field: null
                 distinct: 8
                 distinct_more_than: null
+                distinct_numbers: null
                 range_status: complete
                 missing_count: 0
+                missing_examples: []
                 fixed_width: 4
                 calendar_timestamp: false
                 top_values:
@@ -7816,6 +7857,8 @@ components:
           unsized_files: 0
           unmeasured_entries: 0
         outside_unnamed_count: 0
+        outside_folder_marker_count: 0
+        outside_skipped_count: 0
         outside_examples:
           - path: README.md
             size_bytes: 1208
@@ -7864,6 +7907,7 @@ components:
               unmeasured_entries: 0
             pattern_confirmed: null
         uncovered_branches: []
+        next_folder: null
         largest_files:
           - path: runs/run-001/checkpoints/step-01000.safetensors
             size_bytes: 27486000
@@ -7882,7 +7926,7 @@ components:
       description: >-
         One row of a summary: a path pattern, and the
         files whose names have its form.
-      required: [pattern, group, matched, fields, examples]
+      required: [pattern, group, matched, combination_count, possible_combination_count, fields, examples]
       properties:
         pattern:
           type: string
@@ -7897,9 +7941,10 @@ components:
             field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with
             `css/jquery.js` for `{3}`). See *Repeated folders* in
             spec/api/getPathPatterns.md.
-            A name that itself has a `{` or a `}` takes no
-            part in the rows, so a brace in a pattern is always a
-            placeholder's.
+            The names' own text is escaped, so that a brace with no
+            backslash before it is always a placeholder's: `item-\{{1}\}.bin`
+            stands for `item-{01}.bin`. See *Escaped names* in
+            spec/api/schemas/PathPatterns.md.
         group:
           type: integer
           minimum: 1
@@ -7927,6 +7972,31 @@ components:
             Given in an `estimate` alone: the estimated share of the files
             under the path that match the pattern. No share of bytes is
             estimated.
+        combination_count:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: >-
+            How many different combinations of its fields' values the row's
+            files have. A name the listing has twice counts once, so it can be
+            less than `matched.file_count`. Null where
+            `possible_combination_count` is null, and where there are more than
+            65,536 of them, which are not counted: there are then at most
+            `matched.file_count`.
+        possible_combination_count:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: >-
+            How many files the row would have if every value of each field came
+            with every value of the others: the product of `distinct` over the
+            fields that repeat no other (`same_as_field`). The files are a full
+            grid where `combination_count` equals it. Null for a row with fewer
+            than two fields that vary on their own or with a field of more than
+            256 values, for repeated folders with files named after their own
+            folder, in an `estimate`, and where `outdated_algorithm` is true.
         fields:
           type: array
           maxItems: 16
@@ -7952,6 +8022,8 @@ components:
           allocated_bytes: null
           unsized_files: 0
           unmeasured_entries: 0
+        combination_count: 300
+        possible_combination_count: 300
         fields:
           - placeholder: 1
             name: null
@@ -7962,8 +8034,10 @@ components:
             same_as_field: null
             distinct: 30
             distinct_more_than: null
+            distinct_numbers: null
             range_status: complete
             missing_count: 0
+            missing_examples: []
             fixed_width: 3
             calendar_timestamp: false
             top_values:
@@ -7986,8 +8060,10 @@ components:
             same_as_field: null
             distinct: 10
             distinct_more_than: null
-            range_status: incomplete
-            missing_count: 8991
+            distinct_numbers: null
+            range_status: null
+            missing_count: null
+            missing_examples: []
             fixed_width: 5
             calendar_timestamp: false
             top_values:
@@ -8083,8 +8159,10 @@ components:
         - same_as_field
         - distinct
         - distinct_more_than
+        - distinct_numbers
         - range_status
         - missing_count
+        - missing_examples
         - fixed_width
         - calendar_timestamp
         - top_values
@@ -8114,7 +8192,7 @@ components:
             | `counter` | digits |
             | `year` | four digits that read as a year, 1900 to 2199 |
             | `date_iso` | a date `YYYY-MM-DD` |
-            | `date_compact` | a date `YYYYMMDD` |
+            | `date_compact` | a date `YYYYMMDD`; a number of 8 digits whose every value is a date is one wherever it is in the name |
             | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
             | `local_timestamp` | a date and a time of day with no zone |
             | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
@@ -8181,22 +8259,34 @@ components:
           description: >-
             256 when more than 256 different values were seen, past
             which they are not counted; otherwise null.
+        distinct_numbers:
+          type: integer
+          minimum: 1
+          maximum: 255
+          nullable: true
+          description: >-
+            How many different whole numbers the `distinct` spellings stand
+            for, where that is fewer: `1` and `01` are two spellings of one
+            number. Null otherwise.
         range_status:
           type: string
           nullable: true
           description: |
-            Whether every whole number from `min` to `max` was seen,
-            for a field whose values are whole numbers: one of the
-            type `counter`, `year` or `date_compact` whose `min` is
-            not null. Null for every other field, of which nothing of
-            the kind is said. A client must accept a word it does not
+            Whether every whole number from `min` to `max` was seen, for a
+            `counter` or a `year`, or every calendar date, for a `date_iso` or
+            a `date_compact`. It is given only where the values form a
+            sequence: they fill at least four fifths of that range. Null for
+            every other field, such as one of run IDs, versions, weekly dates
+            or working days, where a hole in the range is no missing file; and
+            where `outdated_algorithm` is true, as another release may have
+            meant something else by it. A client must accept a word it does not
             know, and reads one as it reads `unchecked`.
 
             | Status | What it says |
             |---|---|
-            | `complete` | Every whole number from `min` to `max` was seen |
+            | `complete` | Every number or date from `min` to `max` was seen |
             | `incomplete` | At least one was not seen |
-            | `unchecked` | None was found missing, but there were too many numbers from `min` to `max` to check them all |
+            | `unchecked` | There were too many numbers from `min` to `max` to check them |
           enum: [complete, incomplete, unchecked]
         missing_count:
           type: integer
@@ -8204,13 +8294,19 @@ components:
           minimum: 0
           nullable: true
           description: >-
-            How many whole numbers from `min` to `max` were not seen,
-            counted exactly, two spellings of one number such as `01`
-            and `1` being one: 0 where `range_status` is `complete`.
-            Where it is `incomplete`, null when the count is not
-            known, which can be only where `distinct` is null, or
-            more than 9,223,372,036,854,775,807. Null for any other
-            `range_status`.
+            How many whole numbers, or calendar dates, from `min` to `max`
+            were not seen, counted exactly, two spellings of one number such
+            as `01` and `1` being one: 0 where `range_status` is `complete`.
+            Null where `range_status` is neither `complete` nor `incomplete`.
+        missing_examples:
+          type: array
+          maxItems: 5
+          description: >-
+            The first five of the numbers or dates that `missing_count` counts,
+            in order and spelled as the names spell theirs: all of them where
+            it is five or less. Empty where it is 0 or null.
+          items:
+            type: string
         fixed_width:
           type: integer
           minimum: 0
@@ -8247,8 +8343,10 @@ components:
         same_as_field: null
         distinct: 30
         distinct_more_than: null
+        distinct_numbers: null
         range_status: complete
         missing_count: 0
+        missing_examples: []
         fixed_width: 3
         calendar_timestamp: false
         top_values:

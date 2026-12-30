@@ -253,7 +253,7 @@ func TestPatternsSayTheyRefreshed(t *testing.T) {
 	routes["GET "+readRefreshDisk+"/entries"] = []standInAnswer{ok(`{"items":[],"listing":{"source":"live"},"warnings":[]}`)}
 	routes["GET "+readRefreshDisk+"/usage"] = []standInAnswer{ok(`{"path":"data","kind":"directory","coverage":"full","inventory_id":"` + standInInventoryID + `","subtree":` + measure + `}`)}
 	routes["POST "+readRefreshDisk+"/path/refresh"] = []standInAnswer{ok(`{"source":"live","inventory_id":"` + standInInventoryID + `","updated_count":1,"unchanged":[],"unchanged_count":0}`)}
-	routes[patterns] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data","inventory_id":"` + standInInventoryID + `","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","abstained":true,"rows":[],"subtree":` + measure + `,"direct":` + measure + `,"covered":` + measure + `,"outside":` + measure + `,"descriptors":` + measure + `}`)}
+	routes[patterns] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data","inventory_id":"` + standInInventoryID + `","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","algorithm_version":"sample-frozen-21","abstained":true,"rows":[],"subtree":` + measure + `,"direct":` + measure + `,"covered":` + measure + `,"outside":` + measure + `,"descriptors":` + measure + `}`)}
 	server, stand := serveRoutes(t, routes)
 
 	const note = "note: refreshed work:data in the inventory in use\n"
@@ -383,7 +383,7 @@ func TestInventoryAgeReports(t *testing.T) {
 
 				const base = `"inventory_id":"` + standInInventoryID + `","observed_at":` + stamp + `,"coverage":"full"`
 				routes["GET "+storagePath+"/usage"] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data","kind":"directory",` + base + `,"subtree":` + measure + `}`)}
-				routes["GET "+storagePath+"/path-patterns"] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data",` + base + `,"abstained":true,"rows":[],"subtree":` + measure + `,"direct":` + measure + `,"covered":` + measure + `,"outside":` + measure + `,"descriptors":` + measure + `}`)}
+				routes["GET "+storagePath+"/path-patterns"] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data",` + base + `,"algorithm_version":"sample-frozen-21","abstained":true,"rows":[],"subtree":` + measure + `,"direct":` + measure + `,"covered":` + measure + `,"outside":` + measure + `,"descriptors":` + measure + `}`)}
 				// A folder or key prefix an inventory has holds a row.
 				item := `{"display_name":"a","kind":"file"}`
 				if directoryBucket {

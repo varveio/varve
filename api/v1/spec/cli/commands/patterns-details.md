@@ -7,7 +7,7 @@ The patterns report can print a command for a folder and show the fields of a pa
 The command of `Next:` is `varve patterns`, the read flags below, those of `--values`, `--full` and `--outside` that were typed, and one target word.
 Include the connection flags typed to `patterns` after `varve` as a [step](../errors.md#command-steps) has them, with no token value (`varve --endpoint URL patterns archive:raw/`).
 Start the word with TARGET as it was typed, or the `HEAD:REST` that a local path was mapped to ([local path resolution](../targets-local.md#resolve-a-local-path)).
-Then append the folder's name and a `/`.
+Then append `next_folder` and a `/`. It can be more than one folder down (`big/alpha`).
 
 | TARGET in the folder command | Separator before the folder's name | Example |
 |---|---|---|
@@ -27,8 +27,8 @@ include `--live` or, for a public Bucket, `--anonymous` and any explicit
 `--s3-region REGION`. Keep an explicit `--max-duration DURATION` on a live read.
 Use `--` before a target starting with a hyphen. Never repeat a refresh.
 
-The line `Next:` is never cut, so that what it prints can be pasted.
-Where it is wider than the terminal it is left out, and `--full`, which cuts no line, prints it.
+Neither command is ever cut, so that it can be pasted as it is printed.
+Where one is wider than the room beside its line, print it on a line of its own after four spaces, however wide.
 
 ## Show fields under a pattern
 
@@ -47,36 +47,31 @@ Print `name` for `var` and `categorical`.
 Otherwise print its `type` with a space for each `_`.
 
 A field with no details has `no details` in place of all that follows its kind.
-For a field with details, print `D values` after the kind, D being its `distinct`.
+For a field with details, print `D values` after the kind, D being its `distinct`, or `D dates` for a `date_iso` or a `date_compact`.
 Print `1 value` for one, or `more than D values` where `distinct_more_than` is D.
+Where the field has `distinct_numbers`, print `D spellings of N numbers` instead.
 
-When the field's `min` and `max` are not null, append `, MIN..MAX` and what its `range_status` says of the whole numbers between them that no file has.
+When the field's `min` and `max` are not null, append ` in MIN..MAX`, or `, MIN` where they are the same, and what its `range_status` says of the numbers or dates between them that no file has.
 
-| Status when both ends are present | Text after the count |
+| `range_status` | Text after the range |
 |---|---|
-| `complete` | `, MIN..MAX, none missing` |
-| `incomplete` with a `missing_count` of N | `, MIN..MAX, N missing` |
-| `incomplete` with no `missing_count` | `, MIN..MAX, some missing` |
-| `unchecked` | `, MIN..MAX, not checked for gaps` |
-| Otherwise | `, MIN..MAX` |
-
-For `date_compact` and a field with `calendar_timestamp`, stop the range at
-`MIN..MAX`. Decimal gaps across calendar boundaries include impossible dates.
+| `complete`, of more than one value | `, none missing` |
+| `incomplete` | `, N missing: ` and its `missing_examples`, joined by `, `, or `, N missing, e.g. ` where they are fewer than `missing_count` |
+| `unchecked` | `, not checked for gaps` |
+| null | No text: the values form no sequence, so a hole in their range is no missing file |
 
 Last, print ` · N files each` when the field's `top_values` have one count N and D values of N files are every file of the row.
 Use `1 file each` for one in that form.
 When the counts do not meet that condition, print ` · commonest ` and its `top_values` in their order.
 Print each as `VALUE (N files)`, joined by `, `.
 
-For example, a field line reads `                {01..12}          number  12 values, 01..12, none missing · 2,016 files each`.
-A line wider than the terminal leaves out its commonest values from the last, and is then fitted as any line is.
+For example, a field line reads `                {01..12}          number  12 values in 01..12, none missing · 2,016 files each`.
+A line wider than the terminal goes on in the next after 18 spaces, broken before a whole figure or value. No figure is cut.
 
 ## Show every field under a pattern
 
 With `--full --values`, each row shows every field, including a literal field or a field linked to another.
-Under each row, or each ending of its suffix group, the line is `Field N · TYPE · D distinct · range MIN..MAX (STATUS) · top values VALUES`.
+Under each row, or each ending of its suffix group, the line is `Field N · TYPE · ` and then what the field's line without `--full` has from its count on: `Field 1 · COUNTER · 29 values in 001..030, 1 missing: 007 · commonest 001 (40 files), 002 (40 files)`.
 N is the placeholder. TYPE is its type in capitals.
-D is its distinct count or `more than 256` when capped.
-The range gives its observed ends and status.
-An absent count or status prints `unknown` and absent ends or values print `unavailable`.
-Each top value is printed as `VALUE (N files)`, in the order of the answer.
+It always lists the `top_values`, in the order of the answer.
+A field with no details prints `values unknown`.

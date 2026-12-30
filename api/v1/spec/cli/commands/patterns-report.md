@@ -38,21 +38,20 @@ The exact figures are what `-o json` and `-o tsv` print.
 
 ## Fit the report to a terminal
 
-When standard output is a terminal of known width, each character counts as one column.
-Fit the report to that width except with `--full`. Elsewhere, and in the full report, cut no line. See [fitting a terminal](../output-terminal.md#fitting-a-terminal).
+When standard output is a terminal of known width, fit the report to that width except with `--full`, a wide character taking two columns. Elsewhere, and in the full report, cut no line. See [fitting a terminal](../output-terminal.md#fitting-a-terminal).
 The report aims at 24 lines whatever the height of the terminal. The rules below select what it shows, so one command prints the same report in every window.
 The largest patterns above the folders and the requested `--values`, `--full` and `--outside` output add lines past that target.
 `--outside` prints its paths at full width without cutting lines.
 
 ## Group and select the rows
 
-Print groups in the answer's order, each where its first row stands.
+Print groups from the largest by size to the smallest, or by files where `subtree.size_bytes` is null or 0. This is the answer's order.
 A group is a row alone or a suffix group. A suffix group contains at most four rows whose displayed patterns differ only in an ending of the name (`.bam` and `.bam.bai`).
 
 The files and size of a group are the sums for its rows. The sums are exact because no two rows hold one file.
 For size, add the known sizes. The group's size is `unknown` when none is known.
 
-The groups selected are those that hold at least 1% of `subtree.file_count` or, when `subtree.size_bytes` is known and above 0, at least 1% of it: the first 16 of them.
+The groups selected are those down to the last that holds at least 1% of `subtree.file_count` or, when `subtree.size_bytes` is known and above 0, at least 1% of it, so that every group left out is smaller than each one printed.
 
 ## Choose patterns or folders
 
@@ -61,7 +60,7 @@ An answer with an `estimate`, whose `abstained` is null, prints the estimate rep
 The default shows patterns when all of the following hold.
 
 - `abstained` is false.
-- The selected groups together hold at least half of `subtree.file_count`.
+- The selected groups together hold at least half of `subtree.file_count` less `outside_folder_marker_count`, which is above 0.
 - If `subtree.size_bytes` is known and the files hold bytes, the selected groups together hold at least a quarter of it. The files hold bytes where `subtree` holds more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`); an absent `other_entries` holds none.
 
 Otherwise show the folders, below at most three of the largest patterns ([*Print the largest patterns above the folders*](patterns-views.md#print-the-largest-patterns-above-the-folders)).

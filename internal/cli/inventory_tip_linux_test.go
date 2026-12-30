@@ -159,7 +159,7 @@ func TestInventoryTipOfADiskWithAnInventory(t *testing.T) {
 		"POST /api/v1/paths/query":                     {ok(`{"items":[]}`)},
 		"GET /api/v1/storage/" + id + "/usage":         {ok(`{"kind":"directory",` + observed + `,"path":"data","coverage":"full","subtree":` + measure + `,"children":[]}`)},
 		"GET /api/v1/storage/" + id + "/entries":       {ok(`{"items":[],"listing":{"source":"live","coverage":"full"},"warnings":[]}`)},
-		"GET /api/v1/storage/" + id + "/path-patterns": {ok(`{"path":"data",` + observed + `,"coverage":"full","abstained":true,"rows":[],"subtree":` + measure + `,"direct":` + measure + `,"covered":` + measure + `,"outside":` + measure + `,"descriptors":` + measure + `}`)},
+		"GET /api/v1/storage/" + id + "/path-patterns": {ok(`{"path":"data",` + observed + `,"coverage":"full","algorithm_version":"sample-frozen-21","abstained":true,"rows":[],"subtree":` + measure + `,"direct":` + measure + `,"covered":` + measure + `,"outside":` + measure + `,"descriptors":` + measure + `}`)},
 	})
 	for _, tc := range []struct{ typed, step string }{
 		{"du work:data --live --depth 0", "varve du --depth=0 work:data"},
@@ -207,9 +207,9 @@ func inventoryTipStandIn(t *testing.T, inUse, live bool, items string, truncated
 		"POST /api/v1/paths/query":                {ok(`{"items":[]}`)},
 		"GET /api/v1/public-bucket/usage":         {ok(`{` + common + `,"kind":"prefix","path":"private/","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"children":[]}`)},
 		"GET /api/v1/public-bucket/entries":       {ok(`{` + common + `,"items":[],"listing":{"source":"live","coverage":"full"},"warnings":[]}`)},
-		"GET /api/v1/public-bucket/path-patterns": {ok(`{` + common + `,"path":"private/","coverage":"full","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0}}`)},
+		"GET /api/v1/public-bucket/path-patterns": {ok(`{` + common + `,"path":"private/","coverage":"full","algorithm_version":"sample-frozen-21","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0}}`)},
 		"GET " + archive + "/usage":               {ok(`{"kind":"prefix",` + observed + `,"path":"private/","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"children":[]}`)},
-		"GET " + archive + "/path-patterns":       {ok(`{"path":"private/",` + observed + `,"coverage":"full","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0}}`)},
+		"GET " + archive + "/path-patterns":       {ok(`{"path":"private/",` + observed + `,"coverage":"full","algorithm_version":"sample-frozen-21","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0}}`)},
 		"GET " + archive + "/entries":             {ok(`{"items":[{"display_name":"a","kind":"object"}],"listing":{"source":"inventory",` + observed + `,"coverage":"full","inventory_id":"` + inv + `"},"warnings":[]}`)},
 	}
 	switch {

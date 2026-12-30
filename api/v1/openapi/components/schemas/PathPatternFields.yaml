@@ -17,11 +17,14 @@ required:
   - covered
   - outside
   - outside_unnamed_count
+  - outside_folder_marker_count
+  - outside_skipped_count
   - outside_examples
   - descriptors
   - descriptor_files
   - immediate_folders
   - uncovered_branches
+  - next_folder
   - largest_files
 properties:
   path:
@@ -89,8 +92,8 @@ properties:
     type: string
     minLength: 1
     description: >-
-      The name of the way the rows were made, `sample-frozen-19`
-      in this version, or `sample-estimate-13` for an estimate
+      The name of the way the rows were made, `sample-frozen-21`
+      in this version, or `sample-estimate-15` for an estimate
       (`PathPatterns.estimate`). It is another name wherever an analysis may
       give other rows, or other field details, for the
       same inventory: a client that keeps an answer compares the
@@ -167,9 +170,8 @@ properties:
       The patterns: the candidates of at most 15 groups, of the
       up to 50 that were counted (`getPathPatterns`). They are in
       the order in which a client shows them, and a client keeps
-      it: as a rule a row that was counted to have more comes
-      before one that has less, and the rows of one group need
-      not follow one another. They are given whether or not
+      it: group after group, the group with the most bytes first, or
+      the most files where no size is known. They are given whether or not
       `abstained` is true. A pattern that was found and is no row
       adds its files to `outside`.
     items:
@@ -197,6 +199,23 @@ properties:
       name, one that cannot be read as a name, or the marker of
       a folder. They are counted in `outside` and in `subtree`
       as every file is.
+  outside_folder_marker_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many of the files `outside_unnamed_count` counts are markers of
+      a folder: objects of a Bucket with no bytes and a key that ends in
+      `/`. `abstained` leaves them out of the files under the path.
+  outside_skipped_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many of the files `outside` counts, beside those of
+      `outside_unnamed_count`, have a name that was compared with no
+      pattern: one longer than 1,024 bytes, one more than 31 folders deep,
+      one with a NUL, or a key that ends in `/` with a size.
   outside_examples:
     type: array
     maxItems: 32
@@ -260,6 +279,16 @@ properties:
       The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
     items:
       $ref: 'PathPatternBranch.yaml'
+  next_folder:
+    type: string
+    nullable: true
+    description: >-
+      The folder to look at next: of the folders whose own summary would
+      show patterns that this one does not, the one with the most bytes
+      left out, or files where a size is unknown. It is spelled as
+      `PathPatternFolder.name` is, without a `/` at its end, and may be
+      more than one folder down (`big/alpha`). Null where no folder has
+      enough of them.
   largest_files:
     type: array
     maxItems: 4

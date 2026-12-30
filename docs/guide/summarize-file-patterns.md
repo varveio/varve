@@ -24,7 +24,7 @@ $ varve patterns s3://1000genomes/1000G_2504_high_coverage/ --anonymous
 Listed live at …
 s3://1000genomes/1000G_2504_high_coverage/  6,659 files · 49.3 TiB
   9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names
-      FILES        SIZE  PATTERN
+      FILES        SIZE  PATTERN (largest first)
       5,008    37.6 TiB  per suffix: data/ERR{3239276..3243163 · >256 values}/{HG,NA}{00096..21144 · >256 values}.final{.cram,.cram.crai}
                 .cram 2,504 files · 37.6 TiB | .cram.crai 2,504 files · 3.2 GiB
                          e.g. data/ERR3239276/NA06985.final.cram
@@ -32,13 +32,16 @@ s3://1000genomes/1000G_2504_high_coverage/  6,659 files · 49.3 TiB
                 .cram 698 files · 10.1 TiB | .cram.crai 698 files · 916.5 MiB
          44     1.5 TiB  per suffix: working/20201028_3202_raw_GT_with_annot/20201028_CCDG_14151_B01_GRM_WGS_2020-08-05_chr{1..22}.recalibrated_variants.vcf{.gz,.gz.tbi}
                 .gz 22 files · 1.5 TiB | .gz.tbi 22 files · 2.9 MiB
-  + 6 smaller patterns · 176 files · 76.1 GiB · --all shows them
+  + 6 smaller patterns · 176 files · 76.1 GiB · --full shows them
   Outside all 9 patterns: 35 files · 80.3 GiB
+  Key: per suffix = files that differ only in their ending, counted together
 stderr> …
 ```
 
 Nine patterns cover 6,624 of the 6,659 files in this prefix and pair companion suffixes such as `.cram` with `.cram.crai`.
 The remaining 35 files appear on the `Outside` line.
+A range of numbers or dates with no count, such as `{1..22}`, has every value; `· >256 values` or `· 28 values` after it says how many of them it has.
+`--values` names the first five that are missing from a sequence, and a line under a pattern says when it lacks some combinations of its values.
 When the patterns cover too little, Varve shows at most three of the largest, then immediate folders and largest files, and a `Next:` line with the command for a folder worth reading alone.
 
 ## 2. Query offline and get machine output
@@ -54,7 +57,7 @@ varve inventory create 1000genomes
 
 Use `--full` to print every returned pattern at full width, `--values` for the values and ranges of each varying part, or `-o tsv` and `-o json` for scripts and agents.
 Both flags change the table only, and are refused with `-o tsv` or `-o json`.
-In TSV output, paired suffixes appear as separate rows. `pattern` has numbered placeholders (`{1}`, `{2}`, `{3}`), and `display_pattern` the values or ranges the table shows.
+In TSV output, paired suffixes appear as separate rows. `pattern` has numbered placeholders (`{1}`, `{2}`, `{3}`), and `display_pattern` the values or ranges the table shows. Both write a brace or a backslash of a name itself as `\{`, `\}` or `\\`.
 Every row repeats `abstained`, which is `true` when the patterns cover too little to describe the folder, and `coverage`, which is `truncated` when the figures are lower bounds.
 
 <!-- example: continue -->

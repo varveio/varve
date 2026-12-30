@@ -45,6 +45,21 @@ and `largest_files`, and `uncovered_branches` with its
 `covered` and `unexplained_bytes`. No choice of a
 Filesystem's summary reads a length.
 
+## Escaped names
+
+`PathPatternRow.pattern` writes the names' own text in a scheme in which no two names are the same:
+
+| Written | Stands for |
+|---|---|
+| `\\`, `\{`, `\}` | A backslash or a brace of the name itself |
+| `\u{HEX}` | A character that is not safe to print, such as a control character or one that reorders the text, by its code point |
+| `\x{HEX}` | A byte that is not UTF-8 |
+| `{1}` with no backslash before it | The first placeholder |
+
+To read the placeholders, first skip each `\` with what follows it: one character, or `u{HEX}` or `x{HEX}` as a whole.
+The expression `\\(?:[ux]\{[0-9A-F]+\}|.)|\{([0-9]+)\}` matches the escapes and the placeholders, and only a placeholder has a group.
+Every other path, name and value of the answer is the name's own text, not escaped.
+
 ## caps
 
 A limit never drops a file
@@ -54,7 +69,7 @@ from a total: what it keeps out of the rows is counted in
 | Name | What it says |
 |---|---|
 | `ambiguous_title` | Two patterns or more would have been written as one pattern and could not be joined; at most one of them went on to the choice of the rows, and the others are no row |
-| `depth_limit` | A name has more than 32 components and took no part in the rows |
+| `depth_limit` | A name has more than 32 components and took no part in the rows (`outside_skipped_count`) |
 | `field_limit` | A pattern has more varying parts than a row carries, which is 16, and is no row |
 | `folder_limit` | The path has more than 32 folders directly under it, and `immediate_folders` names 32 of them: the first 32 by name in a read, and in a stored answer counted from a sample that holds every file; 32 of the 256 largest in a stored answer counted exactly (`analyzeInventory`, *Stored patterns*). The rows count every file. A stored answer of a path with more than 4,096 such folders also names only branches among the first 4,096 by name (`uncovered_branches`), the folders whose files a count keeps for each row |
 | `folder_overlap` | `immediate_folders` and `direct` may count an entry more than once, so that subtracting them from `subtree` gives no remainder. On a Filesystem, a hard-linked entry is counted in two of them, `direct` counting files alone. On a Bucket, `direct` counts the object of a folder that holds only the object at its own key; with `folder_limit`, the cap is set where such a folder, with a name an answer can show, is among the folders a read or a stored answer counted from a sample that holds every file counts, as that folder counts the object too. A stored answer counted exactly counts no such folder among its folders and has no cap for it; one whose `algorithm_version` is not this release's has the cap wherever `folder_limit` is |

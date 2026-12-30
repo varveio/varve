@@ -55,7 +55,7 @@ plates:scans/  4,500 files · 4.6 MiB
   1 pattern holds 4,500 files (100%) · 4.6 MiB (100%) · from 4,500 sampled names
       FILES        SIZE  PATTERN
       4,500     4.6 MiB  plate-{00..14}/well-{0000..0299}.tif
-                {00..14}      number  15 values, 00..14, none missing · 300 files each
-                {0000..0299}  number  more than 256 values, 0000..0299, none missing
+                {00..14}      number  15 values in 00..14, none missing · 300 files each
+                {0000..0299}  number  more than 256 values in 0000..0299, none missing
                          e.g. plate-00/well-0000.tif
   Outside the pattern: 0 files · 0 B

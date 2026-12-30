@@ -18,6 +18,7 @@ The report works out what to print in braces from the fields.
 
 Print one row for each of the answer's `rows`, whatever `abstained` is, a row of a group among them as any other.
 `pattern` is the row's `pattern`, with its numbered placeholders.
+Both patterns write the names' own braces and backslashes with [escapes](../../api/schemas/PathPatterns.md#escaped-names); `example` is a file's own name.
 `display_pattern` is the same pattern [as the table displays it](patterns-rows.md#display-a-field-in-a-pattern) at full width.
 `abstained` and `coverage` are the answer's, the same on every row.
 A TARGET with no pattern prints no data row.
@@ -36,7 +37,7 @@ Then, except on a read-only server and for a public Bucket, the step `To count t
 
 `patterns` has no `wide`, and so does not take `--no-truncate`.
 `--full` prints the report with no line cut.
-The table keeps its column heads: `--no-header` with it is a usage mistake, exit 2.
+`--no-header` leaves out its column heads, as it does without `--full`.
 
 ## Report missing sizes
 
@@ -55,6 +56,8 @@ When the applicable count in the answer's `subtree` is above 0, print one note o
 
 When a `table` answer has `outdated_algorithm`, print `note: another release of Varve found these patterns; this one may find others` on standard error, with the step `to find them again: varve inventory analyze STORAGE --pattern-counts fresh`, STORAGE the storage's slug.
 A read-only server gets no step.
+The table prints the patterns with their exact files and sizes, and none of the gaps and combinations of that release, which the answer leaves out.
+Its last line says so: `Gaps and combinations are left out: this answer was made by sample-frozen-19, not sample-frozen-21.`
 `tsv` and JSON print no such note.
 
 ## Report newer path measurements

@@ -32,11 +32,6 @@ status 2
 empty stdout
 stderr '^error: --read-large and --anonymous cannot be used together: --read-large reads an inventory, which an unrecorded Bucket does not have$'
 
-! varve patterns kept: --no-header
-status 2
-empty stdout
-stderr '^error: --no-header applies to -o tsv: the table of varve patterns keeps its column heads$'
-
 ! varve summary kept:
 status 2
 stderr '^error: unknown command "summary"$'

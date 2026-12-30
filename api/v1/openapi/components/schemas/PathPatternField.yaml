@@ -13,8 +13,10 @@ required:
   - same_as_field
   - distinct
   - distinct_more_than
+  - distinct_numbers
   - range_status
   - missing_count
+  - missing_examples
   - fixed_width
   - calendar_timestamp
   - top_values
@@ -44,7 +46,7 @@ properties:
       | `counter` | digits |
       | `year` | four digits that read as a year, 1900 to 2199 |
       | `date_iso` | a date `YYYY-MM-DD` |
-      | `date_compact` | a date `YYYYMMDD` |
+      | `date_compact` | a date `YYYYMMDD`; a number of 8 digits whose every value is a date is one wherever it is in the name |
       | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
       | `local_timestamp` | a date and a time of day with no zone |
       | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
@@ -111,22 +113,34 @@ properties:
     description: >-
       256 when more than 256 different values were seen, past
       which they are not counted; otherwise null.
+  distinct_numbers:
+    type: integer
+    minimum: 1
+    maximum: 255
+    nullable: true
+    description: >-
+      How many different whole numbers the `distinct` spellings stand
+      for, where that is fewer: `1` and `01` are two spellings of one
+      number. Null otherwise.
   range_status:
     type: string
     nullable: true
     description: |
-      Whether every whole number from `min` to `max` was seen,
-      for a field whose values are whole numbers: one of the
-      type `counter`, `year` or `date_compact` whose `min` is
-      not null. Null for every other field, of which nothing of
-      the kind is said. A client must accept a word it does not
+      Whether every whole number from `min` to `max` was seen, for a
+      `counter` or a `year`, or every calendar date, for a `date_iso` or
+      a `date_compact`. It is given only where the values form a
+      sequence: they fill at least four fifths of that range. Null for
+      every other field, such as one of run IDs, versions, weekly dates
+      or working days, where a hole in the range is no missing file; and
+      where `outdated_algorithm` is true, as another release may have
+      meant something else by it. A client must accept a word it does not
       know, and reads one as it reads `unchecked`.
 
       | Status | What it says |
       |---|---|
-      | `complete` | Every whole number from `min` to `max` was seen |
+      | `complete` | Every number or date from `min` to `max` was seen |
       | `incomplete` | At least one was not seen |
-      | `unchecked` | None was found missing, but there were too many numbers from `min` to `max` to check them all |
+      | `unchecked` | There were too many numbers from `min` to `max` to check them |
     enum: [complete, incomplete, unchecked]
   missing_count:
     type: integer
@@ -134,13 +148,19 @@ properties:
     minimum: 0
     nullable: true
     description: >-
-      How many whole numbers from `min` to `max` were not seen,
-      counted exactly, two spellings of one number such as `01`
-      and `1` being one: 0 where `range_status` is `complete`.
-      Where it is `incomplete`, null when the count is not
-      known, which can be only where `distinct` is null, or
-      more than 9,223,372,036,854,775,807. Null for any other
-      `range_status`.
+      How many whole numbers, or calendar dates, from `min` to `max`
+      were not seen, counted exactly, two spellings of one number such
+      as `01` and `1` being one: 0 where `range_status` is `complete`.
+      Null where `range_status` is neither `complete` nor `incomplete`.
+  missing_examples:
+    type: array
+    maxItems: 5
+    description: >-
+      The first five of the numbers or dates that `missing_count` counts,
+      in order and spelled as the names spell theirs: all of them where
+      it is five or less. Empty where it is 0 or null.
+    items:
+      type: string
   fixed_width:
     type: integer
     minimum: 0
@@ -177,8 +197,10 @@ example:
   same_as_field: null
   distinct: 30
   distinct_more_than: null
+  distinct_numbers: null
   range_status: complete
   missing_count: 0
+  missing_examples: []
   fixed_width: 3
   calendar_timestamp: false
   top_values:

@@ -229,7 +229,8 @@ For `pattern_confirmed`, a repeated-folder row whose members are directly under 
 ## What a pattern describes
 
 A row says that the files counted in it have names of that form.
-It does not say that every combination of its field values exists.
+It does not say that every combination of its field values exists: `combination_count` says how many do, of the `possible_combination_count`.
+Compare those two, and not the files, as a listing may have a name twice.
 An inferred pattern is no glob for a shell and no filter: no operation takes one.
 
 ## What a field says
@@ -240,13 +241,14 @@ For that varying part, the field details (`PathPatternField`) give
 - the kind of text the values are,
 - how many different values there are,
 - the smallest and the largest,
-- whether every whole number between the two was seen, and how many were not,
+- where the values form a sequence, whether every number or date between the two was seen, how many were not, and the first five of those,
 - the values that the most files have, each with its files,
 - whether the part is spelled as an earlier part of the same name in every file.
 
 Every answer has the whole field details of every field of every row: no parameter asks for it, and none leaves it out.
 The smallest and the largest alone never say that the values between them were seen.
 `range_status` says whether they were, and `missing_count` how many were not.
+Neither is given of values that are no sequence, which fill less than four fifths of their range: the numbers of a few runs, weekly dates and working days lack no file.
 
 ## A folder the rows say little of
 
@@ -255,6 +257,12 @@ It names at most five such folders, those with the most uncovered bytes.
 For each, the answer gives what it holds, how much the rows hold and how much they do not (`uncovered_branches`).
 The rows are no account of those uncovered bytes. Summarize the folder itself to see its patterns.
 Where `abstained` is true, a client shows the folders themselves (`immediate_folders`), and one row at most is counted here.
+
+## The folder to look at next
+
+`next_folder` is the folder whose own summary would show patterns that this one does not, the one with the most bytes left out.
+Where nearly all that is left out is in one folder, it may be a folder further down.
+It is null where no folder has enough of them: they hold at least half of what this answer leaves out of the folder and, where `abstained` is false, that is at least a twentieth of the path.
 
 ## No patterns
 

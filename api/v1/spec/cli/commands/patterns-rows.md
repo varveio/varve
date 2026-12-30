@@ -12,14 +12,15 @@ Omit Q and its brackets when the size of `covered` is not known; when `subtree` 
 Append ` · from N sampled names`, using `sampled_file_count` for this N.
 For example, `  9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names`.
 
-With `--full`, a zero byte total is shown as `0 B of 0 B` and an unknown share is named.
-Nonempty full reports that show patterns explain ranges and, when two fields share a letter, what the link means.
+With `--full`, a zero byte total is shown as `0 B of 0 B` and an unknown share is named, and a report that prints a range explains it.
 When the answer abstained, print `Patterns do not sum this prefix up.` after the line for what the patterns hold.
 
 ## Print the pattern rows
 
 Then print the column heads. Start with two spaces and `FILES` right-aligned in 9 columns.
 Follow with two spaces and `SIZE` right-aligned in 10 columns, then two spaces and `PATTERN`.
+Where the answer has more than one group, `PATTERN` names their order: ` (largest first)`, or ` (most files first)` where `subtree.size_bytes` is null or 0.
+`--no-header` leaves out the column heads, here and above the folders, and nothing else.
 
 Print one line for each selected group, or for every group with `--full`.
 Under the heads print two spaces, its files, two spaces, its size, two spaces and its displayed pattern.
@@ -35,14 +36,31 @@ Join these entries with ` | ` (`                .cram 2,504 files · 37.6 TiB | 
 If an ending does not fit, start a line for it after the same 16 spaces.
 These lines come before those of `--values`.
 
+## Print missing combinations
+
+A pattern of two fields or more can look as if every value of one came with every value of the other.
+Where the row's `combination_count` is less than its `possible_combination_count`, say so under the group: `1,203 of 1,240 possible combinations`, at the start of the `PATTERN` column.
+Print it where at least half of the possible combinations are there, or where the pattern shows every value of each field.
+Of a sparser row, such as one of dates and serial numbers, it would say only that the numbers are unrelated: print it only with `--values` or `--full`.
+
+Where `combination_count` is null beside a `possible_combination_count`, the combinations were too many to count, and are no more than the files.
+Then print `at most N of M possible combinations` where the row has N files, fewer than M, and `M possible combinations, too many to check` otherwise or of a lower bound.
+The first count of a lower bound is marked as a cell is (`≥1,203 of 1,240`).
+
+In a suffix group, each ending says it after its files: `.cram 95 files of 100 possible · 1.0 GiB`, or `.cram 96 files (95 of 100 possible) · 1.0 GiB` where the listing has a name twice.
+Where every ending lacks as many, one line under them says it for all: `95 of 100 possible combinations for each ending`, after 16 spaces.
+
+## Print the example
+
 Under the last line of the first group printed, when its first row has an `examples` entry, indent to the start of the `PATTERN` column (25 spaces).
-Print `e.g. ` and the first of the `examples` of that row, cut to the width as any line is and whole with `--full`, which cuts no line (`                         e.g. logs/2024/01/01/app-00.log.gz`).
+Print `e.g. ` and the first of the `examples` of that row, shortened to the width and whole with `--full`, which cuts no line (`                         e.g. logs/2024/01/01/app-00.log.gz`).
 No other group has an example line.
 
 ## Display a field in a pattern
 
 In the row's `pattern`, replace each placeholder with what its field details prove, in braces.
 Never leave a placeholder as its number. The report prints no bare `{1}`.
+Print the pattern's own text as the answer has it, with its [escapes](../../api/schemas/PathPatterns.md#escaped-names), so that a brace with no backslash before it is always a field's, and escape a value printed in braces in the same way.
 The one part printed without braces is the value of a component `key=value` that has one value alone, which prints as that value (`day=2026-11-24`).
 
 A field that has a `same_as_field` prints `{=A}` and nothing else.
@@ -50,10 +68,10 @@ The earlier field it names prints its letter and `=` before its usual display, i
 Assign the letters `A`, `B` and so on in the order of the fields named.
 Print no letter for two fields unless they were proven the same on every file of the row.
 
-A field of whole numbers, which is one whose `range_status` is not null, prints one of three things.
+A field of whole numbers or dates (`counter`, `year`, `date_iso`, `date_compact`) prints one of three things.
 
-- Its [two ends](#read-a-range), `{MIN..MAX}`, including leading zeros (`{001..030}`). Where the build gives it, print the count of its values, which is `distinct`, after the ends (`{0003..0052 · 8 values}`).
-- When its values are few, the values themselves, joined by `,` in their order, whether its `range_status` is `incomplete` (`{11,20,22}`) or `complete` (`{01,02,03}`).
+- Its [two ends](#read-a-range), `{MIN..MAX}`, including leading zeros (`{001..030}`). Unless its `range_status` is `complete`, print the count of its values, which is `distinct`, after the ends (`{0003..0052 · 8 values}`). Where it has `distinct_numbers`, print `· 8 spellings` instead, whatever its status.
+- When its values are few, the values themselves, joined by `,` in their order (`{11,20,22}`, `{01,02,03}`).
 - A label, as every other field does.
 
 A `short_code` with `values` prints them (`{HG,NA}`).
@@ -65,30 +83,42 @@ The words of a label, how many values are few, and how a date, a time or a numbe
 
 ## Read a range
 
-A range gives the smallest and the largest value seen. An unknown range means the listing does not establish whether every value in the range occurs.
-The description determines what two bare ends mean. They never say more than the answer establishes.
-Where the description says a bare span contains every number, a field whose `range_status` is not `complete` cannot print its ends bare.
-When printing ends in that case, put its count after them, or `>256 values` where `distinct` is null.
+A range gives the smallest and the largest value seen.
+Two bare ends say that every number or date between them was seen, each spelled one way: only a field whose `range_status` is `complete` prints them.
+The ends of a time (`iso_timestamp`, `local_timestamp`) say nothing of what is between them.
+Every other range of numbers or dates has its count after the ends, or `>256 values` where `distinct` is null.
 A name with letters in place of a number of a range, such as chrX among chr1 to chr22, is in another row or outside the rows.
 
 ## Fit the displayed patterns
 
-1. If a printed group's pattern would exceed the terminal width less 24, first shorten the patterns of every group printed.
-   When shortening those patterns, set aside a leading letter and `=` in each brace. Shorten a brace if the remaining words exceed 12 characters or contain ` · `.
-   For a brace that needs shortening, print `{#}` if those words begin with a digit or `>` or contain `..`. Print `{*}` otherwise.
-   Keep other braces (`{HG,NA}`, `{1..22}`), letters (`{A=#}`, `{=A}`) and the endings of a suffix group.
-   Then print `{#} a number · {*} a name · --values shows ranges and counts` as the last line of the patterns view, before `Next:`.
+No pattern is cut. One that is wider than the room beside its figures goes on in the next line, two columns further in, broken after a `/` where it can be, then beside a field or after a separator.
 
-2. Then fit a pattern still wider than the width less 24. Keep its first and last components and replace whole components from its middle with one `…`.
-   Remove the middle component of those left first, then another until it fits (`phase3/data/…/{ERR,SRR}{#}_{1,2}.filt.fastq.gz`).
+Shorten the long braces of a pattern that would take more than two lines, except with `--values`, whose lines name them, and where another pattern would then print the same.
+Set aside a leading letter and `=` in each brace. Shorten a brace if the remaining words exceed 12 characters or contain ` · `.
+Print `{date}` if those words begin with a date, `{#}` if they begin with a digit or `>` or contain `..`, and `{*}` otherwise.
+Keep other braces (`{HG,NA}`, `{1..22}`), letters (`{A=#}`, `{=A}`) and the endings of a suffix group.
+
+## Explain the notation
+
+After the patterns view, before `Next:`, or after the patterns above the folders, print one `Key:` line that explains the notation the printed patterns use, and nothing they do not use, joined by `; `.
+
+| Used in a printed pattern | Text |
+|---|---|
+| A suffix group | `per suffix = files that differ only in their ending, counted together` |
+| `{A=…}` and `{=A}` | `{A=…} and {=A} = the same text in both places` |
+| `{hex}` | `{hex} = a hexadecimal ID` |
+| `{id}` | `{id} = a UUID` |
+| `{name · 20 values}` | `{name · N values} = N different names` |
+| `{code · 26 values}` | `{code · N values} = N different short codes` |
+| `{52 paths}` | `{N paths} = N different paths inside those folders` |
+| `\{` or `\}` | `\{ and \} = braces in the names themselves` |
+| `\\` | `\\ = a backslash in the names themselves` |
+| `{#}` or `{*}` | `{#} = a number`, `{*} = a name`, and `--values shows ranges and counts` |
 
 ## Fit the report lines
 
-Never cut the header or the lines for what patterns hold, smaller patterns, what is outside or `{#}`.
-Join their phrases with ` · `.
-If a phrase would make one of these lines wider than the terminal, start a new line with four spaces and the phrase.
+Never cut a line of figures, a command or the `Key:` line: one that is wider than the terminal goes on in the next, further in, at a ` · ` or a word.
 An outside line that does not fit names no folder.
 
-Fit any other line still wider than the terminal by the same component-removal step, treating its parts between one `/` and the next as components.
-Then cut it at its end with `…`.
-If the cut would fall inside a number, cut before the number. Its digits and the `,` and `.` between them stay together.
+Shorten a line that names an example file, and the file names of the largest files and of the files outside, by putting `…` in place of whole components from the middle of the path, the first and the last kept.
+Then cut it at its end with `…`, and never within a number or before the file's size.

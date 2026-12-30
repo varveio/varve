@@ -14,6 +14,7 @@ Then print `Outside all G patterns: N files · SIZE`. G counts every group in th
 For one group, print `Outside the pattern: N files · SIZE`.
 N and SIZE come from `outside`. It holds the files of no row, including files of families left out by the limit of 15 groups.
 When `outside_unnamed_count` is N above 0, append ` · N empty, invalid or folder-marker names`. Use `name` for one.
+When `outside_skipped_count` is N above 0, append ` · N names not compared (over 1,024 bytes, over 31 folders deep, or not a file name)`, again with `name` for one.
 
 In the ordinary patterns report, name folders on the outside line only when they fit.
 When `abstained` is false, append ` · largest share in ` and the folders of `uncovered_branches` with more than one file, as many as the width leaves room for, if any.
@@ -67,9 +68,9 @@ In that folder listing, print the largest files last.
 
 ## Finish the patterns view
 
-Print the line of `{#}` when the braces were shortened.
-Then, when `uncovered_branches` has a folder of more than one file, print `Next: ` and the command for the first such folder.
-In the full report, `Next:` follows its extra details. In the full report, every other uncovered folder has its own command on its line.
+Print the [`Key:` line](patterns-rows.md#explain-the-notation).
+Then, where the answer has a `next_folder`, print `Next: ` and [the command for it](patterns-details.md#build-the-command-for-a-folder).
+In the full report, both follow its extra details.
 The full report (`--full`) prints every figure in the answer that the report without it prints or counts, and `--values` the fields of every row.
 
 ## Open the folders view
@@ -84,12 +85,13 @@ When `covered.file_count` is 0, print `No pattern repeats here.` instead.
 ## Print the largest patterns above the folders
 
 Where `covered.file_count` is above 0, print the three largest groups next, or every group where there are fewer.
-Rank the groups by size where `subtree.size_bytes` is known and above 0, and by files otherwise and between equal sizes. Keep the answer's order between equals.
 A group needs no 1% of the files or bytes to be one of them.
 Print them as the patterns view does: the column heads, each group's line and endings, the example under the first and, with `--values`, the field lines ([*Print the pattern rows*](patterns-rows.md#print-the-pattern-rows)).
 
 For the other groups, print `+ N smaller patterns · M files · SIZE · --full shows them`, with `1 smaller pattern` for one.
-Print the line of `{#}` last when the braces were shortened.
+Print the [`Key:` line](patterns-rows.md#explain-the-notation) last.
+
+Where `outside_skipped_count` is N above 0, then print `N names not compared (over 1,024 bytes, over 31 folders deep, or not a file name).`, with `name` for one.
 
 ## Select folders without the folder limit
 
@@ -108,7 +110,7 @@ A folder whose `pattern_confirmed` is false has no mark.
 Print `+ N smaller folders · M files · SIZE` for folders not printed, using `1 smaller folder` for one.
 For files in no folder, print `N files directly in this folder · SIZE`.
 When every file is direct, use `All N files are directly in this folder, in no folder under it.` instead.
-For one file in that case, use `All 1 file is directly in this folder, in no folder under it.`.
+For one file in that case, use `The only file is directly in this folder, in no folder under it.`.
 
 ## Show folders when the answer has the folder limit
 
@@ -133,11 +135,10 @@ combined file count and size.
 
 ## Finish the folders view
 
-Then print `Largest files: ` and the first of `largest_files` as `PATH (SIZE)`, using `[path omitted]` for a null path.
+Then print `Largest files: `, or `Largest file: ` where the answer has one, and the first of `largest_files` as `PATH (SIZE)`, using `[path omitted]` for a null path.
 Append `, ` and the second file in the same form where the width leaves room.
 
-When TARGET holds more than one file, print `Next: ` and the command for the first printed folder whose `pattern_confirmed` is true.
-If TARGET holds more than one file and no printed folder has a confirmed pattern, use the first printed folder when it holds more than one file.
+Where the answer has a `next_folder`, print `Next: ` and [the command for it](patterns-details.md#build-the-command-for-a-folder).
 
 ## Show outside examples and descriptor files
 

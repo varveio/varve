@@ -550,7 +550,8 @@ func TestCountedFoldersBesideAMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	var table strings.Builder
-	if err := pathshape.WriteTable(&table, got, "archive:", "now", pathshape.TableOptions{View: pathshape.ViewFolders, All: true}); err != nil {
+	got.Abstain = true // The report lists the folders only then.
+	if err := pathshape.WriteTable(&table, got, "archive:", "now", pathshape.TableOptions{Full: true}); err != nil {
 		t.Fatal(err)
 	}
 	report := table.String()

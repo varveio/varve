@@ -60,7 +60,7 @@ func TestPathBelowAnotherDisk(t *testing.T) {
 		case read == "entries":
 			got = standInAnswer{http.StatusBadRequest, fmt.Sprintf(`{"error":{"code":"INVALID_PATH","message":"not there","details":{"path":%q,"reason":"not_in_inventory"},"request_id":null}}`, path)}
 		default:
-			got = ok(fmt.Sprintf(`{"storage_id":%q,"inventory_id":%s,"path":%q,"observed_at":"2026-11-29T09:00:00.000000000Z","coverage":"full","subtree":%[4]s,"direct":%[4]s,"covered":%[4]s,"outside":%[4]s,"descriptors":%[4]s,"caps":[],"rows":[],"abstained":true}`, id, inventory, path, zero))
+			got = ok(fmt.Sprintf(`{"storage_id":%q,"inventory_id":%s,"path":%q,"observed_at":"2026-11-29T09:00:00.000000000Z","coverage":"full","subtree":%[4]s,"direct":%[4]s,"covered":%[4]s,"outside":%[4]s,"descriptors":%[4]s,"caps":[],"rows":[],"algorithm_version":"sample-frozen-21","abstained":true}`, id, inventory, path, zero))
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(got.status)

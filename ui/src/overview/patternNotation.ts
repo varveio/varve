@@ -1,11 +1,12 @@
 import type { components } from "../api/v1.gen";
-import {  } from "../paths/metrics";
+import { printable } from "../lib/printable";
 import { bytesOf } from "./cost";
+import { templateParts } from "./patternTemplate";
 
 /**
  * The notation of `varve patterns`, made from the same answer (`getPathPatterns`) by the same
- * rules as the command's table (internal/pathsummary: render.go, output.go, as the command reads
- * the answer back in internal/cli/summary.go). A pattern's numbered placeholder is written as
+ * rules as the command's table (render.go and output.go of github.com/varveio/pathshape, as the
+ * command reads the answer back in internal/cli/summary.go). A pattern's numbered placeholder is written as
  * what was seen there: `{hex}`, `{name · 18 values}`, `{map_a,map_b}`, `{001..030}`.
  */
 
@@ -58,7 +59,7 @@ function atLeast(part: number, whole: number, parts: number) {
 
 const knownBytes = (total: Amount) => total.bytes !== null && total.bytes > 0;
 
-/** holdsOnePercent reports whether a part holds at least 1% of the files or of the bytes of `total`: the table prints it on a line of its own. */
+/** holdsOnePercent reports whether a part holds at least 1% of the files or of the bytes of `total`: the table prints it, and each larger one, on a line of its own. */
 function holdsOnePercent(part: Amount, total: Amount) {
   return atLeast(part.files, total.files, 100) || (knownBytes(total) && part.bytes !== null && atLeast(part.bytes, total.bytes!, 100));
 }
@@ -94,6 +95,11 @@ function lessValue(left: string, right: string) {
 const hasDetails = (field: Field) => field.distinct !== null || field.distinct_more_than !== null;
 const moreThan = (field: Field) => field.distinct_more_than ?? 0;
 const distinct = (field: Field) => field.distinct ?? 0;
+const isInteger = (field: Field) => field.type === "counter" || field.type === "year";
+const isDate = (field: Field) => field.type === "date_iso" || field.type === "date_compact";
+
+/** escapedName writes a value in a pattern as the pattern writes names: a backslash before each `\\`, `{` and `}`. */
+const escapedName = (value: string) => printable(value.replace(/[\\{}]/g, "\\$&"));
 
 /** shortList spells every value of a small vocabulary, `{a,b,c}`, or the one value alone; empty where it cannot. */
 function shortList(field: Field) {
@@ -101,8 +107,9 @@ function shortList(field: Field) {
 
   const values: string[] = [];
   for (const { value } of field.top_values) {
-    if (value === "" || /[,{} \t\r\n]/.test(value) || value.includes("..")) break;
-    values.push(displayValue(field, value));
+    // An equals sign would look like the notation of repeated text, `{=A}`.
+    if (value === "" || /[,{}= \t\r\n]/.test(value) || value.includes("..")) return "";
+    values.push(escapedName(displayValue(field, value)));
   }
   values.sort(lessValue);
   // Numbers and text together read as the command reads them, in byte order.
@@ -123,16 +130,11 @@ function observedValues(field: Field) {
   return distinct(field) === 1 ? `{${label}1 value}` : `{${label}${distinct(field)} values}`;
 }
 
-/** rangeQualifier follows a range whose ends alone do not say that every value between was seen. */
+/** rangeQualifier follows a range whose ends alone do not say that every value between was seen, each spelled one way. */
 function rangeQualifier(field: Field) {
   if (!hasDetails(field)) return " · endpoints";
-  if (distinct(field) > 4 || moreThan(field) > 0) {
-    if (field.type === "counter" || field.type === "year") {
-      if (field.range_status === "complete") return "";
-    } else if (field.type !== "date_compact" && field.type !== "date_iso") {
-      return "";
-    }
-  }
+  if (field.distinct_numbers !== null) return ` · ${distinct(field)} spellings`;
+  if ((distinct(field) > 4 || moreThan(field) > 0) && (field.range_status === "complete" || (!isInteger(field) && !isDate(field)))) return "";
   if (moreThan(field) > 0) return ` · >${moreThan(field)} values`;
   return distinct(field) > 0 ? ` · ${distinct(field)} values` : " · endpoints";
 }
@@ -149,11 +151,11 @@ export function fieldDisplay(field: Field): string {
   }
   if (type === "uuid") return "{id}";
   if (type === "hex_id" || (type === "hex_shard" && (!known || distinct(field) > 5 || moreThan(field) > 0))) return "{hex}";
-  if (known && distinct(field) > 0 && (distinct(field) <= 4 || (distinct(field) === 5 && field.range_status === "incomplete"))) {
+  if (known && distinct(field) > 0 && (distinct(field) <= 4 || (distinct(field) === 5 && isInteger(field) && field.range_status !== "complete"))) {
     const list = shortList(field);
     if (list) return list;
   }
-  if (known && (field.name !== null || type === "categorical")) return observedValues(field);
+  if (known && ((field.name !== null && !isDate(field) && type !== "counter") || type === "categorical")) return observedValues(field);
   if (type === "short_code" && field.values && field.values.length > 0) return `{${field.values.join(",")}}`;
   if (type === "short_code") return known ? observedValues(field) : "{code}";
   if (ranged && type === "counter" && known && (field.fixed_width ?? 0) >= 12) {
@@ -183,25 +185,18 @@ export function rowDisplay(row: Row): string {
   const referred = new Set(row.fields.flatMap((field, index) => same(field, index) ?? []));
   [...referred].sort((a, b) => a - b).forEach((placeholder, index) => letters.set(placeholder, String.fromCharCode(65 + index)));
 
-  let rest = row.pattern;
-  let shown = "";
-  row.fields.forEach((field, index) => {
-    const marker = `{${index + 1}}`;
-    const at = rest.indexOf(marker);
-    if (at < 0) return;
+  return templateParts(row.pattern).map((part) => {
+    if (!("placeholder" in part)) return part.written;
+    const index = part.placeholder - 1;
+    const field = row.fields[index];
+    if (!field) return `{${part.placeholder}}`;
 
-    shown += rest.slice(0, at);
-    rest = rest.slice(at + marker.length);
     const earlier = same(field, index);
-    if (earlier !== undefined) {
-      shown += `{=${letters.get(earlier)}}`;
-      return;
-    }
+    if (earlier !== undefined) return `{=${letters.get(earlier)}}`;
     const value = fieldDisplay(field);
-    const letter = letters.get(index + 1);
-    shown += letter ? `{${letter}=${value.replace(/^\{/, "").replace(/\}$/, "")}}` : value;
-  });
-  return shown + rest;
+    const letter = letters.get(part.placeholder);
+    return letter ? `{${letter}=${value.replace(/^\{/, "").replace(/\}$/, "")}}` : value;
+  }).join("");
 }
 
 function lexicalExt(leaf: string): string {
@@ -217,7 +212,7 @@ function allHaveDotPrefix(displays: string[], prefix: string): boolean {
 
 /**
  * groupFolded returns the shared stem prefix and per-member suffix labels for rows of one group,
- * mirroring Go's pathsummary.groupFolded, or undefined when the rows share no valid suffix stem.
+ * mirroring the command's groupFolded, or undefined when the rows share no valid suffix stem.
  */
 function groupFolded(members: Row[]): { prefix: string; suffixes: string[] } | undefined {
   if (members.length < 2) return undefined;
@@ -268,7 +263,7 @@ export function patternGroups(rows: Row[], onDisk: boolean): PatternGroup[] {
     }
     // Single rows, or legacy stored groups that share no suffix stem, render one line per row with its own measure.
     return members.map((row) => ({
-      title: row.matched.file_count === 1 && row.examples.length === 1 ? row.examples[0] : rowDisplay(row),
+      title: row.matched.file_count === 1 && row.examples.length === 1 ? escapedName(row.examples[0]) : rowDisplay(row),
       amount: amount(row.matched, onDisk),
       rows: [row],
       members: [],
@@ -276,52 +271,30 @@ export function patternGroups(rows: Row[], onDisk: boolean): PatternGroup[] {
   });
 }
 
-/** TitlePart is a run of a title: fixed text, or one brace, which the table tints. */
-export type TitlePart = { text: string; brace: boolean };
-
-/** titleParts splits a shown title into its fixed text and its braces. */
-export function titleParts(title: string): TitlePart[] {
-  const parts: TitlePart[] = [];
-  let at = 0;
-  for (const match of title.matchAll(/\{[^{}]*\}/g)) {
-    if (match.index > at) parts.push({ text: title.slice(at, match.index), brace: false });
-    parts.push({ text: match[0], brace: true });
-    at = match.index + match[0].length;
-  }
-  if (at < title.length) parts.push({ text: title.slice(at), brace: false });
-  return parts;
-}
-
-/**
- * plainWords says a cryptic pattern in a sentence, under its title: one that ends in a level of
- * too many different paths to spell out, `{name · 18 values}/{>256 paths}`. Any other title says
- * itself, and has none.
- */
-export function plainWords(title: string): string | undefined {
-  const braces = titleParts(title).filter((part) => part.brace).map((part) => part.text);
-  const paths = /^\{(>?)(\d+) paths\}$/.exec(braces.at(-1) ?? "");
-  if (!paths || !title.endsWith(braces.at(-1)!)) return undefined;
-
-  const many = `${paths[1] ? "more than " : ""}${Number(paths[2]).toLocaleString("en-US")} different paths`;
-  const names = /^\{(?:[^{}]* · )?(>?)(\d+) values?\}$/.exec(braces.at(-2) ?? "");
-  const tail = paths[1] ? " — too varied to spell out" : "";
-  if (!names || !title.endsWith(`${braces.at(-2)}/${braces.at(-1)}`)) return `${many.charAt(0).toUpperCase()}${many.slice(1)} at this level${tail}`;
-  return `${names[1] ? "More than " : ""}${Number(names[2]).toLocaleString("en-US")} different names at this level, with ${many} across them${tail}`;
-}
-
 /** FieldLine is one varying part as `--values` details it: its brace, its kind, how many values, and the commonest. */
 export type FieldLine = { brace: string; kind: string; detail: string; values: { value: string; files: number }[] };
 
-/** missingText is what a field's line says of the whole numbers of its range no file has: none, how many, some, or that they were not checked. */
-function missingText(field: Field) {
-  // The wire range counts consecutive integers, even across midnight or a new month.
-  if (field.type === "date_compact" || field.calendar_timestamp) return "";
-  switch (field.range_status) {
-    case "complete": return ", none missing";
-    case "incomplete": return field.missing_count ? `, ${field.missing_count.toLocaleString("en-US")} missing` : ", some missing";
-    case "unchecked": return ", not checked for gaps";
-    default: return "";
-  }
+/** gapText is what a field's line says of the gaps in its range: none, how many and which, or that they were not checked for. Of values that are no sequence it says nothing. */
+function gapText(field: Field) {
+  const missing = field.missing_count ?? 0;
+  if (field.range_status === "complete" && distinct(field) !== 1) return ", none missing";
+  if (field.range_status === "unchecked") return ", not checked for gaps";
+  if (field.range_status !== "incomplete" || missing === 0) return "";
+
+  const examples = field.missing_examples;
+  const which = examples.length === 0 ? "" : `${examples.length < missing ? ", e.g." : ":"} ${examples.join(", ")}`;
+  return `, ${missing.toLocaleString("en-US")} missing${which}`;
+}
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/** rangeText is how many values a field has and the range they span with its gaps. */
+function rangeText(field: Field) {
+  const word = isDate(field) ? "date" : "value";
+  const count = moreThan(field) > 0 ? `more than ${moreThan(field)} ${word}s`
+    : field.distinct_numbers !== null ? `${plural(distinct(field), "spelling")} of ${plural(field.distinct_numbers, "number")}` : plural(distinct(field), word);
+  if (field.min === null || field.max === null) return count;
+  return `${count}${field.min === field.max ? `, ${field.min}` : ` in ${field.min}..${field.max}`}${gapText(field)}`;
 }
 
 /** fieldLines details the varying parts a row's title shows in braces, leaving out one spelled as an earlier part. */
@@ -333,8 +306,7 @@ export function fieldLines(row: Row): FieldLine[] {
     const kind = field.type === "counter" ? "number" : field.type === "var" || field.type === "categorical" ? "name" : field.type.replaceAll("_", " ");
     if (!hasDetails(field)) return [{ brace, kind, detail: "no details", values: [] }];
 
-    let detail = moreThan(field) > 0 ? `more than ${moreThan(field)} values` : distinct(field) === 1 ? "1 value" : `${distinct(field)} values`;
-    if (field.min !== null && field.max !== null) detail += `, ${field.min}..${field.max}${missingText(field)}`;
+    const detail = rangeText(field);
     const files = row.matched.file_count ?? 0;
     const top = field.top_values;
     const even = top.length > 0 && moreThan(field) === 0 && distinct(field) > 0 && files % distinct(field) === 0 && files / distinct(field) === top[0].file_count
@@ -412,8 +384,8 @@ function filesHoldBytes(report: Summary, onDisk: boolean) {
 }
 
 /**
- * summaryView decides what a summary shows, as the command does: the patterns, where those that
- * each hold 1% or more together hold at least half of the files and, where the files hold bytes,
+ * summaryView decides what a summary shows, as the command does: the patterns, where the largest
+ * down to the last that holds 1% together hold at least half of the files, folder markers left out, and, where the files hold bytes,
  * a quarter of the bytes; otherwise the three largest patterns, the folders directly under the
  * path by size, the files directly in it and the largest files.
  */
@@ -429,11 +401,14 @@ export function summaryView(report: Summary, onDisk: boolean): SummaryView {
   const dominant = !incomplete && !partial && knownBytes(total) && top && top.bytes > total.bytes! - top.bytes ? top : undefined;
   if (total.files === 0) return { view: "empty", total, onDisk };
 
-  const groups = patternGroups(report.rows, onDisk);
-  const shown = groups.filter((group) => holdsOnePercent(group.amount, total));
-  const smaller = groups.filter((group) => !shown.includes(group));
+  // Largest first, so that every pattern left out is smaller than each one shown.
+  const groups = patternGroups(report.rows, onDisk).sort((left, right) => (knownBytes(total) ? (right.amount.bytes ?? -1) - (left.amount.bytes ?? -1) : 0) || right.amount.files - left.amount.files);
+  const kept = groups.reduce((count, group, index) => holdsOnePercent(group.amount, total) ? index + 1 : count, 0);
+  const shown = groups.slice(0, kept);
+  const smaller = groups.slice(kept);
   const shownAmount = sumAmounts(shown.map((group) => group.amount));
-  const sumsUp = atLeast(shownAmount.files, total.files, 2)
+  const files = total.files - report.outside_folder_marker_count;
+  const sumsUp = files > 0 && atLeast(shownAmount.files, files, 2)
     && (!knownBytes(total) || !filesHoldBytes(report, onDisk) || (shownAmount.bytes !== null && atLeast(shownAmount.bytes, total.bytes!, 4)));
 
   if (!report.abstained && sumsUp) {

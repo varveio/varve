@@ -92,7 +92,7 @@ Columns of `rows`:
 
 | Column | `tsv` header | What it holds |
 |---|---|---|
-| PATTERN | `pattern` | tsv only; the row's `pattern`, with its numbered placeholders as the answer has them and no range |
+| PATTERN | `pattern` | tsv only; the row's `pattern`, with its numbered placeholders and escapes as the answer has them and no range |
 | DISPLAY PATTERN | `display_pattern` | tsv only; the row's pattern as the table prints it at full width, with the values, ranges or counts seen in place of the placeholders |
 | FILES | `file_count` | tsv only; `matched.file_count` |
 | SIZE | `size_bytes` | tsv only; `matched.size_bytes` |

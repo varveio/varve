@@ -61,8 +61,6 @@ func (a *app) newSummary() *cobra.Command {
 					return mistakef("--%s applies to the table and cannot be used with -o %s", name, a.format)
 				}
 			}
-		} else if a.flags.noHeader {
-			return mistake("--no-header applies to -o tsv: the table of varve patterns keeps its column heads")
 		}
 		target, err := a.refreshReadTarget(args[0], live.refresh)
 		if err != nil {
@@ -350,14 +348,16 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 		width = 0
 	}
 	options := pathshape.TableOptions{
-		Fields: values, Truncated: truncated, Incomplete: r.Coverage == apiv1.CoverageTruncated,
-		Width: width, All: full, Color: a.color(),
+		Values: values, Truncated: truncated, Incomplete: r.Coverage == apiv1.CoverageTruncated,
+		Width: width, Full: full, Color: a.color(), NoHeader: a.flags.noHeader,
+		Names:       pathshape.OptionNames{Values: "--values", Full: "--full"},
+		UnknownSize: unknownSize,
 	}
 	filesystem := strings.HasPrefix(r.StorageID, string(extid.Filesystem)+"_")
 	source := summaryReadFlags(command, live)
 	folderFlags := slices.Concat(source, tableFlagsGiven(command))
-	options.FolderCommand = func(name string) string {
-		folder := step{text: summaryFolderCommand(a.host, target, r.Path, name, filesystem, folderFlags...)}
+	options.NextCommand = func(prefix string) string {
+		folder := step{text: summaryFolderCommand(a.host, target, r.Path, strings.TrimSuffix(prefix, "/"), filesystem, folderFlags...)}
 		return a.connected(command, []step{folder})[0].text
 	}
 	sizes := step{text: a.targetLine(a.commandLine(programName+" du", source...), target)}
@@ -378,11 +378,15 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 	// An estimate counts no row: it has its own rows, and the notes of
 	// every answer around them.
 	if r.Estimate != nil {
-		if err := writeEstimate(command.OutOrStdout(), options.Source, label, options.Truncated, count, r); err != nil {
+		if err := writeEstimate(command.OutOrStdout(), options.Source, label, options.Truncated, a.flags.noHeader, count, r); err != nil {
 			return err
 		}
 	} else {
-		if err := pathshape.WriteTable(command.OutOrStdout(), tableSummary(r, disk), label, lineTime(r.ObservedAt), options); err != nil {
+		summary, err := tableSummary(r, disk)
+		if err != nil {
+			return err
+		}
+		if err := pathshape.WriteTable(command.OutOrStdout(), summary, label, lineTime(r.ObservedAt), options); err != nil {
 			return err
 		}
 		if outside, _ := flags.GetBool("outside"); outside {
@@ -456,10 +460,13 @@ func writeSummaryOutside(w io.Writer, r *apiv1.PathPatterns, onDisk, truncated b
 	return nil
 }
 
-// summarySize formats a summary byte figure, or "unknown" when absent.
+// unknownSize stands for a size that a report of patterns does not know.
+const unknownSize = "unknown"
+
+// summarySize formats a summary byte figure, or unknownSize when absent.
 func summarySize(size *int64, truncated bool, mark func(string, bool) string) string {
 	if size == nil {
-		return "unknown"
+		return unknownSize
 	}
 	return mark(formatBytes(*size), truncated)
 }
@@ -599,8 +606,10 @@ func tableExamples(files []apiv1.PathPatternFile, onDisk bool) []pathshape.Examp
 }
 
 // tableSummary gives the renderer the answer as the engine would have made
-// it, with sizes that are the space on disk where onDisk says so.
-func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathshape.Summary {
+// it, with sizes that are the space on disk where onDisk says so. It keeps the
+// version that made it, without which the renderer leaves out the gaps and the
+// combinations, and fails where the answer names none.
+func tableSummary(r *apiv1.PathPatterns, onDisk bool) (pathshape.Summary, error) {
 	s := pathshape.Summary{
 		Total:   tableMeasure(r.Subtree, onDisk),
 		Direct:  tableMeasure(r.Direct, onDisk),
@@ -611,15 +620,20 @@ func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathshape.Summary {
 			Reasons:    r.Caps,
 		},
 		Outside: pathshape.OutsideSummary{
-			Measure: tableMeasure(r.Outside, onDisk),
-			Unnamed: r.OutsideUnnamedCount,
-			Sample:  tableExamples(r.OutsideExamples, onDisk),
+			Measure:       tableMeasure(r.Outside, onDisk),
+			Unnamed:       r.OutsideUnnamedCount,
+			FolderMarkers: r.OutsideFolderMarkerCount,
+			Skipped:       r.OutsideSkippedCount,
+			Sample:        tableExamples(r.OutsideExamples, onDisk),
 		},
 		Descriptors:   tableMeasure(r.Descriptors, onDisk),
 		Largest:       tableExamples(r.LargestFiles, onDisk),
 		FoldersCapped: slices.Contains(r.Caps, "folder_limit"),
 		FolderLayouts: map[string]bool{},
 		OnDisk:        onDisk,
+	}
+	if r.NextFolder != nil {
+		s.NextPrefix = *r.NextFolder + "/"
 	}
 	if r.OtherEntries != nil && r.OtherEntries.FileCount != nil {
 		s.Others = tableMeasure(*r.OtherEntries, onDisk)
@@ -649,9 +663,15 @@ func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathshape.Summary {
 	for _, row := range r.Rows {
 		item := tablePattern(row)
 		item.Measure, item.Examples = tableMeasure(row.Matched, onDisk), row.Examples
+		if row.PossibleCombinationCount != nil {
+			item.PossibleCombinations = *row.PossibleCombinationCount
+		}
+		if row.CombinationCount != nil {
+			item.Combinations = *row.CombinationCount
+		}
 		s.Top = append(s.Top, item)
 	}
-	return s
+	return pathshape.RestoreSummary(r.AlgorithmVersion, s)
 }
 
 // tablePattern reads the pattern of a row back into the engine's row, without
@@ -685,12 +705,15 @@ func tableField(f apiv1.PathPatternField) pathshape.Evidence {
 		return e
 	}
 
-	st := &pathshape.FieldStatistics{Timestamp: f.CalendarTimestamp}
+	st := &pathshape.FieldStatistics{Timestamp: f.CalendarTimestamp, MissingExamples: f.MissingExamples}
 	if f.Distinct != nil {
 		st.Distinct = *f.Distinct
 	}
 	if f.DistinctMoreThan != nil {
 		st.MoreThan = *f.DistinctMoreThan
+	}
+	if f.DistinctNumbers != nil {
+		st.DistinctNumbers = *f.DistinctNumbers
 	}
 	if f.FixedWidth != nil {
 		st.Width = *f.FixedWidth

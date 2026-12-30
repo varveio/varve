@@ -1,25 +1,41 @@
 {
  "abstained": true,
- "algorithm_version": "sample-frozen-19",
+ "algorithm_version": "sample-frozen-21",
  "candidate_count": 1,
  "caps": [],
  "coverage": "full",
- "covered": {"allocated_bytes": 122880, "file_count": 30, "size_bytes": 61440, "unmeasured_entries": 0, "unsized_files": 0},
+ "covered": {"allocated_bytes": 114688, "file_count": 28, "size_bytes": 57344, "unmeasured_entries": 0, "unsized_files": 0},
+ "current_through": "2026-12-01T09:00:00.000000000Z",
  "descriptor_files": [],
  "descriptors": {"allocated_bytes": 0, "file_count": 0, "size_bytes": 0, "unmeasured_entries": 0, "unsized_files": 0},
  "direct": {"allocated_bytes": 3006464, "file_count": 2, "size_bytes": 3000100, "unmeasured_entries": 0, "unsized_files": 0},
- "immediate_folders": [{"name": "tiles", "pattern_confirmed": true, "subtree": {"allocated_bytes": 122880, "file_count": 30, "size_bytes": 61440, "unmeasured_entries": 0, "unsized_files": 0}}],
- "inventory_id": "inv_00000000000000000000",
- "largest_files": [{"allocated_bytes": 3002368, "path": "big.tar", "size_bytes": 3000000}, {"allocated_bytes": 4096, "path": "notes.txt", "size_bytes": 100}, {"allocated_bytes": 4096, "path": "tiles/z3/tile_001.png", "size_bytes": 2048}, {"allocated_bytes": 4096, "path": "tiles/z3/tile_002.png", "size_bytes": 2048}],
- "observed_at": "2026-11-20T09:00:00Z",
+ "immediate_folders": [
+  {"name": "tiles", "pattern_confirmed": true, "subtree": {"allocated_bytes": 114688, "file_count": 28, "size_bytes": 57344, "unmeasured_entries": 0, "unsized_files": 0}}
+ ],
+ "inventory_id": null,
+ "largest_files": [
+  {"allocated_bytes": 3002368, "path": "big.tar", "size_bytes": 3000000},
+  {"allocated_bytes": 4096, "path": "notes.txt", "size_bytes": 100},
+  {"allocated_bytes": 4096, "path": "tiles/z3/tile_001.png", "size_bytes": 2048},
+  {"allocated_bytes": 4096, "path": "tiles/z3/tile_002.png", "size_bytes": 2048}
+ ],
+ "next_folder": null,
+ "observed_at": "2026-12-01T09:00:00.000000000Z",
  "other_entries": {"allocated_bytes": 0, "file_count": 0, "size_bytes": 0, "unmeasured_entries": 0, "unsized_files": 0},
  "outside": {"allocated_bytes": 3006464, "file_count": 2, "size_bytes": 3000100, "unmeasured_entries": 0, "unsized_files": 0},
- "outside_examples": [{"allocated_bytes": 3002368, "path": "big.tar", "size_bytes": 3000000}, {"allocated_bytes": 4096, "path": "notes.txt", "size_bytes": 100}],
+ "outside_examples": [
+  {"allocated_bytes": 3002368, "path": "big.tar", "size_bytes": 3000000},
+  {"allocated_bytes": 4096, "path": "notes.txt", "size_bytes": 100}
+ ],
+ "outside_folder_marker_count": 0,
+ "outside_skipped_count": 0,
  "outside_unnamed_count": 0,
  "path": "lab/work/atlas",
- "rows": [{"examples": ["tiles/z3/tile_001.png", "tiles/z3/tile_002.png", "tiles/z3/tile_003.png"], "fields": [{"calendar_timestamp": false, "distinct": 30, "distinct_more_than": null, "fixed_width": 3, "max": "030", "min": "001", "missing_count": 0, "name": null, "placeholder": 1, "range_status": "complete", "same_as_field": null, "top_values": [{"file_count": 1, "value": "001"}, {"file_count": 1, "value": "002"}, {"file_count": 1, "value": "003"}, {"file_count": 1, "value": "004"}, {"file_count": 1, "value": "005"}], "type": "counter", "values": null}], "group": 1, "matched": {"allocated_bytes": 122880, "file_count": 30, "size_bytes": 61440, "unmeasured_entries": 0, "unsized_files": 0}, "pattern": "tiles/z3/tile_{1}.png"}],
- "sampled_file_count": 32,
+ "rows": [
+  {"combination_count": null, "examples": ["tiles/z3/tile_001.png", "tiles/z3/tile_002.png", "tiles/z3/tile_003.png"], "fields": [{"calendar_timestamp": false, "distinct": 28, "distinct_more_than": null, "distinct_numbers": null, "fixed_width": 3, "max": "030", "min": "001", "missing_count": 2, "missing_examples": ["007", "019"], "name": null, "placeholder": 1, "range_status": "incomplete", "same_as_field": null, "top_values": [{"file_count": 1, "value": "001"}, {"file_count": 1, "value": "002"}, {"file_count": 1, "value": "003"}, {"file_count": 1, "value": "004"}, {"file_count": 1, "value": "005"}], "type": "counter", "values": null}], "group": 1, "matched": {"allocated_bytes": 114688, "file_count": 28, "size_bytes": 57344, "unmeasured_entries": 0, "unsized_files": 0}, "pattern": "tiles/z3/tile_{1}.png", "possible_combination_count": null}
+ ],
+ "sampled_file_count": 30,
  "storage_id": "fs_00000000000000000000",
- "subtree": {"allocated_bytes": 3129344, "file_count": 32, "size_bytes": 3061540, "unmeasured_entries": 0, "unsized_files": 0},
+ "subtree": {"allocated_bytes": 3121152, "file_count": 30, "size_bytes": 3057444, "unmeasured_entries": 0, "unsized_files": 0},
  "uncovered_branches": []
 }

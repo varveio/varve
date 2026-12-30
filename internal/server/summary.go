@@ -273,7 +273,9 @@ func patternsReadLimitAt(err error, path string) error {
 	return apierr.Wrap(refusal.Code(), refusal.Message(), details, refusal.Unwrap())
 }
 
-// patternReport keeps the engine's row order, which is the order a client shows.
+// patternReport keeps the engine's row order, which is the order a client
+// shows. Of a summary that another release made it leaves out the gaps and the
+// combinations, which may have meant something else there (ClaimsOmitted).
 func patternReport(s pathshape.Summary) apiv1.PathPatterns {
 	report := apiv1.PathPatterns{
 		Abstained:           &s.Abstain,
@@ -284,18 +286,25 @@ func patternReport(s pathshape.Summary) apiv1.PathPatterns {
 		Covered:             filePatternMeasure(s.Matched, s.OnDisk),
 		Outside:             filePatternMeasure(s.Outside.Measure, s.OnDisk),
 		OutsideUnnamedCount: s.Outside.Unnamed,
-		SampledFileCount:    *s.Inference.SampleSize,
-		Caps:                append([]string{}, s.Inference.Reasons...),
-		OutsideExamples:     patternFiles(s.Outside.Sample, s.OnDisk),
-		Descriptors:         filePatternMeasure(s.Descriptors, s.OnDisk),
-		DescriptorFiles:     make([]apiv1.PathPatternDescriptor, 0, len(s.DescriptorFiles)),
-		LargestFiles:        patternFiles(s.Largest, s.OnDisk),
-		Rows:                make([]apiv1.PathPatternRow, 0, len(s.Top)),
-		ImmediateFolders:    patternFolders(s),
-		UncoveredBranches:   make([]apiv1.PathPatternBranch, 0, len(s.UncoveredBranches)),
+
+		OutsideFolderMarkerCount: s.Outside.FolderMarkers,
+		OutsideSkippedCount:      s.Outside.Skipped,
+
+		SampledFileCount:  *s.Inference.SampleSize,
+		Caps:              append([]string{}, s.Inference.Reasons...),
+		OutsideExamples:   patternFiles(s.Outside.Sample, s.OnDisk),
+		Descriptors:       filePatternMeasure(s.Descriptors, s.OnDisk),
+		DescriptorFiles:   make([]apiv1.PathPatternDescriptor, 0, len(s.DescriptorFiles)),
+		LargestFiles:      patternFiles(s.Largest, s.OnDisk),
+		Rows:              make([]apiv1.PathPatternRow, 0, len(s.Top)),
+		ImmediateFolders:  patternFolders(s),
+		UncoveredBranches: make([]apiv1.PathPatternBranch, 0, len(s.UncoveredBranches)),
 	}
 	if s.OnDisk {
 		report.OtherEntries = new(filePatternMeasure(s.Others, true))
+	}
+	if folder, found := strings.CutSuffix(s.NextPrefix, "/"); found {
+		report.NextFolder = &folder
 	}
 	if s.FoldersCapped {
 		report.Caps = append(report.Caps, "folder_limit")
@@ -315,6 +324,7 @@ func patternReport(s pathshape.Summary) apiv1.PathPatterns {
 		}
 		report.Covered, report.Outside, report.Descriptors = uncountedMeasure(), uncountedMeasure(), uncountedMeasure()
 	}
+	claims := !s.ClaimsOmitted()
 	for _, r := range s.Top {
 		row := apiv1.PathPatternRow{
 			Pattern:  r.Template,
@@ -326,8 +336,14 @@ func patternReport(s pathshape.Summary) apiv1.PathPatterns {
 		if estimate != nil {
 			row.Matched, row.EstimatedFileShare = uncountedMeasure(), r.Share
 		}
+		if claims && r.PossibleCombinations > 0 {
+			row.PossibleCombinationCount = &r.PossibleCombinations
+			if r.Combinations > 0 {
+				row.CombinationCount = &r.Combinations
+			}
+		}
 		for _, e := range r.Fields {
-			row.Fields = append(row.Fields, patternField(e))
+			row.Fields = append(row.Fields, patternField(e, claims))
 		}
 		report.Rows = append(report.Rows, row)
 	}
@@ -350,13 +366,15 @@ func patternReport(s pathshape.Summary) apiv1.PathPatterns {
 }
 
 // patternField omits both endpoints and the range if any value is too long,
-// including a zero-padded counter between two shorter endpoints.
-func patternField(e pathshape.Evidence) apiv1.PathPatternField {
+// including a zero-padded counter between two shorter endpoints, and the range
+// too without claims.
+func patternField(e pathshape.Evidence, claims bool) apiv1.PathPatternField {
 	field := apiv1.PathPatternField{
-		Placeholder: e.Position + 1,
-		Name:        e.Name,
-		Type:        apiv1.PathPatternFieldType(strings.ToLower(e.Type)),
-		TopValues:   []apiv1.PathPatternFieldValue{},
+		Placeholder:     e.Position + 1,
+		Name:            e.Name,
+		Type:            apiv1.PathPatternFieldType(strings.ToLower(e.Type)),
+		TopValues:       []apiv1.PathPatternFieldValue{},
+		MissingExamples: []string{},
 	}
 	if e.SameAsField > 0 {
 		field.SameAsField = &e.SameAsField
@@ -382,9 +400,13 @@ func patternField(e pathshape.Evidence) apiv1.PathPatternField {
 		field.FixedWidth = &st.Width
 	}
 	field.CalendarTimestamp = st.Timestamp
-	if st.Range != "" && field.Min != nil {
+	if st.DistinctNumbers > 0 {
+		field.DistinctNumbers = &st.DistinctNumbers
+	}
+	if claims && st.Range != "" && field.Min != nil {
 		field.RangeStatus = new(apiv1.PathPatternFieldRangeStatus(st.Range))
 		field.MissingCount = st.Missing
+		field.MissingExamples = append(field.MissingExamples, st.MissingExamples...)
 	}
 	for _, v := range st.Top {
 		field.TopValues = append(field.TopValues, apiv1.PathPatternFieldValue{Value: v.Value, FileCount: v.Paths})
