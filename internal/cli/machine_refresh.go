@@ -161,8 +161,14 @@ func (s *session) writeMachineRefresh(ctx context.Context, writer io.Writer, bod
 		s.app.note(s.command, printable(machine)+" has no Filesystems")
 	default:
 		for _, item := range refreshed.Items {
-			if _, err := fmt.Fprintln(writer, printable(s.refreshedLabel(ctx, item))+": "+s.machineRefreshLine(ctx, item, madeItems)); err != nil {
+			label := printable(s.refreshedLabel(ctx, item)) + ": "
+			if _, err := fmt.Fprintln(writer, label+s.machineRefreshLine(ctx, item, madeItems)); err != nil {
 				return err
+			}
+			if item.Inventory != nil {
+				if err := writeDeletedLine(writer, label, *item.Inventory); err != nil {
+					return err
+				}
 			}
 		}
 	}

@@ -429,7 +429,7 @@ func Build(cfg Config) (*Composition, error) {
 		if receiveStore == nil {
 			receiveStore = cfg.Store
 		}
-		receiver := storage.NewInventoryReceiver(importer, receiveStore, inbox, runner.Files(), cfg.ListingHome, cfg.RecordHome)
+		receiver := storage.NewInventoryReceiver(importer, receiveStore, inbox, runner.Files(), lister.Deletions(), cfg.ListingHome, cfg.RecordHome)
 		deleter := storage.NewInventoryDeleter(cfg.Store, lister, runner.Files(), cfg.RecordHome)
 
 		comp.Lister = lister

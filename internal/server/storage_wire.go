@@ -219,6 +219,13 @@ func newFilesystem(body apiv1.CreateStorageRequest) (storage.NewFilesystem, erro
 		}
 		request.Machine = &id.Payload
 	}
+	if filesystem.MarkerID != nil {
+		id, err := extid.ParseAs(string(*filesystem.MarkerID), extid.Filesystem)
+		if err != nil {
+			return storage.NewFilesystem{}, invalidMember("filesystem.marker_id", "is not a Filesystem ID")
+		}
+		request.FoundMarker = &id.Payload
+	}
 	if body.Tags != nil {
 		request.Tags = *body.Tags
 	}

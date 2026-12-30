@@ -1,4 +1,4 @@
-# The third managed listing replaces the oldest under default retention.
+# The third managed listing replaces the oldest under default retention, and names it.
 # The note on standard error names the policy until the storage keeps every listing.
 # The note before it says the Bucket's grouped totals need a count of the new listing.
 
@@ -12,19 +12,23 @@ varve storage add s3://example-shared --slug shared --s3-region us-east-1 --endp
 varve inventory create shared -o json
 empty stderr
 stdin stdout
-exec jq -r .inventory.location
-capture FIRST stdout
+exec jq -r '.inventory.id, .inventory.location'
+cp stdout first.txt
+capture ID first.txt '^(inv_[0-9a-v]{19}[0g])$'
+capture FIRST first.txt '^(.*inventories.*)$'
 exists $FIRST
 varve inventory create shared -o tsv
 empty stderr
 exists $FIRST
 varve inventory create shared
 absent $FIRST
-stdout '\Ainv_[0-9a-v]{19}[0g] completed \(7 files, 280 B\), in use\n\z'
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(7 files, 280 B\), in use\nDeleted 1 older inventory, by the retention setting: inv_[0-9a-v]{19}[0g]\n\z'
+stdout $ID
 cmp stderr want/retention.txt
 
 varve storage edit shared --inventory-retention all
 varve inventory create shared
+! stdout Deleted
 cmp stderr want/count.txt
 
 -- want/count.txt --

@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -104,6 +105,9 @@ func (disk *otherDisk) request(body *apiv1.CreateStorageRequest, id apiv1.Machin
 	settings.MachineID = &id
 	settings.Path = path
 	settings.BootVolumeGroup = disk.group
+	if disk.top.State == storage.MarkerNamed {
+		settings.MarkerID = &disk.top.ID
+	}
 	settings.MountOnly = nil
 	disk.write = settings.WriteMarker != nil && *settings.WriteMarker
 	settings.WriteMarker = nil
@@ -259,6 +263,41 @@ func (disk *otherDisk) writeMarker(ctx context.Context, id apiv1.StorageID) apiv
 
 	failure := apiv1.ErrorBodyOf(storage.MarkerNotWritable(storage.TopMarker{Directory: disk.top.Directory}, err))
 	return apiv1.MarkerOutcome{Path: path, Outcome: apiv1.MarkerOutcomeOutcomeFailed, Error: &failure}
+}
+
+// refuseUnmarked refuses the disk when added, the Filesystem recorded at its
+// path before, requires its marker and the top holds none. Such a disk is not
+// known to be the Filesystem's, and is not marked as it.
+func (disk *otherDisk) refuseUnmarked(added apiv1.Storage, h host, label string) error {
+	if disk.top.State != storage.MarkerAbsent || added.Filesystem == nil || !added.Filesystem.MarkerRequired {
+		return nil
+	}
+	refusal := diskRefusal{storage: added, reason: apiv1.UnreachableReasonMarkerMissing, top: disk.top}
+	return refusal.failure(h, label)
+}
+
+// recordMarker has the server record that the Filesystem added requires the
+// marker that is now at the top of the disk, and returns it as recorded then,
+// with its JSON.
+func (disk *otherDisk) recordMarker(ctx context.Context, s *session, added apiv1.Storage) (apiv1.Storage, json.RawMessage, error) {
+	id, settings := string(added.ID), added.Filesystem
+	response, err := s.client.AddStorageWithResponse(ctx, apiv1.CreateStorageRequest{Filesystem: &apiv1.NewFilesystem{
+		MachineID: &settings.MachineID, Path: settings.Path, BootVolumeGroup: disk.group, MarkerID: &id,
+	}})
+	var result *apiv1.CreateStorageResult
+	if err == nil {
+		result, err = answered(response.JSON200, response.Status())
+	}
+	if err != nil {
+		s.app.note(s.command, "the marker "+printable(markerFile(disk.top))+" is there, but the record does not say yet that "+
+			printable(s.addressed(ctx, added, "").label())+" requires it", step{"to record it", "run the command again"})
+		return apiv1.Storage{}, nil, err
+	}
+	var answer struct {
+		Storage json.RawMessage `json:"storage"`
+	}
+	err = json.Unmarshal(response.Body, &answer)
+	return result.Storage, answer.Storage, err
 }
 
 // hereFolder is the folder storage add registers after it adds the disk of the

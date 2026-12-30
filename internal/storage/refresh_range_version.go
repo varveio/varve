@@ -183,9 +183,3 @@ func versionable(inUse InventoryInUse, ok bool) bool {
 	return ok && inUse.Completed && handle != nil && (handle.Managed || handle.Received) &&
 		handle.ScopePrefix == "" && !inUse.FromReport && handle.InventoryID != nil && *handle.InventoryID == inUse.ID
 }
-
-// publishVersion publishes a prepared version. The answer is a live
-// read's: the folder was read from storage, and no inventory was.
-func (service *Refresher) publishVersion(ctx context.Context, version *InventoryVersionUpdate) (PathRefreshResult, error) {
-	return service.repository.PublishInventoryVersion(ctx, version.Read.StorageID, *version)
-}

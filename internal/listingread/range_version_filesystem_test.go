@@ -196,6 +196,8 @@ func TestFolderRefreshPastTheLimitOnLinkedFilesMeasuresAgain(t *testing.T) {
 	record.limits.SetLinkedFiles(1)
 
 	record.Current = record.List(t)
+	// The tally stopped before it counted a file.
+	record.Use(t, record.Current)
 	record.Register(t, "data/sub", false)
 	record.Register(t, "other", false)
 	fromInventory := storage.EntrySourceInventory
@@ -546,6 +548,8 @@ func TestFolderReadFromALocatedListingWithAnotherShortfallIsTruncated(t *testing
 	record.limits.SetLinkedFiles(1)
 
 	record.Current = record.List(t)
+	// The tally stopped before it counted a file.
+	record.Use(t, record.Current)
 	if handle := record.Handle(t); handle.UnreadEntriesOnly != nil {
 		t.Fatalf("inventory unread-only count = %v, want none", *handle.UnreadEntriesOnly)
 	}
@@ -574,6 +578,8 @@ func TestFolderReadFromALocatedListingWithAPartialRangeAndAnotherShortfall(t *te
 	record.limits.SetLinkedFiles(1)
 
 	record.Current = record.List(t)
+	// The tally stopped before it counted a file.
+	record.Use(t, record.Current)
 	record.Refresh(t, "other", storage.PathRefreshRequest{})
 	if !slices.ContainsFunc(record.metadata(t).RefreshedRanges, func(refreshed reader.RefreshedRange) bool { return refreshed.Partial() }) {
 		t.Fatal("the refresh of other wrote no range that records its place")

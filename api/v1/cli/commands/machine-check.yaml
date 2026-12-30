@@ -4,15 +4,15 @@
     operation: checkMachineFilesystemMarkers
     operation_when:
       - 'with MACHINE, or without: `checkMachineFilesystemMarkers`'
-      - 'without, through an endpoint with `VARVE_MACHINE` naming another machine than the server''s own: no operation; the command reads `listStorage` and reports as `checkMachineFilesystemMarkers` does.'
+      - 'without, through an endpoint with `VARVE_MACHINE` naming another machine than the server''s own: no operation; the command reads `listStorage`, checks the disks here and reports as `checkMachineFilesystemMarkers` does.'
     formats: [table, json]
     description: |
       Varve checks the Filesystems on the server's own machine that
       require markers. Each recorded path must be a mount point with the
       matching marker. Varve reports failures, marks network or FUSE
       mounts as unchecked, and writes nothing. Through a server with
-      VARVE_MACHINE set, it checks the machine the variable names, none
-      of whose disks requires a marker yet.
+      VARVE_MACHINE set, it checks on this machine the disks of the
+      machine the variable names, network mounts too.
     arguments:
       - name: MACHINE
         optional: true

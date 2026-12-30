@@ -30,6 +30,13 @@ Print one line, the same whether the server or [the client](../one-command-one-o
 3. Apply the [write receipt rule for `at least N files`](../output-human.md#lower-bounds) to `truncated` coverage and [its exception for `result.unread_entries_only`](../output-coverage.md#unread-entries).
 4. When `in_use` is true, append `, in use` after any figures.
 
+## The deletion line
+
+In table format, when `deleted_inventory_ids` is not empty, print after the inventory line `Deleted N older inventories, by the retention setting: ` and their IDs, separated by `, `. For one, `Deleted 1 older inventory, by the retention setting: ID`.
+Print at most the first ten IDs, then ` and N more`. JSON has them all.
+`tsv` has the row of the inventory alone and says nothing of what was deleted: a script that needs it reads `deleted_inventory_ids` with `-o json`.
+`inventory resume`, `refresh` of a root and `inventory import` print the same line. `machine refresh` prints it under the item's line, after the same slug and `: `.
+
 ## Analysis note
 
 In table format, after a wait, or a listing sent, that put a listing of a whole Bucket in use, print on standard error, before the retention note, `note: grouped totals of SLUG need an inventory analysis of the inventory now in use` and the step `to store its totals: varve inventory analyze SLUG`.
@@ -50,7 +57,7 @@ Give this read a two-second deadline. If it fails or the setting is unknown, omi
 Use the storage ID for `SLUG` when the storage has no slug.
 Include any [connection flags](../errors.md#command-steps) the user supplied in the printed command.
 If the command cannot be printed for the current shell, omit the note.
-The inventory does not identify deletions from [settlement](../../api/createInventory.md#one-transaction-settles-it).
+The note says what the setting does. [The deletion line](#the-deletion-line) says what it did.
 
 ## Listing errors
 
@@ -58,7 +65,7 @@ The inventory does not identify deletions from [settlement](../../api/createInve
 |---|---|
 | Inventory ended `failed` | Print `the listing of SLUG failed: ` and `error.message`. For `region_redirect`, add the [region repair step](../errors-storage.md#the-unreachable-storage-sentence). When `error.details` has `setting`, add the step `to see what it takes: varve help environment`. |
 | Inventory ended `interrupted` | Print `the listing of SLUG was interrupted: ` and [why](#why-a-listing-was-interrupted). When `resumable` is true, add the step `to carry it on: varve inventory resume ID`. |
-| Inventory completed but was not put in use | Print `ID was not put in use: ` and `use_error.message`. |
+| Inventory completed but was not put in use | Print `ID was not put in use: ` and `use_error.message`. For the reason `empty_listing`, add the step `to put it in use: varve inventory use ID`. |
 
 ## Why a listing was interrupted
 

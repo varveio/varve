@@ -1,0 +1,40 @@
+# A listing that finds no file does not take the place of one that has files:
+# it is kept, the one before it stays in use, and the command fails with the
+# step that puts the empty one in use. Where nothing with files is in use, an
+# empty listing goes in use as any other.
+#
+# The bucket is example-lake, served by provider.py from bucket.json.
+
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+cp full.json bucket.json
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+varve inventory create lake
+capture GOOD stdout '^(inv_[0-9a-v]{19}[0g]) completed \(2 files, 30 B\), in use$'
+
+cp empty.json bucket.json
+! varve inventory create lake
+status 1
+capture EMPTY stdout '^(inv_[0-9a-v]{19}[0g]) completed \(0 files, 0 B\)$'
+cmpvars stderr want/refused.txt EMPTY
+varve storage show lake -o json
+stdin stdout
+exec jq -e --arg good $GOOD '.inventory_id == $good'
+varve inventory show $EMPTY -o json
+stdin stdout
+exec jq -e '.status == "completed" and .use_error.details.reason == "empty_listing"'
+
+varve inventory use $EMPTY
+varve inventory create lake
+stdout '^inv_[0-9a-v]{19}[0g] completed \(0 files, 0 B\), in use$'
+
+-- full.json --
+{"a/1.bin": [10, "STANDARD", "2026-11-20T10:00:00.000Z"], "b.bin": [20, "STANDARD", "2026-11-20T10:00:00.000Z"]}
+-- empty.json --
+{}
+-- want/refused.txt --
+error: @EMPTY@ was not put in use: it lists no files, and the inventory in use has some
+  if its files are gone: varve inventory use @EMPTY@

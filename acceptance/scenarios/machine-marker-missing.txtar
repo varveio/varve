@@ -1,0 +1,120 @@
+# Once a disk of another machine is recorded as requiring its marker, a client
+# that does not find the marker at the disk's place lists and refreshes nothing:
+# the disk is not mounted, or is another one. The listing made before stays in
+# use, and a new add neither registers there nor marks the disk.
+#
+# The disk is the whole mount that holds the work directory, which a scenario
+# does not mark. Another client says that it found the marker there, as storage
+# add --write-marker does once it has written it.
+
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A disk already marked for another record, one too large to list, or no other
+# disk for the temporary folder.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+[!windows] exec sh other-disk.sh no-other-disk
+[!windows] cp stdout other-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+[exec:no-other-disk] skip 'the system has no second disk for temporary files'
+env PATH=$HOSTPATH
+[!windows] capture ELSEWHERE other-disk
+[other-volume] env ELSEWHERE=$OTHER_VOLUME_DIR
+exec sh where.sh native-mount
+capture MOUNT stdout
+
+# A Unix socket's path is short, however long that of the work directory is.
+[!windows] exec mktemp -d /tmp/varve-socket.XXXXXXXX
+[!windows] capture SHORT stdout
+[!windows] env SERVE_SOCKET=$SHORT/s/varve.sock
+freeport PORT
+varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+env VARVE_MACHINE=pc
+env TMPDIR=$ELSEWHERE TMP=$ELSEWHERE
+
+varve storage add $MOUNT --slug scratch
+varve inventory create scratch
+capture GOOD stdout '^(inv_[0-9a-v]{19}[0g]) completed '
+varve storage show scratch
+stdout '^Marker: +not required$'
+
+exec python3 found-marker.py $VARVE_ENDPOINT $VARVE_TOKEN_FILE scratch
+varve storage show scratch
+stdout '^Marker: +required$'
+
+! varve inventory create scratch
+status 1
+empty stdout
+stderr '\Aerror: scratch cannot be reached: it requires its marker, and .* on this machine holds none\n  to use it: mount the disk that holds its marker at .*, then run the command again\n'
+! varve refresh scratch: -o json
+status 1
+stdin stderr
+exec jq -e '.error.code == "STORAGE_UNREACHABLE" and .error.details.reason == "marker_missing"'
+! varve refresh lab
+status 1
+stderr '^error: scratch cannot be reached: it requires its marker'
+! varve machine refresh
+status 1
+stdout '^scratch: error: scratch cannot be reached: it requires its marker'
+! varve machine check
+status 1
+stdout '^scratch  .*  its disk has no marker$'
+! varve storage add lab --write-marker
+status 1
+stderr '^error: scratch cannot be reached: it requires its marker'
+absent $MOUNT/.varveio-fs
+
+varve inventory list scratch -o json
+stdin stdout
+exec jq -e --arg good $GOOD '[.items[] | [.id, .in_use]] == [[$good, true]]'
+interrupt
+[!windows] exec rmdir $ELSEWHERE
+[!windows] exec rm -r $SHORT
+
+-- lab/a.txt --
+alpha
+-- found-marker.py --
+# Repeats the add of the Filesystem with the slug sys.argv[3], saying that its
+# own marker was found at its place.
+import json
+import sys
+import urllib.request
+
+endpoint, token_file, slug = sys.argv[1:]
+token = open(token_file).read().strip()
+
+
+def call(method, path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    request = urllib.request.Request(endpoint + path, data, headers, method=method)
+    with urllib.request.urlopen(request) as answer:
+        return json.load(answer)
+
+
+storage = call("GET", "/api/v1/storage/" + slug)
+place = storage["filesystem"]
+call("POST", "/api/v1/storage", {"filesystem": {"machine_id": place["machine_id"], "path": place["path"], "marker_id": storage["id"]}})
+-- other-disk.sh --
+# Makes a temporary folder on another disk than this folder's and prints it.
+# With no such disk, makes the program bin/$1 and prints this folder.
+set -eu
+mount=$(sh where.sh mount)
+for folder in /dev/shm /tmp /var/tmp; do
+	[ -d "$folder" ] && [ -w "$folder" ] || continue
+	if [ "$(cd "$folder" && sh "$OLDPWD/where.sh" mount)" != "$mount" ]; then
+		exec mktemp -d "$folder/varve-other.XXXXXXXX"
+	fi
+done
+mkdir -p bin
+printf '#!/bin/sh\n' >"bin/$1"
+chmod +x "bin/$1"
+pwd

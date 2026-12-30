@@ -13,10 +13,11 @@ default.
 
 Varve tries to put the completed listing in use for everyone and
 update registered paths. If the switch fails, Varve keeps the
-previous selection and reports why.
+previous selection and reports why. An empty listing never
+replaces one with files: to confirm it, run inventory use ID.
 
 Retention can delete older managed listings, keeping two
-by default. Before starting, use inventory show to find the
+by default, and the command prints what it deleted. Before starting, use inventory show to find the
 Location of any listing you need to copy. Resume an interrupted
 listing with inventory resume ID.
 
@@ -70,6 +71,7 @@ varve inventory create STORAGE
 Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 
 - The receipt identifies the inventory, its status, the completed listing’s file count and size, and whether it is in use.
+- When retention deleted older inventories, a line names them.
 - After a successful wait for a Bucket, a note on standard error says its grouped totals need an inventory analysis, with the analysis as the step.
 - After a successful wait, a note on standard error explains what `two` or `latest` keeps and how to keep every listing.
 - If a listing made on the client is refused, print the refusal alone.

@@ -86,7 +86,7 @@ The checks come in this order, and the first that fails decides the answer:
    With no marker, move a Filesystem that requires none on the caller's word.
 6. If the volume at the new mount has an ID, and it is not the Filesystem's recorded `volume_id`, refuse with `INVALID_REQUEST` and the field `filesystem.path`, whatever marker is there. It is another disk.
    When either ID is not known, nothing is compared.
-   For a disk that replaces the recorded one, mount it at the recorded path with the Filesystem's marker and add it there again ([The marker](addStorage.md#the-marker)).
+   A disk that replaces the recorded one is added at the recorded path instead ([*Replace a disk*](addStorage.md#replace-a-disk)).
 
 A move also reads the boot volume group at the new mount, and records it as `boot_volume_group` in place of the one recorded before, or null when that mount has none.
 It records the ID of the volume there as `volume_id` when the Filesystem had none.

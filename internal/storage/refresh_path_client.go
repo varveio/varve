@@ -66,7 +66,9 @@ type ClientRefresh struct {
 	Results               []ClientPathResult
 	RequireFull           bool
 	AllowNewRegistrations bool
-	Patch                 *ClientPatchDropOff
+	// StorageEmpty is PathRead.StorageEmpty, as the client found it.
+	StorageEmpty *EmptyStorage
+	Patch        *ClientPatchDropOff
 }
 
 // PublicationState records whether a client refresh completion may have been

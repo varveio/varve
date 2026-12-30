@@ -107,7 +107,7 @@ The answer's `registration_result` shows where the folder is inside the Filesyst
 
 The top of the mount is the Filesystem's root, which needs no registration and is never read by this call.
 With `mount_only`, Varve refuses a folder that is not the top of its mount with `NOT_A_MOUNT` instead.
-The server reads the boot volume group of a Mac's boot disk itself, so `filesystem.boot_volume_group` is refused with `INVALID_REQUEST`.
+The server reads the boot volume group of a Mac's boot disk and the marker itself, so `filesystem.boot_volume_group` and `filesystem.marker_id` are refused with `INVALID_REQUEST`.
 
 The first Filesystem added also creates the record's own machine, under the default slug [`Record`](../../openapi/components/schemas/Record.yaml) shows.
 When the host's name gives none, Varve refuses the request with `SLUG_REQUIRED` and names the machine.
@@ -133,7 +133,9 @@ Varve checks the request in this order:
 4. `filesystem.boot_volume_group`, when given, must be a group a Mac's boot disk can have, or it is `INVALID_REQUEST`.
    `filesystem.path` is then not a Windows path. Each `machine_path` is an absolute path in the form of a machine that is not Windows, and not `/`. Each `filesystem_path` is a path inside the Filesystem, and not its root.
    The firmlinks are in ascending order of `machine_path`, compared by components, with none twice, and there are at most 128. Where one firmlink's path lies inside another's, on the machine or in the Filesystem, both of its paths do, at the same place.
-5. The members of the storage are checked as for any Filesystem: a slug, `description`, `tags` and `inventory_retention`.
+5. `filesystem.marker_id`, when given, is the ID in the marker the client read at the top of that mount. It must be a Filesystem ID, or it is `INVALID_REQUEST`.
+   When it is not the Filesystem recorded at `filesystem.path`, or none is recorded there, the request is refused with `MARKER_CONFLICT`, as for [a marker the server reads](#the-marker-at-the-mount-top): `unknown_id`, `other_machine` or `recorded_elsewhere`.
+6. The members of the storage are checked as for any Filesystem: a slug, `description`, `tags` and `inventory_retention`.
 
 `filesystem.path` is the top of a mount on that machine.
 The Filesystem is the one of that machine recorded with that `path`, two spellings of one path being the same; a request about it is a repeat, compared as [A repeat is safe](#a-repeat-is-safe) says.
@@ -206,6 +208,12 @@ Three operations look at it, each at the top of one mount and nowhere else.
 This operation checks the mount it adds. [`updateStorage`](updateStorage.md#moving-a-filesystem) checks the place a Filesystem is moved to. [`writeStorageMarker`](writeStorageMarker.md) checks a Filesystem's recorded place.
 A `.varveio-fs` anywhere else is an ordinary file.
 
+Three rules hold for every Filesystem, on the server's machine and on another:
+
+- Once Varve has written a Filesystem's marker or found it in place (`marker_required`), the marker is checked before every read of the disk, by the server or by the client that reads it. A disk without it is not read.
+- Varve never writes a marker onto a volume other than the recorded one (`volume_id`). A Filesystem of another machine has no recorded volume, so `storage add` there writes none for one that requires its marker already.
+- <a id="replace-a-disk"></a>A disk that replaces the recorded one is accepted on a person's word: mount it at the recorded path, write the Filesystem's ID alone on one line into the file `.varveio-fs` at its top, and add that path again. The add finds the marker, and on the server's machine records the new volume.
+
 A marker that names the Filesystem the request is about is correct. For this operation that is the Filesystem recorded at this very mount.
 For any other state that stops the write, Varve returns `MARKER_CONFLICT` and writes nothing to the record or to the disk.
 
@@ -240,16 +248,17 @@ On add, check the marker in this order:
 
 1. A marker that is present and is not that of the Filesystem recorded at this mount gives `MARKER_CONFLICT`, whether or not a Filesystem is recorded there.
 2. If the Filesystem recorded here requires its marker and the mount holds none, refuse with `STORAGE_UNREACHABLE` and the reason `marker_missing`. The mounted disk is not known to be the Filesystem's.
-3. If `write_marker` is true, the mount holds no marker, and the volume there has an ID that is not the recorded `volume_id`, refuse with `INVALID_REQUEST` and the field `filesystem.write_marker`. It is another disk, and a marker would make it the Filesystem's. The message names both volumes.
+3. If `write_marker` is true, the mount holds no marker, and the volume there has an ID that is not the recorded `volume_id`, refuse with `INVALID_REQUEST` and the field `filesystem.write_marker`. It is another disk, and a marker would make it the Filesystem's. The message names both volumes and says how [a disk is replaced](#replace-a-disk).
 
 Finding the recorded Filesystem's own marker in place makes that Filesystem require it from then on.
 An answered request that finds that marker writes `marker_required:
 true` in the record when it was false, whether or not `write_marker` was given.
 A repeat records what it observes anew about the disk: the marker found, and the boot volume group (`boot_volume_group`), a fact of the machine read at each add.
-With the Filesystem's own marker it also records the ID of the volume there as `volume_id`, when the volume has one. This is how a disk that replaces another takes its place: the marker was on it before the request. Without that marker `volume_id` stays as it was.
+With the Filesystem's own marker it also records the ID of the volume there as `volume_id`, when the volume has one. Without that marker `volume_id` stays as it was.
 `updated_at` moves when any of these changes.
-A marker that this operation writes counts as one found, on a volume that is the recorded one or where none was recorded.
-For a Filesystem of another machine the server observes none of them. A repeat records the `filesystem.boot_volume_group` it gives, which the client read, and changes nothing of them when it gives none.
+A marker that this operation writes counts as one found.
+For a Filesystem of another machine the server observes none of them, and `volume_id` stays null. A repeat records what it gives, which the client read: the `filesystem.boot_volume_group`, and with its own marker as `filesystem.marker_id`, `marker_required: true`. Nothing makes that false again.
+The server cannot check a client that sends a listing or a reading of such a Filesystem: the client checks the marker before it reads ([*Reading storage on the client or the server*](../cli/one-command-one-operation.md#reading-storage-on-the-client-or-the-server)).
 A request that is refused, with whatever code, leaves `marker_required` as it was.
 
 Varve never replaces and never removes a marker. It creates one only when asked, here with `write_marker` or later with `writeStorageMarker`, and only where there is none.

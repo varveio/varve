@@ -223,7 +223,15 @@ func (lister *InventoryLister) settleAttempt(ctx context.Context, record Invento
 		}
 		settlement.Use, settlement.UseRefusal = use.use, use.refusal
 
-		settled, folders, err := lister.store.SettleListing(ctx, settlement, lister.home.Directory, lister.folderPlan(ctx, settlement))
+		var settled bool
+		var folders SettledFolders
+		lister.deletions.settle(record.ID, func() []extid.Payload {
+			settled, folders, err = lister.store.SettleListing(ctx, settlement, lister.home.Directory, lister.folderPlan(ctx, settlement))
+			if err != nil || !settled {
+				return nil
+			}
+			return inventoriesOf(folders.Dropped)
+		})
 		if err != nil {
 			return err
 		}
@@ -302,7 +310,7 @@ func (lister *InventoryLister) prepareUse(ctx context.Context, record InventoryR
 	completed.Status = InventoryCompleted
 	completed.Result = settlement.Result
 	location := InventoryFolder(lister.use.home, record.StorageID, record.ID)
-	use, err := refresher.PrepareInventoryUse(ctx, UsableInventory{Record: completed}, location)
+	use, err := refresher.PrepareAutomaticUse(ctx, UsableInventory{Record: completed}, location)
 	if refusal, refused := UseRefusal(err); refused {
 		return &listingUsePrepared{refusal: &refusal}, nil
 	}

@@ -30,7 +30,11 @@ of a Bucket read by the client.
 
 Repeating an add keeps the recorded settings. On a recorded
 Filesystem you can still register another folder or request a
-marker.
+marker. Once Varve has written the marker or found it, it reads
+the disk only where it finds the marker, and it never writes one
+onto another volume than the recorded one. To replace the disk,
+mount the new one at the same path, write the storage's ID alone
+into .varveio-fs at its top, then add that path again.
 
 With --machine, run Varve on that machine against a server
 elsewhere with --endpoint. PATH must be the top of a mount on that

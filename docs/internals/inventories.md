@@ -277,8 +277,9 @@ Putting a listing of origin `client` in use applies retention to that origin alo
 (`SettledInventory.Received`), so a listing a client sends never retires one the server made.
 A commit of origin `imported` applies none.
 
-A commit that records a copy then deletes the received inventories not in use past the newest
-eight of each origin (`keptUnusedReceived`), also when its use failed. A repeat deletes none, so
+Unless the storage's retention is `all`, a commit that records a copy then deletes the received
+inventories not in use past the newest eight of each origin (`keptUnusedReceived`), also when its
+use failed. A repeat deletes none, so
 never the one it answers. A write that committed after its commit ended can leave nine until the
 next one. The files go after the transaction.
 [TestRetentionOfListingsSent](../../internal/service/inventory_send_test.go) ·
@@ -286,7 +287,11 @@ next one. The files go after the transaction.
 [TestARepeatDeletesNothing](../../internal/service/inventory_commit_faults_test.go)
 
 The cap of 8 unused copies per origin bounds copies, not bytes, nor imports kept in place, nor
-server inventories under retention `all`.
+anything under retention `all`, which only the disk bounds.
+
+The answer names what a commit or a settled listing deleted (`InventoryRecord.Deleted`). The
+process that did it remembers that while it runs (`InventoryDeletions`, one for its lister and
+receiver). The record keeps nothing of it, so the answer of another process is null.
 
 ### Repeats
 

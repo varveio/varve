@@ -162,6 +162,12 @@ func (ops *operations) CompletePathRefresh(ctx context.Context, request apiv1.Co
 		RequireFull:           body.RequireFull != nil && *body.RequireFull,
 		AllowNewRegistrations: body.AllowNewRegistrations != nil && *body.AllowNewRegistrations,
 	}
+	switch {
+	case body.StorageEmpty != nil && *body.StorageEmpty:
+		refresh.StorageEmpty = &storage.EmptyStorage{Unread: body.UnreadPath}
+	case body.UnreadPath != nil:
+		return nil, invalidMember("unread_path", "goes with storage_empty alone")
+	}
 	for index, result := range body.Results {
 		refresh.Results[index] = clientPathResult(result)
 	}

@@ -93,6 +93,10 @@ Inside a registration receipt (`refresh.error`), `register` prints the message i
 | `region_redirect` | `the bucket is in another region`. Append ` (REGION)` when the provider reported a region. |
 | Provider unreachable | `the provider could not be reached` |
 
+For a missing marker, the step to mount the right disk comes first. The next is `to use another disk in its place: write the line ID alone into the file .varveio-fs at its top, then run varve storage add PATH`, ID the Filesystem's.
+Varve reads a Filesystem that requires its marker only where it finds it, and never writes that marker onto a volume other than the recorded one. So the person who replaces the disk writes it, and the add then takes the disk as the Filesystem's ([*Replace a disk*](../api/addStorage.md#replace-a-disk)).
+For a marker that cannot be read, print `if it is its disk: make .varveio-fs at the top of PATH a plain file that holds the line ID alone, then run the command again`.
+
 For `region_redirect`, print `to fix the region: varve storage edit SLUG --s3-region REGION` when `details.region` is present.
 Otherwise print `to check the region: repeat storage add with --lookup-location`.
 

@@ -1,0 +1,32 @@
+# inventory analyze changes which folders are registered, and says which: by
+# default it registers every folder above a registered path, and unregisters
+# one it registered before that no longer is above any. JSON has the same facts.
+#
+# The bucket is example-lake, served by provider.py from bucket.json.
+
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+varve inventory create lake
+varve register lake:runs/2026/a/ --no-refresh
+
+varve inventory analyze lake
+stdout '^Folders of at least 1,000,000 objects or above registered paths: 2 registered, 0 unregistered, 0 kept\n  registered    runs/\n  registered    runs/2026/\n\z'
+varve unregister lake:runs/2026/a/ --force
+varve register lake:runs/b/ --no-refresh
+varve inventory analyze lake
+stdout '^Folders of .*: 0 registered, 1 unregistered, 1 kept\n  unregistered  runs/2026/\n\z'
+
+varve unregister lake:runs/b/ --force
+varve inventory analyze lake -o json
+stdin stdout
+exec jq -e '.automatic | [.registered_count, .registered_paths, .removed_count, .removed_paths] == [0, [], 1, ["runs/"]]'
+
+varve inventory analyze --help
+stdout 'By default this also changes which folders are registered'
+
+-- bucket.json --
+{"runs/2026/a/1.bin": [10, "STANDARD", "2026-11-20T10:00:00.000Z"], "runs/b/2.bin": [20, "STANDARD", "2026-11-20T10:00:00.000Z"]}

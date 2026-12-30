@@ -24,6 +24,16 @@ For `inventory use`, begin with `INVENTORY_ID cannot be put in use: `. For `refr
 | Inventory in use: any read; `index_too_large` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing's key indexes need more memory than a read keeps`. Print one step: `to use none: varve storage edit SLUG --no-inventory`. |
 | `du` or `patterns`; `multi_name_limit` | `the listing is readable, but this read reached its limit on files with several names` |
 
+In a `use_error`, the reason `empty_listing` means that a listing without a file would have replaced one with files. The sentence is `ID was not put in use: it lists no files, and the inventory in use has some`. When its `file_count` is above 0, all its files are in folders that systems make, and `no files` is `no files of your own`. The last step is `if its files are gone: varve inventory use ID`, which confirms it. Before it, for a Filesystem, print `if its disk is not mounted at PATH: mount it, then run the command again`.
+
+## A refresh that found no files
+
+Reason `empty_listing` on any command that refreshes one path: the read found no file where the inventory in use has some ([*The whole storage is empty*](../api/refreshPath-publication.md#the-whole-storage-is-empty)). Print `TARGET was not refreshed: no files were found, and the inventory in use for SLUG has some`, TARGET from `details.path`. With `details.unread_path`, `no files were found` is followed by ` (UNREAD could not be read)`, UNREAD being that path as a target. Then print these steps:
+
+1. For a Filesystem, `if its disk is not mounted at PATH: mount it, then run the command again`.
+2. With `details.unread_path`, `if UNREAD holds files: run Varve as a user that can read it`.
+3. `if its files are gone: varve inventory create SLUG`. That listing is not put in use by itself, and its own step confirms it.
+
 ## Steps outside the inventory prefix
 
 For `outside_prefix` on a read of the inventory in use (`ls`, `du`, `patterns` or `refresh` without `--inventory`), the [local Filesystem live-read step](#the-live-read-outside-the-inventory-prefix) takes precedence.

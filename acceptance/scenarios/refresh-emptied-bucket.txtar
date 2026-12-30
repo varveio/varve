@@ -1,0 +1,79 @@
+# A refresh of one prefix that finds no object takes no object out of the
+# inventory in use when the whole bucket is empty now, or when no object would
+# be left in the inventory: the bucket may be another one. The refresh fails and
+# says so. An inventory of the bucket, put in use by name, confirms that it is
+# empty.
+#
+# The bucket is example-lake, served by provider.py from bucket.json.
+
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+cp full.json bucket.json
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve register lake:a/
+varve inventory create lake
+capture GOOD stdout '^(inv_[0-9a-v]{19}[0g]) completed \(3 files, 60 B\), in use$'
+
+# The whole bucket is empty.
+cp empty.json bucket.json
+! varve refresh lake:a/
+status 1
+empty stdout
+cmp stderr want/refused.txt
+! varve refresh lake:a/ -o json
+status 1
+stdin stderr
+exec jq -e --arg good $GOOD '.error.code == "INVENTORY_NOT_USABLE" and .error.details.reason == "empty_listing" and .error.details.inventory_id == $good'
+! varve ls lake:a/ --refresh
+status 1
+stderr '^error: lake:a/ was not refreshed: '
+! varve du lake:a/ --refresh
+status 1
+stderr '^error: lake:a/ was not refreshed: '
+! varve patterns lake:a/ --refresh
+status 1
+stderr '^error: lake:a/ was not refreshed: '
+# A prefix that is not registered.
+! varve refresh lake:b/
+status 1
+stderr '^error: lake:b/ was not refreshed: '
+varve inventory show $GOOD
+stdout '^Files: +3$'
+varve show lake:a/
+stdout '^Files: +2$'
+
+# A prefix gone from a bucket that has objects left goes from the inventory.
+cp left.json bucket.json
+varve refresh lake:a/
+varve inventory show $GOOD
+stdout '^Files: +1$'
+
+# The last objects of the inventory stay in it, though the bucket has another.
+cp other.json bucket.json
+! varve refresh lake:b/
+status 1
+stderr '^error: lake:b/ was not refreshed: '
+varve inventory show $GOOD
+stdout '^Files: +1$'
+
+# The bucket is empty indeed.
+cp empty.json bucket.json
+! varve inventory create lake
+capture EMPTY stdout '^(inv_[0-9a-v]{19}[0g]) completed \(0 files, 0 B\)$'
+varve inventory use $EMPTY
+varve refresh lake:b/
+
+-- full.json --
+{"a/1.bin": [10, "STANDARD", "2026-11-20T10:00:00.000Z"], "a/2.bin": [20, "STANDARD", "2026-11-20T10:00:00.000Z"], "b/3.bin": [30, "STANDARD", "2026-11-20T10:00:00.000Z"]}
+-- left.json --
+{"b/3.bin": [30, "STANDARD", "2026-11-20T10:00:00.000Z"]}
+-- other.json --
+{"c/4.bin": [40, "STANDARD", "2026-11-20T10:00:00.000Z"]}
+-- empty.json --
+{}
+-- want/refused.txt --
+error: lake:a/ was not refreshed: no files were found, and the inventory in use for lake has some
+  if its files are gone: varve inventory create lake

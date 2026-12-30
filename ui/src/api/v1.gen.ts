@@ -4950,7 +4950,7 @@ export interface components {
              *     | `two` | The inventory in use and the one it replaced |
              *     | `all` | Every one of them |
              *
-             *     Apart from this setting, a storage keeps at most 8 copies of
+             *     With `latest` or `two` a storage also keeps at most 8 copies of
              *     listings clients committed, for each `origin`, that are not in
              *     use (`commitInventory`, *What is kept* in spec/api/commitInventory.md).
              *
@@ -5303,7 +5303,7 @@ export interface components {
             machine_id: components["schemas"]["MachineID"];
             /** @description The absolute path of the top of its mount on that machine, as the machine spells it: `/mnt/work`, and on Windows a volume's root such as `C:\`. Changed only by `updateStorage`. */
             path: string;
-            /** @description True once Varve has written the Filesystem's marker or found it in place; nothing makes it false. Such a Filesystem is read only while the top of its mount holds the marker that names it, so an empty folder left by an unplugged disk is never taken for the disk. False means the Filesystem is known by its machine and path alone. */
+            /** @description True once Varve has written the Filesystem's marker or found it in place, on another machine once the client there says so (`NewFilesystem.marker_id`); nothing makes it false. Such a Filesystem is read only while the top of its mount holds the marker that names it, so an empty folder left by an unplugged disk is never taken for the disk. False means the Filesystem is known by its machine and path alone. */
             readonly marker_required: boolean;
             /** @description Null except on the Filesystem of a Mac's boot disk. */
             readonly boot_volume_group?: (components["schemas"]["BootVolumeGroup"] | components["schemas"]["NullValue"]) | null;
@@ -5430,7 +5430,7 @@ export interface components {
         NewFilesystem: {
             /** @description An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md). Mutually exclusive with `external_uri`. */
             path?: string;
-            /** @description The URI of an import-only external filesystem (such as `https://opendata.dwd.de/`), recorded in the one spelling spec/api/addStorage.md gives an address. Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. A `file` URI is refused: it is a folder of a machine. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` is the same address. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`. */
+            /** @description The URI of an import-only external filesystem (such as `https://opendata.dwd.de/`), recorded in the one spelling spec/api/addStorage.md gives an address. Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. A `file` URI is refused: it is a folder of a machine. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` is the same address. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker`, `marker_id` and `boot_volume_group`. */
             external_uri?: string;
             /** @description The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`. */
             machine_id?: components["schemas"]["MachineID"];
@@ -5444,6 +5444,8 @@ export interface components {
              * @default false
              */
             write_marker?: boolean;
+            /** @description The ID in the marker the client read at the top of the mount on another machine. When it is the Filesystem recorded at `path`, the Filesystem requires its marker from then on (`FilesystemSettings.marker_required`); any other is `MARKER_CONFLICT`. For a folder of the server's machine, where the server reads the marker itself, it is refused with `INVALID_REQUEST`. */
+            marker_id?: components["schemas"]["FilesystemID"];
             /** @description The boot volume group the client read on another machine, when `path` is the top of a Mac's boot disk. The server records it. For a folder of the server's machine, where the server reads the group itself, it is refused with `INVALID_REQUEST`. */
             boot_volume_group?: components["schemas"]["BootVolumeGroup"];
         };
@@ -6532,7 +6534,8 @@ export interface components {
          *         "manifest_digest": "sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2"
          *       },
          *       "error": null,
-         *       "use_error": null
+         *       "use_error": null,
+         *       "deleted_inventory_ids": []
          *     }
          */
         Inventory: {
@@ -6599,8 +6602,10 @@ export interface components {
             result: (components["schemas"]["InventoryResult"] | components["schemas"]["NullValue"]) | null;
             /** @description Why the listing failed, as a `LISTING_FAILED` with its `reason`; null unless the inventory is `failed`. */
             error: (components["schemas"]["ErrorBody"] | components["schemas"]["NullValue"]) | null;
-            /** @description Why this inventory was not put in use when it completed or was committed: the refusal that `updateStorage` would have answered, the reason `use_not_finished` when the commit ended before it (`commitInventory`), or the reason `settled_by_list` when `listInventories` settled it (`createInventory`, *What a read settles* in spec/api/createInventory.md). Null when that succeeded or was not tried, except for a listing of the whole storage that `listInventories` completed, which carries `settled_by_list`; null again once the inventory has been put in use. */
+            /** @description Why this inventory was not put in use when it completed or was committed: the refusal that `updateStorage` would have answered, the reason `use_not_finished` when the commit ended before it (`commitInventory`), the reason `empty_listing` when it lists no files, or only those in folders that systems make, and would have replaced one that lists others (`createInventory`, *Automatic use of an empty listing*), or the reason `settled_by_list` when `listInventories` settled it (`createInventory`, *What a read settles* in spec/api/createInventory.md). Null when that succeeded or was not tried, except for a listing of the whole storage that `listInventories` completed, which carries `settled_by_list`; null again once the inventory has been put in use. */
             use_error: (components["schemas"]["ErrorBody"] | components["schemas"]["NullValue"]) | null;
+            /** @description The inventories Varve deleted when this one completed or was committed, by the storage's `inventory_retention` or the cap on unused copies (`commitInventory`, *What is kept* in spec/api/commitInventory.md), in the order of their IDs. Empty when it deleted none. Null when that is not known, as the record does not keep it: until this inventory has completed, and once the server that completed or committed it has stopped. */
+            deleted_inventory_ids: components["schemas"]["InventoryID"][] | null;
             /**
              * @description A step of an active inventory that its `status` does not
              *     tell apart.
@@ -6984,7 +6989,8 @@ export interface components {
          *         "progress": null,
          *         "result": null,
          *         "error": null,
-         *         "use_error": null
+         *         "use_error": null,
+         *         "deleted_inventory_ids": null
          *       },
          *       "created": true
          *     }
@@ -7018,7 +7024,8 @@ export interface components {
          *         "progress": null,
          *         "result": null,
          *         "error": null,
-         *         "use_error": null
+         *         "use_error": null,
+         *         "deleted_inventory_ids": null
          *       },
          *       "changed": true
          *     }
@@ -7274,11 +7281,15 @@ export interface components {
              * @description The folders it registered.
              */
             registered_count: number;
+            /** @description The folders it registered, each by its path, in ascending byte order; the first 1,000 of them, so fewer than `registered_count` when there are more. Empty when it registered none. */
+            registered_paths: string[];
             /**
              * Format: int64
              * @description The automatic registrations it unregistered.
              */
             removed_count: number;
+            /** @description The automatic registrations it unregistered, each by its path, in ascending byte order; the first 1,000 of them, so fewer than `removed_count` when there are more. Empty when it unregistered none. */
+            removed_paths: string[];
             /**
              * Format: int64
              * @description The automatic registrations it kept.
@@ -7495,6 +7506,13 @@ export interface components {
              * @default false
              */
             allow_new_registrations?: boolean;
+            /**
+             * @description The read found no file at the path named, nor any by a look at the whole storage from its top. While the inventory in use has files, it refuses the completion with `INVENTORY_NOT_USABLE` and the reason `empty_listing` (*The whole storage is empty* in spec/api/refreshPath-publication.md). A client leaves it out when it could not tell.
+             * @default false
+             */
+            storage_empty?: boolean;
+            /** @description With `storage_empty` `true` of a Filesystem, the first path that this look could not read, empty for the whole of it. Left out when it read everything. */
+            unread_path?: string;
             /** @description The handle of the drop-off reserved with `plan_token` where the client uploaded the refresh patch (`patch.json` and its parts). Given together with `patch_manifest_digest`, or both omitted. */
             handle?: components["schemas"]["DropOffHandle"];
             /** @description The SHA-256 of the bytes of `patch.json` at the drop-off: `sha256:` and 64 lowercase hexadecimal digits. Given together with `handle`, or both omitted. */

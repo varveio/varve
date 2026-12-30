@@ -120,7 +120,7 @@ func refuseMarkerOnOtherVolume(record FilesystemRecord, top TopMarker, field str
 		details = map[string]any{"field": field}
 	}
 	return apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf(
-		"no marker is written at %s: the volume mounted there is %s, and the one recorded for the Filesystem %s is %s. Mount that disk; or, if this one replaces it, write the line %s into %s by hand and add the folder again",
+		"no marker is written at %s: the volume mounted there is %s, and the one recorded for the Filesystem %s is %s. Mount that disk; or, to use this one in its place, write the line %s alone into the file %s, then add it again at the same path",
 		top.Directory, volumeName(*top.VolumeID), filesystemName(record), volumeName(*record.VolumeID), filesystemStorageID(record.ID), markerPath(top.Directory)), details)
 }
 

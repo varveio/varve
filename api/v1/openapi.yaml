@@ -8698,7 +8698,7 @@ components:
             | `two` | The inventory in use and the one it replaced |
             | `all` | Every one of them |
 
-            Apart from this setting, a storage keeps at most 8 copies of
+            With `latest` or `two` a storage also keeps at most 8 copies of
             listings clients committed, for each `origin`, that are not in
             use (`commitInventory`, *What is kept* in spec/api/commitInventory.md).
 
@@ -9332,7 +9332,8 @@ components:
           readOnly: true
           description: >-
             True once Varve has written the Filesystem's marker or found it
-            in place; nothing makes it false. Such a Filesystem is read
+            in place, on another machine once the client there says so
+            (`NewFilesystem.marker_id`); nothing makes it false. Such a Filesystem is read
             only while the top of its mount holds the marker that names
             it, so an empty folder left by an unplugged disk is never
             taken for the disk. False means the Filesystem is known by its
@@ -9631,8 +9632,8 @@ components:
             `file` URI is refused: it is a folder of a machine.
             Varve never connects to this URI; inventories are imported from
             Swath datasets whose `source.uri` is the same address. Mutually
-            exclusive with `path`, `machine_id`, `mount_only`, `write_marker`
-            and `boot_volume_group`.
+            exclusive with `path`, `machine_id`, `mount_only`, `write_marker`,
+            `marker_id` and `boot_volume_group`.
         machine_id:
           allOf:
             - $ref: '#/components/schemas/MachineID'
@@ -9662,6 +9663,17 @@ components:
             `marker` in the answer says why. For a Filesystem of another
             machine, whose disk the server does not reach, `true` is
             refused with `INVALID_REQUEST`.
+        marker_id:
+          allOf:
+            - $ref: '#/components/schemas/FilesystemID'
+          description: >-
+            The ID in the marker the client read at the top of the mount on
+            another machine. When it is the Filesystem recorded at `path`, the
+            Filesystem requires its marker from then on
+            (`FilesystemSettings.marker_required`); any other is
+            `MARKER_CONFLICT`. For a folder of the server's machine, where the
+            server reads the marker itself, it is refused with
+            `INVALID_REQUEST`.
         boot_volume_group:
           allOf:
             - $ref: '#/components/schemas/BootVolumeGroup'
@@ -11395,6 +11407,7 @@ components:
         - result
         - error
         - use_error
+        - deleted_inventory_ids
       properties:
         id:
           $ref: '#/components/schemas/InventoryID'
@@ -11577,7 +11590,11 @@ components:
             Why this inventory was not put in use when it completed or
             was committed: the refusal that `updateStorage` would have
             answered, the reason `use_not_finished` when the commit ended
-            before it (`commitInventory`), or the reason `settled_by_list` when
+            before it (`commitInventory`), the reason `empty_listing` when it
+            lists no files, or only those in folders that systems make, and
+            would have replaced one that lists others
+            (`createInventory`, *Automatic use of an empty listing*), or the
+            reason `settled_by_list` when
             `listInventories` settled it (`createInventory`, *What a
             read settles* in spec/api/createInventory.md). Null when that
             succeeded or was not tried,
@@ -11585,6 +11602,20 @@ components:
             `listInventories` completed, which carries
             `settled_by_list`; null again once the inventory has been
             put in use.
+        deleted_inventory_ids:
+          x-go-name: DeletedInventoryIDs
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/InventoryID'
+          description: >-
+            The inventories Varve deleted when this one completed or was
+            committed, by the storage's `inventory_retention` or the cap on
+            unused copies (`commitInventory`, *What is kept* in
+            spec/api/commitInventory.md), in the order of their IDs. Empty when
+            it deleted none. Null when that is not known, as the record does not
+            keep it: until this inventory has completed, and once the server that
+            completed or committed it has stopped.
         stage:
           oneOf:
             - $ref: '#/components/schemas/InventoryStage'
@@ -11680,6 +11711,7 @@ components:
           manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
         error: null
         use_error: null
+        deleted_inventory_ids: []
     InventoryStage:
       type: string
       description: >-
@@ -12288,6 +12320,7 @@ components:
           result: null
           error: null
           use_error: null
+          deleted_inventory_ids: null
         created: true
     InventoryChangeResult:
       type: object
@@ -12332,6 +12365,7 @@ components:
           result: null
           error: null
           use_error: null
+          deleted_inventory_ids: null
         changed: true
     DropOffKind:
       type: string
@@ -12690,7 +12724,7 @@ components:
     AutomaticRegistrations:
       type: object
       description: What an analysis with `register_min_objects` or `register_parents` registered and unregistered on its own.
-      required: [register_min_objects, register_parents, registered_count, removed_count, kept_count, invalid_name_count, truncated]
+      required: [register_min_objects, register_parents, registered_count, registered_paths, removed_count, removed_paths, kept_count, invalid_name_count, truncated]
       properties:
         register_min_objects:
           type: integer
@@ -12706,11 +12740,29 @@ components:
           format: int64
           minimum: 0
           description: The folders it registered.
+        registered_paths:
+          type: array
+          maxItems: 1000
+          items:
+            type: string
+          description: >-
+            The folders it registered, each by its path, in ascending byte order;
+            the first 1,000 of them, so fewer than `registered_count` when there are
+            more. Empty when it registered none.
         removed_count:
           type: integer
           format: int64
           minimum: 0
           description: The automatic registrations it unregistered.
+        removed_paths:
+          type: array
+          maxItems: 1000
+          items:
+            type: string
+          description: >-
+            The automatic registrations it unregistered, each by its path, in
+            ascending byte order; the first 1,000 of them, so fewer than
+            `removed_count` when there are more. Empty when it unregistered none.
         kept_count:
           type: integer
           format: int64
@@ -13029,6 +13081,22 @@ components:
             `not_reached`, and the rest is published. Without it, such a path
             refuses the completion with `PATH_REFRESH_CONFLICT`. A client
             sends it on the last read it makes.
+        storage_empty:
+          type: boolean
+          default: false
+          description: >-
+            The read found no file at the path named, nor any by a look at the
+            whole storage from its top. While the inventory in use has files, it
+            refuses the completion with `INVENTORY_NOT_USABLE` and the reason
+            `empty_listing` (*The whole storage is empty* in
+            spec/api/refreshPath-publication.md). A client leaves it out when it
+            could not tell.
+        unread_path:
+          type: string
+          description: >-
+            With `storage_empty` `true` of a Filesystem, the first path that this
+            look could not read, empty for the whole of it. Left out when it read
+            everything.
         handle:
           allOf:
             - $ref: '#/components/schemas/DropOffHandle'
@@ -15654,6 +15722,7 @@ components:
           result: null
           error: null
           use_error: null
+          deleted_inventory_ids: null
         created: true
     CreateInventoryResultJoined:
       summary: The Bucket is being listed already
@@ -15684,6 +15753,7 @@ components:
           result: null
           error: null
           use_error: null
+          deleted_inventory_ids: null
         created: false
     ReserveDropOffRequestUpload:
       summary: Ask for a drop-off whose files are sent in requests, for a listing the client makes
@@ -15758,6 +15828,7 @@ components:
             manifest_digest: sha256:9e2b6c5a8371d4e0f9b641c7d09e2b6a5f8830e1c4b7a9d2f6053b8e7c1a4d0f
           error: null
           use_error: null
+          deleted_inventory_ids: []
         created: true
     CommitInventoryResultImported:
       summary: The listing, kept in place as an imported inventory and matched by name
@@ -15800,6 +15871,7 @@ components:
             manifest_digest: sha256:41c7d09e2b6a5f8830e1c4b7a9d2f6053b8e7c1a4d0f9e2b6c5a8371d4e0f9b6
           error: null
           use_error: null
+          deleted_inventory_ids: []
         created: true
     CommitInventoryResultRepeat:
       summary: The same location committed again, with the same manifest there
@@ -15841,6 +15913,7 @@ components:
           manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
         error: null
         use_error: null
+        deleted_inventory_ids: []
     InventoryArchiveRunning:
       summary: A newer listing of the Bucket, on its way
       value: *id002
@@ -15869,6 +15942,7 @@ components:
           result: null
           error: null
           use_error: null
+          deleted_inventory_ids: null
         changed: true
     InventoryChangeResultNotActive:
       summary: An inventory that had ended already, answered as it is
@@ -15900,6 +15974,7 @@ components:
         result: null
         error: null
         use_error: null
+        deleted_inventory_ids: null
         resume_reason: checkpoint_available
         interruption_reason: stopped
     InventoryChangeResultResumed:
@@ -15927,6 +16002,7 @@ components:
           result: null
           error: null
           use_error: null
+          deleted_inventory_ids: null
         changed: true
     InventoryArchiveImported:
       summary: An imported inventory of the Bucket, not in use
@@ -15958,7 +16034,9 @@ components:
           register_min_objects: 1000000
           register_parents: true
           registered_count: 1
+          registered_paths: [atlas/]
           removed_count: 0
+          removed_paths: []
           kept_count: 0
           invalid_name_count: 0
           truncated: false
@@ -16000,6 +16078,7 @@ components:
             result: null
             error: null
             use_error: null
+            deleted_inventory_ids: null
           created: true
           error: null
     StoragePatchUseInventory:

@@ -46,7 +46,10 @@ The `Refreshable` line says whether a refresh of one folder can
 ### How many listings Varve keeps
 
 When a new whole-storage listing goes into use, Varve can delete older ones
-without prompting. A deleted ID no longer works.
+without prompting. A deleted ID no longer works. An empty listing never
+replaces one with files unless you run `varve inventory use ID`. Nor does a
+refresh of one folder empty a listing, or remove any file from it once the
+whole storage [reads as empty](#a-disk-that-reads-as-empty).
 
 - After a listing of origin `server`, it deletes older ones of origin `server` or `client`.
 - After one of origin `client`, it deletes older ones of that origin alone.
@@ -55,15 +58,43 @@ without prompting. A deleted ID no longer works.
 | --- | --- |
 | `latest` | The new listing alone |
 | `two` (default) | The new listing plus the one it replaced |
-| `all` | All of them, up to the cap below for origin `client` |
+| `all` | All of them |
 
-The setting never deletes an imported listing. A separate cap can. A storage
-keeps at most eight copies of origin `client`, and eight of origin `imported`,
-that are not in use. When you send or import one more, Varve deletes the oldest.
-The cap leaves out listings kept `in place`.
+With `all`, listings take space in the record until you delete them.
+
+`latest` and `two` never delete an imported listing, but a separate cap can.
+It keeps at most eight unused copies of origin `client`, and eight of origin
+`imported`. The cap leaves out listings kept `in place`.
+
+The command that made or sent the listing prints the IDs it deleted, except with `-o tsv`.
 
 Changing the setting or switching between listings deletes nothing. See the
 [retention rules](../../api/v1/spec/api/schemas/Storage.md#inventory_retention).
+
+### A disk that reads as empty
+
+A disk that is not mounted, or a new one in its place, reads as empty. Before
+a refresh removes files, Varve looks for one file from the top of the disk.
+A folder it may not read counts as holding none, and the refusal names it.
+Folders that systems make at the top of a disk by themselves do not count.
+Nor do they count in a listing of the whole disk, which still records their
+files:
+
+| Folder | Made by |
+| --- | --- |
+| `lost+found` | Formatting a disk as ext2, ext3 or ext4 |
+| `System Volume Information`, `$RECYCLE.BIN` | Windows |
+| `.fseventsd`, `.Spotlight-V100`, `.DocumentRevisions-V100`, `.TemporaryItems`, `.Trashes` | macOS |
+| `.Trash-` and a user number, such as `.Trash-1000` | Deleting a file on a Linux desktop |
+
+Varve cannot tell that the disk is missing, and the refresh removes files, when:
+
+- the folder it is mounted on holds a file of its own; or
+- the look meets 1,000 entries without a file, such as over 1,000 folders at the top.
+
+The first is also true of a listing of the whole disk. A
+[marker](../guide/add-a-disk-of-another-machine.md) closes both: Varve then
+reads no disk without it.
 
 ### What a listing costs
 

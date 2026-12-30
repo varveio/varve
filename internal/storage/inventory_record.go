@@ -181,6 +181,11 @@ type InventoryRecord struct {
 	Supervised   *bool
 	ResumeReason InventoryResumeReason
 
+	// Deleted are the inventories that retention, or the cap on unused copies,
+	// deleted when this process settled or committed this one: empty for none,
+	// and nil when that is not known.
+	Deleted []extid.Payload
+
 	// ListingError is why the listing failed; nil when the row holds none.
 	ListingError *InventoryError
 

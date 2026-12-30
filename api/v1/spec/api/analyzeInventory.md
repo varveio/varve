@@ -201,6 +201,9 @@ The analysis applies the rules anew each time:
   make.
 - A manual registration is never unregistered, whatever it holds.
 
+The answer counts what it registered and unregistered, and names the first
+1,000 of each in `registered_paths` and `removed_paths`.
+
 A request that registers the path, or writes a description, a tag or an
 attribute on it, makes an automatic registration a manual one, which no
 analysis unregisters. It answers it as a path it registered: created, with

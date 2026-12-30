@@ -7,6 +7,8 @@ Write a marker so Varve can recognize a disk.
 Varve writes the Filesystem's ID to .varveio-fs at the top of its
 mount. Varve then requires the marker to recognize the disk when you
 mount it again. If a file is already there, Varve leaves it in place.
+Varve never writes the marker onto another volume than the recorded
+one, with --force too. To replace the disk, see storage add.
 
 ## Usage
 

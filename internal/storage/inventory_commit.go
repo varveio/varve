@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -323,6 +324,7 @@ func (receiver *InventoryReceiver) commitCopy(ctx, settling context.Context, id 
 	row.Origin, row.CommitKey, row.ImportedFrom = drop.Origin(), CommitKey(request.Handle), request.ImportedFrom
 
 	result, err := receiver.record(ctx, copied, row, drop)
+	deleted := result.Inventory.Deleted
 	if err != nil && rowUncertain(err) {
 		// The record can hold the row whatever its write said.
 		if stored, readErr := receiver.store.UsableInventory(settling, row.ID); readErr == nil {
@@ -342,12 +344,17 @@ func (receiver *InventoryReceiver) commitCopy(ctx, settling context.Context, id 
 	}
 
 	var gone error
+	var dropped []ListingFiles
 	if use {
-		used, dropped, err := receiver.putInUse(ctx, id, result.Inventory)
+		var used InventoryRecord
+		used, dropped, err = receiver.putInUse(ctx, id, result.Inventory)
 		result.Cleanup = errors.Join(result.Cleanup, receiver.removeListings(ctx, dropped))
 		gone = receiver.settleUse(settling, &result, used, err)
 	}
-	result.Cleanup = errors.Join(result.Cleanup, receiver.dropSurplus(settling, id))
+	surplus, err := receiver.dropSurplus(settling, id)
+	result.Inventory.Deleted = append([]extid.Payload{}, slices.Concat(deleted, inventoriesOf(dropped), surplus)...)
+	receiver.deletions.committed(row.ID, result.Inventory.Deleted)
+	result.Cleanup = errors.Join(result.Cleanup, err)
 	if _, err := receiver.store.InventoryAttachmentBinding(settling, id); errors.Is(err, ErrStorageNotFound) {
 		result.Cleanup = errors.Join(result.Cleanup, receiver.removeListings(ctx, []ListingFiles{copyOf(id, row.ID)}))
 		return receiver.withoutStorage(settling, id, result, err)

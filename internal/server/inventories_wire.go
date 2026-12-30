@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -91,6 +92,15 @@ func inventoryWire(record storage.InventoryRecord, home string, probe bool) (api
 				inventory.Resumable = probe && record.ResumeReason != storage.InventoryResumeMissing
 			}
 		}
+	}
+
+	if record.Deleted != nil {
+		deleted := make([]apiv1.InventoryID, len(record.Deleted))
+		for index, id := range record.Deleted {
+			deleted[index] = extid.NewInventoryID(id).String()
+		}
+		slices.Sort(deleted)
+		inventory.DeletedInventoryIDs = &deleted
 	}
 
 	if err := showSettlement(&inventory, record); err != nil {
@@ -269,6 +279,7 @@ var useErrorSlot = inventoryErrorSlot{
 		"unreadable":                       inventoryUseFailureMessage,
 		"volume_changed":                   inventoryUseFailureMessage,
 		storage.UseRefusedNotOneFilesystem: inventoryUseFailureMessage,
+		storage.UseRefusedEmptyListing:     "it lists no files, and the inventory in use has some",
 		storage.UseRefusedSettledByList:    inventoryUseFailureMessage,
 		storage.UseRefusedNotFinished:      inventoryUseFailureMessage,
 		storage.UseRefusedIndexLimit:       inventoryUseFailureMessage,
@@ -295,6 +306,10 @@ func (slot inventoryErrorSlot) body(record storage.InventoryRecord, recorded sto
 		} else {
 			message = "access was denied or credentials were unavailable, so give the Varve server (or the command when no server is used) credentials that can list this bucket or list it anonymously if the bucket allows public listing."
 		}
+	}
+
+	if result := record.Result; reason == storage.UseRefusedEmptyListing && result != nil && result.FileCount != nil && *result.FileCount > 0 {
+		message = "it lists no files of your own, and the inventory in use has some"
 	}
 
 	details := map[string]any{"reason": reason}

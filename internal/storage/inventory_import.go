@@ -219,7 +219,7 @@ type InventoryImportStore interface {
 // InventoryUsePreparer reads a listing to prepare putting an inventory in use,
 // and reports whether this host may read a named listing location.
 type InventoryUsePreparer interface {
-	PrepareInventoryUse(ctx context.Context, inventory UsableInventory, location string) (InventoryUse, error)
+	PrepareAutomaticUse(ctx context.Context, inventory UsableInventory, location string) (InventoryUse, error)
 	Placement() Placement
 	CheckListingRead(ctx context.Context, location string) error
 }
@@ -433,7 +433,7 @@ func (importer *InventoryImporter) use(ctx context.Context, id extid.StorageID, 
 	err := CheckUsable(id, usable.Record)
 	var use InventoryUse
 	if err == nil {
-		use, err = importer.preparer.PrepareInventoryUse(ctx, usable, location)
+		use, err = importer.preparer.PrepareAutomaticUse(ctx, usable, location)
 	}
 	if refusal, refused := UseRefusal(err); refused {
 		return importer.store.RecordInventoryUseRefusal(ctx, usable.Record.ID, refusal)

@@ -49,6 +49,10 @@ type NewFilesystem struct {
 	// BootVolumeGroup is the group read on another machine; the server reads
 	// its own machine's disk and refuses a caller-supplied group there.
 	BootVolumeGroup *BootVolumeGroup
+	// FoundMarker is the Filesystem that the marker names which the client read
+	// on another machine, nil for none; the server reads its own machine's
+	// disk and refuses it there.
+	FoundMarker *extid.Payload
 
 	Slug        *string
 	Description *string
@@ -199,6 +203,9 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 	}
 	if request.BootVolumeGroup != nil {
 		return FilesystemAdded{}, invalidStorageMember("filesystem.boot_volume_group", "is taken only for a Filesystem of another machine; the server reads its own machine's")
+	}
+	if request.FoundMarker != nil {
+		return FilesystemAdded{}, invalidStorageMember("filesystem.marker_id", "is taken only for a Filesystem of another machine; the server reads its own machine's marker")
 	}
 
 	description, tags, err := newMetadata(request.Description, request.Tags)

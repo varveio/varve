@@ -89,20 +89,20 @@ func (bucket *clientBucket) named() apiv1.Storage {
 // read fails as the server's live refresh does. A provider that refuses or
 // cannot be reached is STORAGE_UNREACHABLE; a read the lister cannot vouch for
 // is STORAGE_NOT_LISTABLE.
-func (bucket *clientBucket) read(ctx context.Context, path string, paths []string, limits clientLimits, patch *patchCapture, _ string) ([]apiv1.PathReadResult, error) {
+func (bucket *clientBucket) read(ctx context.Context, path string, paths []string, limits clientLimits, patch *patchCapture, _ string) ([]apiv1.PathReadResult, *storage.EmptyStorage, error) {
 	observer, err := bucket.open(ctx, bucket.id, bucket.binding, readerVersion)
 	if err != nil {
-		return nil, bucket.failure(ctx, err)
+		return nil, nil, bucket.failure(ctx, err)
 	}
 	if closer, ok := observer.(io.Closer); ok {
 		defer closer.Close()
 	}
 
-	results, err := observeOnClient(ctx, observer, path, paths, limits, patch)
+	results, empty, err := observeOnClient(ctx, extid.Bucket, observer, path, paths, limits, patch)
 	if err != nil {
-		return nil, bucket.failure(ctx, err)
+		return nil, nil, bucket.failure(ctx, err)
 	}
-	return results, nil
+	return results, empty, nil
 }
 
 // failure is err, a failure to read the Bucket, as the server words it.
