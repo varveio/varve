@@ -18,8 +18,9 @@ What a Bucket level reads from its inventory depends on its order:
 - In name order, `ls` reads its page alone. It sums a key prefix only when neither a registered
   path's stored totals nor the level's stored profile give them, and only when the prefix has
   few enough rows to sum within the page's time. Its rows are counted from where its keys lie.
-- In any other order, `ls` reads the level's names once and refuses a level too large to sum
-  whole before it sums anything. It then sums the key prefixes those stored totals do not give.
+- In any other order, `ls` refuses a level too large to sum whole before it sums anything. It
+  then reads the level a page at a time, and sums the key prefixes on each page that those stored
+  totals do not give.
   It holds the level, with its last order, for the pages that follow. Each of those pages checks
   the inventory again and reads nothing else of it.
 

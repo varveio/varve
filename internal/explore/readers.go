@@ -155,11 +155,11 @@ type InventoryReader interface {
 	// ListSortableLevel reads a whole Bucket level for an order that needs
 	// every entry's figures. It reads only the version request.Handle names
 	// (ErrInventoryMoved), Limit entries at a time, and gives the pages of
-	// ListBucketChildren joined. Before it sums any
-	// child prefix it refuses, with SORT_READ_LIMIT, a level that has too
-	// many entries to order, or holds too many objects for every one of its
-	// child prefixes to be summed. It sums no prefix that Stored, when set,
-	// reports the caller has the totals of.
+	// ListBucketChildren joined. Before it sums any child prefix it
+	// refuses, with SORT_READ_LIMIT, a level that has too many entries to
+	// order, or holds too many objects for every one of its child prefixes
+	// to be summed. It sums no prefix that Stored, when set, reports the
+	// caller has the totals of.
 	ListSortableLevel(ctx context.Context, bucket storage.BucketRecord, request BucketChildrenRequest) (BucketChildrenResult, error)
 
 	// CheckInventoryListing checks again, before a level cached from the

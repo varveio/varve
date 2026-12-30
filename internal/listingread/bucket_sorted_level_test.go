@@ -15,8 +15,11 @@ import (
 	"testing"
 
 	seekparquet "github.com/varveio/seekparquet/go"
+	"github.com/varveio/swath/reader"
+	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/listingread"
+	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/teststorage"
 )
@@ -104,8 +107,52 @@ func TestSortedPagesReadTheLevelOnce(t *testing.T) {
 	}
 }
 
-// A level whose listing is gone after its names were read is refused by the
-// sums' own check of it, with no part of its rows.
+// readOrder is an inventory that tells read of each page of names and of how
+// many prefixes each Summarize sums.
+type readOrder struct {
+	swathsource.Inventory
+	read func(string)
+}
+
+func (inventory readOrder) Page(ctx context.Context, request listing.PageRequest) (listing.Page, error) {
+	inventory.read("names")
+	return inventory.Inventory.Page(ctx, request)
+}
+
+func (inventory readOrder) Summarize(ctx context.Context, targets []listing.Target, options listing.SummaryOptions) ([]listing.TargetSummary, listing.Evidence, error) {
+	if targets[0].Subtree {
+		inventory.read(fmt.Sprintf("%d sums", len(targets)))
+	}
+	return inventory.Inventory.Summarize(ctx, targets, options)
+}
+
+// Each page of a level's names is summed before the next is read, while the
+// key pages that hold them are still in the cache of a remote inventory.
+// With every name read first, the sums of a large level read those key
+// pages again, one after another.
+func TestSortableLevelSumsEachPageOfNamesAsItIsRead(t *testing.T) {
+	keys := map[string]int64{}
+	for index := range 250 {
+		keys[fmt.Sprintf("p%03d/o", index)] = 1
+	}
+	harness := newBrowseHarness(t)
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.KeyListing(t, keys))
+	var reads []string
+	listingread.SetOpenInventoryForTest(harness.Source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+		inventory, err := swathsource.OpenInventory(dataset)
+		return readOrder{inventory, func(what string) { reads = append(reads, what) }}, err
+	})
+	if _, err := harness.Inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortSize, Limit: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"names", "200 sums", "names", "50 sums"}; !slices.Equal(reads, want) {
+		t.Errorf("a level of 250 prefixes read %q, want %q", reads, want)
+	}
+}
+
+// A level whose listing is gone after its first page was read is refused by
+// the next page's own check of it, with no part of its rows.
 func TestSortableLevelChecksItsListingAgain(t *testing.T) {
 	harness := newBrowseHarness(t)
 	id := harness.Bucket(t, "fixture-bucket")
@@ -119,7 +166,7 @@ func TestSortableLevelChecksItsListingAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	level, err := harness.Source.ListSortableLevel(t.Context(), bucket, explore.BucketChildrenRequest{ID: id, Limit: 10, Handle: &handle, Stored: func(context.Context, []string) (map[string]int64, error) {
+	level, err := harness.Source.ListSortableLevel(t.Context(), bucket, explore.BucketChildrenRequest{ID: id, Limit: 1, Handle: &handle, Stored: func(context.Context, []string) (map[string]int64, error) {
 		return nil, os.Remove(filepath.Join(location, seekparquet.ManifestName))
 	}})
 	if err == nil || len(level.Items) != 0 {

@@ -199,8 +199,8 @@ Each of these calls asks once:
 - an import, a received listing (`Reads.ReadReceived`) and the folder read of a settlement;
 - a runner's measure of the bytes its inventories store (`Reads.Admit`).
 
-A Bucket level read whole for a sort asks once for its names, and then once for each batch of
-its entries that it sums, so other reads take their turns between them.
+A Bucket level read whole for a sort asks once for its size, and then once for each page of
+its entries that it reads and sums, so other reads take their turns between them.
 
 Live listings are not admitted: a Bucket's children, a key looked up or a level scanned live, and
 a Filesystem's live patterns with the temporary listing they replay.
