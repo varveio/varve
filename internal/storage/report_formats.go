@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -127,12 +126,23 @@ func LookupReportFormat(name string) (ReportFormat, bool) {
 	return convertReportFormat(f), true
 }
 
+// withheldReportOptions are the options of how a report's store is reached that
+// Varve has not for a Bucket either (Protocols): a certificate bundle, a
+// connection without verification, and a file of AWS credentials beside the
+// profile. The environment gives them where the conversion runs. The endpoint of
+// gcs-inventory is another, for a GCS Bucket has none.
+var withheldReportOptions = map[string]bool{
+	"ca_bundle":           true,
+	"no_verify_ssl":       true,
+	"s3_credentials_file": true,
+}
+
 func convertReportFormat(f report.Format) ReportFormat {
 	localOnly := f.Location.LocalOnly()
 	serverSupported := !localOnly && f.TargetProtocol != ""
 	options := make([]ReportFormatOption, 0, len(f.Options))
 	for _, opt := range f.Options {
-		if opt.EnablesVersions {
+		if opt.EnablesVersions || withheldReportOptions[opt.Name] || f.Name == "gcs-inventory" && opt.Name == OptionEndpointURL {
 			continue
 		}
 		options = append(options, ReportFormatOption{
@@ -295,55 +305,51 @@ func sameImpliedAddress(key, given, implied string) bool {
 	}
 }
 
-// quantityOptions are the options that are a size or a time, which Varve reads
-// in its own grammar (api/v1/spec/quantities.md) and passes on in the one
-// spelling every reader takes: whole bytes, or an RFC 3339 time.
+// quantityOptions are the options that are a size or a time. Swath reads them in
+// Varve's grammar (api/v1/spec/quantities.md), so they are passed on as typed;
+// Varve checks them first for its own words of a refusal.
 var quantityOptions = map[string]struct {
 	takes string
-	read  func(text string) (string, error)
+	check func(text string) error
 }{
-	"max_bytes_billed": {quantity.SizeTakes, func(text string) (string, error) {
-		whole, _, err := quantity.ParseSize(text)
-		return strconv.FormatInt(whole, 10), err
+	"max_bytes_billed": {quantity.SizeTakes, func(text string) error {
+		_, _, err := quantity.ParseSize(text)
+		return err
 	}},
-	"listed_at": {quantity.TimeTakes, func(text string) (string, error) {
-		span, err := quantity.ParseTime(time.Now(), text)
-		return span.From.UTC().Format(time.RFC3339Nano), err
+	"listed_at": {quantity.TimeTakes, func(text string) error {
+		_, err := quantity.ParseTime(time.Now(), text)
+		return err
 	}},
 }
 
-// readQuantityOptions is options with each quantityOptions value as it is
-// passed on. A refusal never quotes the value, as Swath's do not. An empty value
+// checkQuantityOptions refuses a quantityOptions value that is not in the
+// grammar. A refusal never quotes the value, as Swath's do not. An empty value
 // is left for Swath to refuse.
-func readQuantityOptions(options map[string]string) (map[string]string, error) {
-	read := maps.Clone(options)
+func checkQuantityOptions(options map[string]string) error {
 	for _, name := range slices.Sorted(maps.Keys(options)) {
 		option, known := quantityOptions[name]
 		if !known || options[name] == "" {
 			continue
 		}
-		value, err := option.read(options[name])
+		err := option.check(options[name])
 		if reason, ok := errors.AsType[quantity.RangeError](err); ok {
-			return nil, &report.OptionError{Option: name, Err: reason}
+			return &report.OptionError{Option: name, Err: reason}
 		}
 		if err != nil {
-			return nil, &report.OptionError{Option: name, Err: errors.New("want " + option.takes)}
+			return &report.OptionError{Option: name, Err: errors.New("want " + option.takes)}
 		}
-		read[name] = value
 	}
 
-	return read, nil
+	return nil
 }
 
 // ValidateReportRequest validates formatName, location, and options via
-// swath/report.Validate under policy, returning INVALID_REQUEST on refusal. The
-// validated options hold each size and time as it is passed on
-// (quantityOptions).
+// swath/report.Validate under policy, returning INVALID_REQUEST on refusal.
 func ValidateReportRequest(formatName, location string, options map[string]string, policy report.ValidationPolicy, fieldPrefix string) (report.Validated, error) {
-	read, err := readQuantityOptions(options)
+	err := checkQuantityOptions(options)
 	var validated report.Validated
 	if err == nil {
-		validated, err = report.Validate(formatName, location, read, policy)
+		validated, err = report.Validate(formatName, location, options, policy)
 	}
 	if err == nil {
 		return validated, nil

@@ -228,13 +228,13 @@ describe("request serialization and validation", () => {
 
     expect(reportRequest(gcsInsights, {
       location: "bq://proj.insights",
-      options: { bucket: "ignored", max_bytes_billed: "20GiB", billing_project: "lab-billing" },
+      options: { bucket: "ignored", max_bytes_billed: "20GiB", bigquery_billing_project: "lab-billing" },
     })).toEqual({
       request: {
         report: {
           format: "gcs-insights",
           location: "bq://proj.insights",
-          options: { billing_project: "lab-billing" },
+          options: { bigquery_billing_project: "lab-billing" },
         },
       },
     });
