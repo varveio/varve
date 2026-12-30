@@ -128,6 +128,13 @@ No row is exit 0, in every format.
 The human-readable note distinguishes an empty result from a command that printed nothing, as `paths` does for a folder with no registered path.
 In table and wide output, `search` with no row and `--group-by` with no value to print give the same note.
 
+With `--facet`, paths can match while none has the attribute KEY. In table and wide output, print one note for each such key:
+
+| KEY | Note |
+|---|---|
+| A tag key of a matching path | ``no matching path has the attribute "KEY"; it is a tag key, and `varve find --group-by KEY` counts its values`` |
+| Any other key | `no matching path has the attribute "KEY"` |
+
 ## Report hidden automatic registrations
 
 Find, search and paths list no automatic registration unless --include-automatic is given or the query reads `registration_method` or `automatic`, whatever TARGET names ([`PathFilter`](../../api/schemas/PathFilter.md)).

@@ -505,11 +505,13 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 			if facets != nil {
 				list = *facets
 			}
-			if err := s.writeFacets(out, list); err != nil {
+			if err := s.writeFacets(out, list, total); err != nil {
 				return err
 			}
 			if total == 0 {
 				s.noteTagAsAttributeHint(ctx, query.Filter)
+			} else {
+				s.noteUncarriedFacets(ctx, query.Filter, list)
 			}
 			a.noteOmittedAutomatic(command, omitted)
 			return nil
@@ -627,8 +629,10 @@ type facetRow struct {
 
 // writeFacets prints the typed value buckets of each requested attribute facet
 // in request order, in table, wide or TSV format, with a truncation note when
-// any facet key has more distinct buckets than shown.
-func (s *session) writeFacets(writer io.Writer, facets []apiv1.PathAttributeFacet) error {
+// any facet key has more distinct buckets than shown. total is how many paths
+// match: with some and no bucket, noteUncarriedFacets says why nothing is
+// printed.
+func (s *session) writeFacets(writer io.Writer, facets []apiv1.PathAttributeFacet, total int64) error {
 	var rows []facetRow
 	for _, facet := range facets {
 		for _, bucket := range facet.Buckets {
@@ -658,6 +662,9 @@ func (s *session) writeFacets(writer io.Writer, facets []apiv1.PathAttributeFace
 		},
 	}
 	if len(rows) == 0 {
+		if total > 0 && s.app.format != formatTSV {
+			return nil
+		}
 		return writeNoRow(s, writer, columns)
 	}
 	if err := writeList(writer, s.app.format, s.app.listOptions(), columns, rows); err != nil {
@@ -673,6 +680,36 @@ func (s *session) writeFacets(writer io.Writer, facets []apiv1.PathAttributeFace
 		}
 	}
 	return nil
+}
+
+// noteUncarriedFacets says, for each key of --facet that no matching path has
+// as an attribute, that none does, and that it is a tag key where a matching
+// path has it as a tag. Omitted for JSON and TSV formats.
+func (s *session) noteUncarriedFacets(ctx context.Context, filter *apiv1.PathFilter, facets []apiv1.PathAttributeFacet) {
+	if s.app.format == formatJSON || s.app.format == formatTSV {
+		return
+	}
+	for _, facet := range facets {
+		if len(facet.Buckets) > 0 {
+			continue
+		}
+		sentence := fmt.Sprintf(`no matching path has the attribute "%s"`, facet.Key)
+		if s.isTagKey(ctx, filter, facet.Key) {
+			sentence += fmt.Sprintf("; it is a tag key, and `%s` counts its values", s.app.host.commandLine(programName+" find", "--group-by", facet.Key))
+		}
+		s.app.note(s.command, sentence)
+	}
+}
+
+// isTagKey reports whether a path that filter matches has the tag key, and
+// false where the record cannot say.
+func (s *session) isTagKey(ctx context.Context, filter *apiv1.PathFilter, key string) bool {
+	include := []apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups}
+	answer, _, err := s.queryPaths(ctx, apiv1.PathQuery{Filter: filter, GroupBy: &[]string{key}, Include: &include})
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(answer.Groups[key].Values, func(value apiv1.PathGroupValue) bool { return value.Value != nil })
 }
 
 // facetValueType is the TSV `type` column of a facet bucket: string, number

@@ -227,6 +227,36 @@ func TestFindFacetsCLI(t *testing.T) {
 		}
 	})
 
+	const (
+		noValues = `{"items":[],"total":3,"omitted_automatic_count":0,"next_cursor":null,"groups":{},"facets":[{"key":"env","buckets":[],"truncated":false}]}`
+		nothing  = `{"items":[],"total":0,"omitted_automatic_count":0,"next_cursor":null,"groups":{},"facets":[{"key":"env","buckets":[],"truncated":false}]}`
+		envTag   = `{"items":[],"total":3,"omitted_automatic_count":0,"next_cursor":null,"groups":{"env":{"values":[{"value":null,"path_count":2},{"value":"prod","path_count":1}],"total_values":2}}}`
+		noTag    = `{"items":[],"total":3,"omitted_automatic_count":0,"next_cursor":null,"groups":{"env":{"values":[{"value":null,"path_count":3}],"total_values":1}}}`
+	)
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		answers []standInAnswer
+		stdout  string
+		stderr  string
+	}{
+		{"a tag key", nil, []standInAnswer{ok(noValues), ok(envTag)}, "", "note: no matching path has the attribute \"env\"; it is a tag key, and `varve find --group-by env` counts its values\n"},
+		{"a key of no path", nil, []standInAnswer{ok(noValues), ok(noTag)}, "", "note: no matching path has the attribute \"env\"\n"},
+		{"no path", nil, []standInAnswer{ok(nothing)}, "", "note: no registered paths match\n"},
+		{"no path has it, as TSV", []string{"-o", "tsv"}, []standInAnswer{ok(noValues)}, "key\ttype\tvalue\tpath_count\n", ""},
+	} {
+		t.Run("without a value/"+tc.name, func(t *testing.T) {
+			server, stand := serveRoutes(t, map[string][]standInAnswer{"POST /api/v1/paths/query": tc.answers})
+			got := runAgainst(t, server, append([]string{"find", "--facet", "env"}, tc.args...)...)
+			if want := (commandRun{stdout: tc.stdout, stderr: tc.stderr}); got != want {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+			if len(stand.sent) != len(tc.answers) {
+				t.Errorf("%d requests, want %d", len(stand.sent), len(tc.answers))
+			}
+		})
+	}
+
 	t.Run("flag exclusions", func(t *testing.T) {
 		for _, args := range [][]string{
 			{"find", "--facet", "format", "--group-by", "team"},
