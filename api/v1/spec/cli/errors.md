@@ -88,12 +88,12 @@ After `varve --endpoint unix:/S show second:two-record`:
     error: second:two-record is not registered
       to register it: varve --endpoint unix:/S register second:two-record
 
-A step of a mistake of the command line (below) has none of them.
+A step of a mistake of the command line (below) has none of them, but for the `find` that a [`--facet` without `@`](commands/find.md#count-the-values-of-an-attribute) gives.
 
 <a id="command-line-mistakes"></a>
 
 **The command line's own mistakes** are exit 2, with one step that points
-at the help of the command typed (after the step of a DURATION, below),
+at the help of the command typed (after the steps of a SIZE, DURATION or TIME, below, or of a [`--facet` without `@`](commands/find.md#count-the-values-of-an-attribute)),
 and never the usage itself:
 
     error: unknown flag --colour
@@ -108,9 +108,9 @@ and never the usage itself:
 | an operand too many | `varve COMMAND takes N operand(s), got M`; `takes at most N operand(s), got M` when one is optional |
 | a flag that must be given (the flag's `required`) is not | `varve COMMAND needs --NAME` |
 | a flag without its value | `--NAME needs FORM` |
-| a flag's value of the wrong form: not a whole number, not `KEY=VALUE`, a size, time or duration that cannot be read, a word outside the flag's `one_of` | `--NAME needs FORM, got "VALUE"`. For a DURATION, a step comes before the one that names the help: `DURATION: one or more parts written together, each a whole number and s, m, h or d, at least one second in all (90s, 5m, 1h30m)`, the rule of DURATION in [values](../../cli/values.yaml) |
+| a flag's value of the wrong form: not a whole number, not `KEY=VALUE`, a size, time or duration that cannot be read, a word outside the flag's `one_of` | `--NAME needs FORM, got "VALUE"`. For a SIZE, a DURATION or a TIME, a step comes before the one that names the help and says what [the form](../quantities.md) takes: `SIZE: a number and a unit, as 10GiB, 500M or 1.5TB`, `DURATION: a number and s, m, h, d or w, as 90s, 1.5h, 1h30m or 2w; at least 1s`, or `TIME: a day in UTC as 2026-01-31, a minute as "2026-01-31 09:00 UTC", an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d; 90d alone is now-90d`. Where the value is of the form and names nothing, the step says why instead: `SIZE: too large; a size is at most 9223372036854775807 bytes, just under 8 EiB`, `DURATION: too long; a duration is at most 9223372036.854775807s, about 292 years`, which a TIME says too, or `TIME: no such day` |
 | An empty tag value, `KEY=`, as an operand of `tag` or in `--tag` of any command that writes tags: `edit`, `register`, and `add` and `edit` of `storage`, `machine` and `cloud-account` | Before resolving the operand, print `tag "KEY" needs a value`. |
-| two flags that exclude each other (the entry's `excludes`, named in that order), or one key set and removed in one call | `--A and --B cannot be used together` |
+| two flags that exclude each other (the entry's `excludes`, named in that order), or one key set and removed in one call | `--A and --B cannot be used together`, and for `--read-large` of `patterns` the reason after a colon: `--read-large and --anonymous cannot be used together: --read-large reads an inventory, which an unrecorded Bucket does not have`, and `--read-large reads the inventory in use` with `--live` |
 | a flag given without the flag it needs (the entry's `needs`) | `--A needs --B` |
 | on `tag`, a flag of the other form: `--no-refresh` or `--exact` in the list form, which is `--list` and also no operand at all; `--include-varve`, `--limit` or `--all` in the form with TARGET | as the two rows above, with `--list` the other flag whether or not it was typed: `--list and --no-refresh cannot be used together`, `--list and --exact cannot be used together`; `--include-varve needs --list`, `--limit needs --list`, `--all needs --list`. This row is the whole rule for which form takes those three flags, none of which has a `needs` in the entry: each belongs to the list form, with `--list` typed or without, and to no other. It decides the form a flag belongs to and nothing else about it: in the list form the entry's `excludes` holds as it does in every command, so `varve tag --limit 10 --all` is the mistake `--limit and --all cannot be used together`, as `varve tag --list --limit 10 --all` is, and `listTagKeys` is not called |
 | no flag at all, on a command that needs one (the entry's `needs_one_of`) | `varve COMMAND needs something to change` |

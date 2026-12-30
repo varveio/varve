@@ -45,7 +45,6 @@ const target = (overrides: Partial<ReportTarget> = {}): ReportTarget => ({
 
 const option = (overrides: Partial<ReportFormatOption>): ReportFormatOption => ({
   name: "opt",
-  flag: "opt",
   type: "string",
   label: "Option",
   help: "Option help",
@@ -74,9 +73,9 @@ const customFormat = (overrides: Partial<ReportFormat> = {}): ReportFormat => ({
     help: "An acme:// snapshot address or local file",
   },
   options: [
-    option({ name: "tenant_id", flag: "tenant-id", label: "Tenant ID", required: true }),
+    option({ name: "tenant_id", label: "Tenant ID", required: true }),
     option({ name: "tier", type: "enum", values: ["hot", "cold"], default: "hot", label: "Tier" }),
-    option({ name: "acme_key", flag: "acme-key", label: "Acme key file", class: "local", server_settable: false }),
+    option({ name: "acme_key", label: "Acme key file", class: "local", server_settable: false }),
   ],
   tool: { name: null, requirement: "none", note: null },
   server_supported: true,

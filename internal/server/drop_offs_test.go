@@ -33,10 +33,10 @@ func (record sendRecord) reserve(t testing.TB, storage, kind, origin string) map
 	return answer
 }
 
-// putFile sends body as the file of query, in the media type.
-func (record sendRecord) putFile(t testing.TB, storage, query, media string, body io.Reader) (int, map[string]any) {
+// putFile sends body as file (fileAt), in the media type.
+func (record sendRecord) putFile(t testing.TB, storage, file, media string, body io.Reader) (int, map[string]any) {
 	t.Helper()
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodPut, record.url+"/storage/"+storage+"/drop-offs/files?"+query, body)
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPut, record.url+"/storage/"+storage+"/drop-offs/"+file, body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,8 +53,10 @@ func (record sendRecord) putFile(t testing.TB, storage, query, media string, bod
 	return response.StatusCode, answer
 }
 
-func fileQuery(handle any, name string) string {
-	return url.Values{"handle": {handle.(string)}, "name": {name}}.Encode()
+// fileAt is the address of the file name in the drop-off handle, below the
+// storage's drop-offs.
+func fileAt(handle any, name string) string {
+	return url.PathEscape(handle.(string)) + "/files?" + url.Values{"name": {name}}.Encode()
 }
 
 const octets = "application/octet-stream"
@@ -171,7 +173,7 @@ func TestUploadDropOffFileAnswers(t *testing.T) {
 	handle := record.reserve(t, "scratch", "upload", "client")["handle"]
 	want := map[string]any{"name": "data/part-00000.parquet", "size_bytes": float64(3), "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}
 	for range 2 {
-		status, answer := record.putFile(t, "scratch", fileQuery(handle, "data/part-00000.parquet"), octets, strings.NewReader("abc"))
+		status, answer := record.putFile(t, "scratch", fileAt(handle, "data/part-00000.parquet"), octets, strings.NewReader("abc"))
 		if status != http.StatusOK || !reflect.DeepEqual(answer, want) {
 			t.Fatalf("uploadDropOffFile = %d %v, want %v", status, answer, want)
 		}
@@ -183,29 +185,29 @@ func TestUploadDropOffFileAnswers(t *testing.T) {
 func TestUploadDropOffFileRefusals(t *testing.T) {
 	record := openSendRecord(t, nil, smallDropOffs)
 	handle := record.reserve(t, "scratch", "upload", "client")["handle"]
-	if status, answer := record.putFile(t, "scratch", fileQuery(handle, "a"), octets, strings.NewReader("12345")); status != http.StatusOK {
+	if status, answer := record.putFile(t, "scratch", fileAt(handle, "a"), octets, strings.NewReader("12345")); status != http.StatusOK {
 		t.Fatalf("uploadDropOffFile = %d %v", status, answer)
 	}
 	for _, test := range []struct {
-		name, storage, query, media, body string
-		status                            int
-		code                              string
-		details                           map[string]any
+		name, storage, file, media, body string
+		status                           int
+		code                             string
+		details                          map[string]any
 	}{
-		{"the media type", "absent", "bogus=1", "application/json", "", 400, "INVALID_REQUEST", nil},
-		{"an unknown parameter", "absent", "bogus=1", octets, "", 400, "INVALID_REQUEST", map[string]any{"field": "bogus"}},
-		{"no name", "absent", "handle=x", octets, "", 400, "INVALID_REQUEST", map[string]any{"field": "name"}},
-		{"a handle too long", "absent", fileQuery(strings.Repeat("h", 513), "a"), octets, "", 400, "INVALID_REQUEST", map[string]any{"field": "handle"}},
-		{"a name that climbs", "absent", fileQuery("x", "../a"), octets, "", 400, "INVALID_REQUEST", map[string]any{"field": "name"}},
-		{"a name Windows does not take", "absent", fileQuery("x", "data/a:b"), octets, "", 400, "INVALID_REQUEST", map[string]any{"field": "name"}},
-		{"no storage", "absent", fileQuery("x", "a"), octets, "", 404, "STORAGE_NOT_FOUND", map[string]any{"storage": "absent"}},
-		{"a handle not issued", "scratch", fileQuery("x", "a/b"), octets, "", 400, "INVALID_REQUEST", map[string]any{"field": "handle", "reason": "handle_not_valid"}},
-		{"a name that clashes", "scratch", fileQuery(handle, "a/b"), octets, "12345678901", 400, "INVALID_REQUEST", map[string]any{"field": "name", "reason": "file_exists"}},
-		{"too many bytes", "scratch", fileQuery(handle, "b"), octets, "123456", 413, "INVALID_REQUEST", map[string]any{"limit_bytes": float64(10)}},
-		{"other bytes", "scratch", fileQuery(handle, "a"), octets, "54321", 400, "INVALID_REQUEST", map[string]any{"field": "name", "reason": "file_exists"}},
+		{"the media type", "absent", "x/files?bogus=1", "application/json", "", 400, "INVALID_REQUEST", nil},
+		{"an unknown parameter", "absent", "x/files?bogus=1", octets, "", 400, "INVALID_REQUEST", map[string]any{"field": "bogus"}},
+		{"no name", "absent", "x/files", octets, "", 400, "INVALID_REQUEST", map[string]any{"field": "name"}},
+		{"a handle too long", "absent", fileAt(strings.Repeat("h", 513), "a"), octets, "", 400, "INVALID_REQUEST", map[string]any{"field": "handle"}},
+		{"a name that climbs", "absent", fileAt("x", "../a"), octets, "", 400, "INVALID_REQUEST", map[string]any{"field": "name"}},
+		{"a name Windows does not take", "absent", fileAt("x", "data/a:b"), octets, "", 400, "INVALID_REQUEST", map[string]any{"field": "name"}},
+		{"no storage", "absent", fileAt("x", "a"), octets, "", 404, "STORAGE_NOT_FOUND", map[string]any{"storage": "absent"}},
+		{"a handle not issued", "scratch", fileAt("x", "a/b"), octets, "", 400, "INVALID_REQUEST", map[string]any{"field": "handle", "reason": "handle_not_valid"}},
+		{"a name that clashes", "scratch", fileAt(handle, "a/b"), octets, "12345678901", 400, "INVALID_REQUEST", map[string]any{"field": "name", "reason": "file_exists"}},
+		{"too many bytes", "scratch", fileAt(handle, "b"), octets, "123456", 413, "INVALID_REQUEST", map[string]any{"limit_bytes": float64(10)}},
+		{"other bytes", "scratch", fileAt(handle, "a"), octets, "54321", 400, "INVALID_REQUEST", map[string]any{"field": "name", "reason": "file_exists"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			status, answer := record.putFile(t, test.storage, test.query, test.media, strings.NewReader(test.body))
+			status, answer := record.putFile(t, test.storage, test.file, test.media, strings.NewReader(test.body))
 			wantFailure(t, status, answer, test.status, test.code, test.details)
 		})
 	}
@@ -221,7 +223,7 @@ func TestUploadsAreRefusedWhileTwoAreReceived(t *testing.T) {
 		}
 		defer release()
 	}
-	status, answer := record.putFile(t, "scratch", fileQuery(handle, "a"), octets, strings.NewReader("a"))
+	status, answer := record.putFile(t, "scratch", fileAt(handle, "a"), octets, strings.NewReader("a"))
 	wantFailure(t, status, answer, 503, "UNAVAILABLE", nil)
 }
 
@@ -234,9 +236,9 @@ func TestAnUploadEndsAtItsAllowance(t *testing.T) {
 	body, writer := io.Pipe()
 	defer writer.Close()
 	go func() { _, _ = io.WriteString(writer, "abc") }()
-	status, answer := limited.putFile(t, "scratch", fileQuery(handle, "a"), octets, body)
+	status, answer := limited.putFile(t, "scratch", fileAt(handle, "a"), octets, body)
 	wantFailure(t, status, answer, 408, "INVALID_REQUEST", nil)
-	if status, answer := record.putFile(t, "scratch", fileQuery(handle, "a"), octets, strings.NewReader("whole")); status != http.StatusOK {
+	if status, answer := record.putFile(t, "scratch", fileAt(handle, "a"), octets, strings.NewReader("whole")); status != http.StatusOK {
 		t.Fatalf("the file sent again = %d %v", status, answer)
 	}
 }
@@ -261,7 +263,7 @@ func TestRemoveStorageRemovesItsDropOffs(t *testing.T) {
 	if entries, err := os.ReadDir(filepath.Dir(storageFolder)); err != nil || strings.Contains(entryNames(entries), record.id) {
 		t.Fatalf("the drop-offs hold %s, %v, want none of the storage", entryNames(entries), err)
 	}
-	status, answer := record.putFile(t, record.id, fileQuery(handle, "a"), octets, strings.NewReader("a"))
+	status, answer := record.putFile(t, record.id, fileAt(handle, "a"), octets, strings.NewReader("a"))
 	wantFailure(t, status, answer, 404, "STORAGE_NOT_FOUND", map[string]any{"storage": record.id})
 }
 
@@ -279,8 +281,8 @@ func TestDropOffsAreLogged(t *testing.T) {
 	var log bytes.Buffer
 	record := newLoggedSendRecord(t, slog.New(slog.NewJSONHandler(&log, nil)))
 	handle := record.reserve(t, "scratch", "upload", "client")["handle"].(string)
-	record.putFile(t, "scratch", fileQuery(handle, "secret-name"), octets, strings.NewReader("abc"))
-	record.putFile(t, "scratch", fileQuery(handle, "secret-name"), octets, strings.NewReader("abcd"))
+	record.putFile(t, "scratch", fileAt(handle, "secret-name"), octets, strings.NewReader("abc"))
+	record.putFile(t, "scratch", fileAt(handle, "secret-name"), octets, strings.NewReader("abcd"))
 
 	var lines []map[string]any
 	for _, line := range strings.Split(strings.TrimSpace(log.String()), "\n") {

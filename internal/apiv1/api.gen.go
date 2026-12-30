@@ -90,24 +90,6 @@ func (e AzureRedundancy) Valid() bool {
 	}
 }
 
-// Defines values for BucketReader.
-const (
-	BucketReaderClient BucketReader = "client"
-	BucketReaderServer BucketReader = "server"
-)
-
-// Valid indicates whether the value is a known member of the BucketReader enum.
-func (e BucketReader) Valid() bool {
-	switch e {
-	case BucketReaderClient:
-		return true
-	case BucketReaderServer:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for CloudProvider.
 const (
 	CloudProviderAws   CloudProvider = "aws"
@@ -867,6 +849,27 @@ func (e ObservedKind) Valid() bool {
 	}
 }
 
+// Defines values for OptionDescriptionType.
+const (
+	OptionDescriptionTypeBool   OptionDescriptionType = "bool"
+	OptionDescriptionTypeEnum   OptionDescriptionType = "enum"
+	OptionDescriptionTypeString OptionDescriptionType = "string"
+)
+
+// Valid indicates whether the value is a known member of the OptionDescriptionType enum.
+func (e OptionDescriptionType) Valid() bool {
+	switch e {
+	case OptionDescriptionTypeBool:
+		return true
+	case OptionDescriptionTypeEnum:
+		return true
+	case OptionDescriptionTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PathBatchItemResultStatus.
 const (
 	PathBatchItemResultStatusCreated   PathBatchItemResultStatus = "created"
@@ -1488,6 +1491,24 @@ const (
 func (e StoragePricingCurrency) Valid() bool {
 	switch e {
 	case StoragePricingCurrencyUSD:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StorageReader.
+const (
+	StorageReaderClient StorageReader = "client"
+	StorageReaderServer StorageReader = "server"
+)
+
+// Valid indicates whether the value is a known member of the StorageReader enum.
+func (e StorageReader) Valid() bool {
+	switch e {
+	case StorageReaderClient:
+		return true
+	case StorageReaderServer:
 		return true
 	default:
 		return false
@@ -2167,11 +2188,6 @@ type BucketOptions = OptionValues
 // Example: {"profile":"lab-readonly","requester_pays":null}
 type BucketOptionsPatch = OptionValues
 
-// BucketReader Who reads a Bucket or listable remote Filesystem. `client`: the client that runs a command reads the storage, with its own credentials or host configuration, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
-//
-// Example: client
-type BucketReader string
-
 // CheckStorageRequest A Bucket to check, by the members `addStorage` takes that decide how it is read. Any other member is refused with `INVALID_REQUEST`.
 //
 // Example: {"options":{"region":"us-east-1"},"uri":"s3://example-archive"}
@@ -2534,8 +2550,8 @@ type CreateStorageRequest struct {
 	// Example: {"location":"us","location_type":"multi-region"}
 	PricingSettings *PricingSettings `json:"pricing_settings,omitempty"`
 
-	// Reader Who reads the Bucket or listable remote Filesystem (`Storage.reader`). Absent, a new Bucket or listable remote Filesystem takes the server's default (`Server.default_bucket_reader`), which is `server` unless the server was started with another. Refused for a local disk or import-only external Filesystem with `INVALID_REQUEST`.
-	Reader *BucketReader `json:"reader,omitempty"`
+	// Reader Who reads the Bucket or listable remote Filesystem (`Storage.reader`). Absent, a new Bucket or listable remote Filesystem takes the server's default (`Server.default_reader`), which is `server` unless the server was started with another. Refused for a local disk or import-only external Filesystem with `INVALID_REQUEST`.
+	Reader *StorageReader `json:"reader,omitempty"`
 
 	// Refresh Whether the folder this call registers in a Filesystem gets a first observation, as `CreatePathRequest.refresh` says. False takes none, and the folder is registered unmeasured; the look at the folder that `registerPath` describes is not skipped. Adding a Bucket, or a Filesystem of another machine (`NewFilesystem.machine_id`), registers nothing, so the member is refused there with `INVALID_REQUEST`, whichever value it has.
 	Refresh *bool `json:"refresh,omitempty"`
@@ -2853,7 +2869,7 @@ type ErrorBody struct {
 	// | Code | Status | When | Details |
 	// |---|---|---|---|
 	// | `INVALID_REQUEST` | 400 (or 405, 408, 413; see below) | Malformed request, disallowed method, body past budget or timeout, invalid drop-off or client-refresh input, or unsupported storage/patch request. See *INVALID_REQUEST cases and details* below. | `field`, `limit_bytes`, `reason`, `storage_id`, `start`/`end` (see below) |
-	// | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
+	// | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing; or a live read of a Filesystem (`listEntries`, `getUsage`, `getPathPatterns`) was asked for a path on another filesystem mounted inside it | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; for a live read of a path on another filesystem, `path` and `reason`: `nested_mount`; and `reason` for those three cases alone |
 	// | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 	// | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
 	// | `SLUG_REQUIRED` | 400 | A machine, Bucket, remote or external Filesystem or cloud account is added without a slug and its name gives none; a local disk Filesystem needs none | `resource`: `machine`, `bucket`, `filesystem` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
@@ -2947,7 +2963,7 @@ type ErrorBody struct {
 // | Code | Status | When | Details |
 // |---|---|---|---|
 // | `INVALID_REQUEST` | 400 (or 405, 408, 413; see below) | Malformed request, disallowed method, body past budget or timeout, invalid drop-off or client-refresh input, or unsupported storage/patch request. See *INVALID_REQUEST cases and details* below. | `field`, `limit_bytes`, `reason`, `storage_id`, `start`/`end` (see below) |
-// | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
+// | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing; or a live read of a Filesystem (`listEntries`, `getUsage`, `getPathPatterns`) was asked for a path on another filesystem mounted inside it | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; for a live read of a path on another filesystem, `path` and `reason`: `nested_mount`; and `reason` for those three cases alone |
 // | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 // | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
 // | `SLUG_REQUIRED` | 400 | A machine, Bucket, remote or external Filesystem or cloud account is added without a slug and its name gives none; a local disk Filesystem needs none | `resource`: `machine`, `bucket`, `filesystem` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
@@ -3317,16 +3333,16 @@ type InventoryAnalysis struct {
 	// ElapsedSeconds How long the analysis and the write took, in seconds.
 	ElapsedSeconds float64 `json:"elapsed_seconds"`
 
+	// FileCount Every object of the listing.
+	FileCount int64 `json:"file_count"`
+
 	// InventoryID The inventory in use that was analyzed.
-	InventoryID string `json:"inventory_id"`
+	InventoryID InventoryID `json:"inventory_id"`
 
 	// ManifestDigest The SHA-256 of the bytes of a listing's `manifest.json`, exactly as the file holds them: `sha256:` and 64 lowercase hexadecimal digits.
 	//
 	// Example: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
 	ManifestDigest ManifestDigest `json:"manifest_digest"`
-
-	// ObjectCount Every object of the listing.
-	ObjectCount int64 `json:"object_count"`
 
 	// PathCount The registered paths given stored totals, the root included.
 	PathCount int64 `json:"path_count"`
@@ -3343,13 +3359,13 @@ type InventoryAnalysis struct {
 	// ReadCount How many times the analysis read the listing: once, and twice where `pattern_counts` is `fresh` and the first read learned patterns to count with, which it counts in a second read.
 	ReadCount int64 `json:"read_count"`
 
+	// SizeBytes The sum of the known lengths of the objects.
+	SizeBytes int64 `json:"size_bytes"`
+
 	// StorageID The Bucket's ID.
-	StorageID string `json:"storage_id"`
+	StorageID StorageID `json:"storage_id"`
 
-	// TotalBytes The sum of the known lengths of the objects.
-	TotalBytes int64 `json:"total_bytes"`
-
-	// UnsizedFiles The objects whose length the listing does not record, which add nothing to `total_bytes`.
+	// UnsizedFiles The objects whose length the listing does not record, which add nothing to `size_bytes`.
 	UnsizedFiles int64 `json:"unsized_files"`
 }
 
@@ -4054,7 +4070,7 @@ type Observation struct {
 	// ObservedAt When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the latest end time among the surviving listing ranges covering the path (its listing's end for an unpatched listing, the time of a store's report (`InventoryResult.report`), or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read when latest, `refreshPath`).
 	ObservedAt Timestamp `json:"observed_at"`
 
-	// ObservedFrom When the earliest storage read that produced these figures began: the start of the walk or first provider request for a live read (the plan's `began_at` for a client's read); for a figure read from an inventory, the earliest start time among the surviving listing ranges covering the path (for a store's own report, its `InventoryResult.current_through`). Null or absent when a covering range has no recorded start time, or for an observation recorded without one.
+	// ObservedFrom When the earliest storage read that produced these figures began: the start of the walk or first provider request for a live read (the plan's `started_at` for a client's read); for a figure read from an inventory, the earliest start time among the surviving listing ranges covering the path (for a store's own report, its `InventoryResult.current_through`). Null or absent when a covering range has no recorded start time, or for an observation recorded without one.
 	ObservedFrom *Timestamp `json:"observed_from,omitempty"`
 
 	// Source Where figures were read from: `live` is the storage itself, read directly; `inventory` is a listing made earlier.
@@ -4071,6 +4087,44 @@ type Observation struct {
 //
 // Example: directory
 type ObservedKind string
+
+// OptionDescription One option that a client can offer without knowing it: a protocol's (`ProtocolOption`) or a report format's (`ReportFormatOption`), each of which adds what holds of that kind alone.
+//
+// Example: {"class":"plain","costs":true,"help":"Accept the request charges of a requester-pays bucket","label":"Requester pays","name":"requester_pays","required":false,"type":"bool"}
+type OptionDescription struct {
+	// Class What its value is: `plain`; `endpoint`, the URL that is read; `credential_ref`, the name of a credential on the machine that reads, never the credential; or `local`, a file or program of that machine. A client treats a class it does not know as it treats `credential_ref`.
+	Class string `json:"class"`
+
+	// Costs Whether giving it can charge the reader's own account, or say how much it may be charged.
+	Costs bool `json:"costs"`
+
+	// Default The value it has when none is given, as text; absent when there is none to state.
+	Default *string `json:"default,omitempty"`
+
+	// Help What it does, in one sentence.
+	Help string `json:"help"`
+
+	// Label Its name for people.
+	Label string `json:"label"`
+
+	// Name The name a request gives it by, in snake_case.
+	Name string `json:"name"`
+
+	// Pattern A regular expression a `string` matches; absent when there is none to give.
+	Pattern *string `json:"pattern,omitempty"`
+
+	// Required Whether nothing can be done without it.
+	Required bool `json:"required"`
+
+	// Type What a value is: `string`; `bool`; or `enum`, a string among `values`.
+	Type OptionDescriptionType `json:"type"`
+
+	// Values The values of an `enum`; absent for another type.
+	Values *[]string `json:"values,omitempty"`
+}
+
+// OptionDescriptionType What a value is: `string`; `bool`; or `enum`, a string among `values`.
+type OptionDescriptionType string
 
 // Path A registered path: an address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there, or a folder of a Bucket that an inventory analysis registered on its own (`registration_method`). It is identified by its storage and its path and has no ID of its own. What a person wrote (`description`, `tags`, `attributes`) and what Varve measured (`observation`) are kept apart; a refresh never changes the first, and an edit never changes the second.
 //
@@ -4520,7 +4574,7 @@ type PathPatternEstimate struct {
 
 // PathPatternField The field details of one varying part of a row's pattern: what was seen there, counted over every file the row counts and not over a sample. Every member is in every answer.
 //
-// Example: {"calendar_timestamp":false,"distinct":30,"distinct_more_than":null,"fixed_width":3,"max":"030","min":"001","missing_count":0,"name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":10,"value":"001"},{"file_count":10,"value":"002"},{"file_count":10,"value":"003"},{"file_count":10,"value":"004"},{"file_count":10,"value":"005"}],"type":"counter","values":null}
+// Example: {"calendar_timestamp":false,"distinct":30,"distinct_more_than":null,"distinct_numbers":null,"fixed_width":3,"max":"030","min":"001","missing_count":0,"missing_examples":[],"name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":10,"value":"001"},{"file_count":10,"value":"002"},{"file_count":10,"value":"003"},{"file_count":10,"value":"004"},{"file_count":10,"value":"005"}],"type":"counter","values":null}
 type PathPatternField struct {
 	// CalendarTimestamp True for a `counter` whose every value has 14 digits that read as a date and a time of day, `YYYYMMDDhhmmss`, so that a client may show its `min` and `max` as times; otherwise false.
 	CalendarTimestamp bool `json:"calendar_timestamp"`
@@ -4531,6 +4585,9 @@ type PathPatternField struct {
 	// DistinctMoreThan 256 when more than 256 different values were seen, past which they are not counted; otherwise null.
 	DistinctMoreThan *int `json:"distinct_more_than"`
 
+	// DistinctNumbers How many different whole numbers the `distinct` spellings stand for, where that is fewer: `1` and `01` are two spellings of one number. Null otherwise, and where `outdated_algorithm` is true and that release did not count them.
+	DistinctNumbers *int `json:"distinct_numbers"`
+
 	// FixedWidth The length of every value, in bytes, when all the values have one length; otherwise null.
 	FixedWidth *int `json:"fixed_width"`
 
@@ -4540,8 +4597,11 @@ type PathPatternField struct {
 	// Min The smallest value seen, as it is spelled in a name: by number where the values are digits, by the instant where they are times with a zone, otherwise in the order of the bytes. With `max` it says how far the values reach, and `range_status` says whether every value between the two was seen. Null when a value was too long to keep, which is longer than 128 bytes; `max` is then null too.
 	Min *string `json:"min"`
 
-	// MissingCount How many whole numbers from `min` to `max` were not seen, counted exactly, two spellings of one number such as `01` and `1` being one: 0 where `range_status` is `complete`. Where it is `incomplete`, null when the count is not known, which can be only where `distinct` is null, or more than 9,223,372,036,854,775,807. Null for any other `range_status`.
+	// MissingCount How many whole numbers, or calendar dates, from `min` to `max` were not seen, counted exactly, two spellings of one number such as `01` and `1` being one: 0 where `range_status` is `complete`. Null where `range_status` is neither `complete` nor `incomplete`.
 	MissingCount *int64 `json:"missing_count"`
+
+	// MissingExamples The first five of the numbers or dates that `missing_count` counts, in order and spelled as the names spell theirs: all of them where it is five or less. Empty where it is 0 or null.
+	MissingExamples []string `json:"missing_examples"`
 
 	// Name The key, when the part is the value of a component `key=value` (`day` for `day={1}`); otherwise null.
 	Name *string `json:"name"`
@@ -4549,18 +4609,21 @@ type PathPatternField struct {
 	// Placeholder The number in the placeholder this describes, which is 1 for `{1}`: the field's position in the pattern, from the left.
 	Placeholder int `json:"placeholder"`
 
-	// RangeStatus Whether every whole number from `min` to `max` was seen,
-	// for a field whose values are whole numbers: one of the
-	// type `counter`, `year` or `date_compact` whose `min` is
-	// not null. Null for every other field, of which nothing of
-	// the kind is said. A client must accept a word it does not
+	// RangeStatus Whether every whole number from `min` to `max` was seen, for a
+	// `counter` or a `year`, or every calendar date, for a `date_iso` or
+	// a `date_compact`. It is given only where the values form a
+	// sequence: they fill at least four fifths of that range. Null for
+	// every other field, such as one of run IDs, versions, weekly dates
+	// or working days, where a hole in the range is no missing file; and
+	// where `outdated_algorithm` is true, as another release may have
+	// meant something else by it. A client must accept a word it does not
 	// know, and reads one as it reads `unchecked`.
 	//
 	// | Status | What it says |
 	// |---|---|
-	// | `complete` | Every whole number from `min` to `max` was seen |
+	// | `complete` | Every number or date from `min` to `max` was seen |
 	// | `incomplete` | At least one was not seen |
-	// | `unchecked` | None was found missing, but there were too many numbers from `min` to `max` to check them all |
+	// | `unchecked` | There were too many numbers from `min` to `max` to check them |
 	RangeStatus *PathPatternFieldRangeStatus `json:"range_status"`
 
 	// SameAsField The `placeholder` of an earlier field of the same row whose value is spelled as this one's is in every file the row counts, the first such; null when there is none. It is proven over all those files and never guessed from a sample: two fields that merely have the same smallest and largest values are not said to be the same.
@@ -4577,7 +4640,7 @@ type PathPatternField struct {
 	// | `counter` | digits |
 	// | `year` | four digits that read as a year, 1900 to 2199 |
 	// | `date_iso` | a date `YYYY-MM-DD` |
-	// | `date_compact` | a date `YYYYMMDD` |
+	// | `date_compact` | a date `YYYYMMDD`; a number of 8 digits whose every value is a date is one wherever it is in the name |
 	// | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
 	// | `local_timestamp` | a date and a time of day with no zone |
 	// | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
@@ -4594,18 +4657,21 @@ type PathPatternField struct {
 	Values *[]string `json:"values"`
 }
 
-// PathPatternFieldRangeStatus Whether every whole number from `min` to `max` was seen,
-// for a field whose values are whole numbers: one of the
-// type `counter`, `year` or `date_compact` whose `min` is
-// not null. Null for every other field, of which nothing of
-// the kind is said. A client must accept a word it does not
+// PathPatternFieldRangeStatus Whether every whole number from `min` to `max` was seen, for a
+// `counter` or a `year`, or every calendar date, for a `date_iso` or
+// a `date_compact`. It is given only where the values form a
+// sequence: they fill at least four fifths of that range. Null for
+// every other field, such as one of run IDs, versions, weekly dates
+// or working days, where a hole in the range is no missing file; and
+// where `outdated_algorithm` is true, as another release may have
+// meant something else by it. A client must accept a word it does not
 // know, and reads one as it reads `unchecked`.
 //
 // | Status | What it says |
 // |---|---|
-// | `complete` | Every whole number from `min` to `max` was seen |
+// | `complete` | Every number or date from `min` to `max` was seen |
 // | `incomplete` | At least one was not seen |
-// | `unchecked` | None was found missing, but there were too many numbers from `min` to `max` to check them all |
+// | `unchecked` | There were too many numbers from `min` to `max` to check them |
 type PathPatternFieldRangeStatus string
 
 // PathPatternFieldType What kind of text the values are. A client must accept a
@@ -4616,7 +4682,7 @@ type PathPatternFieldRangeStatus string
 // | `counter` | digits |
 // | `year` | four digits that read as a year, 1900 to 2199 |
 // | `date_iso` | a date `YYYY-MM-DD` |
-// | `date_compact` | a date `YYYYMMDD` |
+// | `date_compact` | a date `YYYYMMDD`; a number of 8 digits whose every value is a date is one wherever it is in the name |
 // | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
 // | `local_timestamp` | a date and a time of day with no zone |
 // | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
@@ -4645,7 +4711,7 @@ type PathPatternFields struct {
 	// Abstained True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known and the files under the path hold bytes or may: where `subtree` has more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`), an absent `other_entries` having none; and when there is no file. A client then shows `immediate_folders` and `largest_files`, beside a few of the largest rows at most, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided.
 	Abstained *bool `json:"abstained"`
 
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-19` in this version, or `sample-estimate-13` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-22` in this version, or `sample-estimate-16` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
 	AlgorithmVersion string `json:"algorithm_version"`
 
 	// CandidateCount How many different patterns were found in the names the rows were learned from, before any was left out (`getPathPatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
@@ -4660,7 +4726,7 @@ type PathPatternFields struct {
 	// Example: []
 	Caps []string `json:"caps"`
 
-	// Coverage The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md).
+	// Coverage The coverage of the files under the path, as `PathUsage.coverage` is: `truncated` when the listing left out something that bears on them. An entry that a Filesystem's listing could not read bears on them where it lies at or under the path, or the path under it, and anywhere where its place is not recorded; anything else that a listing left out always does. It is `truncated` too where the summary itself left out a file or a folder under the path (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md).
 	Coverage Coverage `json:"coverage"`
 
 	// Covered The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire.
@@ -4694,6 +4760,9 @@ type PathPatternFields struct {
 	// LargestFiles The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true.
 	LargestFiles []PathPatternFile `json:"largest_files"`
 
+	// NextFolder The folder to look at next: of the folders whose own summary would show patterns that this one does not, the one with the most bytes left out, or files where a size is unknown. It is spelled as `PathPatternFolder.name` is, without a `/` at its end, and may be more than one folder down (`big/alpha`). Null where no folder has enough of them, and where `outdated_algorithm` is true and that release named none.
+	NextFolder *string `json:"next_folder"`
+
 	// ObservedAt When the inventory's listing ended, or the time of a store's report.
 	ObservedAt Timestamp `json:"observed_at"`
 
@@ -4706,13 +4775,19 @@ type PathPatternFields struct {
 	// OutsideExamples A few of the files that `outside` counts, at most 32 and none twice. First up to 16 that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the 16 largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first 16.
 	OutsideExamples []PathPatternFile `json:"outside_examples"`
 
+	// OutsideFolderMarkerCount How many of the files `outside_unnamed_count` counts are markers of a folder: objects of a Bucket with no bytes and a key that ends in `/`. `abstained` leaves them out of the files under the path. Null where it is not known: `outdated_algorithm` is true.
+	OutsideFolderMarkerCount *int64 `json:"outside_folder_marker_count"`
+
+	// OutsideSkippedCount How many of the files `outside` counts, beside those of `outside_unnamed_count`, have a name that was compared with no pattern: one longer than 1,024 bytes, one more than 31 folders deep, one with a NUL, or a key that ends in `/` with a size. Null where it is not known: `outdated_algorithm` is true, or the answer is an `estimate`, which compares no name with the patterns.
+	OutsideSkippedCount *int64 `json:"outside_skipped_count"`
+
 	// OutsideUnnamedCount How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
 	OutsideUnnamedCount int64 `json:"outside_unnamed_count"`
 
 	// Path The path summarized; empty for the root. A Bucket path given without its final slash and read as its key prefix is that prefix (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	Path string `json:"path"`
 
-	// Rows The patterns: the candidates of at most 15 groups, of the up to 50 that were counted (`getPathPatterns`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A pattern that was found and is no row adds its files to `outside`.
+	// Rows The patterns: the candidates of at most 15 groups, of the up to 50 that were counted (`getPathPatterns`). They are in the order in which a client shows them, and a client keeps it: group after group, the group with the most bytes first, or the most files where no size is known. They are given whether or not `abstained` is true. A pattern that was found and is no row adds its files to `outside`.
 	Rows []PathPatternRow `json:"rows"`
 
 	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of them when it has: 65,536 in a read, and in a stored answer as many as the analysis's samples held (`analyzeInventory`). A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
@@ -4729,7 +4804,7 @@ type PathPatternFields struct {
 	// The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
 	UncoveredBranches []PathPatternBranch `json:"uncovered_branches"`
 
-	// UnreadEntriesOnly The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise.
+	// UnreadEntriesOnly How many entries at or under the path, or above it, could not be read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise. Where the listing does not record their places, any of them may bear on the path, and the count is of them all.
 	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
 }
 
@@ -4777,8 +4852,11 @@ type PathPatternReadStopped struct {
 
 // PathPatternRow One row of a summary: a path pattern, and the files whose names have its form.
 //
-// Example: {"examples":["runs/run-001/checkpoints/step-01000.safetensors","runs/run-001/checkpoints/step-02000.safetensors","runs/run-001/checkpoints/step-03000.safetensors"],"fields":[{"calendar_timestamp":false,"distinct":30,"distinct_more_than":null,"fixed_width":3,"max":"030","min":"001","missing_count":0,"name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":10,"value":"001"},{"file_count":10,"value":"002"},{"file_count":10,"value":"003"},{"file_count":10,"value":"004"},{"file_count":10,"value":"005"}],"type":"counter","values":null},{"calendar_timestamp":false,"distinct":10,"distinct_more_than":null,"fixed_width":5,"max":"10000","min":"01000","missing_count":8991,"name":null,"placeholder":2,"range_status":"incomplete","same_as_field":null,"top_values":[{"file_count":30,"value":"01000"},{"file_count":30,"value":"02000"},{"file_count":30,"value":"03000"},{"file_count":30,"value":"04000"},{"file_count":30,"value":"05000"}],"type":"counter","values":null}],"group":1,"matched":{"allocated_bytes":null,"file_count":300,"size_bytes":8245800000,"unmeasured_entries":0,"unsized_files":0},"pattern":"runs/run-{1}/checkpoints/step-{2}.safetensors"}
+// Example: {"combination_count":300,"examples":["runs/run-001/checkpoints/step-01000.safetensors","runs/run-001/checkpoints/step-02000.safetensors","runs/run-001/checkpoints/step-03000.safetensors"],"fields":[{"calendar_timestamp":false,"distinct":30,"distinct_more_than":null,"distinct_numbers":null,"fixed_width":3,"max":"030","min":"001","missing_count":0,"missing_examples":[],"name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":10,"value":"001"},{"file_count":10,"value":"002"},{"file_count":10,"value":"003"},{"file_count":10,"value":"004"},{"file_count":10,"value":"005"}],"type":"counter","values":null},{"calendar_timestamp":false,"distinct":10,"distinct_more_than":null,"distinct_numbers":null,"fixed_width":5,"max":"10000","min":"01000","missing_count":null,"missing_examples":[],"name":null,"placeholder":2,"range_status":null,"same_as_field":null,"top_values":[{"file_count":30,"value":"01000"},{"file_count":30,"value":"02000"},{"file_count":30,"value":"03000"},{"file_count":30,"value":"04000"},{"file_count":30,"value":"05000"}],"type":"counter","values":null}],"group":1,"matched":{"allocated_bytes":null,"file_count":300,"size_bytes":8245800000,"unmeasured_entries":0,"unsized_files":0},"pattern":"runs/run-{1}/checkpoints/step-{2}.safetensors","possible_combination_count":300}
 type PathPatternRow struct {
+	// CombinationCount How many different combinations of its fields' values the row's files have. A name the listing has twice counts once, so it can be less than `matched.file_count`. Null where `possible_combination_count` is null, and where there are more than 65,536 of them, which are not counted: there are then at most `matched.file_count`.
+	CombinationCount *int64 `json:"combination_count"`
+
 	// EstimatedFileShare Given in an `estimate` alone: the estimated share of the files under the path that match the pattern. No share of bytes is estimated.
 	EstimatedFileShare *float64 `json:"estimated_file_share,omitempty"`
 
@@ -4794,8 +4872,11 @@ type PathPatternRow struct {
 	// Matched The files that match the pattern. No file is counted in two rows. In an `estimate`, its `file_count` and `size_bytes` are null, and `estimated_file_share` is given.
 	Matched Measure `json:"matched"`
 
-	// Pattern The form of the names, relative to the summary's `path`: the text they share as it is, and each part that varies as a placeholder `{1}`, `{2}` and so on, numbered from 1 and from the left without a gap. An extension is never a placeholder, and the key of a component `key=value` stays as it is, with its value the placeholder (`day={1}`). In a repeated-folder row, the last placeholder is a `relative_path` field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with `css/jquery.js` for `{3}`). See *Repeated folders* in spec/api/getPathPatterns.md. A name that itself has a `{` or a `}` takes no part in the rows, so a brace in a pattern is always a placeholder's.
+	// Pattern The form of the names, relative to the summary's `path`: the text they share as it is, and each part that varies as a placeholder `{1}`, `{2}` and so on, numbered from 1 and from the left without a gap. An extension is never a placeholder, and the key of a component `key=value` stays as it is, with its value the placeholder (`day={1}`). In a repeated-folder row, the last placeholder is a `relative_path` field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with `css/jquery.js` for `{3}`). See *Repeated folders* in spec/api/getPathPatterns.md. The names' own text is escaped, so that a brace with no backslash before it is always a placeholder's: `item-\{{1}\}.bin` stands for `item-{01}.bin`. See *Escaped names* in spec/api/schemas/PathPatterns.md.
 	Pattern string `json:"pattern"`
+
+	// PossibleCombinationCount How many files the row would have if every value of each field came with every value of the others: the product of `distinct` over the fields that repeat no other (`same_as_field`). The files are a full grid where `combination_count` equals it. Null for a row with fewer than two fields that vary on their own or with a field of more than 256 values, for repeated folders with files named after their own folder, in an `estimate`, and where `outdated_algorithm` is true.
+	PossibleCombinationCount *int64 `json:"possible_combination_count"`
 }
 
 // PathPatterns The repeating patterns of the names under one
@@ -4807,7 +4888,7 @@ type PathPatterns struct {
 	// Abstained True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known and the files under the path hold bytes or may: where `subtree` has more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`), an absent `other_entries` having none; and when there is no file. A client then shows `immediate_folders` and `largest_files`, beside a few of the largest rows at most, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided.
 	Abstained *bool `json:"abstained"`
 
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-19` in this version, or `sample-estimate-13` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-22` in this version, or `sample-estimate-16` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
 	AlgorithmVersion string `json:"algorithm_version"`
 
 	// CandidateCount How many different patterns were found in the names the rows were learned from, before any was left out (`getPathPatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
@@ -4822,7 +4903,7 @@ type PathPatterns struct {
 	// Example: []
 	Caps []string `json:"caps"`
 
-	// Coverage The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md).
+	// Coverage The coverage of the files under the path, as `PathUsage.coverage` is: `truncated` when the listing left out something that bears on them. An entry that a Filesystem's listing could not read bears on them where it lies at or under the path, or the path under it, and anywhere where its place is not recorded; anything else that a listing left out always does. It is `truncated` too where the summary itself left out a file or a folder under the path (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md).
 	Coverage Coverage `json:"coverage"`
 
 	// Covered The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire.
@@ -4856,13 +4937,16 @@ type PathPatterns struct {
 	// LargestFiles The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true.
 	LargestFiles []PathPatternFile `json:"largest_files"`
 
+	// NextFolder The folder to look at next: of the folders whose own summary would show patterns that this one does not, the one with the most bytes left out, or files where a size is unknown. It is spelled as `PathPatternFolder.name` is, without a `/` at its end, and may be more than one folder down (`big/alpha`). Null where no folder has enough of them, and where `outdated_algorithm` is true and that release named none.
+	NextFolder *string `json:"next_folder"`
+
 	// ObservedAt When the inventory's listing ended, or the time of a store's report.
 	ObservedAt Timestamp `json:"observed_at"`
 
 	// OtherEntries A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0.
 	OtherEntries *Measure `json:"other_entries,omitempty"`
 
-	// OutdatedAlgorithm Present, and true, when the answer is a stored one whose `algorithm_version` is not this release's: an analysis of another release found its rows. Its counts and sizes are of the inventory in use all the same. An analysis (`analyzeInventory`) finds the rows again. Absent otherwise.
+	// OutdatedAlgorithm Present, and true, when the answer is a stored one whose `algorithm_version` is not this release's: an analysis of another release found its rows. Its counts and sizes are of the inventory in use all the same. It says nothing of gaps and combinations: each `range_status`, `missing_count` and `possible_combination_count` is null. An analysis (`analyzeInventory`) finds the rows again. Absent otherwise.
 	OutdatedAlgorithm *bool `json:"outdated_algorithm,omitempty"`
 
 	// Outside The files under the path that are in no row.
@@ -4870,6 +4954,12 @@ type PathPatterns struct {
 
 	// OutsideExamples A few of the files that `outside` counts, at most 32 and none twice. First up to 16 that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the 16 largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first 16.
 	OutsideExamples []PathPatternFile `json:"outside_examples"`
+
+	// OutsideFolderMarkerCount How many of the files `outside_unnamed_count` counts are markers of a folder: objects of a Bucket with no bytes and a key that ends in `/`. `abstained` leaves them out of the files under the path. Null where it is not known: `outdated_algorithm` is true.
+	OutsideFolderMarkerCount *int64 `json:"outside_folder_marker_count"`
+
+	// OutsideSkippedCount How many of the files `outside` counts, beside those of `outside_unnamed_count`, have a name that was compared with no pattern: one longer than 1,024 bytes, one more than 31 folders deep, one with a NUL, or a key that ends in `/` with a size. Null where it is not known: `outdated_algorithm` is true, or the answer is an `estimate`, which compares no name with the patterns.
+	OutsideSkippedCount *int64 `json:"outside_skipped_count"`
 
 	// OutsideUnnamedCount How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
 	OutsideUnnamedCount int64 `json:"outside_unnamed_count"`
@@ -4880,7 +4970,7 @@ type PathPatterns struct {
 	// ReadStopped Present when a read asked for with `read_large` stopped early: the answer summarizes the objects it read, the first under the path in the order of their keys, and `coverage` is `truncated`. Absent otherwise.
 	ReadStopped *PathPatternReadStopped `json:"read_stopped,omitempty"`
 
-	// Rows The patterns: the candidates of at most 15 groups, of the up to 50 that were counted (`getPathPatterns`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A pattern that was found and is no row adds its files to `outside`.
+	// Rows The patterns: the candidates of at most 15 groups, of the up to 50 that were counted (`getPathPatterns`). They are in the order in which a client shows them, and a client keeps it: group after group, the group with the most bytes first, or the most files where no size is known. They are given whether or not `abstained` is true. A pattern that was found and is no row adds its files to `outside`.
 	Rows []PathPatternRow `json:"rows"`
 
 	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of them when it has: 65,536 in a read, and in a stored answer as many as the analysis's samples held (`analyzeInventory`). A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
@@ -4902,7 +4992,7 @@ type PathPatterns struct {
 	// The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
 	UncoveredBranches []PathPatternBranch `json:"uncovered_branches"`
 
-	// UnreadEntriesOnly The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise.
+	// UnreadEntriesOnly How many entries at or under the path, or above it, could not be read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise. Where the listing does not record their places, any of them may bear on the path, and the count is of them all.
 	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
 }
 
@@ -5150,8 +5240,8 @@ type PathRefreshInventoryBase struct {
 	// Manifest The version's Swath manifest, as its file holds it, in base64. The client's patch is made against it, and the server checks the patch against the version this names.
 	Manifest []byte `json:"manifest"`
 
-	// ManifestSha256 The SHA-256 of `manifest`, which names the version.
-	ManifestSha256 string `json:"manifest_sha256"`
+	// ManifestDigest The digest of `manifest`, which names the version.
+	ManifestDigest ManifestDigest `json:"manifest_digest"`
 }
 
 // PathRefreshPlan A refresh of a path that the client reads, as the server began it
@@ -5161,12 +5251,9 @@ type PathRefreshInventoryBase struct {
 //
 // The full rules are in spec/api/beginPathRefresh.md, beside this file.
 //
-// Example: {"began_at":"2026-11-26T09:02:30.120044710Z","expires_at":"2026-11-27T09:02:30.120044710Z","inventory_base":null,"paths":["atlas/runs/42","atlas/runs/42/checkpoints"],"plan_token":"eyJ2IjoxfQ.c2lnbmF0dXJl","registered":true,"target":{"path":"atlas/runs/42","storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}}
+// Example: {"expires_at":"2026-11-27T09:02:30.120044710Z","inventory_base":null,"paths":["atlas/runs/42","atlas/runs/42/checkpoints"],"plan_token":"eyJ2IjoxfQ.c2lnbmF0dXJl","registered":true,"started_at":"2026-11-26T09:02:30.120044710Z","target":{"path":"atlas/runs/42","storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}}
 type PathRefreshPlan struct {
-	// BeganAt When the read began, by the server's clock, taken before the paths were read from the record. A path registered at or after this time is never published `absent` by the read.
-	BeganAt Timestamp `json:"began_at"`
-
-	// ExpiresAt After this time, 24 hours after `began_at`, `reserveDropOff` and `completePathRefresh` refuse the plan with `PATH_REFRESH_CONFLICT` and the reason `expired`. A plan that a completion used already is refused with the reason `plan_used`.
+	// ExpiresAt After this time, 24 hours after `started_at`, `reserveDropOff` and `completePathRefresh` refuse the plan with `PATH_REFRESH_CONFLICT` and the reason `expired`. A plan that a completion used already is refused with the reason `plan_used`.
 	ExpiresAt Timestamp `json:"expires_at"`
 
 	// InventoryBase The version of the inventory in use the read may be written into, or null when the inventory in use takes none or `include_inventory_base` is false.
@@ -5180,6 +5267,9 @@ type PathRefreshPlan struct {
 
 	// Registered Whether the path named is registered. A path that is not is a folder or prefix read only to be written into the inventory in use, as `refreshPath` reads one, and `inventory_base` is then not null unless `include_inventory_base` is false.
 	Registered bool `json:"registered"`
+
+	// StartedAt When the read began, by the server's clock, taken before the paths were read from the record. A path registered at or after this time is never published `absent` by the read.
+	StartedAt Timestamp `json:"started_at"`
 
 	// Target The path named, its storage's ID and the path.
 	Target StoragePath `json:"target"`
@@ -5657,13 +5747,14 @@ type PricingSettingsPatch struct {
 	Region     wire.Field[string] `json:"region,omitzero"`
 }
 
-// Protocol One protocol this server reads Buckets by, with everything a client
-// needs to add one: the parts of its address, its options, and what
-// pricing settings it takes. A server of another version can have others.
+// Protocol One protocol this server lists storage by, with everything a client
+// needs to add a storage of it: the parts of its address, its options,
+// and what pricing settings it takes. A server of another version can
+// have others.
 //
-// Example: {"address":[{"label":"Store ID","name":"store","pattern":"^store_[0-9A-Za-z]+$"}],"aliases":[],"anonymous":false,"cloud_account_provider":null,"credentials":"The BLOB_READ_WRITE_TOKEN environment variable","label":"Vercel Blob","name":"vercel_blob","options":[{"class":"credential_ref","costs":false,"flag":"vercel-token-env","help":"The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN","identity":false,"label":"Token variable","name":"token_env","pattern":"^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$","required":false,"type":"string"}],"presets":[],"pricing_settings":[],"scheme":"vercel"}
+// Example: {"address":[{"label":"Store ID","name":"store","pattern":"^store_[0-9A-Za-z]+$"}],"aliases":[],"anonymous":false,"cloud_account_provider":null,"credentials":"The BLOB_READ_WRITE_TOKEN environment variable","kind":"bucket","label":"Vercel Blob","name":"vercel_blob","options":[{"class":"credential_ref","costs":false,"help":"The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN","identity":false,"label":"Token variable","name":"token_env","pattern":"^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$","required":false,"type":"string"}],"presets":[],"pricing_settings":[],"scheme":"vercel"}
 type Protocol struct {
-	// Address The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER` has two. They follow the scheme, joined by `/`.
+	// Address The parts of a storage's address, in order: `az://ACCOUNT/CONTAINER` has two. They follow the scheme, joined by `/`.
 	Address []ProtocolAddressPart `json:"address"`
 
 	// Aliases Other address schemes that expand to this protocol at one service, sorted by scheme; empty for none.
@@ -5678,10 +5769,13 @@ type Protocol struct {
 	// Credentials Where the machine that reads looks for credentials, in words for people.
 	Credentials string `json:"credentials"`
 
+	// Kind What its storage is: `bucket`, or `filesystem` for one that an inventory lists and nothing reads live, such as HDFS. A Filesystem's has no options, aliases, presets or pricing settings.
+	Kind StorageKind `json:"kind"`
+
 	// Label Its name for people.
 	Label string `json:"label"`
 
-	// Name What `Storage.protocol` says for a Bucket read by it.
+	// Name What `Storage.protocol` says for a storage read by it.
 	Name string `json:"name"`
 
 	// Options The options its Buckets take, in name order.
@@ -5697,7 +5791,7 @@ type Protocol struct {
 	Scheme string `json:"scheme"`
 }
 
-// ProtocolAddressPart One part of a Bucket's address.
+// ProtocolAddressPart One part of a storage's address.
 //
 // Example: {"label":"Bucket","name":"bucket"}
 type ProtocolAddressPart struct {
@@ -5722,7 +5816,7 @@ type ProtocolAlias struct {
 	// Label The service's name for people.
 	Label string `json:"label"`
 
-	// Resolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine.
+	// Resolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine. A client takes a value it does not know as it takes `reader_lookup`.
 	Resolution ProtocolAliasResolution `json:"resolution"`
 
 	// Scheme The alias address scheme in lower case, without `://`.
@@ -5732,10 +5826,10 @@ type ProtocolAlias struct {
 	SupportsAnonymous bool `json:"supports_anonymous"`
 }
 
-// ProtocolAliasResolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine.
+// ProtocolAliasResolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine. A client takes a value it does not know as it takes `reader_lookup`.
 type ProtocolAliasResolution string
 
-// ProtocolList Every protocol this server reads Buckets by.
+// ProtocolList Every protocol this server lists storage by, in one answer (*Paging* in spec/api/wire-rules.md).
 //
 // Example: {"items":[]}
 type ProtocolList struct {
@@ -5743,17 +5837,15 @@ type ProtocolList struct {
 }
 
 // ProtocolOption One option of a protocol's Buckets (`Storage.options`).
-//
-// Example: {"class":"plain","costs":true,"flag":"s3-requester-pays","help":"Accept the request charges of a requester-pays bucket","identity":false,"label":"Requester pays","name":"requester_pays","required":false,"type":"bool"}
 type ProtocolOption struct {
-	// Class What its value is: `plain`; `endpoint`, the URL the Bucket is read at; or `credential_ref`, the name of a credential on the machine that reads, never the credential. A client treats a class it does not know as it treats `credential_ref`.
+	// Class What its value is: `plain`; `endpoint`, the URL that is read; `credential_ref`, the name of a credential on the machine that reads, never the credential; or `local`, a file or program of that machine. A client treats a class it does not know as it treats `credential_ref`.
 	Class string `json:"class"`
 
-	// Costs Whether setting it can charge the reader's own account.
+	// Costs Whether giving it can charge the reader's own account, or say how much it may be charged.
 	Costs bool `json:"costs"`
 
-	// Flag The flag of `varve storage add` that gives it, without the dashes.
-	Flag string `json:"flag"`
+	// Default The value it has when none is given, as text; absent when there is none to state.
+	Default *string `json:"default,omitempty"`
 
 	// Help What it does, in one sentence.
 	Help string `json:"help"`
@@ -5763,22 +5855,24 @@ type ProtocolOption struct {
 
 	// Label Its name for people.
 	Label string `json:"label"`
-	Name  string `json:"name"`
+
+	// Name The name a request gives it by, in snake_case.
+	Name string `json:"name"`
 
 	// Pattern A regular expression a `string` matches; absent when there is none to give.
 	Pattern *string `json:"pattern,omitempty"`
 
-	// Required Whether a Bucket cannot be added without it.
+	// Required Whether nothing can be done without it.
 	Required bool `json:"required"`
 
-	// Type An `enum` is a string among `values`.
+	// Type What a value is: `string`; `bool`; or `enum`, a string among `values`.
 	Type ProtocolOptionType `json:"type"`
 
 	// Values The values of an `enum`; absent for another type.
 	Values *[]string `json:"values,omitempty"`
 }
 
-// ProtocolOptionType An `enum` is a string among `values`.
+// ProtocolOptionType What a value is: `string`; `bool`; or `enum`, a string among `values`.
 type ProtocolOptionType string
 
 // ProtocolPreset A store that a protocol reads, and the options a Bucket there starts from.
@@ -5803,7 +5897,7 @@ type PublicBucketUsage = URIUsage
 
 // Record Where the server keeps the record, the machine it runs on, and the server that answers.
 //
-// Example: {"default_machine_slug":null,"home_path":"/home/dana/.varveio","own_machine":{"created_at":"2026-11-18T10:02:11.482019000Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412000Z"},"server":{"api_version":"2.0.0","built_at":"2026-11-17T09:41:07.000000000Z","commit":"2f36aba415cc7d0e9b1a4c86f3d5e2a7190b8c4d","default_bucket_reader":"server","drop_offs":[{"kind":"upload","max_bytes":1073741824},{"kind":"server_folder","max_bytes":68719476736}],"features":["live.filesystem","live.s3","live.gcs","live.azure_blob","inventory.create","query.groups","path-patterns"],"name":"varve","read_only":false,"version":"0.1.0"}}
+// Example: {"default_machine_slug":null,"home_path":"/home/dana/.varveio","own_machine":{"created_at":"2026-11-18T10:02:11.482019000Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412000Z"},"server":{"api_version":"2.0.0","built_at":"2026-11-17T09:41:07.000000000Z","commit":"2f36aba415cc7d0e9b1a4c86f3d5e2a7190b8c4d","default_reader":"server","drop_offs":[{"kind":"upload","max_bytes":1073741824},{"kind":"server_folder","max_bytes":68719476736}],"features":["live.filesystem","live.s3","live.gcs","live.azure_blob","inventory.create","query.groups","path-patterns"],"name":"varve","read_only":false,"version":"0.1.0"}}
 type Record struct {
 	// DefaultMachineSlug While `own_machine` is null: the slug it would be given now, which is the host's name in lowercase with every run of other characters replaced by `-`. Null when that gives no valid slug that is free, in which case whatever needs the machine is refused with `SLUG_REQUIRED` until `updateRecordMachine` gives it one. Null once the machine exists, and always null from a read-only server.
 	DefaultMachineSlug *string `json:"default_machine_slug"`
@@ -6102,7 +6196,7 @@ type RelinkedPath struct {
 // an inventory, with its source location rules, options, external tool
 // requirement, and server conversion availability.
 //
-// Example: {"label":"Amazon S3 Inventory","location":{"accepts_local_path":true,"help":"An S3 Inventory manifest.json (or its directory), local or s3://BUCKET/PATH","label":"Manifest or directory","local_only":false,"placeholder":"s3://bucket/path/manifest.json","schemes":["s3"]},"name":"s3-inventory","options":[],"schema":"s3-objects/v1","server_available":true,"server_supported":true,"summary":"an AWS S3 Inventory report (CSV, Parquet or ORC)","target_protocol":"s3","tool":{"name":"duckdb","note":"Required for ORC reports (with the orc extension) and for range-sorting heavily disordered inputs.","requirement":"optional"}}
+// Example: {"label":"Amazon S3 Inventory","location":{"accepts_local_path":true,"help":"An S3 Inventory manifest.json (or its directory), local or s3://BUCKET/PATH","label":"Manifest or directory","local_only":false,"placeholder":"s3://bucket/path/manifest.json","schemes":["s3"]},"name":"s3-inventory","options":[],"schema":"swath/s3-objects/v1","server_available":true,"server_supported":true,"summary":"an AWS S3 Inventory report (CSV, Parquet or ORC)","target_protocol":"s3","tool":{"name":"duckdb","note":"Required for ORC reports (with the orc extension) and for range-sorting heavily disordered inputs.","requirement":"optional"}}
 type ReportFormat struct {
 	// Label Its name for people.
 	Label string `json:"label"`
@@ -6118,7 +6212,7 @@ type ReportFormat struct {
 	// Options Format-specific options, excluding versioned-output options, in name order.
 	Options []ReportFormatOption `json:"options"`
 
-	// Schema Swath dataset schema written by this format (for example `s3-objects/v1`).
+	// Schema Swath dataset schema written by this format (for example `swath/s3-objects/v1`).
 	Schema string `json:"schema"`
 
 	// ServerAvailable Whether this server can run conversions of this format now: `server_supported` and, when `tool.requirement` is `required`, that tool is available on the server.
@@ -6137,6 +6231,13 @@ type ReportFormat struct {
 	//
 	// Example: {"name":"duckdb","note":"Required for ORC reports (with the orc extension) and for range-sorting heavily disordered inputs.","requirement":"optional"}
 	Tool ReportFormatTool `json:"tool"`
+}
+
+// ReportFormatList Every native provider report format this server knows, in one answer (*Paging* in spec/api/wire-rules.md).
+//
+// Example: {"items":[]}
+type ReportFormatList struct {
+	Items []ReportFormat `json:"items"`
 }
 
 // ReportFormatLocation What forms of source location a report format accepts.
@@ -6162,17 +6263,15 @@ type ReportFormatLocation struct {
 	Schemes []string `json:"schemes"`
 }
 
-// ReportFormatOption One format-specific option of a native report format.
-//
-// Example: {"class":"plain","costs":false,"derived_from_storage":false,"destination":true,"flag":"s3-region","help":"The region of an s3:// source bucket","label":"S3 region","name":"s3_region","required":false,"server_settable":true,"type":"string","writes_staging":false}
+// ReportFormatOption One option of a native report format (`createInventory`, `report.options`).
 type ReportFormatOption struct {
-	// Class What its value is: `plain`, `local`, `endpoint`, or `credential_ref`.
+	// Class What its value is: `plain`; `endpoint`, the URL that is read; `credential_ref`, the name of a credential on the machine that reads, never the credential; or `local`, a file or program of that machine. A client treats a class it does not know as it treats `credential_ref`.
 	Class string `json:"class"`
 
-	// Costs Whether setting it can direct or cap cloud query or request charges.
+	// Costs Whether giving it can charge the reader's own account, or say how much it may be charged.
 	Costs bool `json:"costs"`
 
-	// Default The option's default value as typed; absent when there is none.
+	// Default The value it has when none is given, as text; absent when there is none to state.
 	Default *string `json:"default,omitempty"`
 
 	// DerivedFromStorage Whether Varve automatically derives this option from the target storage (such as `bucket` for `gcs-insights`, `hdfs_nameservice` for `hdfs-fsimage`, and `source_uri` for `listing`).
@@ -6181,43 +6280,36 @@ type ReportFormatOption struct {
 	// Destination Whether setting it can change the remote host or destination contacted.
 	Destination bool `json:"destination"`
 
-	// Flag The `swath import` CLI flag name without leading dashes.
-	Flag string `json:"flag"`
-
 	// Help What it does, in one sentence.
 	Help string `json:"help"`
 
 	// Label Its name for people.
 	Label string `json:"label"`
 
-	// Name Stable snake_case option name.
+	// Name The name a request gives it by, in snake_case.
 	Name string `json:"name"`
 
-	// Required Whether every conversion of this format requires it.
+	// Pattern A regular expression a `string` matches; absent when there is none to give.
+	Pattern *string `json:"pattern,omitempty"`
+
+	// Required Whether nothing can be done without it.
 	Required bool `json:"required"`
 
-	// ServerSettable Whether a server-side conversion (`createInventory` with `report`) accepts this option under the fail-closed server policy.
+	// ServerSettable Whether a server-side conversion (`createInventory` with `report`) accepts it under the fail-closed server policy; false for every option of a format the server does not convert (`ReportFormat.server_supported`).
 	ServerSettable bool `json:"server_settable"`
 
-	// Type An `enum` is a string among `values`.
+	// Type What a value is: `string`; `bool`; or `enum`, a string among `values`.
 	Type ReportFormatOptionType `json:"type"`
 
-	// Values The accepted values of an `enum`; absent for another type.
+	// Values The values of an `enum`; absent for another type.
 	Values *[]string `json:"values,omitempty"`
 
 	// WritesStaging Whether setting it writes temporary files to a remote staging prefix.
 	WritesStaging bool `json:"writes_staging"`
 }
 
-// ReportFormatOptionType An `enum` is a string among `values`.
+// ReportFormatOptionType What a value is: `string`; `bool`; or `enum`, a string among `values`.
 type ReportFormatOptionType string
-
-// ReportFormatPage Every native provider report format this server knows.
-//
-// Example: {"items":[]}
-type ReportFormatPage struct {
-	Items []ReportFormat `json:"items"`
-}
 
 // ReportFormatTool External command-line tool that a report format may or must invoke during conversion.
 //
@@ -6263,17 +6355,17 @@ type Server struct {
 	// Commit The commit the server was built from, as the build stamped it or as the Go toolchain recorded it. Null when the build holds neither, as one made outside a checkout: an unknown commit is null and never a word that stands for one.
 	Commit *string `json:"commit"`
 
-	// DefaultBucketReader The reader a Bucket added without one takes
+	// DefaultReader The reader a Bucket added without one takes
 	// (`CreateStorageRequest.reader`): `server`, unless the server
-	// was started with `varve serve --default-bucket-reader client`.
+	// was started with `varve serve --default-reader client`.
 	// Always sent by this server; a client of an earlier one, which
 	// does not send it, takes `server`.
 	//
-	// The full rules are in spec/api/schemas/Server.md#default_bucket_reader, beside this file.
+	// The full rules are in spec/api/schemas/Server.md#default_reader, beside this file.
 	//
 	//
 	// Example: server
-	DefaultBucketReader BucketReader `json:"default_bucket_reader"`
+	DefaultReader StorageReader `json:"default_reader"`
 
 	// DropOffs The kinds of drop-off a client may reserve (`reserveDropOff`), each
 	// at most once, in no order. Empty when a client can put a listing
@@ -6445,7 +6537,7 @@ type Storage struct {
 	// import-only external Filesystem.
 	//
 	// The full rules are in spec/api/schemas/Storage.md#reader, beside this file.
-	Reader *BucketReader `json:"reader"`
+	Reader *StorageReader `json:"reader"`
 
 	// Slug The storage's slug. A Bucket always has one; null for a Filesystem that has none (`Slug`).
 	Slug *Slug `json:"slug"`
@@ -6550,7 +6642,7 @@ type StoragePatch struct {
 	PricingSettings wire.Field[PricingSettingsPatch] `json:"pricing_settings,omitzero"`
 
 	// Reader Sets a Bucket's `Storage.reader`. Refused for a Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the Bucket with `INVENTORY_ACTIVE`.
-	Reader wire.Field[BucketReader] `json:"reader,omitempty,omitzero"`
+	Reader wire.Field[StorageReader] `json:"reader,omitempty,omitzero"`
 
 	// RemoveAttributeValues String-set members to remove from container attributes on the storage itself, by attribute key (`Key`), following the same rules as `PathPatch.remove_attribute_values`. Each key maps to a non-empty array of non-empty UTF-8 strings (duplicate input strings are deduplicated). Refused with `INVALID_REQUEST` when the existing value is a scalar (string, number or boolean), when `attributes` is `null` (removing all attributes), or when the same key is also given in `attributes`.
 	RemoveAttributeValues *map[string][]string `json:"remove_attribute_values,omitempty"`
@@ -6605,6 +6697,11 @@ type StoragePricing struct {
 
 // StoragePricingCurrency The currency of every amount; always `USD` in this release, as the name `monthly_usd` says.
 type StoragePricingCurrency string
+
+// StorageReader Who reads a Bucket or listable remote Filesystem. `client`: the client that runs a command reads the storage, with its own credentials or host configuration, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
+//
+// Example: client
+type StorageReader string
 
 // StorageRemoval What removing a storage took out of the record, and what it left where it was.
 //
@@ -7826,9 +7923,6 @@ type UpdateStorageParams struct {
 
 // UploadDropOffFileParams defines parameters for UploadDropOffFile.
 type UploadDropOffFileParams struct {
-	// Handle The handle `reserveDropOff` answered.
-	Handle DropOffHandleParam `form:"handle" json:"handle"`
-
 	// Name The file's path in the drop-off: `manifest.json` or `patch.json`, or the path the manifest or patch gives a part. Components are joined by `/`, and none is empty, `.` or `..` (*The name* in spec/api/uploadDropOffFile.md).
 	Name DropOffFileNameParam `form:"name" json:"name"`
 }
@@ -8091,14 +8185,14 @@ type CheckNewStorageJSONRequestBody = CheckStorageRequest
 // UpdateStorageApplicationMergePatchPlusJSONRequestBody defines body for UpdateStorage for application/merge-patch+json ContentType.
 type UpdateStorageApplicationMergePatchPlusJSONRequestBody = StoragePatch
 
-// AnalyzeInventoryJSONRequestBody defines body for AnalyzeInventory for application/json ContentType.
-type AnalyzeInventoryJSONRequestBody = AnalyzeInventoryRequest
-
 // ReserveDropOffJSONRequestBody defines body for ReserveDropOff for application/json ContentType.
 type ReserveDropOffJSONRequestBody = ReserveDropOffRequest
 
 // CreateInventoryJSONRequestBody defines body for CreateInventory for application/json ContentType.
 type CreateInventoryJSONRequestBody = CreateInventoryRequest
+
+// AnalyzeInventoryJSONRequestBody defines body for AnalyzeInventory for application/json ContentType.
+type AnalyzeInventoryJSONRequestBody = AnalyzeInventoryRequest
 
 // CommitInventoryJSONRequestBody defines body for CommitInventory for application/json ContentType.
 type CommitInventoryJSONRequestBody = CommitInventoryRequest
@@ -8631,9 +8725,9 @@ type ClientInterface interface {
 	// Corresponds with POST /paths/query (the `QueryPaths` operationId).
 	QueryPaths(ctx context.Context, body QueryPathsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ListProtocols List the protocols Buckets can be read by
+	// ListProtocols List the protocols storage can be added by
 	//
-	// Answers what this server can add a Bucket of, and the options each kind takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
+	// Answers the kinds of Bucket and of listed Filesystem this server can add by address, and the options each takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
 	//
 	// Corresponds with GET /protocols (the `ListProtocols` operationId).
 	ListProtocols(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -8647,7 +8741,7 @@ type ClientInterface interface {
 
 	// GetPublicBucketPathPatterns Read live patterns by public Bucket URI
 	//
-	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service. It takes neither `exact` nor `read_large` of `getPathPatterns`: both are of a read of an inventory, and this read is live.
 	//
 	// Corresponds with GET /public-bucket/path-patterns (the `GetPublicBucketPathPatterns` operationId).
 	GetPublicBucketPathPatterns(ctx context.Context, params *GetPublicBucketPathPatternsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -8746,11 +8840,14 @@ type ClientInterface interface {
 	// and saves nothing. A Bucket that cannot be read is an answer
 	// with `reachable` false and the `reason`, not an error.
 	//
+	// Only this POST takes the address `/storage/check`: every other
+	// method there is of a storage whose slug is `check`.
+	//
 	// The full rules are in spec/api/checkNewStorage.md, beside this file.
 	//
 	// Takes any type of body and a specified content type.
 	//
-	// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+	// Corresponds with POST /storage/check (the `CheckNewStorage` operationId).
 	CheckNewStorageWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CheckNewStorage Check that a Bucket can be read before adding it
@@ -8759,11 +8856,14 @@ type ClientInterface interface {
 	// and saves nothing. A Bucket that cannot be read is an answer
 	// with `reachable` false and the `reason`, not an error.
 	//
+	// Only this POST takes the address `/storage/check`: every other
+	// method there is of a storage whose slug is `check`.
+	//
 	// The full rules are in spec/api/checkNewStorage.md, beside this file.
 	//
 	// Takes a body of the `application/json` content type.
 	//
-	// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+	// Corresponds with POST /storage/check (the `CheckNewStorage` operationId).
 	CheckNewStorage(ctx context.Context, body CheckNewStorageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RemoveStorage Remove a storage and its registrations from the record
@@ -8829,60 +8929,6 @@ type ClientInterface interface {
 	// Corresponds with PATCH /storage/{storage} (the `UpdateStorage` operationId).
 	UpdateStorageWithApplicationMergePatchPlusJSONBody(ctx context.Context, storage StorageParam, params *UpdateStorageParams, body UpdateStorageApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// AnalyzeInventoryWithBody Analyze the inventory in use and store its totals
-	//
-	// Varve reads every object of a Bucket's inventory in use once, or
-	// twice with `pattern_counts` `fresh`, and
-	// stores, for the root and each registered path, its own totals, its
-	// own totals by storage class, and the totals of everything at or
-	// under it. A path's own objects are those it is the nearest
-	// registered path of. Nothing is stored until the whole listing is
-	// read, and nothing is stored when the inventory in use or the
-	// registered paths change while it is read.
-	//
-	// By default it also registers every folder above a registered path
-	// (`register_parents`) and every folder of at least 1,000,000 objects
-	// (`register_min_objects`), so that each has stored totals, and
-	// unregisters the automatic registrations no rule keeps, in the same
-	// write and the same one read of the listing.
-	//
-	// The read can take minutes for a large Bucket. Reading a remote
-	// listing can bill the account that hosts it.
-	//
-	// The full rules are in spec/api/analyzeInventory.md, beside this file.
-	//
-	// Takes any type of body and a specified content type.
-	//
-	// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
-	AnalyzeInventoryWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// AnalyzeInventory Analyze the inventory in use and store its totals
-	//
-	// Varve reads every object of a Bucket's inventory in use once, or
-	// twice with `pattern_counts` `fresh`, and
-	// stores, for the root and each registered path, its own totals, its
-	// own totals by storage class, and the totals of everything at or
-	// under it. A path's own objects are those it is the nearest
-	// registered path of. Nothing is stored until the whole listing is
-	// read, and nothing is stored when the inventory in use or the
-	// registered paths change while it is read.
-	//
-	// By default it also registers every folder above a registered path
-	// (`register_parents`) and every folder of at least 1,000,000 objects
-	// (`register_min_objects`), so that each has stored totals, and
-	// unregisters the automatic registrations no rule keeps, in the same
-	// write and the same one read of the listing.
-	//
-	// The read can take minutes for a large Bucket. Reading a remote
-	// listing can bill the account that hosts it.
-	//
-	// The full rules are in spec/api/analyzeInventory.md, beside this file.
-	//
-	// Takes a body of the `application/json` content type.
-	//
-	// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
-	AnalyzeInventory(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// CheckStorage Check that a recorded Bucket can be read
 	//
 	// Varve lists one short page of the Bucket with its recorded settings,
@@ -8945,8 +8991,8 @@ type ClientInterface interface {
 	//
 	// Takes any type of body and a specified content type.
 	//
-	// Corresponds with PUT /storage/{storage}/drop-offs/files (the `UploadDropOffFile` operationId).
-	UploadDropOffFileWithBody(ctx context.Context, storage StorageParam, params *UploadDropOffFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// Corresponds with PUT /storage/{storage}/drop-offs/{handle}/files (the `UploadDropOffFile` operationId).
+	UploadDropOffFileWithBody(ctx context.Context, storage StorageParam, handle DropOffHandleParam, params *UploadDropOffFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListEntries List the immediate contents of a folder or key prefix
 	//
@@ -8993,6 +9039,60 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /storage/{storage}/inventories (the `CreateInventory` operationId).
 	CreateInventory(ctx context.Context, storage StorageParam, body CreateInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AnalyzeInventoryWithBody Analyze the inventory in use and store its totals
+	//
+	// Varve reads every object of a Bucket's inventory in use once, or
+	// twice with `pattern_counts` `fresh`, and
+	// stores, for the root and each registered path, its own totals, its
+	// own totals by storage class, and the totals of everything at or
+	// under it. A path's own objects are those it is the nearest
+	// registered path of. Nothing is stored until the whole listing is
+	// read, and nothing is stored when the inventory in use or the
+	// registered paths change while it is read.
+	//
+	// By default it also registers every folder above a registered path
+	// (`register_parents`) and every folder of at least 1,000,000 objects
+	// (`register_min_objects`), so that each has stored totals, and
+	// unregisters the automatic registrations no rule keeps, in the same
+	// write and the same one read of the listing.
+	//
+	// The read can take minutes for a large Bucket. Reading a remote
+	// listing can bill the account that hosts it.
+	//
+	// The full rules are in spec/api/analyzeInventory.md, beside this file.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /storage/{storage}/inventories/analyze (the `AnalyzeInventory` operationId).
+	AnalyzeInventoryWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AnalyzeInventory Analyze the inventory in use and store its totals
+	//
+	// Varve reads every object of a Bucket's inventory in use once, or
+	// twice with `pattern_counts` `fresh`, and
+	// stores, for the root and each registered path, its own totals, its
+	// own totals by storage class, and the totals of everything at or
+	// under it. A path's own objects are those it is the nearest
+	// registered path of. Nothing is stored until the whole listing is
+	// read, and nothing is stored when the inventory in use or the
+	// registered paths change while it is read.
+	//
+	// By default it also registers every folder above a registered path
+	// (`register_parents`) and every folder of at least 1,000,000 objects
+	// (`register_min_objects`), so that each has stored totals, and
+	// unregisters the automatic registrations no rule keeps, in the same
+	// write and the same one read of the listing.
+	//
+	// The read can take minutes for a large Bucket. Reading a remote
+	// listing can bill the account that hosts it.
+	//
+	// The full rules are in spec/api/analyzeInventory.md, beside this file.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /storage/{storage}/inventories/analyze (the `AnalyzeInventory` operationId).
+	AnalyzeInventory(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CommitInventoryWithBody Record a listing as an inventory
 	//
@@ -9880,9 +9980,9 @@ func (c *Client) QueryPaths(ctx context.Context, body QueryPathsJSONRequestBody,
 	return c.Client.Do(req)
 }
 
-// ListProtocols List the protocols Buckets can be read by
+// ListProtocols List the protocols storage can be added by
 //
-// Answers what this server can add a Bucket of, and the options each kind takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
+// Answers the kinds of Bucket and of listed Filesystem this server can add by address, and the options each takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
 //
 // Corresponds with GET /protocols (the `ListProtocols` operationId).
 func (c *Client) ListProtocols(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -9916,7 +10016,7 @@ func (c *Client) ListPublicBucketEntries(ctx context.Context, params *ListPublic
 
 // GetPublicBucketPathPatterns Read live patterns by public Bucket URI
 //
-// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service. It takes neither `exact` nor `read_large` of `getPathPatterns`: both are of a read of an inventory, and this read is live.
 //
 // Corresponds with GET /public-bucket/path-patterns (the `GetPublicBucketPathPatterns` operationId).
 func (c *Client) GetPublicBucketPathPatterns(ctx context.Context, params *GetPublicBucketPathPatternsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -10105,11 +10205,14 @@ func (c *Client) AddStorage(ctx context.Context, body AddStorageJSONRequestBody,
 // and saves nothing. A Bucket that cannot be read is an answer
 // with `reachable` false and the `reason`, not an error.
 //
+// Only this POST takes the address `/storage/check`: every other
+// method there is of a storage whose slug is `check`.
+//
 // The full rules are in spec/api/checkNewStorage.md, beside this file.
 //
 // Takes any type of body and a specified content type.
 //
-// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+// Corresponds with POST /storage/check (the `CheckNewStorage` operationId).
 func (c *Client) CheckNewStorageWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCheckNewStorageRequestWithBody(c.Server, contentType, body)
 	if err != nil {
@@ -10128,11 +10231,14 @@ func (c *Client) CheckNewStorageWithBody(ctx context.Context, contentType string
 // and saves nothing. A Bucket that cannot be read is an answer
 // with `reachable` false and the `reason`, not an error.
 //
+// Only this POST takes the address `/storage/check`: every other
+// method there is of a storage whose slug is `check`.
+//
 // The full rules are in spec/api/checkNewStorage.md, beside this file.
 //
 // Takes a body of the `application/json` content type.
 //
-// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+// Corresponds with POST /storage/check (the `CheckNewStorage` operationId).
 func (c *Client) CheckNewStorage(ctx context.Context, body CheckNewStorageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCheckNewStorageRequest(c.Server, body)
 	if err != nil {
@@ -10248,80 +10354,6 @@ func (c *Client) UpdateStorageWithApplicationMergePatchPlusJSONBody(ctx context.
 	return c.Client.Do(req)
 }
 
-// AnalyzeInventoryWithBody Analyze the inventory in use and store its totals
-//
-// Varve reads every object of a Bucket's inventory in use once, or
-// twice with `pattern_counts` `fresh`, and
-// stores, for the root and each registered path, its own totals, its
-// own totals by storage class, and the totals of everything at or
-// under it. A path's own objects are those it is the nearest
-// registered path of. Nothing is stored until the whole listing is
-// read, and nothing is stored when the inventory in use or the
-// registered paths change while it is read.
-//
-// By default it also registers every folder above a registered path
-// (`register_parents`) and every folder of at least 1,000,000 objects
-// (`register_min_objects`), so that each has stored totals, and
-// unregisters the automatic registrations no rule keeps, in the same
-// write and the same one read of the listing.
-//
-// The read can take minutes for a large Bucket. Reading a remote
-// listing can bill the account that hosts it.
-//
-// The full rules are in spec/api/analyzeInventory.md, beside this file.
-//
-// Takes any type of body and a specified content type.
-//
-// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
-func (c *Client) AnalyzeInventoryWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewAnalyzeInventoryRequestWithBody(c.Server, storage, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// AnalyzeInventory Analyze the inventory in use and store its totals
-//
-// Varve reads every object of a Bucket's inventory in use once, or
-// twice with `pattern_counts` `fresh`, and
-// stores, for the root and each registered path, its own totals, its
-// own totals by storage class, and the totals of everything at or
-// under it. A path's own objects are those it is the nearest
-// registered path of. Nothing is stored until the whole listing is
-// read, and nothing is stored when the inventory in use or the
-// registered paths change while it is read.
-//
-// By default it also registers every folder above a registered path
-// (`register_parents`) and every folder of at least 1,000,000 objects
-// (`register_min_objects`), so that each has stored totals, and
-// unregisters the automatic registrations no rule keeps, in the same
-// write and the same one read of the listing.
-//
-// The read can take minutes for a large Bucket. Reading a remote
-// listing can bill the account that hosts it.
-//
-// The full rules are in spec/api/analyzeInventory.md, beside this file.
-//
-// Takes a body of the `application/json` content type.
-//
-// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
-func (c *Client) AnalyzeInventory(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewAnalyzeInventoryRequest(c.Server, storage, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // CheckStorage Check that a recorded Bucket can be read
 //
 // Varve lists one short page of the Bucket with its recorded settings,
@@ -10414,9 +10446,9 @@ func (c *Client) ReserveDropOff(ctx context.Context, storage StorageParam, body 
 //
 // Takes any type of body and a specified content type.
 //
-// Corresponds with PUT /storage/{storage}/drop-offs/files (the `UploadDropOffFile` operationId).
-func (c *Client) UploadDropOffFileWithBody(ctx context.Context, storage StorageParam, params *UploadDropOffFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUploadDropOffFileRequestWithBody(c.Server, storage, params, contentType, body)
+// Corresponds with PUT /storage/{storage}/drop-offs/{handle}/files (the `UploadDropOffFile` operationId).
+func (c *Client) UploadDropOffFileWithBody(ctx context.Context, storage StorageParam, handle DropOffHandleParam, params *UploadDropOffFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUploadDropOffFileRequestWithBody(c.Server, storage, handle, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -10493,6 +10525,80 @@ func (c *Client) CreateInventoryWithBody(ctx context.Context, storage StoragePar
 // Corresponds with POST /storage/{storage}/inventories (the `CreateInventory` operationId).
 func (c *Client) CreateInventory(ctx context.Context, storage StorageParam, body CreateInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateInventoryRequest(c.Server, storage, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AnalyzeInventoryWithBody Analyze the inventory in use and store its totals
+//
+// Varve reads every object of a Bucket's inventory in use once, or
+// twice with `pattern_counts` `fresh`, and
+// stores, for the root and each registered path, its own totals, its
+// own totals by storage class, and the totals of everything at or
+// under it. A path's own objects are those it is the nearest
+// registered path of. Nothing is stored until the whole listing is
+// read, and nothing is stored when the inventory in use or the
+// registered paths change while it is read.
+//
+// By default it also registers every folder above a registered path
+// (`register_parents`) and every folder of at least 1,000,000 objects
+// (`register_min_objects`), so that each has stored totals, and
+// unregisters the automatic registrations no rule keeps, in the same
+// write and the same one read of the listing.
+//
+// The read can take minutes for a large Bucket. Reading a remote
+// listing can bill the account that hosts it.
+//
+// The full rules are in spec/api/analyzeInventory.md, beside this file.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /storage/{storage}/inventories/analyze (the `AnalyzeInventory` operationId).
+func (c *Client) AnalyzeInventoryWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAnalyzeInventoryRequestWithBody(c.Server, storage, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AnalyzeInventory Analyze the inventory in use and store its totals
+//
+// Varve reads every object of a Bucket's inventory in use once, or
+// twice with `pattern_counts` `fresh`, and
+// stores, for the root and each registered path, its own totals, its
+// own totals by storage class, and the totals of everything at or
+// under it. A path's own objects are those it is the nearest
+// registered path of. Nothing is stored until the whole listing is
+// read, and nothing is stored when the inventory in use or the
+// registered paths change while it is read.
+//
+// By default it also registers every folder above a registered path
+// (`register_parents`) and every folder of at least 1,000,000 objects
+// (`register_min_objects`), so that each has stored totals, and
+// unregisters the automatic registrations no rule keeps, in the same
+// write and the same one read of the listing.
+//
+// The read can take minutes for a large Bucket. Reading a remote
+// listing can bill the account that hosts it.
+//
+// The full rules are in spec/api/analyzeInventory.md, beside this file.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /storage/{storage}/inventories/analyze (the `AnalyzeInventory` operationId).
+func (c *Client) AnalyzeInventory(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAnalyzeInventoryRequest(c.Server, storage, body)
 	if err != nil {
 		return nil, err
 	}
@@ -13011,7 +13117,7 @@ func NewCheckNewStorageRequestWithBody(server string, contentType string, body i
 		return nil, err
 	}
 
-	operationPath := "/storage-check"
+	operationPath := "/storage/check"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -13200,53 +13306,6 @@ func NewUpdateStorageRequestWithBody(server string, storage StorageParam, params
 	return req, nil
 }
 
-// NewAnalyzeInventoryRequest calls the generic AnalyzeInventory builder with application/json body
-func NewAnalyzeInventoryRequest(server string, storage StorageParam, body AnalyzeInventoryJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := runtime.JSONMarshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewAnalyzeInventoryRequestWithBody(server, storage, "application/json", bodyReader)
-}
-
-// NewAnalyzeInventoryRequestWithBody constructs an http.Request for the AnalyzeInventory method, with any body, and a specified content type
-func NewAnalyzeInventoryRequestWithBody(server string, storage StorageParam, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "storage", storage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/storage/" + pathParam0 + "/analysis"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
 // NewCheckStorageRequest constructs an http.Request for the CheckStorage method
 func NewCheckStorageRequest(server string, storage StorageParam) (*http.Request, error) {
 	var err error
@@ -13329,7 +13388,7 @@ func NewReserveDropOffRequestWithBody(server string, storage StorageParam, conte
 }
 
 // NewUploadDropOffFileRequestWithBody constructs an http.Request for the UploadDropOffFile method, with any body, and a specified content type
-func NewUploadDropOffFileRequestWithBody(server string, storage StorageParam, params *UploadDropOffFileParams, contentType string, body io.Reader) (*http.Request, error) {
+func NewUploadDropOffFileRequestWithBody(server string, storage StorageParam, handle DropOffHandleParam, params *UploadDropOffFileParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -13339,12 +13398,19 @@ func NewUploadDropOffFileRequestWithBody(server string, storage StorageParam, pa
 		return nil, err
 	}
 
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "handle", handle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
 	serverURL, err := url.Parse(server)
 	if err != nil {
 		return nil, err
 	}
 
-	operationPath := "/storage/" + pathParam0 + "/drop-offs/files"
+	operationPath := "/storage/" + pathParam0 + "/drop-offs/" + pathParam1 + "/files"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -13362,14 +13428,6 @@ func NewUploadDropOffFileRequestWithBody(server string, storage StorageParam, pa
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "handle", params.Handle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
-		}
 
 		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "name", params.Name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 			return nil, err
@@ -13592,6 +13650,53 @@ func NewCreateInventoryRequestWithBody(server string, storage StorageParam, cont
 	}
 
 	operationPath := "/storage/" + pathParam0 + "/inventories"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewAnalyzeInventoryRequest calls the generic AnalyzeInventory builder with application/json body
+func NewAnalyzeInventoryRequest(server string, storage StorageParam, body AnalyzeInventoryJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAnalyzeInventoryRequestWithBody(server, storage, "application/json", bodyReader)
+}
+
+// NewAnalyzeInventoryRequestWithBody constructs an http.Request for the AnalyzeInventory method, with any body, and a specified content type
+func NewAnalyzeInventoryRequestWithBody(server string, storage StorageParam, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "storage", storage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/storage/" + pathParam0 + "/inventories/analyze"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -15275,9 +15380,9 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /paths/query (the `QueryPaths` operationId).
 	QueryPathsWithResponse(ctx context.Context, body QueryPathsJSONRequestBody, reqEditors ...RequestEditorFn) (*QueryPathsResponse, error)
 
-	// ListProtocolsWithResponse List the protocols Buckets can be read by
+	// ListProtocolsWithResponse List the protocols storage can be added by
 	//
-	// Answers what this server can add a Bucket of, and the options each kind takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
+	// Answers the kinds of Bucket and of listed Filesystem this server can add by address, and the options each takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -15295,7 +15400,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetPublicBucketPathPatternsWithResponse Read live patterns by public Bucket URI
 	//
-	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service. It takes neither `exact` nor `read_large` of `getPathPatterns`: both are of a read of an inventory, and this read is live.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -15404,11 +15509,14 @@ type ClientWithResponsesInterface interface {
 	// and saves nothing. A Bucket that cannot be read is an answer
 	// with `reachable` false and the `reason`, not an error.
 	//
+	// Only this POST takes the address `/storage/check`: every other
+	// method there is of a storage whose slug is `check`.
+	//
 	// The full rules are in spec/api/checkNewStorage.md, beside this file.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+	// Corresponds with POST /storage/check (the `CheckNewStorage` operationId).
 	CheckNewStorageWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CheckNewStorageResponse, error)
 
 	// CheckNewStorageWithResponse Check that a Bucket can be read before adding it
@@ -15417,11 +15525,14 @@ type ClientWithResponsesInterface interface {
 	// and saves nothing. A Bucket that cannot be read is an answer
 	// with `reachable` false and the `reason`, not an error.
 	//
+	// Only this POST takes the address `/storage/check`: every other
+	// method there is of a storage whose slug is `check`.
+	//
 	// The full rules are in spec/api/checkNewStorage.md, beside this file.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+	// Corresponds with POST /storage/check (the `CheckNewStorage` operationId).
 	CheckNewStorageWithResponse(ctx context.Context, body CheckNewStorageJSONRequestBody, reqEditors ...RequestEditorFn) (*CheckNewStorageResponse, error)
 
 	// RemoveStorageWithResponse Remove a storage and its registrations from the record
@@ -15491,60 +15602,6 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PATCH /storage/{storage} (the `UpdateStorage` operationId).
 	UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, storage StorageParam, params *UpdateStorageParams, body UpdateStorageApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateStorageResponse, error)
 
-	// AnalyzeInventoryWithBodyWithResponse Analyze the inventory in use and store its totals
-	//
-	// Varve reads every object of a Bucket's inventory in use once, or
-	// twice with `pattern_counts` `fresh`, and
-	// stores, for the root and each registered path, its own totals, its
-	// own totals by storage class, and the totals of everything at or
-	// under it. A path's own objects are those it is the nearest
-	// registered path of. Nothing is stored until the whole listing is
-	// read, and nothing is stored when the inventory in use or the
-	// registered paths change while it is read.
-	//
-	// By default it also registers every folder above a registered path
-	// (`register_parents`) and every folder of at least 1,000,000 objects
-	// (`register_min_objects`), so that each has stored totals, and
-	// unregisters the automatic registrations no rule keeps, in the same
-	// write and the same one read of the listing.
-	//
-	// The read can take minutes for a large Bucket. Reading a remote
-	// listing can bill the account that hosts it.
-	//
-	// The full rules are in spec/api/analyzeInventory.md, beside this file.
-	//
-	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
-	AnalyzeInventoryWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error)
-
-	// AnalyzeInventoryWithResponse Analyze the inventory in use and store its totals
-	//
-	// Varve reads every object of a Bucket's inventory in use once, or
-	// twice with `pattern_counts` `fresh`, and
-	// stores, for the root and each registered path, its own totals, its
-	// own totals by storage class, and the totals of everything at or
-	// under it. A path's own objects are those it is the nearest
-	// registered path of. Nothing is stored until the whole listing is
-	// read, and nothing is stored when the inventory in use or the
-	// registered paths change while it is read.
-	//
-	// By default it also registers every folder above a registered path
-	// (`register_parents`) and every folder of at least 1,000,000 objects
-	// (`register_min_objects`), so that each has stored totals, and
-	// unregisters the automatic registrations no rule keeps, in the same
-	// write and the same one read of the listing.
-	//
-	// The read can take minutes for a large Bucket. Reading a remote
-	// listing can bill the account that hosts it.
-	//
-	// The full rules are in spec/api/analyzeInventory.md, beside this file.
-	//
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
-	AnalyzeInventoryWithResponse(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error)
-
 	// CheckStorageWithResponse Check that a recorded Bucket can be read
 	//
 	// Varve lists one short page of the Bucket with its recorded settings,
@@ -15609,8 +15666,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with PUT /storage/{storage}/drop-offs/files (the `UploadDropOffFile` operationId).
-	UploadDropOffFileWithBodyWithResponse(ctx context.Context, storage StorageParam, params *UploadDropOffFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadDropOffFileResponse, error)
+	// Corresponds with PUT /storage/{storage}/drop-offs/{handle}/files (the `UploadDropOffFile` operationId).
+	UploadDropOffFileWithBodyWithResponse(ctx context.Context, storage StorageParam, handle DropOffHandleParam, params *UploadDropOffFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadDropOffFileResponse, error)
 
 	// ListEntriesWithResponse List the immediate contents of a folder or key prefix
 	//
@@ -15659,6 +15716,60 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /storage/{storage}/inventories (the `CreateInventory` operationId).
 	CreateInventoryWithResponse(ctx context.Context, storage StorageParam, body CreateInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateInventoryResponse, error)
+
+	// AnalyzeInventoryWithBodyWithResponse Analyze the inventory in use and store its totals
+	//
+	// Varve reads every object of a Bucket's inventory in use once, or
+	// twice with `pattern_counts` `fresh`, and
+	// stores, for the root and each registered path, its own totals, its
+	// own totals by storage class, and the totals of everything at or
+	// under it. A path's own objects are those it is the nearest
+	// registered path of. Nothing is stored until the whole listing is
+	// read, and nothing is stored when the inventory in use or the
+	// registered paths change while it is read.
+	//
+	// By default it also registers every folder above a registered path
+	// (`register_parents`) and every folder of at least 1,000,000 objects
+	// (`register_min_objects`), so that each has stored totals, and
+	// unregisters the automatic registrations no rule keeps, in the same
+	// write and the same one read of the listing.
+	//
+	// The read can take minutes for a large Bucket. Reading a remote
+	// listing can bill the account that hosts it.
+	//
+	// The full rules are in spec/api/analyzeInventory.md, beside this file.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /storage/{storage}/inventories/analyze (the `AnalyzeInventory` operationId).
+	AnalyzeInventoryWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error)
+
+	// AnalyzeInventoryWithResponse Analyze the inventory in use and store its totals
+	//
+	// Varve reads every object of a Bucket's inventory in use once, or
+	// twice with `pattern_counts` `fresh`, and
+	// stores, for the root and each registered path, its own totals, its
+	// own totals by storage class, and the totals of everything at or
+	// under it. A path's own objects are those it is the nearest
+	// registered path of. Nothing is stored until the whole listing is
+	// read, and nothing is stored when the inventory in use or the
+	// registered paths change while it is read.
+	//
+	// By default it also registers every folder above a registered path
+	// (`register_parents`) and every folder of at least 1,000,000 objects
+	// (`register_min_objects`), so that each has stored totals, and
+	// unregisters the automatic registrations no rule keeps, in the same
+	// write and the same one read of the listing.
+	//
+	// The read can take minutes for a large Bucket. Reading a remote
+	// listing can bill the account that hosts it.
+	//
+	// The full rules are in spec/api/analyzeInventory.md, beside this file.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /storage/{storage}/inventories/analyze (the `AnalyzeInventory` operationId).
+	AnalyzeInventoryWithResponse(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error)
 
 	// CommitInventoryWithBodyWithResponse Record a listing as an inventory
 	//
@@ -17321,13 +17432,13 @@ type ListReportFormatsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *ReportFormatPage
+	JSON200 *ReportFormatList
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ListReportFormatsResponse) GetJSON200() *ReportFormatPage {
+func (r ListReportFormatsResponse) GetJSON200() *ReportFormatList {
 	return r.JSON200
 }
 
@@ -17660,54 +17771,6 @@ func (r UpdateStorageResponse) ContentType() string {
 	return ""
 }
 
-type AnalyzeInventoryResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *InventoryAnalysis
-	// JSONDefault the response for an HTTP default `application/json` response
-	JSONDefault *Error
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r AnalyzeInventoryResponse) GetJSON200() *InventoryAnalysis {
-	return r.JSON200
-}
-
-// GetJSONDefault returns the response for an HTTP default `application/json` response
-func (r AnalyzeInventoryResponse) GetJSONDefault() *Error {
-	return r.JSONDefault
-}
-
-// GetBody returns the raw response body bytes
-func (r AnalyzeInventoryResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r AnalyzeInventoryResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r AnalyzeInventoryResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r AnalyzeInventoryResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type CheckStorageResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -17949,6 +18012,54 @@ func (r CreateInventoryResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r CreateInventoryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AnalyzeInventoryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *InventoryAnalysis
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AnalyzeInventoryResponse) GetJSON200() *InventoryAnalysis {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AnalyzeInventoryResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AnalyzeInventoryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AnalyzeInventoryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AnalyzeInventoryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AnalyzeInventoryResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -19174,9 +19285,9 @@ func (c *ClientWithResponses) QueryPathsWithResponse(ctx context.Context, body Q
 	return ParseQueryPathsResponse(rsp)
 }
 
-// ListProtocolsWithResponse List the protocols Buckets can be read by
+// ListProtocolsWithResponse List the protocols storage can be added by
 //
-// Answers what this server can add a Bucket of, and the options each kind takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
+// Answers the kinds of Bucket and of listed Filesystem this server can add by address, and the options each takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -19206,7 +19317,7 @@ func (c *ClientWithResponses) ListPublicBucketEntriesWithResponse(ctx context.Co
 
 // GetPublicBucketPathPatternsWithResponse Read live patterns by public Bucket URI
 //
-// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service. It takes neither `exact` nor `read_large` of `getPathPatterns`: both are of a read of an inventory, and this read is live.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -19369,11 +19480,14 @@ func (c *ClientWithResponses) AddStorageWithResponse(ctx context.Context, body A
 // and saves nothing. A Bucket that cannot be read is an answer
 // with `reachable` false and the `reason`, not an error.
 //
+// Only this POST takes the address `/storage/check`: every other
+// method there is of a storage whose slug is `check`.
+//
 // The full rules are in spec/api/checkNewStorage.md, beside this file.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
-// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+// Corresponds with POST /storage/check (the `CheckNewStorage` operationId).
 func (c *ClientWithResponses) CheckNewStorageWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CheckNewStorageResponse, error) {
 	rsp, err := c.CheckNewStorageWithBody(ctx, contentType, body, reqEditors...)
 	if err != nil {
@@ -19388,11 +19502,14 @@ func (c *ClientWithResponses) CheckNewStorageWithBodyWithResponse(ctx context.Co
 // and saves nothing. A Bucket that cannot be read is an answer
 // with `reachable` false and the `reason`, not an error.
 //
+// Only this POST takes the address `/storage/check`: every other
+// method there is of a storage whose slug is `check`.
+//
 // The full rules are in spec/api/checkNewStorage.md, beside this file.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+// Corresponds with POST /storage/check (the `CheckNewStorage` operationId).
 func (c *ClientWithResponses) CheckNewStorageWithResponse(ctx context.Context, body CheckNewStorageJSONRequestBody, reqEditors ...RequestEditorFn) (*CheckNewStorageResponse, error) {
 	rsp, err := c.CheckNewStorage(ctx, body, reqEditors...)
 	if err != nil {
@@ -19492,72 +19609,6 @@ func (c *ClientWithResponses) UpdateStorageWithApplicationMergePatchPlusJSONBody
 	return ParseUpdateStorageResponse(rsp)
 }
 
-// AnalyzeInventoryWithBodyWithResponse Analyze the inventory in use and store its totals
-//
-// Varve reads every object of a Bucket's inventory in use once, or
-// twice with `pattern_counts` `fresh`, and
-// stores, for the root and each registered path, its own totals, its
-// own totals by storage class, and the totals of everything at or
-// under it. A path's own objects are those it is the nearest
-// registered path of. Nothing is stored until the whole listing is
-// read, and nothing is stored when the inventory in use or the
-// registered paths change while it is read.
-//
-// By default it also registers every folder above a registered path
-// (`register_parents`) and every folder of at least 1,000,000 objects
-// (`register_min_objects`), so that each has stored totals, and
-// unregisters the automatic registrations no rule keeps, in the same
-// write and the same one read of the listing.
-//
-// The read can take minutes for a large Bucket. Reading a remote
-// listing can bill the account that hosts it.
-//
-// The full rules are in spec/api/analyzeInventory.md, beside this file.
-//
-// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
-func (c *ClientWithResponses) AnalyzeInventoryWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error) {
-	rsp, err := c.AnalyzeInventoryWithBody(ctx, storage, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseAnalyzeInventoryResponse(rsp)
-}
-
-// AnalyzeInventoryWithResponse Analyze the inventory in use and store its totals
-//
-// Varve reads every object of a Bucket's inventory in use once, or
-// twice with `pattern_counts` `fresh`, and
-// stores, for the root and each registered path, its own totals, its
-// own totals by storage class, and the totals of everything at or
-// under it. A path's own objects are those it is the nearest
-// registered path of. Nothing is stored until the whole listing is
-// read, and nothing is stored when the inventory in use or the
-// registered paths change while it is read.
-//
-// By default it also registers every folder above a registered path
-// (`register_parents`) and every folder of at least 1,000,000 objects
-// (`register_min_objects`), so that each has stored totals, and
-// unregisters the automatic registrations no rule keeps, in the same
-// write and the same one read of the listing.
-//
-// The read can take minutes for a large Bucket. Reading a remote
-// listing can bill the account that hosts it.
-//
-// The full rules are in spec/api/analyzeInventory.md, beside this file.
-//
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
-func (c *ClientWithResponses) AnalyzeInventoryWithResponse(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error) {
-	rsp, err := c.AnalyzeInventory(ctx, storage, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseAnalyzeInventoryResponse(rsp)
-}
-
 // CheckStorageWithResponse Check that a recorded Bucket can be read
 //
 // Varve lists one short page of the Bucket with its recorded settings,
@@ -19640,9 +19691,9 @@ func (c *ClientWithResponses) ReserveDropOffWithResponse(ctx context.Context, st
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
-// Corresponds with PUT /storage/{storage}/drop-offs/files (the `UploadDropOffFile` operationId).
-func (c *ClientWithResponses) UploadDropOffFileWithBodyWithResponse(ctx context.Context, storage StorageParam, params *UploadDropOffFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadDropOffFileResponse, error) {
-	rsp, err := c.UploadDropOffFileWithBody(ctx, storage, params, contentType, body, reqEditors...)
+// Corresponds with PUT /storage/{storage}/drop-offs/{handle}/files (the `UploadDropOffFile` operationId).
+func (c *ClientWithResponses) UploadDropOffFileWithBodyWithResponse(ctx context.Context, storage StorageParam, handle DropOffHandleParam, params *UploadDropOffFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadDropOffFileResponse, error) {
+	rsp, err := c.UploadDropOffFileWithBody(ctx, storage, handle, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -19713,6 +19764,72 @@ func (c *ClientWithResponses) CreateInventoryWithResponse(ctx context.Context, s
 		return nil, err
 	}
 	return ParseCreateInventoryResponse(rsp)
+}
+
+// AnalyzeInventoryWithBodyWithResponse Analyze the inventory in use and store its totals
+//
+// Varve reads every object of a Bucket's inventory in use once, or
+// twice with `pattern_counts` `fresh`, and
+// stores, for the root and each registered path, its own totals, its
+// own totals by storage class, and the totals of everything at or
+// under it. A path's own objects are those it is the nearest
+// registered path of. Nothing is stored until the whole listing is
+// read, and nothing is stored when the inventory in use or the
+// registered paths change while it is read.
+//
+// By default it also registers every folder above a registered path
+// (`register_parents`) and every folder of at least 1,000,000 objects
+// (`register_min_objects`), so that each has stored totals, and
+// unregisters the automatic registrations no rule keeps, in the same
+// write and the same one read of the listing.
+//
+// The read can take minutes for a large Bucket. Reading a remote
+// listing can bill the account that hosts it.
+//
+// The full rules are in spec/api/analyzeInventory.md, beside this file.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /storage/{storage}/inventories/analyze (the `AnalyzeInventory` operationId).
+func (c *ClientWithResponses) AnalyzeInventoryWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error) {
+	rsp, err := c.AnalyzeInventoryWithBody(ctx, storage, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAnalyzeInventoryResponse(rsp)
+}
+
+// AnalyzeInventoryWithResponse Analyze the inventory in use and store its totals
+//
+// Varve reads every object of a Bucket's inventory in use once, or
+// twice with `pattern_counts` `fresh`, and
+// stores, for the root and each registered path, its own totals, its
+// own totals by storage class, and the totals of everything at or
+// under it. A path's own objects are those it is the nearest
+// registered path of. Nothing is stored until the whole listing is
+// read, and nothing is stored when the inventory in use or the
+// registered paths change while it is read.
+//
+// By default it also registers every folder above a registered path
+// (`register_parents`) and every folder of at least 1,000,000 objects
+// (`register_min_objects`), so that each has stored totals, and
+// unregisters the automatic registrations no rule keeps, in the same
+// write and the same one read of the listing.
+//
+// The read can take minutes for a large Bucket. Reading a remote
+// listing can bill the account that hosts it.
+//
+// The full rules are in spec/api/analyzeInventory.md, beside this file.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /storage/{storage}/inventories/analyze (the `AnalyzeInventory` operationId).
+func (c *ClientWithResponses) AnalyzeInventoryWithResponse(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error) {
+	rsp, err := c.AnalyzeInventory(ctx, storage, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAnalyzeInventoryResponse(rsp)
 }
 
 // CommitInventoryWithBodyWithResponse Record a listing as an inventory
@@ -21140,7 +21257,7 @@ func ParseListReportFormatsResponse(rsp *http.Response) (*ListReportFormatsRespo
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ReportFormatPage
+		var dest ReportFormatList
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -21363,39 +21480,6 @@ func ParseUpdateStorageResponse(rsp *http.Response) (*UpdateStorageResponse, err
 	return response, nil
 }
 
-// ParseAnalyzeInventoryResponse parses an HTTP response from a AnalyzeInventoryWithResponse call
-func ParseAnalyzeInventoryResponse(rsp *http.Response) (*AnalyzeInventoryResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &AnalyzeInventoryResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest InventoryAnalysis
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest Error
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSONDefault = &dest
-
-	}
-
-	return response, nil
-}
-
 // ParseCheckStorageResponse parses an HTTP response from a CheckStorageWithResponse call
 func ParseCheckStorageResponse(rsp *http.Response) (*CheckStorageResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -21555,6 +21639,39 @@ func ParseCreateInventoryResponse(rsp *http.Response) (*CreateInventoryResponse,
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAnalyzeInventoryResponse parses an HTTP response from a AnalyzeInventoryWithResponse call
+func ParseAnalyzeInventoryResponse(rsp *http.Response) (*AnalyzeInventoryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AnalyzeInventoryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InventoryAnalysis
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -22172,7 +22289,7 @@ type ServerInterface interface {
 	// QueryPaths Search and group registered paths
 	// (POST /paths/query)
 	QueryPaths(w http.ResponseWriter, r *http.Request)
-	// ListProtocols List the protocols Buckets can be read by
+	// ListProtocols List the protocols storage can be added by
 	// (GET /protocols)
 	ListProtocols(w http.ResponseWriter, r *http.Request)
 	// ListPublicBucketEntries Read live entries by public Bucket URI
@@ -22200,7 +22317,7 @@ type ServerInterface interface {
 	// (POST /storage)
 	AddStorage(w http.ResponseWriter, r *http.Request)
 	// CheckNewStorage Check that a Bucket can be read before adding it
-	// (POST /storage-check)
+	// (POST /storage/check)
 	CheckNewStorage(w http.ResponseWriter, r *http.Request)
 	// RemoveStorage Remove a storage and its registrations from the record
 	// (DELETE /storage/{storage})
@@ -22211,9 +22328,6 @@ type ServerInterface interface {
 	// UpdateStorage Update a storage in the record
 	// (PATCH /storage/{storage})
 	UpdateStorage(w http.ResponseWriter, r *http.Request, storage StorageParam, params UpdateStorageParams)
-	// AnalyzeInventory Analyze the inventory in use and store its totals
-	// (POST /storage/{storage}/analysis)
-	AnalyzeInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
 	// CheckStorage Check that a recorded Bucket can be read
 	// (POST /storage/{storage}/check)
 	CheckStorage(w http.ResponseWriter, r *http.Request, storage StorageParam)
@@ -22221,14 +22335,17 @@ type ServerInterface interface {
 	// (POST /storage/{storage}/drop-offs)
 	ReserveDropOff(w http.ResponseWriter, r *http.Request, storage StorageParam)
 	// UploadDropOffFile Send one file of a listing to a drop-off
-	// (PUT /storage/{storage}/drop-offs/files)
-	UploadDropOffFile(w http.ResponseWriter, r *http.Request, storage StorageParam, params UploadDropOffFileParams)
+	// (PUT /storage/{storage}/drop-offs/{handle}/files)
+	UploadDropOffFile(w http.ResponseWriter, r *http.Request, storage StorageParam, handle DropOffHandleParam, params UploadDropOffFileParams)
 	// ListEntries List the immediate contents of a folder or key prefix
 	// (GET /storage/{storage}/entries)
 	ListEntries(w http.ResponseWriter, r *http.Request, storage StorageParam, params ListEntriesParams)
 	// CreateInventory Start an inventory of a whole Filesystem or Bucket
 	// (POST /storage/{storage}/inventories)
 	CreateInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
+	// AnalyzeInventory Analyze the inventory in use and store its totals
+	// (POST /storage/{storage}/inventories/analyze)
+	AnalyzeInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
 	// CommitInventory Record a listing as an inventory
 	// (POST /storage/{storage}/inventories/commit)
 	CommitInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
@@ -23857,32 +23974,6 @@ func (siw *ServerInterfaceWrapper) UpdateStorage(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
-// AnalyzeInventory operation middleware
-func (siw *ServerInterfaceWrapper) AnalyzeInventory(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "storage" -------------
-	var storage StorageParam
-
-	err = runtime.BindStyledParameterWithOptions("simple", "storage", r.PathValue("storage"), &storage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AnalyzeInventory(w, r, storage)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // CheckStorage operation middleware
 func (siw *ServerInterfaceWrapper) CheckStorage(w http.ResponseWriter, r *http.Request) {
 
@@ -23950,21 +24041,17 @@ func (siw *ServerInterfaceWrapper) UploadDropOffFile(w http.ResponseWriter, r *h
 		return
 	}
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params UploadDropOffFileParams
+	// ------------- Path parameter "handle" -------------
+	var handle DropOffHandleParam
 
-	// ------------- Required query parameter "handle" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, true, "handle", r.URL.Query(), &params.Handle, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindStyledParameterWithOptions("simple", "handle", r.PathValue("handle"), &handle, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
 	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "handle"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "handle", Err: err})
-		}
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "handle", Err: err})
 		return
 	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadDropOffFileParams
 
 	// ------------- Required query parameter "name" -------------
 
@@ -23980,7 +24067,7 @@ func (siw *ServerInterfaceWrapper) UploadDropOffFile(w http.ResponseWriter, r *h
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UploadDropOffFile(w, r, storage, params)
+		siw.Handler.UploadDropOffFile(w, r, storage, handle, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -24166,6 +24253,32 @@ func (siw *ServerInterfaceWrapper) CreateInventory(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateInventory(w, r, storage)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AnalyzeInventory operation middleware
+func (siw *ServerInterfaceWrapper) AnalyzeInventory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "storage" -------------
+	var storage StorageParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "storage", r.PathValue("storage"), &storage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AnalyzeInventory(w, r, storage)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -25352,16 +25465,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/report-formats", wrapper.ListReportFormats)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage", wrapper.ListStorage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage", wrapper.AddStorage)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage-check", wrapper.CheckNewStorage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/check", wrapper.CheckNewStorage)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/storage/{storage}", wrapper.RemoveStorage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}", wrapper.GetStorage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/storage/{storage}", wrapper.UpdateStorage)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/analysis", wrapper.AnalyzeInventory)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/check", wrapper.CheckStorage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/drop-offs", wrapper.ReserveDropOff)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/storage/{storage}/drop-offs/files", wrapper.UploadDropOffFile)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/storage/{storage}/drop-offs/{handle}/files", wrapper.UploadDropOffFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}/entries", wrapper.ListEntries)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/inventories", wrapper.CreateInventory)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/inventories/analyze", wrapper.AnalyzeInventory)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/inventories/commit", wrapper.CommitInventory)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/marker", wrapper.WriteStorageMarker)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/storage/{storage}/path", wrapper.UnregisterPath)
@@ -26436,7 +26549,7 @@ type ListReportFormatsResponseObject interface {
 	VisitListReportFormatsResponse(w http.ResponseWriter) error
 }
 
-type ListReportFormats200JSONResponse ReportFormatPage
+type ListReportFormats200JSONResponse ReportFormatList
 
 func (response ListReportFormats200JSONResponse) VisitListReportFormatsResponse(w http.ResponseWriter) error {
 
@@ -26718,46 +26831,6 @@ func (response UpdateStoragedefaultJSONResponse) VisitUpdateStorageResponse(w ht
 	return err
 }
 
-type AnalyzeInventoryRequestObject struct {
-	Storage StorageParam `json:"storage"`
-	Body    *AnalyzeInventoryJSONRequestBody
-}
-
-type AnalyzeInventoryResponseObject interface {
-	VisitAnalyzeInventoryResponse(w http.ResponseWriter) error
-}
-
-type AnalyzeInventory200JSONResponse InventoryAnalysis
-
-func (response AnalyzeInventory200JSONResponse) VisitAnalyzeInventoryResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AnalyzeInventorydefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response AnalyzeInventorydefaultJSONResponse) VisitAnalyzeInventoryResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type CheckStorageRequestObject struct {
 	Storage StorageParam `json:"storage"`
 }
@@ -26838,7 +26911,8 @@ func (response ReserveDropOffdefaultJSONResponse) VisitReserveDropOffResponse(w 
 }
 
 type UploadDropOffFileRequestObject struct {
-	Storage StorageParam `json:"storage"`
+	Storage StorageParam       `json:"storage"`
+	Handle  DropOffHandleParam `json:"handle"`
 	Params  UploadDropOffFileParams
 	Body    io.Reader
 }
@@ -26961,6 +27035,46 @@ type CreateInventorydefaultJSONResponse struct {
 }
 
 func (response CreateInventorydefaultJSONResponse) VisitCreateInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AnalyzeInventoryRequestObject struct {
+	Storage StorageParam `json:"storage"`
+	Body    *AnalyzeInventoryJSONRequestBody
+}
+
+type AnalyzeInventoryResponseObject interface {
+	VisitAnalyzeInventoryResponse(w http.ResponseWriter) error
+}
+
+type AnalyzeInventory200JSONResponse InventoryAnalysis
+
+func (response AnalyzeInventory200JSONResponse) VisitAnalyzeInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AnalyzeInventorydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AnalyzeInventorydefaultJSONResponse) VisitAnalyzeInventoryResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -27705,7 +27819,7 @@ type StrictServerInterface interface {
 	// QueryPaths Search and group registered paths
 	// (POST /paths/query)
 	QueryPaths(ctx context.Context, request QueryPathsRequestObject) (QueryPathsResponseObject, error)
-	// ListProtocols List the protocols Buckets can be read by
+	// ListProtocols List the protocols storage can be added by
 	// (GET /protocols)
 	ListProtocols(ctx context.Context, request ListProtocolsRequestObject) (ListProtocolsResponseObject, error)
 	// ListPublicBucketEntries Read live entries by public Bucket URI
@@ -27733,7 +27847,7 @@ type StrictServerInterface interface {
 	// (POST /storage)
 	AddStorage(ctx context.Context, request AddStorageRequestObject) (AddStorageResponseObject, error)
 	// CheckNewStorage Check that a Bucket can be read before adding it
-	// (POST /storage-check)
+	// (POST /storage/check)
 	CheckNewStorage(ctx context.Context, request CheckNewStorageRequestObject) (CheckNewStorageResponseObject, error)
 	// RemoveStorage Remove a storage and its registrations from the record
 	// (DELETE /storage/{storage})
@@ -27744,9 +27858,6 @@ type StrictServerInterface interface {
 	// UpdateStorage Update a storage in the record
 	// (PATCH /storage/{storage})
 	UpdateStorage(ctx context.Context, request UpdateStorageRequestObject) (UpdateStorageResponseObject, error)
-	// AnalyzeInventory Analyze the inventory in use and store its totals
-	// (POST /storage/{storage}/analysis)
-	AnalyzeInventory(ctx context.Context, request AnalyzeInventoryRequestObject) (AnalyzeInventoryResponseObject, error)
 	// CheckStorage Check that a recorded Bucket can be read
 	// (POST /storage/{storage}/check)
 	CheckStorage(ctx context.Context, request CheckStorageRequestObject) (CheckStorageResponseObject, error)
@@ -27754,7 +27865,7 @@ type StrictServerInterface interface {
 	// (POST /storage/{storage}/drop-offs)
 	ReserveDropOff(ctx context.Context, request ReserveDropOffRequestObject) (ReserveDropOffResponseObject, error)
 	// UploadDropOffFile Send one file of a listing to a drop-off
-	// (PUT /storage/{storage}/drop-offs/files)
+	// (PUT /storage/{storage}/drop-offs/{handle}/files)
 	UploadDropOffFile(ctx context.Context, request UploadDropOffFileRequestObject) (UploadDropOffFileResponseObject, error)
 	// ListEntries List the immediate contents of a folder or key prefix
 	// (GET /storage/{storage}/entries)
@@ -27762,6 +27873,9 @@ type StrictServerInterface interface {
 	// CreateInventory Start an inventory of a whole Filesystem or Bucket
 	// (POST /storage/{storage}/inventories)
 	CreateInventory(ctx context.Context, request CreateInventoryRequestObject) (CreateInventoryResponseObject, error)
+	// AnalyzeInventory Analyze the inventory in use and store its totals
+	// (POST /storage/{storage}/inventories/analyze)
+	AnalyzeInventory(ctx context.Context, request AnalyzeInventoryRequestObject) (AnalyzeInventoryResponseObject, error)
 	// CommitInventory Record a listing as an inventory
 	// (POST /storage/{storage}/inventories/commit)
 	CommitInventory(ctx context.Context, request CommitInventoryRequestObject) (CommitInventoryResponseObject, error)
@@ -28763,42 +28877,6 @@ func (sh *strictHandler) UpdateStorage(w http.ResponseWriter, r *http.Request, s
 	}
 }
 
-// AnalyzeInventory operation middleware
-func (sh *strictHandler) AnalyzeInventory(w http.ResponseWriter, r *http.Request, storage StorageParam) {
-	var request AnalyzeInventoryRequestObject
-
-	request.Storage = storage
-
-	var body AnalyzeInventoryJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		if !errors.Is(err, io.EOF) {
-			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-			return
-		}
-	} else {
-		request.Body = &body
-	}
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.AnalyzeInventory(ctx, request.(AnalyzeInventoryRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AnalyzeInventory")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AnalyzeInventoryResponseObject); ok {
-		if err := validResponse.VisitAnalyzeInventoryResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // CheckStorage operation middleware
 func (sh *strictHandler) CheckStorage(w http.ResponseWriter, r *http.Request, storage StorageParam) {
 	var request CheckStorageRequestObject
@@ -28859,10 +28937,11 @@ func (sh *strictHandler) ReserveDropOff(w http.ResponseWriter, r *http.Request, 
 }
 
 // UploadDropOffFile operation middleware
-func (sh *strictHandler) UploadDropOffFile(w http.ResponseWriter, r *http.Request, storage StorageParam, params UploadDropOffFileParams) {
+func (sh *strictHandler) UploadDropOffFile(w http.ResponseWriter, r *http.Request, storage StorageParam, handle DropOffHandleParam, params UploadDropOffFileParams) {
 	var request UploadDropOffFileRequestObject
 
 	request.Storage = storage
+	request.Handle = handle
 	request.Params = params
 
 	request.Body = r.Body
@@ -28943,6 +29022,42 @@ func (sh *strictHandler) CreateInventory(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateInventoryResponseObject); ok {
 		if err := validResponse.VisitCreateInventoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AnalyzeInventory operation middleware
+func (sh *strictHandler) AnalyzeInventory(w http.ResponseWriter, r *http.Request, storage StorageParam) {
+	var request AnalyzeInventoryRequestObject
+
+	request.Storage = storage
+
+	var body AnalyzeInventoryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AnalyzeInventory(ctx, request.(AnalyzeInventoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AnalyzeInventory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AnalyzeInventoryResponseObject); ok {
+		if err := validResponse.VisitAnalyzeInventoryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

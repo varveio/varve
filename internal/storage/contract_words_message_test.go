@@ -62,7 +62,7 @@ func TestInventoryCreateRefusesAnonymousForFilesystem(t *testing.T) {
 	lister := &InventoryLister{}
 	_, _, err := lister.Create(t.Context(), filesystem, InventoryCreateRequest{AnonymousGiven: true})
 	refused := refusal(t, err)
-	if refused.Code() != apierr.CodeInvalidRequest || refused.Message() != "--anonymous is not taken for a Filesystem" || refused.Details()["field"] != "anonymous" {
+	if refused.Code() != apierr.CodeInvalidRequest || refused.Message() != `"anonymous" is not taken for a Filesystem` || refused.Details()["field"] != "anonymous" {
 		t.Errorf("anonymous for a Filesystem: %s %q %v", refused.Code(), refused.Message(), refused.Details())
 	}
 }

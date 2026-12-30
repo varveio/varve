@@ -35,6 +35,7 @@ var (
 		modulePath + "/internal/objprice",
 		modulePath + "/internal/observation",
 		modulePath + "/internal/pathcond",
+		modulePath + "/internal/quantity",
 		modulePath + "/internal/storage",
 		modulePath + "/internal/storagepath",
 		modulePath + "/internal/usage",

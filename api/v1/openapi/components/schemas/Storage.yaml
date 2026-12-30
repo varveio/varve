@@ -182,10 +182,10 @@ properties:
       The full rules are in spec/api/schemas/Storage.md#anonymous, beside this file.
   reader:
     oneOf:
-      - $ref: 'BucketReader.yaml'
+      - $ref: 'StorageReader.yaml'
       - $ref: 'NullValue.yaml'
     nullable: true
-    x-go-type: BucketReader
+    x-go-type: StorageReader
     description: |
       Who reads a Bucket or listable remote Filesystem: who makes its
       listings (and, for a Bucket, its live reads and first path

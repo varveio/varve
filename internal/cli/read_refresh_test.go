@@ -101,10 +101,6 @@ func TestReadRefreshRefusals(t *testing.T) {
 			stderr: "error: work has no inventory in use\n  to read it live: varve du --live work:data\n"},
 		{name: "root", args: []string{"du", "work:"},
 			stderr: "error: --refresh needs a folder or prefix below the storage root\n  to take an inventory: varve inventory create work\n"},
-		{name: "--live", args: []string{"du", "work:data", "--live"},
-			stderr: "error: --refresh needs a full read without --live or --max-duration\n  to read it live: varve du --live work:data\n"},
-		{name: "--max-duration", args: []string{"ls", "work:data", "--max-duration", "1s"},
-			stderr: "error: --refresh needs a full read without --live or --max-duration\n  to read it live: varve ls --live --max-duration=1s work:data\n"},
 		{name: "live listing off", args: []string{"patterns", "work:data"}, edit: replace("GET /api/v1/storage/work", `"live_listing":true`, `"live_listing":false`),
 			stderr: "error: work is not read live\n  to allow live reads: varve storage edit work --live-listing\n"},
 		{name: "another machine", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/record", standInMachine, "null"),
@@ -120,8 +116,6 @@ func TestReadRefreshRefusals(t *testing.T) {
 		// The server reads no such Bucket for --live, which is refused.
 		{name: "a Bucket read on the client, no inventory", args: []string{"ls", "lake:data/"}, edit: onClient("null", clientListed),
 			stderr: "error: lake has no inventory in use\n" + createLake},
-		{name: "a Bucket read on the client, --live", args: []string{"patterns", "lake:data/", "--live"}, edit: onClient(inUse, clientListed),
-			stderr: "error: --refresh needs a full read without --live or --max-duration\n" + createLake},
 		{name: "a Bucket read on the client, a key", args: []string{"du", "lake:data"}, edit: onClient(inUse, clientListed),
 			stderr: "error: --refresh needs a Bucket prefix ending in /\n" + createLake},
 		{name: "a Bucket read on the client, an imported inventory", args: []string{"du", "lake:data/"}, edit: onClient(inUse, bucketImported),
@@ -248,6 +242,35 @@ func TestReadRefreshThenReads(t *testing.T) {
 	}
 }
 
+// TestPatternsSayTheyRefreshed runs patterns with --refresh: a note says the
+// folder was refreshed, as the line above the report gives the age of the
+// whole inventory, and tsv has none. --read-large of a disk is refused by the
+// name of its flag, before any read.
+func TestPatternsSayTheyRefreshed(t *testing.T) {
+	const measure = `{"file_count":0,"size_bytes":0,"allocated_bytes":0}`
+	const patterns = "GET " + readRefreshDisk + "/path-patterns"
+	routes := readRefreshRoutes()
+	routes["GET "+readRefreshDisk+"/entries"] = []standInAnswer{ok(`{"items":[],"listing":{"source":"live"},"warnings":[]}`)}
+	routes["GET "+readRefreshDisk+"/usage"] = []standInAnswer{ok(`{"path":"data","kind":"directory","coverage":"full","inventory_id":"` + standInInventoryID + `","subtree":` + measure + `}`)}
+	routes["POST "+readRefreshDisk+"/path/refresh"] = []standInAnswer{ok(`{"source":"live","inventory_id":"` + standInInventoryID + `","updated_count":1,"unchanged":[],"unchanged_count":0}`)}
+	routes[patterns] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data","inventory_id":"` + standInInventoryID + `","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","algorithm_version":"sample-frozen-22","abstained":true,"rows":[],"subtree":` + measure + `,"direct":` + measure + `,"covered":` + measure + `,"outside":` + measure + `,"descriptors":` + measure + `}`)}
+	server, stand := serveRoutes(t, routes)
+
+	const note = "note: refreshed work:data in the inventory in use\n"
+	if got := runAgainst(t, server, "patterns", "work:data", "--refresh"); got.exit != 0 || strings.Count(got.stderr, note) != 1 {
+		t.Errorf("--refresh: got %+v, want %q once", got, note)
+	}
+	if got := runAgainst(t, server, "patterns", "work:data", "--refresh", "-o", "tsv"); got.exit != 0 || got.stderr != "" {
+		t.Errorf("--refresh -o tsv: got %+v, want no note", got)
+	}
+
+	read := len(stand.queries(patterns))
+	runAgainst(t, server, "patterns", "work:data", "--read-large").check(t, commandRun{exit: 1, stderr: "error: --read-large reads the inventory of a Bucket alone\n"})
+	if asked := stand.queries(patterns); len(asked) != read {
+		t.Errorf("--read-large read the patterns: %q", asked[read:])
+	}
+}
+
 const readRefreshDirectoryBucket = "/api/v1/storage/bk_d6jc2s8fctc5g3p2m7g0"
 
 func directoryBucketReadRoutes() map[string][]standInAnswer {
@@ -360,7 +383,7 @@ func TestInventoryAgeReports(t *testing.T) {
 
 				const base = `"inventory_id":"` + standInInventoryID + `","observed_at":` + stamp + `,"coverage":"full"`
 				routes["GET "+storagePath+"/usage"] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data","kind":"directory",` + base + `,"subtree":` + measure + `}`)}
-				routes["GET "+storagePath+"/path-patterns"] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data",` + base + `,"abstained":true,"rows":[],"subtree":` + measure + `,"direct":` + measure + `,"covered":` + measure + `,"outside":` + measure + `,"descriptors":` + measure + `}`)}
+				routes["GET "+storagePath+"/path-patterns"] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data",` + base + `,"algorithm_version":"sample-frozen-22","abstained":true,"rows":[],"subtree":` + measure + `,"direct":` + measure + `,"covered":` + measure + `,"outside":` + measure + `,"descriptors":` + measure + `}`)}
 				// A folder or key prefix an inventory has holds a row.
 				item := `{"display_name":"a","kind":"file"}`
 				if directoryBucket {

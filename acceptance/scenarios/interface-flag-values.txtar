@@ -69,10 +69,11 @@ error: --tag needs KEY=VALUE, got "retention"
   see: varve register --help
 -- want/flag-not-a-size.txt --
 error: --min-size needs SIZE, got "big"
+  SIZE: a number and a unit, as 10GiB, 500M or 1.5TB
   see: varve find --help
 -- want/flag-not-a-duration.txt --
 error: --max-duration needs DURATION, got "soon"
-  DURATION: one or more parts written together, each a whole number and s, m, h or d, at least one second in all (90s, 5m, 1h30m)
+  DURATION: a number and s, m, h, d or w, as 90s, 1.5h, 1h30m or 2w; at least 1s
   see: varve refresh --help
 -- want/unknown-size-flag.txt --
 error: unknown flag --min-allocated

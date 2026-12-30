@@ -28,7 +28,7 @@ func treeProtocolOf(named apiv1.Storage) (storage.TreeProtocol, bool) {
 // Filesystem (such as hdfs://) configured with reader=client that this command
 // must list on the client when talking to a remote server.
 func (s *session) readsRemoteFilesystemOnClient(named apiv1.Storage) bool {
-	if s.endpoint == "" || named.Reader == nil || *named.Reader != apiv1.BucketReaderClient {
+	if s.endpoint == "" || named.Reader == nil || *named.Reader != apiv1.StorageReaderClient {
 		return false
 	}
 	proto, known := treeProtocolOf(named)

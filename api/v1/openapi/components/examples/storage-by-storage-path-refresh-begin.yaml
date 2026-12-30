@@ -4,7 +4,7 @@ PathRefreshPlanRun42:
     target:
       storage_id: fs_d6jc2s8fctc5g3p2m7g0
       path: atlas/runs/42
-    began_at: '2026-11-26T09:02:30.120044710Z'
+    started_at: '2026-11-26T09:02:30.120044710Z'
     expires_at: '2026-11-27T09:02:30.120044710Z'
     paths: [atlas/runs/42, atlas/runs/42/checkpoints]
     registered: true

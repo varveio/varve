@@ -27,6 +27,8 @@ Azure's public container listing does not establish the account region required 
 ## How long a live read takes
 
 Without `max_duration_seconds`, a live walk has no fixed time limit.
+A live request for a path below a folder of a Filesystem that is on another filesystem is refused with `INVALID_PATH` and the `reason` `nested_mount`. The folder at its top is answered, with that `issue`.
+
 If `source=live` and a positive `max_duration_seconds` stops the walk, return lower bounds with `coverage=truncated` and no `unread_entries_only`.
 If the caller cancels the live read, return no figures.
 

@@ -27,7 +27,7 @@ No table and no line abbreviates a count (`1.2M`): only the adaptive view of `du
 A `tsv` value is the number as JSON has it, digits alone.
 The one note `tsv` keeps uses table wording.
 
-A line prints a time as `2026-11-25 16:48 UTC`, always UTC.
+A line prints a time as `2026-11-25 16:48 UTC`, always UTC. Quoted, it can be [typed back](../quantities.md#times) as that minute.
 A cell prints an age (`40s ago`, `3m ago`, `5h ago`, `12d ago`), or `never` for none.
 
 ## Source lines
@@ -152,7 +152,7 @@ A command that [waits for a listing](waiting-for-a-listing.md) shows progress un
 | Live `ls`, `du` or `patterns` in `tsv` or JSON | Omit progress. |
 | Slow live `ls` in `table` or `wide` | Show the waiting line from the first request (`reading work:wide live`). |
 | In-process live `du` or `patterns` in human output | Update one line about once a second. Drop whole fields from the right to fit the terminal. |
-| In-process live `patterns` in human output while reading its temporary inventory | Change the phase from `listing` to `summarizing`. |
+| In-process live `patterns` in human output while reading its temporary inventory | Change the phase from `listing` to `finding patterns`. |
 | Live `du` or `patterns` over HTTP in human output | Use the fixed waiting line of live `ls`. |
 
 An in-process progress line can read `listing · 1,204,880 entries · 48.6 GiB · 12.4s elapsed · 97,200 entries/s`. A live Bucket read also shows the number of API calls.
@@ -168,7 +168,9 @@ The wording of the line is not part of the contract.
 | Successful live read of at least two seconds, with human output and both streams on the same terminal | Final note and steps on standard error |
 |---|---|
 | Unrecorded Bucket | Print `note: an inventory makes exploring URI faster`, then `to add the Bucket: varve storage add URI --anonymous` (append `--s3-region REGION` for S3), then `then use the slug printed by storage add: varve inventory create SLUG`. URI is the Bucket root and SLUG is a placeholder. |
-| Filesystem, or recorded Bucket with no inventory in use | Print `note: an inventory makes exploring SLUG faster` and offer `varve inventory create SLUG`. |
+| Filesystem with an inventory in use | Print `note: the inventory in use of SLUG answers faster`, then `to read it from that inventory: ` and the command without `--live` and `--max-duration`. |
+| Recorded Bucket with an inventory in use | None. |
+| Filesystem or recorded Bucket with no inventory in use | Print `note: an inventory makes exploring SLUG faster` and offer `varve inventory create SLUG`. |
 | Filesystem `ls`, `du` or `patterns` with no inventory in use and a completed inventory available | Offer `varve inventory use ID` before the create step. |
 
 Omit the tip in `json` or `tsv`, or when either stream is redirected.

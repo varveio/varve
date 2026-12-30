@@ -19,7 +19,7 @@ import (
 // them, where there is one. It never goes through the counted report, which
 // prints every figure as a count. With lowerBound, the files and their size
 // are at least those printed.
-func writeEstimate(w io.Writer, source, label string, lowerBound bool, count string, r *apiv1.PathPatterns) error {
+func writeEstimate(w io.Writer, source, label string, lowerBound, noHeader bool, count string, r *apiv1.PathPatterns) error {
 	estimate := r.Estimate
 	var lines []string
 	if source != "" {
@@ -34,7 +34,10 @@ func writeEstimate(w io.Writer, source, label string, lowerBound bool, count str
 	if len(r.Rows) == 0 {
 		lines = append(lines, "", "The sample shows no pattern.")
 	} else {
-		lines = append(lines, "", "  FILES  PATTERN")
+		lines = append(lines, "")
+		if !noHeader {
+			lines = append(lines, "  FILES  PATTERN")
+		}
 		for _, row := range r.Rows {
 			share := 0.0
 			if row.EstimatedFileShare != nil {

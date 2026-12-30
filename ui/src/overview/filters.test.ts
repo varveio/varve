@@ -45,6 +45,14 @@ it("narrows to a bar or a band beside the bounds typed, in place of an earlier c
   expect(range("file_size:<1GB", "file_size", SIZE_BAND_TERMS.empty)).toBe("file_size:0");
   // A bound it cannot compare, a day or a time from now, stays.
   expect(range("modified:<now-90d modified:2025-11-03", "modified", q4)).toBe("modified:<now-90d modified:2025-11-03 modified:>=2025-10-01 modified:<2026-01-01");
+  // A bound by a date never cuts its day: > starts after it and <= ends with it.
+  expect(range("modified:>2025-10-01", "modified", q4)).toBe("modified:>2025-10-01 modified:>=2025-10-01 modified:<2026-01-01");
+  expect(range("modified:<=2025-12-31", "modified", q4)).toBe("modified:>=2025-10-01 modified:<2026-01-01");
+  // A range and a quoted size are read as the server reads them.
+  expect(range("modified:2025-01-01..2025-12-31 ext:bam", "modified", q4)).toBe("modified:>=2025-10-01 modified:<2026-01-01 ext:bam");
+  expect(range('file_size:>="1 MiB"', "file_size", SIZE_BAND_TERMS["64_mib_and_over"])).toBe("file_size:>=64MiB");
+  // Nothing is after the last day, so a range is not inside it.
+  expect(range("modified:>9999-12-31", "modified", q4)).toBe("modified:>9999-12-31 modified:>=2025-10-01 modified:<2026-01-01");
   // The older files keep a lower bound and lose an upper one past theirs.
   expect(range("modified:>=2020-01-01 modified:<2026-01-01", "modified", ["modified:<2024-01-01"])).toBe("modified:>=2020-01-01 modified:<2024-01-01");
 });

@@ -43,7 +43,7 @@ varve du lab/data --depth 0 -o json
 cmp stdout before.json
 
 ! varve du lab/data --refresh --live
-status 1
+status 2
 empty stdout
 cmp stderr want/both.txt
 varve du lab/data --depth 0 -o json
@@ -60,5 +60,5 @@ error: work has no inventory in use
 error: --refresh needs a folder or prefix below the storage root
   to take an inventory: varve inventory create work
 -- want/both.txt --
-error: --refresh needs a full read without --live or --max-duration
-  to read it live: varve du --live lab/data
+error: --live and --refresh cannot be used together
+  see: varve du --help

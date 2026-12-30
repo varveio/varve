@@ -482,7 +482,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 		var out, diagnostic bytes.Buffer
 		cmd := cli.NewWith(connect, connect, &out, &diagnostic, cli.BuildInfo{}, cli.Runners{}, cli.Options{MountLocator: swathtest.EveryFolderIsAMount})
 		exit := cli.Run(ctx, cmd, []string{"du", id.String() + ":mount", "-d", "0"})
-		if exit != 1 || out.Len() != 0 || !strings.Contains(diagnostic.String(), "is on another disk\n  to add that disk: varve storage add ") {
+		if exit != 1 || out.Len() != 0 || !strings.Contains(diagnostic.String(), "is on another disk, which is not recorded\n  to add that disk: varve storage add ") {
 			t.Errorf("du mount = exit %d, stdout %q, stderr %q, want refusal with storage add step", exit, out.String(), diagnostic.String())
 		}
 	})

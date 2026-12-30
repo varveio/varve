@@ -527,8 +527,8 @@ func storageDetails(ctx context.Context, s *session, storage apiv1.Storage, mark
 }
 
 // parseReader is the reader a --reader flag names: client or server.
-func parseReader(value string) (apiv1.BucketReader, error) {
-	reader := apiv1.BucketReader(value)
+func parseReader(value string) (apiv1.StorageReader, error) {
+	reader := apiv1.StorageReader(value)
 	if !reader.Valid() {
 		return "", mistakef("--reader needs client or server, got %q", displayWord(value))
 	}

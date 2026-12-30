@@ -222,7 +222,7 @@ A Bucket's `reader` is one of two:
 | `server` | The server, and no other. The server refuses a read of the Bucket that a client sends: `beginPathRefresh`, `completePathRefresh`, and `reserveDropOff` and `commitInventory` for a listing of `origin` `client` are `INVALID_REQUEST` with the field `storage`. |
 
 A Bucket added without a `reader` takes the server's default
-([`Server.default_bucket_reader`](Server.md#default_bucket_reader)),
+([`Server.default_reader`](Server.md#default_reader)),
 which is `server` unless the server was started with another.
 Every Bucket recorded before readers is read by the `server`.
 `updateStorage` changes it, but not to `client` while the server lists

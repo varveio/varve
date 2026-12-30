@@ -39,6 +39,6 @@ post:
             $ref: '../components/schemas/InventoryAnalysis.yaml'
           examples:
             archive:
-              $ref: '../components/examples/storage-by-storage-analysis.yaml#/InventoryAnalysisArchive'
+              $ref: '../components/examples/storage-by-storage-inventories-analyze.yaml#/InventoryAnalysisArchive'
     default:
       $ref: '../components/responses.yaml#/Error'

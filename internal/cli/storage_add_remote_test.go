@@ -30,7 +30,7 @@ func TestStorageAddRemoteAndExternalCLI(t *testing.T) {
 		if protocol != "hdfs" || body.URI == nil || *body.URI != "hdfs://analytics" || body.Filesystem != nil {
 			t.Fatalf("body = %+v, protocol = %q", body, protocol)
 		}
-		if body.Reader == nil || *body.Reader != apiv1.BucketReaderServer {
+		if body.Reader == nil || *body.Reader != apiv1.StorageReaderServer {
 			t.Fatalf("reader = %v, want server", body.Reader)
 		}
 		if body.Slug == nil || *body.Slug != "analytics" {

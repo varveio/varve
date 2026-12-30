@@ -2,16 +2,17 @@
 
 # varve protocol list
 
-List the kinds of Bucket Varve can add.
+List the kinds of storage that are added by address.
 
-Varve shows how to write the address of each kind of Bucket and the
+Varve shows how to write the address of each kind of Bucket and of
+each Filesystem that is listed by address, such as HDFS, and the
 flags of storage add that give its options. An alias is a short
 address for one service: t3://BUCKET is a Tigris bucket, read by
 the s3 protocol at Tigris's endpoint. Through a server, these are
 the kinds that server can add. Varve contacts no provider.
 
-An HDFS Filesystem is no Bucket and is not in the list. Its address
-is hdfs://NAMESERVICE.
+A folder of a machine is added by its path, not by an address, and
+is no kind in the list.
 
 ## Usage
 
@@ -46,10 +47,11 @@ Columns of `items`:
 | Column | `tsv` header | What it holds |
 |---|---|---|
 | NAME | `name` |  |
+| KIND | `kind` | `bucket` or `filesystem` |
 | ADDRESS | `address` | `scheme`, then the name of each part of `address` in capitals: `az://ACCOUNT/CONTAINER`, in TSV too |
 | ALIASES | `aliases` | the `scheme` of each of `aliases` with its `://`, separated by a space, in TSV too; empty for none |
 | LABEL | `label` |  |
-| OPTIONS | `options` | the `flag` of each option, with its dashes, separated by a space, in TSV too; empty for none |
+| OPTIONS | `options` | the flag of storage add that gives each option, with its dashes, separated by a space, in TSV too; empty for none. For an option this varve does not know, `--PROTOCOL-OPTION`, each `_` a `-` |
 
 ## Examples
 

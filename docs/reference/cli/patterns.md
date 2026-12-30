@@ -12,7 +12,8 @@ When the patterns cover too little, the report shows at most three
 of the largest, then immediate folders and the largest files.
 
 Varve reads the inventory in use, even for an unregistered path,
-and writes nothing to the record. With no inventory in use, Varve reads storage live.
+and writes nothing to the record unless --refresh is given.
+With no inventory in use, Varve reads storage live.
 Reading a remote listing can incur charges for its host.
 
 Sampling names can miss or split patterns. An incomplete listing
@@ -31,8 +32,6 @@ is not read: Varve says how to store its patterns. --read-large
 reads it within 30 seconds, and may cover only the first
 objects by name.
 
-varve summary, the earlier name of this command, still works.
-
 ## Usage
 
 ```text
@@ -49,20 +48,19 @@ varve patterns TARGET
 
 | Flag | What it does |
 |---|---|
-| `--all` | Show every pattern in the result and keep lines at full width. |
 | `--anonymous` | Read this public Bucket live without credentials. |
-| `--fields` | Show field values, ranges and file counts under each displayed pattern. |
-| `--folders` | Show the immediate folders instead of patterns. |
+| `--full` | In the table, show every pattern in the result and keep lines at full width. |
 | `--live` | Answer from storage now and save nothing. |
 | `--max-duration DURATION` | Stop a live listing after this long, at least 1s. |
-| `--outside` | Show up to 32 files outside the patterns, and README, LICENSE and similar files by name. |
-| `--patterns` | Show patterns without the folders, even if they cover few files or bytes. |
+| `--outside` | In the table, show up to 32 files outside the patterns, and README, LICENSE and similar files by name. |
 | `--read-large` | Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds. |
 | `--refresh` | Refresh TARGET in the inventory in use, then read it. |
 | `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket. Needs `--anonymous`. |
+| `--values` | In the table, show the values, ranges and file counts of each varying part under each displayed pattern. |
 
 - `--anonymous` and `--refresh` cannot be used together.
-- `--patterns` and `--folders` cannot be used together.
+- `--live` and `--refresh` cannot be used together.
+- `--max-duration` and `--refresh` cannot be used together.
 - `--read-large` and `--live` cannot be used together.
 - `--read-large` and `--anonymous` cannot be used together.
 
@@ -94,12 +92,15 @@ Columns of `rows`:
 
 | Column | `tsv` header | What it holds |
 |---|---|---|
-| PATTERN | `pattern` | tsv only; the row's `pattern`, with its numbered placeholders as the answer has them and no range |
+| PATTERN | `pattern` | tsv only; the row's `pattern`, with its numbered placeholders and escapes as the answer has them and no range |
+| DISPLAY PATTERN | `display_pattern` | tsv only; the row's pattern as the table prints it at full width, with the values, ranges or counts seen in place of the placeholders |
 | FILES | `file_count` | tsv only; `matched.file_count` |
 | SIZE | `size_bytes` | tsv only; `matched.size_bytes` |
 | EXAMPLE | `example` | tsv only; the first of the row's `examples` |
 | UNSIZED | `unsized_files` | tsv only; `matched.unsized_files` |
 | ALLOCATED | `allocated_bytes` | Space on disk used by the matching files; `\N` for a Bucket. TSV only. |
+| ABSTAINED | `abstained` | tsv only; the answer's `abstained`, the same on every row: `true` when the patterns together cover too little to describe TARGET, `\N` for an estimate |
+| COVERAGE | `coverage` | tsv only; the answer's `coverage`, the same on every row: `full`, or `truncated` when the counts and sizes are lower bounds |
 
 ## Exit code
 

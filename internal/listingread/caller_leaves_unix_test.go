@@ -68,7 +68,7 @@ func TestACallerWhoLeavesDuringAReadOfABucketsListingChangesNothing(t *testing.T
 		},
 		{
 			name: "build", frame: "AnalyzeInventory",
-			method: http.MethodPost, target: "/api/v1/storage/lake/analysis", body: `{}`,
+			method: http.MethodPost, target: "/api/v1/storage/lake/inventories/analyze", body: `{}`,
 			check: func(t *testing.T) {
 				if complete() {
 					t.Error("the stored totals are complete, want them as they were")
@@ -79,7 +79,7 @@ func TestACallerWhoLeavesDuringAReadOfABucketsListingChangesNothing(t *testing.T
 			name: "registration figures", frame: "registrationFigures",
 			method: http.MethodPost, target: "/api/v1/storage/lake/paths", body: `{"path": "runs/2/", "refresh": false}`,
 			before: func() {
-				if status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{}`); status != http.StatusOK || !complete() {
+				if status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", `{}`); status != http.StatusOK || !complete() {
 					t.Fatalf("analyzeInventory = %d %v", status, answer)
 				}
 			},

@@ -185,7 +185,7 @@ func describeProtocols(described []source.Protocol) []BucketProtocol {
 		}
 		rules.stored = cmp.Or(rules.stored, BucketProvider(p.Name))
 		rules.noun = cmp.Or(rules.noun, "a "+p.Label+" Bucket")
-		rules.flags = cmp.Or(rules.flags, strings.ReplaceAll(p.Name, "_", "-"))
+		rules.flags = cmp.Or(rules.flags, p.Name)
 
 		protocol := BucketProtocol{
 			Provider: rules.stored, Name: p.Name, Label: p.Label, Scheme: p.Scheme, Aliases: p.Aliases, Address: p.Address,
@@ -197,12 +197,30 @@ func describeProtocols(described []source.Protocol) []BucketProtocol {
 				continue
 			}
 			option.Help = cmp.Or(rules.help[option.Name], option.Help)
-			flag := cmp.Or(rules.flag[option.Name], rules.flags+"-"+strings.ReplaceAll(option.Name, "_", "-"))
+			flag := cmp.Or(rules.flag[option.Name], defaultOptionFlag(rules.flags, option.Name))
 			protocol.Options = append(protocol.Options, BucketOption{option, flag, slices.Contains(rules.required, option.Name)})
 		}
 		protocols = append(protocols, protocol)
 	}
 	return protocols
+}
+
+// defaultOptionFlag is the flag of an option that has no flag of its own: a
+// prefix and the option's name, each "_" a "-".
+func defaultOptionFlag(prefix, option string) string {
+	return strings.ReplaceAll(prefix+"-"+option, "_", "-")
+}
+
+// OptionFlagOf is the command-line flag that gives option to a storage of the
+// protocol named protocol, without the dashes. One that this binary does not
+// know, as a later server may name, has the flag it would have by the rule of
+// protocolRules.
+func OptionFlagOf(protocol, option string) string {
+	known, _ := ProtocolNamed(protocol)
+	if described, ok := known.Option(option); ok {
+		return described.Flag
+	}
+	return defaultOptionFlag(cmp.Or(known.rules.flags, protocol), option)
 }
 
 // ExternalFilesystemProtocolName is the protocol name of an import-only
@@ -218,6 +236,7 @@ type TreeProtocol struct {
 	Scheme       string
 	Address      []source.AddressPart
 	Options      []source.Option
+	Credentials  string
 	Capabilities source.Capabilities
 	SourceKind   string
 	Schema       reader.SchemaID
@@ -268,6 +287,7 @@ func describeTreeProtocols(described []source.Protocol) []TreeProtocol {
 			Scheme:       p.Scheme,
 			Address:      slices.Clone(p.Address),
 			Options:      options,
+			Credentials:  p.Credentials,
 			Capabilities: p.Capabilities,
 			SourceKind:   p.SourceKind,
 			Schema:       p.Schema,
@@ -281,6 +301,14 @@ func describeTreeProtocols(described []source.Protocol) []TreeProtocol {
 		Schema:       reader.ExternalV1,
 	})
 	return protocols
+}
+
+// ListedTreeProtocols are the remote Filesystem protocols that Varve can
+// list, each added by an address of its scheme.
+func ListedTreeProtocols() []TreeProtocol {
+	return slices.DeleteFunc(slices.Clone(treeProtocols), func(protocol TreeProtocol) bool {
+		return protocol.Scheme == "" || !protocol.Capabilities.List
+	})
 }
 
 // TreeProtocolNamed returns the remote/imported Filesystem protocol named

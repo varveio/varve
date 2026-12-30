@@ -126,8 +126,8 @@ func (fixture commitFixture) put(t *testing.T, at namedListing, name, content st
 
 func upload(t *testing.T, handler http.Handler, at namedListing, name, content string) (int, map[string]any) {
 	t.Helper()
-	query := url.Values{"handle": {at.handle}, "name": {name}}.Encode()
-	return call(t.Context(), t, handler, http.MethodPut, "/api/v1/storage/"+at.storage+"/drop-offs/files?"+query, "application/octet-stream", content)
+	query := url.Values{"name": {name}}.Encode()
+	return call(t.Context(), t, handler, http.MethodPut, "/api/v1/storage/"+at.storage+"/drop-offs/"+url.PathEscape(at.handle)+"/files?"+query, "application/octet-stream", content)
 }
 
 // commit asks handler to commit the listing at, with more members.

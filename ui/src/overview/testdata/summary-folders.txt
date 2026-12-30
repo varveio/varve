@@ -1,10 +1,9 @@
-work:lab/work/atlas  32 files · 3.0 MiB on disk
-  1 pattern holds 94% of the files · 4% of the bytes, too few to sum it up
+work:lab/work/atlas  30 files · 3.0 MiB on disk
+  1 pattern holds 93% of the files · 4% of the bytes, too few to sum it up
       FILES     ON DISK  PATTERN
-         30   120.0 KiB  tiles/z3/tile_{001..030}.png
+         28   112.0 KiB  tiles/z3/tile_{001..030 · 28 values}.png
                          e.g. tiles/z3/tile_001.png
       FILES     ON DISK  FOLDER
-         30   120.0 KiB  tiles/  · has a pattern
+         28   112.0 KiB  tiles/  · has a pattern
   2 files directly in this folder · 2.9 MiB
   Largest files: big.tar (2.9 MiB), notes.txt (4.0 KiB)
-  Next: varve patterns work:lab/work/atlas/tiles/

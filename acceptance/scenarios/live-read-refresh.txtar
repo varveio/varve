@@ -40,9 +40,11 @@ stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0
 stdout '^work:(\S+/)?lab/usage +2 +'$USAGE_SIZE' +[0-9]+s ago$'
 
 varve patterns lab/report --refresh
+stderr '^note: refreshed work:(\S+/)?lab/report in the inventory in use$'
 stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+s ago\n'
 stdout '^work:(\S+/)?lab/report +2 files · '$REPORT_SIZE' on disk$'
 varve patterns lab/report
+! stderr 'refreshed'
 stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n'
 stdout '^work:(\S+/)?lab/report +2 files · '$REPORT_SIZE' on disk$'
 

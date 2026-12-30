@@ -493,9 +493,7 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 		if typed.scheme == "s3" && add != untypable {
 			add += " --s3-region REGION"
 		}
-		text.steps = []step{{"to add it", add}}
 		directoryBucket := typed.scheme == "s3" && storage.IsDirectoryBucket(storage.BucketProviderS3, address[0])
-		text.steps = append(text.steps, s.afterAddSteps(directoryBucket)...)
 		canAnonymous := protocol.Anonymous
 		if alias != nil {
 			canAnonymous = alias.SupportsAnonymous
@@ -507,6 +505,8 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 			}
 			text.steps = append(text.steps, step{"to read a public Bucket once", anon})
 		}
+		text.steps = append(text.steps, step{"to add it", add})
+		text.steps = append(text.steps, s.afterAddSteps(directoryBucket)...)
 	}
 
 	return explained(failure, text)

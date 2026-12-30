@@ -21,7 +21,11 @@ func (s *session) inventoryTip(at resolved, suggested string, elapsed time.Durat
 		return
 	}
 
-	if at.storage.Kind == apiv1.StorageKindBucket && at.storage.InventoryID != nil {
+	if at.storage.InventoryID != nil {
+		if at.storage.Kind == apiv1.StorageKindFilesystem {
+			s.app.note(s.command, "the inventory in use of "+at.label()+" answers faster",
+				step{"to read it from that inventory", s.readAgain(at.address(), "")})
+		}
 		return
 	}
 
@@ -38,7 +42,7 @@ func (s *session) inventoryTip(at resolved, suggested string, elapsed time.Durat
 		slug = *at.public.recordedID
 	}
 	var steps []step
-	if _, err := extid.ParseInventoryID(suggested); err == nil && at.storage.InventoryID == nil {
+	if _, err := extid.ParseInventoryID(suggested); err == nil {
 		steps = append(steps, step{"to use a completed inventory", s.app.commandLine(programName+" inventory use", suggested)})
 	}
 	steps = append(steps, step{"to take an inventory", s.app.commandLine(programName+" inventory create", slug)})

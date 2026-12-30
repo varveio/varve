@@ -13,7 +13,8 @@
       search, and --include-automatic to include the folders that
       an inventory analysis registered automatically.
 
-      Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
+      Use a size like 10GiB, and a time like 2026-12-01 for that day in
+      UTC, 30d for that long ago, or an RFC 3339 timestamp.
       With --group-by, Varve totals the matches by tag value, each file
       once, from the inventory in use: for a Bucket, the totals an
       inventory analysis stored, without reading the inventory; for a
@@ -89,27 +90,27 @@
         help: Only paths whose files add up to at most SIZE
       - name: registered-since
         value: TIME
-        sends: 'registered:>=TIME, TIME as an RFC 3339 instant'
+        sends: 'registered:>=TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths registered at or after TIME
       - name: registered-before
         value: TIME
-        sends: 'registered:<TIME, TIME as an RFC 3339 instant'
+        sends: 'registered:<TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths registered before TIME
       - name: refreshed-since
         value: TIME
-        sends: 'refreshed:>=TIME, TIME as an RFC 3339 instant'
+        sends: 'refreshed:>=TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths refreshed at or after TIME
       - name: refreshed-before
         value: TIME
-        sends: 'refreshed:<TIME, TIME as an RFC 3339 instant'
+        sends: 'refreshed:<TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths last refreshed before TIME
       - name: modified-since
         value: TIME
-        sends: 'modified:>=TIME, TIME as an RFC 3339 instant'
+        sends: 'modified:>=TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths with a file modified at or after TIME
       - name: modified-before
         value: TIME
-        sends: 'modified:<TIME, TIME as an RFC 3339 instant'
+        sends: 'modified:<TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths with no file modified at or after TIME
       - name: include-varve
         sends: 'filter.include_varve: true'
@@ -149,10 +150,10 @@
         requires_capabilities: [query.groups]
         help: Print at most N values of each key (default 100)
       - name: facet
-        value: KEY
+        value: '@KEY'
         repeatable: true
-        sends: 'include: [facets], facets: [KEY, ...] (strips a leading @ if typed)'
-        help: Count matching paths by attribute value (counts can overlap for string-set attributes)
+        sends: 'include: [facets], facets: [KEY, ...], without the @'
+        help: Count matching paths by the values of an attribute (counts can overlap for string-set attributes)
       - name: facet-limit
         value: N
         sends: facet_limit

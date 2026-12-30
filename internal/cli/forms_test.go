@@ -153,32 +153,26 @@ func TestEndpointSocketNotUTF8(t *testing.T) {
 	}
 }
 
-func TestRegistrationTimeSupportsDayDurations(t *testing.T) {
+// TestTimeFlagLooksBack checks what a TIME flag reads beyond the shared
+// grammar (internal/pathquery): a duration alone, as that long ago, and a date
+// as the start of its day.
+func TestTimeFlagLooksBack(t *testing.T) {
 	now := time.Date(2026, 8, 26, 12, 0, 0, 0, time.UTC)
 	for _, test := range []struct {
 		value string
 		want  time.Time
 	}{
-		{value: "7d", want: now.Add(-7 * 24 * time.Hour)},
-		{value: "1d12h", want: now.Add(-36 * time.Hour)},
-		{value: "1h30m", want: now.Add(-90 * time.Minute)},
-		{value: "1m30s", want: now.Add(-90 * time.Second)},
-		{value: "0d30s1m30s", want: now.Add(-2 * time.Minute)},
+		{"7d", now.Add(-7 * 24 * time.Hour)},
+		{"1w", now.Add(-7 * 24 * time.Hour)},
+		{"1.5h", now.Add(-90 * time.Minute)},
+		{"now-1.5h", now.Add(-90 * time.Minute)},
+		{"2026-08-01", time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)},
 	} {
-		t.Run(test.value, func(t *testing.T) {
-			got, err := parseTime(now, test.value)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !got.Equal(test.want) {
-				t.Fatalf("parseTime(%s) = %s, want %s", test.value, got, test.want)
-			}
-		})
-	}
-
-	for _, value := range []string{"0s0h", "1h+30m", "1h30mgarbage", "106751d24h", "9223372037s1m"} {
-		if _, err := parseDuration(value); err == nil {
-			t.Errorf("parseDuration(%q) accepted an invalid duration", value)
+		if got, err := parseTime(now, test.value); err != nil || !got.Equal(test.want) {
+			t.Errorf("parseTime(%q) = %s, %v; want %s", test.value, got, err, test.want)
 		}
+	}
+	if got, err := parseTime(now, "yesterday"); err == nil {
+		t.Errorf("parseTime(yesterday) = %s, want it refused", got)
 	}
 }

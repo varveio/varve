@@ -64,6 +64,10 @@ report's `query` with the same parser and the fields of a file, checked against
 [its own table](../../api/v1/spec/api/usage-query.golden.json). Its one
 table of built-in words names the fields of both queries and of `sort` alike.
 
+[quantity](../../internal/quantity) reads the sizes, durations and times a person types,
+in [their one grammar](../../api/v1/spec/quantities.md): the CLI's flags, a query and a
+report format's options all read them by it.
+
 [pathcond](../../internal/pathcond) holds what a query shares with the repository that
 answers it: the row condition, the bounds and sort fields, and the key grammar. It
 imports neither storage nor SQLite, so pathquery depends on no repository. Storage

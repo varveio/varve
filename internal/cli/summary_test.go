@@ -70,31 +70,52 @@ func TestSummaryFolderCommandControlByte(t *testing.T) {
 }
 
 // TestSummaryNoHeader checks that --no-header leaves out the header row
-// of -o tsv and leaves the table report as it is.
+// of -o tsv and the column heads of the table.
 func TestSummaryNoHeader(t *testing.T) {
-	const body = `{"outside":{"file_count":0},"descriptors":{"file_count":0},"subtree":{"file_count":2,"size_bytes":20},"direct":{"file_count":2,"size_bytes":20},"covered":{"file_count":2,"size_bytes":20},"rows":[{"pattern":"ts/{1}.json","matched":{"file_count":2,"size_bytes":20},"examples":["ts/01.json"]}]}`
+	const body = `{"coverage":"full","algorithm_version":"sample-frozen-22","abstained":true,"outside":{"file_count":0},"descriptors":{"file_count":0},"subtree":{"file_count":2,"size_bytes":20},"direct":{"file_count":2,"size_bytes":20},"covered":{"file_count":2,"size_bytes":20},"rows":[{"pattern":"ts/{1}.json","matched":{"file_count":2,"size_bytes":20},"examples":["ts/01.json"]}]}`
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                               {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"inv_d6jf8q0fctc5g3p2m7k0"}`)},
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {ok(body)},
 		"POST /api/v1/paths/query":                                  {ok(`{"items":[],"next_cursor":null,"total":0}`)},
 	})
 
-	const header = "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n"
-	const row = "ts/{1}.json\t2\t20\tts/01.json\t0\t\\N\n"
+	const header = "pattern\tdisplay_pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\tabstained\tcoverage\n"
+	const row = "ts/{1}.json\tts/{1}.json\t2\t20\tts/01.json\t0\t\\N\ttrue\tfull\n"
 	runAgainst(t, server, "patterns", "archive:", "-o", "tsv").check(t, commandRun{stdout: header + row})
 	runAgainst(t, server, "patterns", "archive:", "-o", "tsv", "--no-header").check(t, commandRun{stdout: row})
 
-	// The table is a report, not a list: --no-header leaves it as it is.
-	const report = "Inventory as of 0001-01-01 00:00 UTC · @AGE@\n" +
-		"archive:  2 files · 20 B\n" +
-		"  1 pattern holds 2 files (100%) · 20 B (100%) · from 0 sampled names\n" +
-		"      FILES        SIZE  PATTERN\n" +
-		"          2        20 B  ts/{1}.json\n" +
-		"                         e.g. ts/01.json\n" +
-		"  Outside the pattern: 0 files · 0 B\n"
-	for _, args := range [][]string{{"-o", "table"}, {"-o", "table", "--no-header"}} {
-		got := runAgainst(t, server, append([]string{"patterns", "archive:"}, args...)...)
-		got.check(t, commandRun{stdout: withInventoryAge(report, got.stdout)})
+	table := runAgainst(t, server, "patterns", "archive:")
+	const head = "      FILES        SIZE  PATTERN\n"
+	if !strings.Contains(table.stdout, head) {
+		t.Fatalf("no column heads in\n%s", table.stdout)
+	}
+	runAgainst(t, server, "patterns", "archive:", "--no-header").check(t, commandRun{
+		stdout: strings.Replace(strings.Replace(table.stdout, head, "", 1), "      FILES        SIZE  FOLDER\n", "", 1),
+		stderr: table.stderr,
+	})
+}
+
+// TestSummaryTableFlags refuses the flags of the table with a format for
+// programs, before the record is asked anything, and the names two of them
+// had before.
+func TestSummaryTableFlags(t *testing.T) {
+	server, stand := serveRoutes(t, nil)
+	for _, format := range []string{"json", "tsv"} {
+		for _, flag := range patternsTableFlags {
+			got := runAgainst(t, server, "patterns", "archive:", "--"+flag, "-o", format)
+			want := "--" + flag + " applies to the table and cannot be used with -o " + format
+			if got.exit != 2 || got.stdout != "" || !strings.Contains(got.stderr, want) {
+				t.Errorf("--%s -o %s: got %+v, want exit 2 and %q", flag, format, got, want)
+			}
+		}
+	}
+	for _, flag := range []string{"--fields", "--all", "--patterns", "--folders"} {
+		if got := runAgainst(t, server, "patterns", "archive:", flag); got.exit != 2 || !strings.Contains(got.stderr, "unknown flag "+flag) {
+			t.Errorf("%s: got %+v, want an unknown flag", flag, got)
+		}
+	}
+	if len(stand.sent) != 0 {
+		t.Errorf("sent %+v, want nothing", stand.sent)
 	}
 }
 
@@ -231,13 +252,13 @@ func TestSummaryRefusesAFileOfItsInventory(t *testing.T) {
 	const other = "inv_d6jf8q0fctc5g3p2m7kg"
 	work := strings.TrimSuffix(standInWorkAt(nativeFixturePath("/mnt/work")), "}") + `,"inventory_id":"` + standInInventoryID + `"}`
 	zero := `{"file_count":0,"size_bytes":0,"allocated_bytes":0,"unmeasured_entries":0}`
-	summary := `{"storage_id":"` + id + `","inventory_id":"` + standInInventoryID + `","path":"data/a","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":` + zero + `,"direct":` + zero + `,"covered":` + zero + `,"outside":` + zero + `,"descriptors":` + zero + `,"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"abstained":false}`
+	summary := `{"storage_id":"` + id + `","inventory_id":"` + standInInventoryID + `","path":"data/a","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":` + zero + `,"direct":` + zero + `,"covered":` + zero + `,"outside":` + zero + `,"descriptors":` + zero + `,"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"algorithm_version":"sample-frozen-22","abstained":false}`
 	usage := func(inventory, facts string) standInAnswer {
 		return ok(`{"storage_id":"` + id + `","inventory_id":"` + inventory + `","path":"data/a","coverage":"full",` + facts + `}`)
 	}
 	file := usage(standInInventoryID, `"kind":"file","entry":{"size_bytes":6,"allocated_bytes":4096}`)
 	inFolder := "\n  to see it in its folder: varve ls work:data\n"
-	header := "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n"
+	header := "pattern\tdisplay_pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\tabstained\tcoverage\n"
 
 	for _, tc := range []struct {
 		name  string
@@ -248,7 +269,7 @@ func TestSummaryRefusesAFileOfItsInventory(t *testing.T) {
 		{name: "file", usage: file, args: []string{"patterns", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is a file (4.0 KiB on disk), not a folder" + inFolder}},
 		{name: "file in json", usage: file, args: []string{"patterns", "work:data/a", "-o", "json"}, want: commandRun{exit: 1, stderr: "{\n  \"error\": {\n    \"code\": \"INVALID_PATH\",\n    \"details\": {},\n    \"message\": \"work:data/a is a file (4.0 KiB on disk), not a folder\",\n    \"request_id\": null\n  }\n}\n"}},
 		{name: "symbolic link", usage: usage(standInInventoryID, `"kind":"symlink"`), args: []string{"patterns", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is a symbolic link, and Varve does not follow links" + inFolder}},
-		{name: "folder on another disk", usage: usage(standInInventoryID, `"kind":"directory","issue":"nested_mount"`), args: []string{"patterns", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is on another disk\n  to add that disk: varve storage add " + nativeFixturePath("/mnt/work/data/a") + " --mount-only\n"}},
+		{name: "folder on another disk", usage: usage(standInInventoryID, `"kind":"directory","issue":"nested_mount"`), args: []string{"patterns", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is on another disk, which is not recorded\n  to add that disk: varve storage add " + nativeFixturePath("/mnt/work/data/a") + " --mount-only\n"}},
 		{name: "missing from a complete listing", usage: usage(standInInventoryID, `"kind":null`), args: []string{"patterns", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: no such path in this inventory: work:data/a\n  to see what is there: varve ls work:data\n"}},
 		{name: "another inventory", usage: usage(other, `"kind":"file"`), args: []string{"patterns", "work:data/a", "-o", "tsv"}, want: commandRun{stdout: header}},
 		{name: "getUsage failed", usage: refusal(http.StatusConflict, "INVENTORY_REQUIRED", `{}`), args: []string{"patterns", "work:data/a", "-o", "tsv"}, want: commandRun{stdout: header}},
@@ -308,6 +329,9 @@ func TestSummaryHTTPToCLIParity(t *testing.T) {
 		name  string
 		files []pathshape.Example
 		check func(t *testing.T, sum pathshape.Summary)
+
+		// prints are texts of the report with --values.
+		prints []string
 	}{
 		{
 			name: "counted_with_repeated_folders",
@@ -359,6 +383,64 @@ func TestSummaryHTTPToCLIParity(t *testing.T) {
 				}
 			},
 		},
+		{
+			name: "gaps_combinations_and_escaped_names",
+			files: func() []pathshape.Example {
+				var out []pathshape.Example
+				for run := range 10 {
+					for step := range 12 {
+						if step != 3 || run > 1 {
+							out = append(out, pathshape.Example{Key: fmt.Sprintf(`runs\run-{%02d}/step-%02d.bin`, run, step), Size: 900})
+						}
+					}
+				}
+				for i := 1; i <= 30; i++ {
+					if i%6 != 0 {
+						out = append(out, pathshape.Example{Key: fmt.Sprintf("notes/ch-%02d.md", i), Size: 700})
+					}
+				}
+				// Two spellings of one number, days with a gap, a folder marker, and a
+				// name that is compared with no pattern.
+				for _, n := range []string{"1", "2", "3", "4", "5", "01", "02", "03"} {
+					out = append(out, pathshape.Example{Key: "spelled/x" + n + ".txt", Size: 600})
+				}
+				for day := 1; day <= 12; day++ {
+					if day != 6 {
+						out = append(out, pathshape.Example{Key: fmt.Sprintf("days/202401%02d.csv", day), Size: 600})
+					}
+				}
+				out = append(out, pathshape.Example{Key: "notes/", Size: 0},
+					pathshape.Example{Key: "z/" + strings.Repeat("x", pathshape.TemplateKeyBytes) + ".bin", Size: 10})
+				slices.SortFunc(out, func(a, b pathshape.Example) int { return strings.Compare(a.Key, b.Key) })
+				return out
+			}(),
+			check: func(t *testing.T, sum pathshape.Summary) {
+				if sum.Abstain || sum.Outside.Skipped != 1 || sum.Outside.FolderMarkers != 1 {
+					t.Fatalf("precondition failed: abstain=%v outside=%+v", sum.Abstain, sum.Outside)
+				}
+			},
+			prints: []string{"118 of 120 possible combinations", "25 values in 01..29, 4 missing: 06, 12, 18, 24", "8 spellings of 5 numbers",
+				"11 dates in 20240101..20240112, 1 missing: 20240106", `runs\\run-\{{00..09}\}/step-{00..11}.bin`, "1 name not compared"},
+		},
+		{
+			// big/ holds more patterns than a report prints above the folders.
+			name: "next_folder",
+			files: func() []pathshape.Example {
+				var out []pathshape.Example
+				for kind := range 12 {
+					for i := range 9 {
+						out = append(out, pathshape.Example{Key: fmt.Sprintf("big/%s/part%s-%02d.bin", word(kind), strings.Repeat("_", kind), i), Size: 1000})
+					}
+				}
+				for i := range 130 {
+					out = append(out, pathshape.Example{Key: fmt.Sprintf("misc/%c%c%c%s", 'a'+i%26, 'a'+(i*7)%26, 'a'+(i*11)%23, strings.Repeat("-", i%9)), Size: 1000})
+				}
+				slices.SortFunc(out, func(a, b pathshape.Example) int { return strings.Compare(a.Key, b.Key) })
+				return out
+			}(),
+			check:  func(*testing.T, pathshape.Summary) {},
+			prints: []string{"Next: varve patterns archive:big/"},
+		},
 	}
 
 	for _, tc := range cases {
@@ -396,21 +478,72 @@ func TestSummaryHTTPToCLIParity(t *testing.T) {
 			if resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
 				t.Fatalf("status=%d body=%s", resp.StatusCode(), resp.Body)
 			}
-			rebuilt := tableSummary(&resp.JSON200.PathPatterns, false)
+			rebuilt, err := tableSummary(&resp.JSON200.PathPatterns, false)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-			var directOut, wireOut strings.Builder
-			opts := pathshape.TableOptions{View: pathshape.ViewLayouts}
-			if err := pathshape.WriteTable(&directOut, sum, "archive:", "archive", opts); err != nil {
-				t.Fatal(err)
-			}
-			if err := pathshape.WriteTable(&wireOut, rebuilt, "archive:", "archive", opts); err != nil {
-				t.Fatal(err)
-			}
-			if directOut.String() != wireOut.String() {
-				t.Fatalf("HTTP->CLI rendered table differs from direct WriteTable:\n--- direct ---\n%s\n--- wire ---\n%s",
-					directOut.String(), wireOut.String())
+			next := func(prefix string) string { return "varve patterns archive:" + prefix }
+			for _, opts := range []pathshape.TableOptions{{NextCommand: next}, {Values: true, NextCommand: next}, {Full: true, NextCommand: next}, {Full: true, Values: true, NextCommand: next}, {Width: 60, NoHeader: true}} {
+				var directOut, wireOut strings.Builder
+				if err := pathshape.WriteTable(&directOut, sum, "archive:", "archive", opts); err != nil {
+					t.Fatal(err)
+				}
+				if err := pathshape.WriteTable(&wireOut, rebuilt, "archive:", "archive", opts); err != nil {
+					t.Fatal(err)
+				}
+				if directOut.String() != wireOut.String() {
+					t.Fatalf("HTTP->CLI rendered table differs from direct WriteTable:\n--- direct ---\n%s\n--- wire ---\n%s",
+						directOut.String(), wireOut.String())
+				}
+				if !opts.Values {
+					continue
+				}
+				for _, want := range tc.prints {
+					if !strings.Contains(wireOut.String(), want) {
+						t.Errorf("no %q in\n%s", want, wireOut.String())
+					}
+				}
 			}
 		})
+	}
+}
+
+// TestSummaryEscapeBeforePlaceholder shows a control character in the names'
+// own text by its escape, \u{1}, which is no placeholder though it reads {1}.
+func TestSummaryEscapeBeforePlaceholder(t *testing.T) {
+	const want = `a\u{1}b-{1,2,3}-{00..09}.bin`
+	field := func(placeholder, distinct int, least, most string, values []string) string {
+		var top []string
+		for _, value := range values {
+			top = append(top, fmt.Sprintf(`{"value":%q,"file_count":%d}`, value, 30/distinct))
+		}
+		return fmt.Sprintf(`{"placeholder":%d,"type":"counter","min":%q,"max":%q,"distinct":%d,"range_status":"complete","missing_count":0,"missing_examples":[],"top_values":[%s]}`,
+			placeholder, least, most, distinct, strings.Join(top, ","))
+	}
+	body := `{"storage_id":"bk_d6jc2u0fctc5g3p2m7hg","path":"","coverage":"full","observed_at":"2026-11-29T09:06:00.000000000Z","current_through":"2026-11-29T09:06:00.000000000Z",` +
+		`"algorithm_version":"` + pathshape.AlgorithmVersion + `","abstained":false,"caps":[],"sampled_file_count":30,"candidate_count":1,"subtree":{"file_count":30,"size_bytes":30000},"direct":{"file_count":30,"size_bytes":30000},` +
+		`"covered":{"file_count":30,"size_bytes":30000},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0},` +
+		`"rows":[{"pattern":"a\\u{1}b-{1}-{2}.bin","group":1,"matched":{"file_count":30,"size_bytes":30000},"combination_count":30,"possible_combination_count":30,"examples":["a\u0001b-1-00.bin"],"fields":[` +
+		field(1, 3, "1", "3", []string{"1", "2", "3"}) + "," + field(2, 10, "00", "09", []string{"00", "01", "02", "03", "04"}) + `]}]}`
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                               {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {ok(body)},
+		"POST /api/v1/paths/query":                                  {ok(`{"items":[],"next_cursor":null,"total":0}`)},
+	})
+
+	if table := runAgainst(t, server, "patterns", "archive:"); table.exit != 0 || !strings.Contains(table.stdout, "  "+want+"\n") {
+		t.Errorf("table = %+v, want %s", table, want)
+	}
+	tsv := runAgainst(t, server, "patterns", "archive:", "-o", "tsv")
+	rows := strings.Split(tsv.stdout, "\n")
+	if tsv.exit != 0 || len(rows) < 2 {
+		t.Fatalf("tsv = %+v", tsv)
+	}
+	// A TSV cell writes a backslash as two.
+	unescape := strings.NewReplacer(`\\`, `\`)
+	if cells := strings.Split(rows[1], "\t"); unescape.Replace(cells[0]) != `a\u{1}b-{1}-{2}.bin` || unescape.Replace(cells[1]) != want {
+		t.Errorf("tsv row = %q, want display_pattern %s", rows[1], want)
 	}
 }
 
@@ -436,15 +569,18 @@ func TestWriteSummary(t *testing.T) {
 		Examples: []string{"ts/2026-01-01T00:00:00Z.json"},
 	}
 	dump := apiv1.PathPatternFile{Path: new("dump"), SizeBytes: new(int64(300000000))}
-	// truncated is a report of an incomplete listing whose rows hold less
-	// than half of the files, so that they print only when the patterns
-	// are asked for.
+	// truncated is a report of an incomplete listing whose rows hold more
+	// than half of the files, so that they print unless it abstained.
 	truncated := func(path string, abstained bool, unread *int64) apiv1.PathPatterns {
+		var next *string
+		if abstained {
+			next = new("ts")
+		}
 		return apiv1.PathPatterns{
-			Path: path, Abstained: &abstained, UnreadEntriesOnly: unread,
+			Path: path, Abstained: &abstained, NextFolder: next, UnreadEntriesOnly: unread,
 			Descriptors: apiv1.Measure{FileCount: new(int64(0))},
-			Coverage:    apiv1.CoverageTruncated, Subtree: m(129, 422500000), Direct: m(69, 302109820), Caps: []string{"sample_limit"}, SampledFileCount: 100,
-			Rows: []apiv1.PathPatternRow{ts}, Covered: ts.Matched, Outside: m(69, 302109820),
+			Coverage:    apiv1.CoverageTruncated, Subtree: m(100, 422500000), Direct: m(40, 302109820), Caps: []string{"sample_limit"}, SampledFileCount: 100,
+			Rows: []apiv1.PathPatternRow{ts}, Covered: ts.Matched, Outside: m(40, 302109820),
 			ImmediateFolders: []apiv1.PathPatternFolder{{Name: "ts", Subtree: ts.Matched, PatternConfirmed: new(true)}},
 			LargestFiles:     []apiv1.PathPatternFile{dump}, OutsideExamples: []apiv1.PathPatternFile{dump},
 		}
@@ -456,7 +592,7 @@ func TestWriteSummary(t *testing.T) {
 	}
 	unexplained := func(path, name string) apiv1.PathPatterns {
 		var report apiv1.PathPatterns
-		body := `{"direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0},"path":"` + path + `","caps":["folder_limit"],"subtree":{"file_count":10,"size_bytes":1000},"uncovered_branches":[{"name":"` + name + `","subtree":{"file_count":3,"size_bytes":100},"covered":{"file_count":1,"size_bytes":10},"unexplained_bytes":90}]}`
+		body := `{"direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0},"path":"` + path + `","caps":["folder_limit"],"subtree":{"file_count":10,"size_bytes":1000},"uncovered_branches":[{"name":"` + name + `","subtree":{"file_count":3,"size_bytes":100},"covered":{"file_count":1,"size_bytes":10},"unexplained_bytes":90}],"next_folder":"` + name + `"}`
 		if err := json.Unmarshal([]byte(body), &report); err != nil {
 			t.Fatal(err)
 		}
@@ -563,48 +699,48 @@ func TestWriteSummary(t *testing.T) {
 		width         int
 		want          commandRun
 	}{
-		{"an incomplete listing", truncated("", false, nil), "archive:", "archive:", "", false, false, []string{"patterns"}, 0, commandRun{
+		{"an incomplete listing", truncated("", false, nil), "archive:", "archive:", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
-				"archive:  at least 129 files · at least 402.9 MiB\n" +
-				"  1 pattern holds at least 60 files (47%) · at least 114.8 MiB (28%) · from 100 sampled names\n" +
+				"archive:  at least 100 files · at least 402.9 MiB\n" +
+				"  1 pattern holds at least 60 files (60%) · at least 114.8 MiB (28%) · from 100 sampled names\n" +
 				"      FILES        SIZE  PATTERN\n" +
 				"        ≥60  ≥114.8 MiB  ts/{2026-01-01T00:00:00Z..2026-01-03T00:00:00Z · endpoints}.json\n" +
 				"                         e.g. ts/2026-01-01T00:00:00Z.json\n" +
-				"  Outside the pattern: at least 69 files · at least 288.1 MiB\n",
+				"  Outside the pattern: at least 40 files · at least 288.1 MiB\n",
 			stderr: "warning: the listing is not complete\n",
 		}},
 		{"an incomplete listing that no pattern sums up", truncated("", true, nil), "archive:", "archive:", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
-				"archive:  at least 129 files · at least 402.9 MiB\n" +
-				"  1 pattern holds 47% of the files · 28% of the bytes, too few to sum it up\n" +
+				"archive:  at least 100 files · at least 402.9 MiB\n" +
+				"  1 pattern holds 60% of the files · 28% of the bytes, too few to sum it up\n" +
 				"      FILES        SIZE  PATTERN\n" +
 				"        ≥60  ≥114.8 MiB  ts/{2026-01-01T00:00:00Z..2026-01-03T00:00:00Z · endpoints}.json\n" +
 				"                         e.g. ts/2026-01-01T00:00:00Z.json\n" +
 				"      FILES        SIZE  FOLDER\n" +
 				"        ≥60  ≥114.8 MiB  ts/  · has a pattern\n" +
-				"  at least 69 files directly in this folder · at least 288.1 MiB\n" +
-				"  Largest files: dump (286.1 MiB)\n" +
+				"  at least 40 files directly in this folder · at least 288.1 MiB\n" +
+				"  Largest file: dump (286.1 MiB)\n" +
 				"  Next: varve patterns archive:ts/\n",
 			stderr: "warning: the listing is not complete\n",
 		}},
-		{"unread entries only", truncated("", false, new(int64(3))), "archive:", "archive:", "", false, false, []string{"patterns"}, 0, commandRun{
+		{"unread entries only", truncated("", false, new(int64(3))), "archive:", "archive:", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
-				"archive:  129 files · 402.9 MiB\n" +
-				"  1 pattern holds 60 files (47%) · 114.8 MiB (28%) · from 100 sampled names\n" +
+				"archive:  100 files · 402.9 MiB\n" +
+				"  1 pattern holds 60 files (60%) · 114.8 MiB (28%) · from 100 sampled names\n" +
 				"      FILES        SIZE  PATTERN\n" +
 				"         60   114.8 MiB  ts/{2026-01-01T00:00:00Z..2026-01-03T00:00:00Z · endpoints}.json\n" +
 				"                         e.g. ts/2026-01-01T00:00:00Z.json\n" +
-				"  Outside the pattern: 69 files · 288.1 MiB\n",
+				"  Outside the pattern: 40 files · 288.1 MiB\n",
 			stderr: "note: 3 entries could not be read\n",
 		}},
-		{"unread entries only below the inventory's root", truncated("nested/", false, new(int64(3))), "archive:nested/", "archive:nested/", "", false, false, []string{"patterns"}, 0, commandRun{
+		{"unread entries only below the inventory's root", truncated("nested/", false, new(int64(3))), "archive:nested/", "archive:nested/", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
-				"archive:nested/  129 files · 402.9 MiB\n" +
-				"  1 pattern holds 60 files (47%) · 114.8 MiB (28%) · from 100 sampled names\n" +
+				"archive:nested/  100 files · 402.9 MiB\n" +
+				"  1 pattern holds 60 files (60%) · 114.8 MiB (28%) · from 100 sampled names\n" +
 				"      FILES        SIZE  PATTERN\n" +
 				"         60   114.8 MiB  ts/{2026-01-01T00:00:00Z..2026-01-03T00:00:00Z · endpoints}.json\n" +
 				"                         e.g. ts/2026-01-01T00:00:00Z.json\n" +
-				"  Outside the pattern: 69 files · 288.1 MiB\n",
+				"  Outside the pattern: 40 files · 288.1 MiB\n",
 			stderr: "note: 3 entries could not be read in this inventory\n",
 		}},
 		{"a read stopped early", stopped(new(int64(2345678))), "archive:lake/", "archive:lake/", "", false, false, nil, 0, commandRun{
@@ -643,13 +779,14 @@ func TestWriteSummary(t *testing.T) {
 				"         12     5.8 KiB  per suffix: reads/sample{.bam,.bam.bai}\n" +
 				"                .bam 6 files · 5.3 KiB | .bam.bai 6 files · 540 B\n" +
 				"                         e.g. reads/sample.bam\n" +
-				"  Outside the pattern: 0 files · 0 B\n",
+				"  Outside the pattern: 0 files · 0 B\n" +
+				"  Key: per suffix = files that differ only in their ending, counted together\n",
 		}},
 		{"rows of two groups", grouped(2), "archive:", "archive:", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:  12 files · 5.8 KiB\n" +
 				"  2 patterns hold 12 files (100%) · 5.8 KiB (100%) · from 12 sampled names\n" +
-				"      FILES        SIZE  PATTERN\n" +
+				"      FILES        SIZE  PATTERN (largest first)\n" +
 				"          6     5.3 KiB  reads/sample.bam\n" +
 				"                         e.g. reads/sample.bam\n" +
 				"          6       540 B  reads/sample.bam.bai\n" +
@@ -663,7 +800,8 @@ func TestWriteSummary(t *testing.T) {
 				"          2     5.3 KiB  per suffix: reads/sample{.bam,.bam.bai}\n" +
 				"                .bam 1 file · 5.3 KiB | .bam.bai 1 file · unknown\n" +
 				"                         e.g. reads/sample.bam\n" +
-				"  Outside the pattern: 0 files · 0 B\n",
+				"  Outside the pattern: 0 files · 0 B\n" +
+				"  Key: per suffix = files that differ only in their ending, counted together\n",
 			stderr: "note: 1 file under archive: has no recorded length and is not in the sizes\n",
 		}},
 		{"space on disk", onDisk, "work:", "work:", "", true, true, nil, 0, commandRun{
@@ -683,11 +821,10 @@ func TestWriteSummary(t *testing.T) {
 				"  Folders and other entries: 8.0 KiB on disk\n",
 			stderr: "note: 1 entry under work: has no recorded space on disk and is not in the sizes\n",
 		}},
-		{"space on disk not known, with --all", noSpace, "work:", "work:", "", true, true, []string{"all"}, 0, commandRun{
+		{"space on disk not known, with --full", noSpace, "work:", "work:", "", true, true, []string{"full"}, 0, commandRun{
 			stdout: "Listed live at 00:00 UTC\n" +
 				"work:  3 files · unknown on disk\n" +
 				"  1 pattern holds 3 files (100%) · unknown (an unknown share of space on disk) · from 3 sampled names\n" +
-				"  Ranges show the smallest and largest values seen. A name with letters in place of a numeric range, such as chrX among chr1 to chr22, is in another row or outside the rows.\n" +
 				"      FILES     ON DISK  PATTERN\n" +
 				"          3     unknown  run-{01,02,03}.bin\n" +
 				"                         e.g. run-01.bin\n" +
@@ -707,11 +844,12 @@ func TestWriteSummary(t *testing.T) {
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:  290 files · 2.8 KiB\n" +
 				"  2 patterns hold 290 files (100%) · 2.8 KiB (100%) · from 290 sampled names\n" +
-				"      FILES        SIZE  PATTERN\n" +
+				"      FILES        SIZE  PATTERN (largest first)\n" +
 				"        258     2.5 KiB  runs/{run-alpha,run-beta}/qc/{>256 paths}\n" +
 				"                         e.g. runs/run-alpha/qc//run-alpha.aaaa.log\n" +
 				"         32       320 B  days/day={2026-11-24,2026-11-25}/{16 paths}\n" +
-				"  Outside all 2 patterns: 0 files · 0 B\n",
+				"  Outside all 2 patterns: 0 files · 0 B\n" +
+				"  Key: {N paths} = N different paths inside those folders\n",
 		}},
 		{"folders the rows leave unexplained", unexplained("a//", "it's here"), "archive:a//", "s3://bucket/a//", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
@@ -739,10 +877,12 @@ func TestWriteSummary(t *testing.T) {
 				"  1 pattern holds 100 files (100%) · 100.0 KiB (100%)\n" +
 				"    from 100 sampled names\n" +
 				"      FILES        SIZE  PATTERN\n" +
-				"        100   100.0 KiB  very/deeply/…/shard-{#}.parquet\n" +
+				"        100   100.0 KiB  very/deeply/nested/archive/\n" +
+				"                           directory/with/long/segment/\n" +
+				"                           names/2026-01-01/\n" +
+				"                           shard-{#}.parquet\n" +
 				"  Outside the pattern: 0 files · 0 B\n" +
-				"  {#} a number · {*} a name\n" +
-				"    --fields shows ranges and counts\n",
+				"  Key: {#} = a number; --values shows ranges and counts\n",
 		}},
 		{"an estimate of a complete listing", complete, "lake:logs/", "lake:logs/", "varve inventory analyze lake --pattern-counts fresh", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
@@ -774,7 +914,7 @@ func TestWriteSummary(t *testing.T) {
 			command.SetErr(&stderr)
 			a := &app{host: thisHost()}
 			a.screen.width = tc.width
-			for _, flag := range []string{"patterns", "all", "fields", "folders"} {
+			for _, flag := range patternsTableFlags {
 				command.Flags().Bool(flag, slices.Contains(tc.flags, flag), "")
 			}
 			command.Flags().StringVar(&a.flags.endpoint, "endpoint", "", "")
@@ -783,6 +923,7 @@ func TestWriteSummary(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			tc.report.AlgorithmVersion = pathshape.AlgorithmVersion
 			response := &apiv1.GetPathPatternsResponse{JSON200: &tc.report, Body: []byte(`{}`)}
 			if err := a.writeSummary(command, time.Time{}, tc.label, tc.target, tc.count, response, tc.disk, tc.live); err != nil {
 				t.Fatal(err)
@@ -907,12 +1048,12 @@ func TestSummaryRefusals(t *testing.T) {
 		}},
 		{"--read-large of a live read", archive(standInInventoried, timeLimit), []string{"patterns", "archive:lake/", "--read-large", "--live"}, commandRun{
 			exit: 2,
-			stderr: "error: --read-large and --live cannot be used together\n" +
+			stderr: "error: --read-large and --live cannot be used together: --read-large reads the inventory in use\n" +
 				"  see: varve patterns --help\n",
 		}},
 		{"--read-large of an anonymous read", archive(standInInventoried, timeLimit), []string{"patterns", "archive:lake/", "--read-large", "--anonymous"}, commandRun{
 			exit: 2,
-			stderr: "error: --read-large and --anonymous cannot be used together\n" +
+			stderr: "error: --read-large and --anonymous cannot be used together: --read-large reads an inventory, which an unrecorded Bucket does not have\n" +
 				"  see: varve patterns --help\n",
 		}},
 		{"--read-large with no inventory in use", archive(standInArchive, timeLimit), []string{"patterns", "archive:lake/", "--read-large"}, commandRun{
@@ -922,7 +1063,7 @@ func TestSummaryRefusals(t *testing.T) {
 		}},
 		{"a null file count", archive(standInArchive, ok(`{"subtree":{"file_count":null},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0}}`)), []string{"patterns", "archive:"}, commandRun{
 			exit: 1,
-			stderr: "error: summary response contains a null file count\n" +
+			stderr: "error: the patterns answer contains a null file count\n" +
 				"  this is a fault in varve; --verbose shows the request\n" +
 				"  report it with varve version output at https://github.com/varveio/varve/issues\n",
 		}},
@@ -970,19 +1111,29 @@ func TestSummaryRefusals(t *testing.T) {
 	}
 }
 
-// TestWriteSummaryTSV writes a row of each pattern: with its space on disk
-// for a Filesystem, and with nothing counted for an estimate.
+// TestWriteSummaryTSV writes a row of each pattern, as the answer has it and
+// as the table shows it, with the verdict and coverage of the answer: with
+// its space on disk for a Filesystem, and with nothing counted for an
+// estimate.
 func TestWriteSummaryTSV(t *testing.T) {
 	disk := apiv1.Measure{FileCount: new(int64(3)), SizeBytes: new(int64(30)), AllocatedBytes: new(int64(12288))}
 	share := 0.75
+	complete, distinct := apiv1.PathPatternFieldRangeStatusComplete, 30
+	row := apiv1.PathPatternRow{
+		Pattern: "run-{1}.bin", Group: 1, Matched: disk, Examples: []string{"run-01.bin"},
+		Fields: []apiv1.PathPatternField{{Placeholder: 1, Type: apiv1.PathPatternFieldTypeCounter, Min: new("01"), Max: new("30"), Distinct: &distinct, RangeStatus: &complete}},
+	}
 	for _, tc := range []struct {
 		report apiv1.PathPatterns
 		want   string
 	}{
-		{apiv1.PathPatterns{StorageID: "fs_d6jc2s8fctc5g3p2m7g0", Rows: []apiv1.PathPatternRow{{Pattern: "run-{1}.bin", Group: 1, Matched: disk, Examples: []string{"run-01.bin"}}}},
-			"run-{1}.bin\t3\t30\trun-01.bin\t0\t12288\n"},
-		{apiv1.PathPatterns{Estimate: &apiv1.PathPatternEstimate{CoveredFileShare: share}, Rows: []apiv1.PathPatternRow{{Pattern: "{1}.log", Group: 1, EstimatedFileShare: &share, Examples: []string{"00001.log"}}}},
-			"{1}.log\t\\N\t\\N\t00001.log\t\\N\t\\N\n"},
+		{apiv1.PathPatterns{StorageID: "fs_d6jc2s8fctc5g3p2m7g0", Coverage: apiv1.CoverageFull, Abstained: new(false), Rows: []apiv1.PathPatternRow{row}},
+			"run-{1}.bin\trun-{01..30}.bin\t3\t30\trun-01.bin\t0\t12288\tfalse\tfull\n"},
+		// Patterns that do not sum the folder up are rows as well.
+		{apiv1.PathPatterns{StorageID: "fs_d6jc2s8fctc5g3p2m7g0", Coverage: apiv1.CoverageTruncated, Abstained: new(true), Rows: []apiv1.PathPatternRow{row}},
+			"run-{1}.bin\trun-{01..30}.bin\t3\t30\trun-01.bin\t0\t12288\ttrue\ttruncated\n"},
+		{apiv1.PathPatterns{Coverage: apiv1.CoverageFull, Estimate: &apiv1.PathPatternEstimate{CoveredFileShare: share}, Rows: []apiv1.PathPatternRow{{Pattern: "{1}.log", Group: 1, EstimatedFileShare: &share, Examples: []string{"00001.log"}}}},
+			"{1}.log\t{1}.log\t\\N\t\\N\t00001.log\t\\N\t\\N\t\\N\tfull\n"},
 	} {
 		var tsv bytes.Buffer
 		if err := writeSummaryTSV(&tsv, &tc.report, true); err != nil {
@@ -995,12 +1146,13 @@ func TestWriteSummaryTSV(t *testing.T) {
 }
 
 // TestSummaryFolderCommandsReadAsAsked keeps the source flags of a live
-// read in the commands of the report, and reads live in them a Bucket
+// read in the commands of the report, and the flags of the table in the one
+// that prints another, and reads live in them a Bucket
 // read live for want of an inventory.
 func TestSummaryFolderCommandsReadAsAsked(t *testing.T) {
 	const report = `{"path":"public/","direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":10},"descriptors":{"file_count":0},
-		"coverage":"full","abstained":true,"caps":["folder_limit"],"subtree":{"file_count":10,"size_bytes":1000},
-		"immediate_folders":[{"name":"raw","subtree":{"file_count":3,"size_bytes":100}}]}`
+		"coverage":"full","algorithm_version":"sample-frozen-22","next_folder":"raw","abstained":true,"caps":["folder_limit"],"subtree":{"file_count":10,"size_bytes":1000},
+		"uncovered_branches":[{"name":"raw","subtree":{"file_count":3,"size_bytes":100},"covered":{"file_count":0},"unexplained_bytes":100}]}`
 	for _, tc := range []struct {
 		storage, target, flags, typed string
 	}{
@@ -1014,8 +1166,8 @@ func TestSummaryFolderCommandsReadAsAsked(t *testing.T) {
 			"GET /api/v1/storage/archive":                               {ok(tc.storage)},
 			"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {ok(report)},
 		})
-		got := runAgainst(t, server, append([]string{"patterns", tc.target, "--all", "--folders"}, strings.Fields(tc.flags)...)...)
-		if got.exit != 0 || !strings.Contains(got.stdout, "Next: varve patterns "+tc.typed+" "+tc.target+"raw/\n") ||
+		got := runAgainst(t, server, append([]string{"patterns", tc.target, "--values", "--outside"}, strings.Fields(tc.flags)...)...)
+		if got.exit != 0 || !strings.Contains(got.stdout, "Next: varve patterns "+tc.typed+" --values --outside "+tc.target+"raw/\n") ||
 			!strings.Contains(got.stdout, "To list them by size: varve du "+tc.typed+" "+tc.target+"\n") {
 			t.Errorf("%s %s: want both commands to read with %q, got %+v", tc.target, tc.flags, tc.typed, got)
 		}
@@ -1067,7 +1219,7 @@ func TestSummaryLargePathSteps(t *testing.T) {
 // TestSummaryOutside verifies that --outside appends every retained
 // outside_examples entry and every descriptor_files entry at full width,
 // respects inventory vs live lower bounds, unread_entries_only, Filesystem
-// on-disk sizes, --folders (after Next:), --all, empty lists, and estimates.
+// on-disk sizes, --full, empty lists, and estimates.
 func TestSummaryOutside(t *testing.T) {
 	measure := func(count, size int64) apiv1.Measure {
 		return apiv1.Measure{FileCount: new(count), SizeBytes: &size}
@@ -1105,6 +1257,8 @@ func TestSummaryOutside(t *testing.T) {
 		Descriptors:      measure(7, 52112),
 		DescriptorFiles:  descriptorFiles,
 		ImmediateFolders: []apiv1.PathPatternFolder{{Name: "runs", Subtree: row.Matched, PatternConfirmed: new(true)}},
+		AlgorithmVersion: pathshape.AlgorithmVersion,
+		NextFolder:       new("runs"),
 		LargestFiles:     []apiv1.PathPatternFile{{Path: new("outlier-1.tar.gz"), SizeBytes: new(int64(10 * 1024 * 1024))}},
 		SampledFileCount: 28,
 		Rows:             []apiv1.PathPatternRow{row},
@@ -1112,8 +1266,7 @@ func TestSummaryOutside(t *testing.T) {
 
 	type opts struct {
 		outside bool
-		all     bool
-		folders bool
+		full    bool
 		live    bool
 		width   int
 	}
@@ -1121,8 +1274,7 @@ func TestSummaryOutside(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		cmd := &cobra.Command{}
 		cmd.Flags().Bool("outside", o.outside, "")
-		cmd.Flags().Bool("all", o.all, "")
-		cmd.Flags().Bool("folders", o.folders, "")
+		cmd.Flags().Bool("full", o.full, "")
 		cmd.SetOut(&stdout)
 		cmd.SetErr(&stderr)
 		a := &app{host: thisHost()}
@@ -1159,21 +1311,13 @@ archive:  28 files · 10.1 MiB
       FILES        SIZE  FOLDER
          20    19.5 KiB  runs/  · has a pattern
   8 files directly in this folder · 10.0 MiB
-  Largest files: outlier-1.tar.gz (10.0 MiB)
+  Largest file: outlier-1.tar.gz (10.0 MiB)
   Next: varve patterns archive:runs/
 `
+	// The command of another folder keeps the flag.
+	wantWithOutside := strings.Replace(wantReport, "varve patterns ", "varve patterns --outside ", 1) + wantOutsideBlock
 
-	const wantFolders = `Inventory as of 0001-01-01 00:00 UTC · 0s ago
-archive:  28 files · 10.1 MiB
-  1 pattern holds 71% of the files · <1% of the bytes, too few to sum it up
-      FILES        SIZE  FOLDER
-         20    19.5 KiB  runs/  · has a pattern
-  8 files directly in this folder · 10.0 MiB
-  Largest files: outlier-1.tar.gz (10.0 MiB)
-  Next: varve patterns archive:runs/
-`
-
-	const wantAllReport = `Inventory as of 0001-01-01 00:00 UTC · 0s ago
+	const wantFullReport = `Inventory as of 0001-01-01 00:00 UTC · 0s ago
 archive:  28 files · 10.1 MiB
   1 pattern holds 20 files (71%) · 19.5 KiB (<1%) · from 28 sampled names
   Ranges show the smallest and largest values seen. A name with letters in place of a numeric range, such as chrX among chr1 to chr22, is in another row or outside the rows.
@@ -1184,6 +1328,7 @@ archive:  28 files · 10.1 MiB
   Outside, e.g. README.md (1.2 KiB), LICENSE (512 B), manifest.json (23.4 KiB), notes/changelog.txt (4.0 KiB), very/deeply/nested/archive/directory/with/long/segment/names/outlier-1.tar.gz (10.0 MiB), outlier-2.bin (unknown), [path omitted] (2.0 KiB), outlier-4.dat (300 B)
   One file is 99% of the bytes: outlier-1.tar.gz (10.0 MiB)
   README, LICENSE and similar files, in the patterns or outside them · 7 files · 50.9 KiB · e.g. LICENSE, README.md, nested/manifest.json
+  Next: varve patterns --full --outside archive:runs/
 `
 
 	invTrunc := report
@@ -1193,6 +1338,7 @@ archive:  28 files · 10.1 MiB
 	unreadOnly.UnreadEntriesOnly = new(int64(3))
 
 	fsReport := apiv1.PathPatterns{
+		AlgorithmVersion: pathshape.AlgorithmVersion,
 		StorageID:        "fs_d6jc2s8fctc5g3p2m7g0",
 		Coverage:         apiv1.CoverageFull,
 		Subtree:          apiv1.Measure{FileCount: new(int64(2)), SizeBytes: new(int64(100)), AllocatedBytes: new(int64(8192))},
@@ -1228,10 +1374,10 @@ archive:  28 files · 10.1 MiB
 		stderr string
 	}{
 		{"without --outside", report, opts{}, wantReport, ""},
-		{"after Next:", report, opts{outside: true}, wantReport + wantOutsideBlock, ""},
+		{"after Next:", report, opts{outside: true}, wantWithOutside, ""},
 		// The longest outside path is wider than the terminal; the lines of
 		// the report before it all fit.
-		{"full width in a terminal of 80", report, opts{outside: true, width: 80}, wantReport + wantOutsideBlock, ""},
+		{"full width in a terminal of 80", report, opts{outside: true, width: 80}, wantWithOutside, ""},
 		// Descriptor counts and known sizes are lower bounds; an unknown
 		// size and the size of one outside example are not.
 		{"truncated inventory", invTrunc, opts{outside: true}, `Inventory as of 0001-01-01 00:00 UTC · 0s ago
@@ -1243,8 +1389,8 @@ archive:  at least 28 files · at least 10.1 MiB
       FILES        SIZE  FOLDER
         ≥20   ≥19.5 KiB  runs/  · has a pattern
   at least 8 files directly in this folder · at least 10.0 MiB
-  Largest files: outlier-1.tar.gz (10.0 MiB)
-  Next: varve patterns archive:runs/
+  Largest file: outlier-1.tar.gz (10.0 MiB)
+  Next: varve patterns --outside archive:runs/
   Outside examples:
     README.md (1.2 KiB)
     LICENSE (512 B)
@@ -1269,8 +1415,8 @@ archive:  ≥28 files · ≥10.1 MiB
       FILES        SIZE  FOLDER
         ≥20   ≥19.5 KiB  runs/  · has a pattern
   ≥8 files directly in this folder · ≥10.0 MiB
-  Largest files: outlier-1.tar.gz (10.0 MiB)
-  Next: varve patterns --live archive:runs/
+  Largest file: outlier-1.tar.gz (10.0 MiB)
+  Next: varve patterns --live --outside archive:runs/
   Outside examples:
     README.md (1.2 KiB)
     LICENSE (512 B)
@@ -1286,9 +1432,8 @@ archive:  ≥28 files · ≥10.1 MiB
     README.md · ≥3 files · ≥3.5 KiB · nearest README.md
     manifest.json · ≥2 files · ≥46.9 KiB · nearest nested/manifest.json
 `, notComplete},
-		{"unread entries only", unreadOnly, opts{outside: true}, wantReport + wantOutsideBlock, "note: 3 entries could not be read\n"},
-		{"--folders", report, opts{outside: true, folders: true}, wantFolders + wantOutsideBlock, ""},
-		{"--all", report, opts{outside: true, all: true}, wantAllReport + wantOutsideBlock, ""},
+		{"unread entries only", unreadOnly, opts{outside: true}, wantWithOutside, "note: 3 entries could not be read\n"},
+		{"--full", report, opts{outside: true, full: true}, wantFullReport + wantOutsideBlock, ""},
 		{"Filesystem space on disk", fsReport, opts{outside: true}, `Inventory as of 0001-01-01 00:00 UTC · 0s ago
 archive:  2 files · 8.0 KiB on disk
   No pattern repeats here.
@@ -1298,7 +1443,7 @@ archive:  2 files · 8.0 KiB on disk
   README, LICENSE and similar files, in the patterns or outside them:
     README.md · 1 file · 4.0 KiB · nearest README.md
 `, ""},
-		{"empty lists", empty, opts{outside: true}, wantReport, ""},
+		{"empty lists", empty, opts{outside: true}, strings.TrimSuffix(wantWithOutside, wantOutsideBlock), ""},
 		{"estimate", estimate, opts{outside: true}, "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 			"archive:: 5,000 files, 488.3 KiB. Patterns estimated from a sample of 4,096 names; no file of a pattern was counted.\n\n" +
 			"  FILES  PATTERN\n    ~75%  {1}.log\n\n" +
@@ -1334,6 +1479,7 @@ func TestSummaryOutsideHostileEscaping(t *testing.T) {
 		Descriptors:      measure(1, 100),
 		DescriptorFiles:  []apiv1.PathPatternDescriptor{{Name: "README\u202emd ", Nearest: new(" dir/README\u202emd "), Matched: measure(1, 100)}},
 		SampledFileCount: 2,
+		AlgorithmVersion: pathshape.AlgorithmVersion,
 	}
 
 	var stdout bytes.Buffer
@@ -1364,10 +1510,10 @@ func TestSummaryOutsideHostileEscaping(t *testing.T) {
 
 // TestSummaryOutsideCommand exercises --outside through the full CLI flag
 // parser and HTTP client: table prints the extra sections while sending the
-// same request query as without --outside, and TSV and JSON are unchanged.
+// same request query as without --outside, as TSV and JSON do.
 func TestSummaryOutsideCommand(t *testing.T) {
 	const wantQuery = "path="
-	const body = `{"storage_id":"bk_d6jc2u0fctc5g3p2m7hg","path":"","coverage":"full","subtree":{"file_count":3,"size_bytes":1300},"direct":{"file_count":3,"size_bytes":1300},"covered":{"file_count":2,"size_bytes":1000},"outside":{"file_count":1,"size_bytes":300},"outside_examples":[{"path":"README.md","size_bytes":300,"allocated_bytes":null}],"descriptors":{"file_count":1,"size_bytes":300},"descriptor_files":[{"name":"README.md","nearest":"README.md","matched":{"file_count":1,"size_bytes":300}}],"sampled_file_count":3,"rows":[{"pattern":"part-{1}.bin","fields":[{"placeholder":1,"type":"counter","min":"1","max":"2"}],"group":1,"matched":{"file_count":2,"size_bytes":1000,"unsized_files":0,"allocated_bytes":null},"examples":["part-1.bin"]}]}`
+	const body = `{"storage_id":"bk_d6jc2u0fctc5g3p2m7hg","path":"","coverage":"full","algorithm_version":"sample-frozen-22","subtree":{"file_count":3,"size_bytes":1300},"direct":{"file_count":3,"size_bytes":1300},"covered":{"file_count":2,"size_bytes":1000},"outside":{"file_count":1,"size_bytes":300},"outside_examples":[{"path":"README.md","size_bytes":300,"allocated_bytes":null}],"descriptors":{"file_count":1,"size_bytes":300},"descriptor_files":[{"name":"README.md","nearest":"README.md","matched":{"file_count":1,"size_bytes":300}}],"sampled_file_count":3,"rows":[{"pattern":"part-{1}.bin","fields":[{"placeholder":1,"type":"counter","min":"1","max":"2"}],"group":1,"matched":{"file_count":2,"size_bytes":1000,"unsized_files":0,"allocated_bytes":null},"examples":["part-1.bin"]}]}`
 	server, stand := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                               {ok(standInInventoried)},
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {ok(body)},
@@ -1401,9 +1547,9 @@ archive:  3 files · 1.3 KiB
 	}{
 		{"table", nil, wantReport},
 		{"table --outside", []string{"--outside"}, wantReport + wantAdded},
-		{"tsv --outside", []string{"-o", "tsv", "--outside"}, "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n" +
-			"part-{1}.bin\t2\t1000\tpart-1.bin\t0\t\\N\n"},
-		{"json --outside", []string{"-o", "json", "--outside"}, wantJSON.String()},
+		{"tsv", []string{"-o", "tsv"}, "pattern\tdisplay_pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\tabstained\tcoverage\n" +
+			"part-{1}.bin\tpart-{1..2 · endpoints}.bin\t2\t1000\tpart-1.bin\t0\t\\N\t\\N\tfull\n"},
+		{"json", []string{"-o", "json"}, wantJSON.String()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := len(stand.sent)

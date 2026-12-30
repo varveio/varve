@@ -32,14 +32,50 @@ type PatternReader interface {
 	LargeBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string) (summary pathshape.Summary, stopped bool, err error)
 
 	// FilesystemPatterns reads the patterns of a Filesystem path, with
-	// the entries it could not read and whether it left out anything
-	// else. recorded is as BucketPatterns has it.
-	FilesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (summary pathshape.Summary, unread int64, omitted bool, err error)
+	// what the read left out. recorded is as BucketPatterns has it.
+	FilesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, FilesystemPatternsGaps, error)
 
 	// BucketFiles counts the objects at or under a path of a Bucket from
 	// where their keys lie, reading no object: nil, and no error, where
 	// the listing cannot place them.
 	BucketFiles(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string) (*int64, error)
+}
+
+// FilesystemPatternsGaps is what a read of the patterns of a Filesystem path
+// left out.
+type FilesystemPatternsGaps struct {
+	// Unread counts the entries under the path that the read met and could
+	// not read.
+	Unread int64
+
+	// Omitted says that the read left out something else.
+	Omitted bool
+
+	// ScopeUnread is how many of the entries the inventory's listing could
+	// not read bear on the path, where it records the place of each; nil
+	// where it does not, and then any of them may (usage.Run).
+	ScopeUnread *int64
+}
+
+// apply gives result, the outcome of the whole inventory, the coverage of the
+// path read from it. An inventory short of its unread entries alone, each
+// with its place, is complete for a path that none of them bears on, as it is
+// for a usage report (Summary.setScopeCoverage).
+func (gaps FilesystemPatternsGaps) apply(result *storage.InventoryResult) *storage.InventoryResult {
+	facts := *result
+	if gaps.ScopeUnread != nil && facts.Coverage != storage.InventoryCoverageFull && facts.UnreadEntriesOnly != nil {
+		facts.Coverage, facts.UnreadEntriesOnly = storage.InventoryCoverageFull, nil
+		if *gaps.ScopeUnread > 0 {
+			facts.Coverage, facts.UnreadEntriesOnly = storage.InventoryCoverageTruncated, gaps.ScopeUnread
+		}
+	}
+	switch {
+	case gaps.Omitted:
+		facts.Coverage, facts.UnreadEntriesOnly = storage.InventoryCoverageTruncated, nil
+	case gaps.Unread > 0 && facts.Coverage == storage.InventoryCoverageFull:
+		facts.Coverage, facts.UnreadEntriesOnly = storage.InventoryCoverageTruncated, &gaps.Unread
+	}
+	return &facts
 }
 
 // PatternsRequest is how PathPatterns answers one summary.
@@ -257,18 +293,10 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 		if s.usages == nil {
 			return answer, apierr.New(apierr.CodeUnavailable, "inventory reader unavailable", nil)
 		}
-		var unread int64
-		var omitted bool
-		answer.Summary, unread, omitted, err = s.usages.FilesystemPatterns(readCtx, filesystem, id, *handle, path, recorded)
-		if err == nil && answer.Inventory.Result != nil && (unread > 0 || omitted) {
-			facts := *answer.Inventory.Result
-			if omitted {
-				facts.UnreadEntriesOnly = nil
-			} else if facts.Coverage == storage.InventoryCoverageFull {
-				facts.UnreadEntriesOnly = &unread
-			}
-			facts.Coverage = storage.InventoryCoverageTruncated
-			answer.Inventory.Result = &facts
+		var gaps FilesystemPatternsGaps
+		answer.Summary, gaps, err = s.usages.FilesystemPatterns(readCtx, filesystem, id, *handle, path, recorded)
+		if err == nil && answer.Inventory.Result != nil {
+			answer.Inventory.Result = gaps.apply(answer.Inventory.Result)
 		}
 	} else if request.ReadLarge {
 		if s.usages == nil {

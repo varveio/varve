@@ -31,7 +31,6 @@ const externalFS: Storage = { ...work, id: "fs_00000000000000000000", slug: "dwd
 
 const opt = (overrides: Partial<ReportFormatOption>): ReportFormatOption => ({
   name: "opt",
-  flag: "opt",
   type: "string",
   label: "Option",
   help: "Option help",
@@ -60,10 +59,10 @@ const syntheticFormat: ReportFormat = {
     help: "An acme:// snapshot address or a local file",
   },
   options: [
-    opt({ name: "tenant_id", flag: "tenant-id", label: "Tenant ID", help: "Acme tenant identifier", required: true }),
+    opt({ name: "tenant_id", label: "Tenant ID", help: "Acme tenant identifier", required: true }),
     opt({ name: "tier", type: "enum", values: ["hot", "cold"], default: "hot", label: "Storage tier", help: "Which tier to include" }),
-    opt({ name: "include_archived", flag: "include-archived", type: "bool", label: "Include archived", help: "Include archived entries" }),
-    opt({ name: "acme_token_file", flag: "acme-token-file", label: "Token file", help: "Local path to an Acme token", class: "local", server_settable: false }),
+    opt({ name: "include_archived", type: "bool", label: "Include archived", help: "Include archived entries" }),
+    opt({ name: "acme_token_file", label: "Token file", help: "Local path to an Acme token", class: "local", server_settable: false }),
   ],
   tool: { name: null, requirement: "none", note: null },
   server_supported: true,
@@ -100,7 +99,7 @@ function renderAddStorage({
       }
       return Response.json({ items: formats });
     }
-    if (path === "/record") return Response.json({ ...record, server: { ...record.server, default_bucket_reader: reader } });
+    if (path === "/record") return Response.json({ ...record, server: { ...record.server, default_reader: reader } });
     return Response.json({ items: [], total: 0, next_cursor: null });
   }));
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
@@ -497,7 +496,7 @@ describe("InventoryPanel report import", () => {
     expect(await screen.findByText("External Parquet Listing")).toBeTruthy();
     expect(screen.queryByLabelText("Source URI")).toBeNull();
     await userEvent.type(screen.getByLabelText("Parquet file or directory"), "/data/dwd listing.parquet");
-    await userEvent.click(screen.getByText("Report options"));
+    await userEvent.click(screen.getByText("Command-line options"));
     await userEvent.click(screen.getByLabelText("Partial listing"));
     expect(screen.getByRole("note").querySelector("pre code")?.textContent).toBe(
       "varve inventory import dwd '/data/dwd listing.parquet' --format listing --option partial=true",

@@ -59,4 +59,3 @@ wr:  7 files · 280 B
           5       150 B  a/{1..5}.bin
                          e.g. a/1.bin
   Outside the pattern: 2 files · 130 B · largest share in a/ (60 B)
-  Next: varve patterns --live wr:a/

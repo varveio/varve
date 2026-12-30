@@ -45,7 +45,7 @@ func (record sendRecord) dropListing(t testing.TB, origin string) (handle, diges
 		if err != nil {
 			t.Fatal(err)
 		}
-		if status, answer := record.putFile(t, "scratch", fileQuery(handle, name), octets, strings.NewReader(string(content))); status != http.StatusOK {
+		if status, answer := record.putFile(t, "scratch", fileAt(handle, name), octets, strings.NewReader(string(content))); status != http.StatusOK {
 			t.Fatalf("uploadDropOffFile %s = %d %v", name, status, answer)
 		}
 		sum := sha256.Sum256(content)

@@ -557,6 +557,7 @@ func (a *app) reportRunnerFailure(command *cobra.Command, err error) error {
 // `excludes`, `needs` and `needs_one_of`), checked before any request.
 type rules struct {
 	excludes   [][2]string
+	because    map[[2]string]string
 	needs      [][2]string
 	needsOneOf []string
 }
@@ -568,7 +569,11 @@ func (r rules) check(command *cobra.Command) error {
 
 	for _, pair := range r.excludes {
 		if given(pair[0]) && given(pair[1]) {
-			return mistakef("--%s and --%s cannot be used together", pair[0], pair[1])
+			sentence := fmt.Sprintf("--%s and --%s cannot be used together", pair[0], pair[1])
+			if reason := r.because[pair]; reason != "" {
+				sentence += ": " + reason
+			}
+			return mistake(sentence)
 		}
 	}
 	for _, pair := range r.needs {

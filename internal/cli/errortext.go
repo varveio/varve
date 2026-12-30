@@ -28,6 +28,12 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	message := failureText{sentence: failure.Message()}
 
 	if s.target != nil && s.target.public != nil && details.text("uri") != "" {
+		if details.text("reason") == "region_redirect" {
+			return failureText{
+				sentence: "S3 region discovery failed for " + details.text("uri"),
+				steps:    []step{{"to name its region", "repeat the command with --s3-region REGION"}},
+			}
+		}
 		return message
 	}
 	switch failure.Code() {

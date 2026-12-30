@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-const readOnlyRecord = `{"server":{"features":[],"read_only":true,"default_bucket_reader":"server","drop_offs":[]}}`
+const readOnlyRecord = `{"server":{"features":[],"read_only":true,"default_reader":"server","drop_offs":[]}}`
 
 // TestStorageCheckOfAClientsBucket checks a Bucket the client reads: the
 // command asks the provider itself, for a recorded Bucket and for an address
@@ -44,7 +44,7 @@ func TestStorageCheckOfAClientsBucket(t *testing.T) {
 			commandRun{stdout: "near cannot be read: access was denied or this command found no credentials for it\n", stderr: note, exit: 1},
 		},
 		{
-			"an address", map[string][]standInAnswer{"POST /api/v1/storage-check": {refusal(400, "INVALID_REQUEST", `{"field": "uri", "reason": "client_reader"}`)}},
+			"an address", map[string][]standInAnswer{"POST /api/v1/storage/check": {refusal(400, "INVALID_REQUEST", `{"field": "uri", "reason": "client_reader"}`)}},
 			[]string{"s3://near", "--endpoint-url", provider.URL}, true,
 			commandRun{stdout: "s3://near cannot be read: access was denied or this command found no credentials for it\n", stderr: note, exit: 1},
 		},
@@ -61,7 +61,7 @@ func TestStorageCheckOfAClientsBucket(t *testing.T) {
 			commandRun{exit: 1},
 		},
 		{
-			"directory bucket at an address", map[string][]standInAnswer{"POST /api/v1/storage-check": {ok(`{"reachable":false,"reason":"not_listable","suggested_options":{}}`)}},
+			"directory bucket at an address", map[string][]standInAnswer{"POST /api/v1/storage/check": {ok(`{"reachable":false,"reason":"not_listable","suggested_options":{}}`)}},
 			[]string{"s3://logs--use1-az4--x-s3", "--endpoint-url", provider.URL}, false,
 			commandRun{stdout: "s3://logs--use1-az4--x-s3 cannot be read: varve does not list a Bucket of this kind\n", exit: 1},
 		},
@@ -95,7 +95,7 @@ func TestStorageCheckOfAClientsBucket(t *testing.T) {
 // turned off, and names a refused option by its flag.
 func TestStorageCheckMistakes(t *testing.T) {
 	server, stand := serveRoutes(t, map[string][]standInAnswer{
-		"POST /api/v1/storage-check": {{http.StatusBadRequest, `{"error": {"code": "INVALID_REQUEST", "message": "\"options.endpoint_url\" is not an endpoint", "details": {"field": "options.endpoint_url"}, "request_id": null}}`}},
+		"POST /api/v1/storage/check": {{http.StatusBadRequest, `{"error": {"code": "INVALID_REQUEST", "message": "\"options.endpoint_url\" is not an endpoint", "details": {"field": "options.endpoint_url"}, "request_id": null}}`}},
 	})
 	for _, args := range [][]string{
 		{"gs://logs", "--s3-fips=false"},
@@ -133,23 +133,23 @@ func TestStorageCheckAliasExpansionAndDiscovery(t *testing.T) {
 		{
 			name: "t3 offline",
 			args: []string{"t3://logs"},
-			sent: `POST /api/v1/storage-check {"options":{"endpoint_url":"https://t3.storage.dev","path_style":false,"region":"auto"},"uri":"s3://logs"}`,
+			sent: `POST /api/v1/storage/check {"options":{"endpoint_url":"https://t3.storage.dev","path_style":false,"region":"auto"},"uri":"s3://logs"}`,
 		},
 		{
 			name: "b2 offline with region",
 			args: []string{"b2://logs", "--s3-region", "us-east-005"},
-			sent: `POST /api/v1/storage-check {"options":{"endpoint_url":"https://s3.us-east-005.backblazeb2.com","region":"us-east-005"},"uri":"s3://logs"}`,
+			sent: `POST /api/v1/storage/check {"options":{"endpoint_url":"https://s3.us-east-005.backblazeb2.com","region":"us-east-005"},"uri":"s3://logs"}`,
 		},
 		{
 			name: "r2 reader discovery via CLOUDFLARE_ACCOUNT_ID",
 			env:  map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID},
 			args: []string{"r2://logs"},
-			sent: `POST /api/v1/storage-check {"options":{"endpoint_url":"` + r2Endpoint + `","region":"auto"},"uri":"s3://logs"}`,
+			sent: `POST /api/v1/storage/check {"options":{"endpoint_url":"` + r2Endpoint + `","region":"auto"},"uri":"s3://logs"}`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateAliasDiscoveryEnv(t, tc.env)
-			server, stand := serveRoutes(t, map[string][]standInAnswer{"POST /api/v1/storage-check": {ok(reachable)}})
+			server, stand := serveRoutes(t, map[string][]standInAnswer{"POST /api/v1/storage/check": {ok(reachable)}})
 			got := runAgainst(t, server, append([]string{"storage", "check"}, tc.args...)...)
 			if got.exit != 0 || got.stdout != "s3://logs can be read\n" {
 				t.Fatalf("exit %d, stdout %q, stderr %q", got.exit, got.stdout, got.stderr)

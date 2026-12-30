@@ -215,16 +215,16 @@ func (a *app) requestShown(u *url.URL, directory string) string {
 		return "[redacted]"
 	}
 
-	path := "/api/v1/" + operation
+	path := "/api/v1/" + handleInPath.ReplaceAllString(operation, "${1}[redacted]")
 	if u.ForceQuery || u.RawQuery != "" {
-		return path + "?" + handleInQuery.ReplaceAllString(u.RawQuery, "${1}[redacted]")
+		path += "?" + u.RawQuery
 	}
 
 	return path
 }
 
-// handleInQuery is a drop-off's handle in an escaped query.
-var handleInQuery = regexp.MustCompile(`((?:^|&)handle=)[^&]*`)
+// handleInPath is a drop-off's handle in the escaped path of an operation.
+var handleInPath = regexp.MustCompile(`(/drop-offs/)[^/]+`)
 
 // absolute makes a path on this machine absolute against the working
 // directory as the system resolves it, then removes ".", "..", empty

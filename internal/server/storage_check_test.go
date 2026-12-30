@@ -24,10 +24,10 @@ func TestCheckStorageRefusals(t *testing.T) {
 	record.backend.Service.SetPlacement(storage.Placement{DefaultBucketReader: storage.ReaderServer, ClientsRead: true})
 
 	for _, test := range []struct{ name, route, body, field, reason string }{
-		{"a slug", "/storage-check", `{"uri": "gs://new", "slug": "new"}`, "slug", ""},
-		{"no address", "/storage-check", `{"options": {}}`, "uri", ""},
-		{"an option of another protocol", "/storage-check", `{"uri": "gs://new", "options": {"region": "us-east-1"}}`, "options.region", ""},
-		{"the address of a Bucket the client reads", "/storage-check", `{"uri": "gs://near"}`, "uri", "client_reader"},
+		{"a slug", "/storage/check", `{"uri": "gs://new", "slug": "new"}`, "slug", ""},
+		{"no address", "/storage/check", `{"options": {}}`, "uri", ""},
+		{"an option of another protocol", "/storage/check", `{"uri": "gs://new", "options": {"region": "us-east-1"}}`, "options.region", ""},
+		{"the address of a Bucket the client reads", "/storage/check", `{"uri": "gs://near"}`, "uri", "client_reader"},
 		{"a Bucket the client reads", "/storage/near/check", "", "storage", "client_reader"},
 		{"a Filesystem", "/storage/work/check", "", "storage", ""},
 		{"live listing off", "/storage/saved/check", "", "", "live_listing_off"},
@@ -47,12 +47,33 @@ func TestCheckStorageRefusals(t *testing.T) {
 	}
 }
 
+// TestAStorageNamedCheck reads and removes a Bucket whose slug is the word of
+// checkNewStorage's address, which is the POST alone.
+func TestAStorageNamedCheck(t *testing.T) {
+	record := newPushRecord(t)
+	record.addBucket(t, `{"slug": "check", "uri": "gs://saved"}`)
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		request, err := http.NewRequestWithContext(t.Context(), method, record.url+"/storage/check", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			t.Errorf("%s /storage/check = %d, want 200", method, response.StatusCode)
+		}
+	}
+}
+
 // TestCheckNewStorageUnderTheDefaultClient refuses a Bucket no record holds on
 // a server whose new Buckets its clients read.
 func TestCheckNewStorageUnderTheDefaultClient(t *testing.T) {
 	record := newPushRecord(t)
 	record.backend.Service.SetPlacement(storage.Placement{DefaultBucketReader: storage.ReaderClient, ClientsRead: true})
-	response, err := http.Post(record.url+"/storage-check", "application/json", strings.NewReader(`{"uri": "gs://new"}`))
+	response, err := http.Post(record.url+"/storage/check", "application/json", strings.NewReader(`{"uri": "gs://new"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +123,7 @@ func TestCheckNewStorageRefusesPendingAliases(t *testing.T) {
 		{"t3 with wrong path_style type", `{"uri": "t3://logs", "options": {"path_style": "yes"}}`, "options.path_style"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			response, err := http.Post(record.url+"/storage-check", "application/json", strings.NewReader(tc.body))
+			response, err := http.Post(record.url+"/storage/check", "application/json", strings.NewReader(tc.body))
 			if err != nil {
 				t.Fatal(err)
 			}

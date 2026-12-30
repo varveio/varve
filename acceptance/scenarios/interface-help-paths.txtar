@@ -201,7 +201,8 @@ record. Use --include-varve to include Varve's own folders in that
 search, and --include-automatic to include the folders that
 an inventory analysis registered automatically.
 
-Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
+Use a size like 10GiB, and a time like 2026-12-01 for that day in
+UTC, 30d for that long ago, or an RFC 3339 timestamp.
 With --group-by, Varve totals the matches by tag value, each file
 once, from the inventory in use: for a Bucket, the totals an
 inventory analysis stored, without reading the inventory; for a
@@ -244,7 +245,7 @@ Examples:
 Flags:
       --all                     Print every row
       --direct-tag KEY=VALUE    Only paths the tag is set on directly (repeatable)
-      --facet KEY               Count matching paths by attribute value (counts can overlap for string-set attributes) (repeatable)
+      --facet @KEY              Count matching paths by the values of an attribute (counts can overlap for string-set attributes) (repeatable)
       --facet-limit N           Print at most N values of each facet key (default 50, up to 500)
       --group-by KEY            Show totals by tag value (repeatable)
       --group-limit N           Print at most N values of each key (default 100)
@@ -287,7 +288,8 @@ Search registered paths and their metadata for text.
 Varve looks for every term in the path, its description, directly
 assigned tag values, or attribute names and text values. It reads
 the record and accepts the same filters as find. Use --in to
-search at or below a path.
+search at or below a path, and --facet @KEY to count the matches
+by the values of an attribute instead of listing them.
 
 Usage:
   varve search TERM...
@@ -295,11 +297,12 @@ Usage:
 Examples:
   varve search benchmark march
   varve search dana --in work:atlas
+  varve search sigma --facet @format
 
 Flags:
       --all                     Print every row
       --direct-tag KEY=VALUE    Only paths the tag is set on directly (repeatable)
-      --facet KEY               Count matching paths by attribute value (counts can overlap for string-set attributes) (repeatable)
+      --facet @KEY              Count matching paths by the values of an attribute (counts can overlap for string-set attributes) (repeatable)
       --facet-limit N           Print at most N values of each facet key (default 50, up to 500)
       --in TARGET               Only paths at or under TARGET
       --include-automatic       Also the folders an inventory analysis registered automatically

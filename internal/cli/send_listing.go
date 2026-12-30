@@ -241,8 +241,8 @@ func (s *session) uploadDropOffFile(ctx context.Context, id, handle, name string
 			return nil, err
 		}
 		defer content.Close()
-		params := &apiv1.UploadDropOffFileParams{Handle: handle, Name: name}
-		response, err := s.client.UploadDropOffFileWithBodyWithResponse(ctx, id, params, "application/octet-stream", io.NopCloser(content), wholeBody(size))
+		params := &apiv1.UploadDropOffFileParams{Name: name}
+		response, err := s.client.UploadDropOffFileWithBodyWithResponse(ctx, id, handle, params, "application/octet-stream", io.NopCloser(content), wholeBody(size))
 		if err != nil {
 			return nil, err
 		}

@@ -1,0 +1,81 @@
+# patterns says what a range or a grid of names lacks, and nothing where the
+# names form no sequence. Under a pattern it says how many combinations of its
+# values have a file; with --values each part says which numbers or dates are
+# missing. A brace of a name is escaped in a pattern, so that a brace with no
+# backslash is always a varying part. The report ends with the command for a
+# folder that has patterns it does not show. JSON has the same facts.
+
+exec python3 make.py
+varve storage add lab --slug work
+
+varve patterns lab/grid --live
+stdout -count=1 '^ +118 +\S+ \S+  \\\{set\\\}/run-\{00\.\.09\}_step-\{00\.\.11\}\.bin\n {25}118 of 120 possible combinations\n {25}e\.g\. '
+stdout '^  Key: \\\{ and \\\} = braces in the names themselves$'
+
+varve patterns lab/grid --live --no-header
+! stdout 'PATTERN'
+stdout -count=1 '^ +118 +[0-9]'
+
+varve patterns lab/days --live --values
+stdout -count=1 '^ {16}\{20240101\.\.20240112 · 11 values\}  date compact  11 dates in 20240101\.\.20240112, 1 missing: 20240106 · 1 file each$'
+varve patterns lab/chapters --live --values
+stdout -count=1 '^ {16}\{01\.\.40 · 34 values\}  number  34 values in 01\.\.40, 6 missing, e\.g\. 06, 12, 18, 24, 30 · 1 file each$'
+varve patterns lab/ids --live --values
+stdout -count=1 '  number  9 values in 003\.\.907 · 1 file each$'
+! stdout 'missing'
+
+varve patterns lab --live -o json
+stdin stdout
+exec jq -c '[.rows[] | {pattern, have: .combination_count, possible: .possible_combination_count, gaps: [.fields[] | [.range_status, .missing_count, .missing_examples]]}] | sort_by(.pattern)[]'
+cmp stdout want/rows.json
+
+# big/ has twelve patterns, too few of the files to sum the folder up.
+varve patterns lab2 --live
+stdout '^  \+ 9 smaller patterns · '
+stdout '^  Next: varve patterns --live \S*lab2/big/$'
+varve patterns lab2/big --live
+stdout '^  12 patterns hold 108 files \(100%\)'
+
+# A control character is shown by its escape, \u{1}, which is no placeholder,
+# and TSV writes its backslash as two. Windows has no such names.
+[!windows] varve patterns odd --live
+[!windows] stdout -count=1 '^ +30 +\S+ \S+  a\\u\{1\}b-\{1,2,3\}-\{00\.\.09\}\.bin$'
+[!windows] varve patterns odd --live -o tsv
+[!windows] stdout -count=1 '\ta\\\\u\{1\}b-\{1,2,3\}-\{00\.\.09\}\.bin\t30\t'
+
+-- make.py --
+import os
+
+def put(path, size=3000):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(b"x" * size)
+
+for run in range(10):
+    for step in range(12):
+        if step != 3 or run > 1:
+            put("lab/grid/{set}/run-%02d_step-%02d.bin" % (run, step))
+for day in range(1, 13):
+    if day != 6:
+        put("lab/days/202401%02d.csv" % day)
+for chapter in range(1, 41):
+    if chapter % 6:
+        put("lab/chapters/ch-%02d.md" % chapter)
+for n in (3, 41, 97, 260, 333, 512, 640, 788, 907):
+    put("lab/ids/job-%03d.log" % n)
+
+if os.name != "nt":
+    for i in range(1, 4):
+        for j in range(10):
+            put("odd/a\x01b-%d-%02d.bin" % (i, j))
+
+for kind in range(12):
+    for i in range(9):
+        put("lab2/big/%s/part%s-%02d.bin" % (chr(97 + kind) * 3, "_" * kind, i))
+for i in range(130):
+    put("lab2/misc/%s%s%s%s" % (chr(97 + i % 26), chr(97 + i * 7 % 26), chr(97 + i * 11 % 23), "-" * (i % 9)))
+-- want/rows.json --
+{"pattern":"chapters/ch-{1}.md","have":null,"possible":null,"gaps":[["incomplete",6,["06","12","18","24","30"]]]}
+{"pattern":"days/{1}.csv","have":null,"possible":null,"gaps":[["incomplete",1,["20240106"]]]}
+{"pattern":"grid/\\{set\\}/run-{1}_step-{2}.bin","have":118,"possible":120,"gaps":[["complete",0,[]],["complete",0,[]]]}
+{"pattern":"ids/job-{1}.log","have":null,"possible":null,"gaps":[[null,null,[]]]}

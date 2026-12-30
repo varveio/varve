@@ -61,7 +61,7 @@ func TestSummaryReportWire(t *testing.T) {
 		if got, want := string(wire["uncovered_branches"]), `[{"covered":{"allocated_bytes":null,"file_count":0,"size_bytes":0,"unmeasured_entries":0,"unsized_files":0},"name":"notes","subtree":{"allocated_bytes":null,"file_count":1,"size_bytes":1,"unmeasured_entries":0,"unsized_files":0},"unexplained_bytes":1}]`; got != want {
 			t.Errorf("uncovered_branches = %s, want %s", got, want)
 		}
-		if got, want := string(wire["algorithm_version"]), `"sample-frozen-19"`; got != want {
+		if got, want := string(wire["algorithm_version"]), `"sample-frozen-22"`; got != want {
 			t.Errorf("algorithm_version = %s, want %s", got, want)
 		}
 		if got, want := string(wire["candidate_count"]), `1`; got != want {
@@ -74,7 +74,7 @@ func TestSummaryReportWire(t *testing.T) {
 		if err := json.Unmarshal(wire["rows"], &rows); err != nil || len(rows) != 1 || len(rows[0].Fields) != 1 {
 			t.Fatalf("rows = %s, %v", wire["rows"], err)
 		}
-		want := `{"calendar_timestamp":false,"distinct":3,"distinct_more_than":null,"fixed_width":20,"max":"2026-01-03T00:00:00Z","min":"2026-01-01T00:00:00Z","missing_count":null,"name":null,"placeholder":1,"range_status":null,"same_as_field":null,"top_values":[{"file_count":1,"value":"2026-01-01T00:00:00Z"},{"file_count":1,"value":"2026-01-02T00:00:00Z"},{"file_count":1,"value":"2026-01-03T00:00:00Z"}],"type":"iso_timestamp","values":null}`
+		want := `{"calendar_timestamp":false,"distinct":3,"distinct_more_than":null,"distinct_numbers":null,"fixed_width":20,"max":"2026-01-03T00:00:00Z","min":"2026-01-01T00:00:00Z","missing_count":null,"missing_examples":[],"name":null,"placeholder":1,"range_status":null,"same_as_field":null,"top_values":[{"file_count":1,"value":"2026-01-01T00:00:00Z"},{"file_count":1,"value":"2026-01-02T00:00:00Z"},{"file_count":1,"value":"2026-01-03T00:00:00Z"}],"type":"iso_timestamp","values":null}`
 		if got := string(rows[0].Fields[0]); got != want {
 			t.Errorf("field = %s\nwant %s", got, want)
 		}
@@ -150,30 +150,27 @@ func TestUncoveredBranchCoveredMeasure(t *testing.T) {
 	}
 }
 
-// A field of whole numbers carries its range status, and how many numbers
-// it misses where that is known.
-func TestPatternFieldCarriesMissingNumbers(t *testing.T) {
-	seven := int64(7)
-	for _, c := range []struct {
-		st      pathshape.FieldStatistics
-		missing string
-	}{
-		{pathshape.FieldStatistics{Distinct: 6, Range: "incomplete", Missing: &seven}, "7"},
-		{pathshape.FieldStatistics{MoreThan: 256, Range: "incomplete"}, "null"},
-		{pathshape.FieldStatistics{MoreThan: 256, Range: "unchecked"}, "null"},
+// A field carries the gaps in its range, and none of them where another
+// release made the summary.
+func TestPatternFieldCarriesGaps(t *testing.T) {
+	two := int64(2)
+	st := pathshape.FieldStatistics{Distinct: 12, DistinctNumbers: 11, Range: "incomplete", Missing: &two, MissingExamples: []string{"06", "09"}}
+	for claims, want := range map[bool]string{
+		true:  `{"distinct_numbers":11,"missing_count":2,"missing_examples":["06","09"],"range_status":"incomplete"}`,
+		false: `{"distinct_numbers":11,"missing_count":null,"missing_examples":[],"range_status":null}`,
 	} {
-		st := c.st
-		field := patternField(pathshape.Evidence{Type: "COUNTER", Complete: true, Min: "1", Max: "13", Statistics: &st})
+		field := patternField(pathshape.Evidence{Type: "COUNTER", Complete: true, Min: "1", Max: "13", Statistics: &st}, claims)
 		data, err := json.Marshal(field)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var got struct {
-			RangeStatus  string          `json:"range_status"`
-			MissingCount json.RawMessage `json:"missing_count"`
+		var all map[string]json.RawMessage
+		if err := json.Unmarshal(data, &all); err != nil {
+			t.Fatal(err)
 		}
-		if err := json.Unmarshal(data, &got); err != nil || got.RangeStatus != c.st.Range || string(got.MissingCount) != c.missing {
-			t.Errorf("%+v: %s", c.st, data)
+		got, err := json.Marshal(map[string]json.RawMessage{"distinct_numbers": all["distinct_numbers"], "missing_count": all["missing_count"], "missing_examples": all["missing_examples"], "range_status": all["range_status"]})
+		if err != nil || string(got) != want {
+			t.Errorf("claims %v: %s, %v\nwant %s", claims, got, err, want)
 		}
 	}
 }
@@ -332,7 +329,8 @@ func (record storedAt) StoredPatterns(ctx context.Context, id extid.StorageID, p
 }
 
 // A stored answer says when another release's algorithm made it, counted or
-// estimated, and one of this release does not.
+// estimated, and one of this release does not. What another release did not
+// count, or an estimate cannot, is null and never 0.
 func TestStoredSummaryOfAnotherAlgorithm(t *testing.T) {
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
@@ -343,19 +341,26 @@ func TestStoredSummaryOfAnotherAlgorithm(t *testing.T) {
 	handle := storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}
 
 	for _, tc := range []struct {
-		version  string
-		estimate bool
-		outdated bool
+		version          string
+		estimate         bool
+		outdated         bool
+		markers, skipped string
 	}{
-		{pathshape.AlgorithmVersion, false, false},
-		{"sample-frozen-17", false, true},
-		{pathshape.EstimateVersion, true, false},
-		{"sample-estimate-10", true, true},
+		{pathshape.AlgorithmVersion, false, false, "13", "2"},
+		{"sample-frozen-17", false, true, "null", "null"},
+		{pathshape.EstimateVersion, true, false, "13", "null"},
+		{"sample-estimate-10", true, true, "null", "null"},
 	} {
 		sampled := storage.ScanFileLimit + 1
 		summary := pathshape.Summary{Version: tc.version, Total: pathshape.Measure{Count: sampled}, Inference: pathshape.Inference{SampleSize: &sampled}}
 		if tc.estimate {
 			summary.Inference.Estimate = &pathshape.Estimate{Eligible: sampled}
+		}
+		if !tc.outdated {
+			summary.Outside = pathshape.OutsideSummary{Unnamed: 13, FolderMarkers: 13}
+			if !tc.estimate {
+				summary.Outside.Skipped = 2
+			}
 		}
 		stored, err := storage.EncodeStoredPatterns(summary)
 		if err != nil {
@@ -371,6 +376,13 @@ func TestStoredSummaryOfAnotherAlgorithm(t *testing.T) {
 		got := response.JSON200
 		if outdated := got.OutdatedAlgorithm != nil && *got.OutdatedAlgorithm; outdated != tc.outdated || got.AlgorithmVersion != tc.version {
 			t.Errorf("%s: algorithm %s, outdated %t, want %t", tc.version, got.AlgorithmVersion, outdated, tc.outdated)
+		}
+		var wire map[string]json.RawMessage
+		if err := json.Unmarshal(response.Body, &wire); err != nil {
+			t.Fatal(err)
+		}
+		if markers, skipped := string(wire["outside_folder_marker_count"]), string(wire["outside_skipped_count"]); markers != tc.markers || skipped != tc.skipped {
+			t.Errorf("%s: folder markers %s and skipped %s, want %s and %s", tc.version, markers, skipped, tc.markers, tc.skipped)
 		}
 	}
 }
@@ -529,7 +541,7 @@ type heldFilesystemPatterns struct {
 	held chan struct{}
 }
 
-func (source heldFilesystemPatterns) FilesystemPatterns(ctx context.Context, _ storage.FilesystemRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathshape.Summary, int64, bool, error) {
+func (source heldFilesystemPatterns) FilesystemPatterns(ctx context.Context, _ storage.FilesystemRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathshape.Summary, explore.FilesystemPatternsGaps, error) {
 	var entriesRead int64
 	summary, err := pathshape.ComputeFilesystem(ctx, func(_ bool, visit func(string, int64, int64) error) (pathshape.ScopeFigures, error) {
 		var entries int64
@@ -558,7 +570,7 @@ func (source heldFilesystemPatterns) FilesystemPatterns(ctx context.Context, _ s
 		close(source.held)
 		<-ctx.Done()
 	}
-	return summary, 0, false, err
+	return summary, explore.FilesystemPatternsGaps{}, err
 }
 
 func heldSummaryBackend(t *testing.T, source heldPatterns) Backend {

@@ -9,16 +9,16 @@ description: |
 
   The full rules are in spec/api/beginPathRefresh.md#the-inventory-base, beside this file.
 additionalProperties: false
-required: [inventory_id, manifest_sha256, manifest, base_lists_folder]
+required: [inventory_id, manifest_digest, manifest, base_lists_folder]
 properties:
   inventory_id:
     allOf:
       - $ref: 'InventoryID.yaml'
     description: The inventory in use.
-  manifest_sha256:
-    type: string
-    pattern: '^[0-9a-f]{64}$'
-    description: The SHA-256 of `manifest`, which names the version.
+  manifest_digest:
+    allOf:
+      - $ref: 'ManifestDigest.yaml'
+    description: The digest of `manifest`, which names the version.
   manifest:
     type: string
     format: byte

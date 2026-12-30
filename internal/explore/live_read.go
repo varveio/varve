@@ -5,6 +5,7 @@ package explore
 
 import (
 	"context"
+	"errors"
 	"os"
 	"time"
 
@@ -63,7 +64,7 @@ type LiveRead struct {
 
 func (s *Service) localFilesystem(ctx context.Context, id extid.StorageID) (storage.FilesystemRecord, error) {
 	if id.Type != extid.Filesystem {
-		return storage.FilesystemRecord{}, apierr.New(apierr.CodeInvalidRequest, "live usage and summary require a Filesystem", nil)
+		return storage.FilesystemRecord{}, apierr.New(apierr.CodeInvalidRequest, "live usage and patterns require a Filesystem", nil)
 	}
 	filesystem, err := s.entriesFilesystem(ctx, id)
 	if err != nil {
@@ -131,7 +132,18 @@ func (s *Service) LivePathPatterns(ctx context.Context, id extid.StorageID, path
 		return pathshape.Summary{}, LiveRead{}, apierr.New(apierr.CodeUnavailable, "no live reader of a Filesystem is available", nil)
 	}
 
-	return s.usages.LivePatterns(ctx, root, filesystem, id, path, budget)
+	summary, facts, err := s.usages.LivePatterns(ctx, root, filesystem, id, path, budget)
+	return summary, facts, liveFolderError(path, err)
+}
+
+// liveFolderError names path in a live reader's refusal that gives a reason
+// for it, as listEntries does (entryPathError).
+func liveFolderError(path string, err error) error {
+	var failure *apierr.Error
+	if errors.As(err, &failure) && failure.Code() == apierr.CodeInvalidPath && failure.Details()["reason"] != nil {
+		return entryPathError(path, err)
+	}
+	return err
 }
 
 // CheckBucket says whether bucket, which the record need not hold, can be read.

@@ -36,6 +36,10 @@ func (flags *liveReadFlags) add(command *cobra.Command) {
 	stringFlag(command, &flags.duration, "max-duration", "", formDuration, "Stop a live listing after this long")
 }
 
+// refreshExcludes are the flags of a read that --refresh excludes: it reads
+// the inventory in use, once a full read of storage has updated it.
+var refreshExcludes = [][2]string{{"anonymous", "refresh"}, {"live", "refresh"}, {"max-duration", "refresh"}}
+
 // params are the source and time limit of a read of at: live when a flag
 // asks for it or when noInventoryLive says a read of a storage with no
 // inventory in use is live (session.noInventoryLive).
@@ -53,7 +57,7 @@ func (flags liveReadFlags) params(at resolved, noInventoryLive bool) (*apiv1.Sou
 
 	duration, err := parseDuration(flags.duration)
 	if err != nil {
-		return nil, nil, durationMistake("max-duration", flags.duration)
+		return nil, nil, quantityMistake("max-duration", formDuration, flags.duration)
 	}
 	return new(apiv1.SourceLive), new(int(duration / time.Second)), nil
 }
@@ -203,6 +207,9 @@ func (s *session) liveReadRefusal(at resolved, word string, err error) error {
 		text := missingPathText(s.app.host, "on disk", printableTarget(spell(at.path)), spell(duParent(at.storage.Kind, at.path)), folderListFlags(s.command)...)
 		return explained(failure, text)
 	}
+	if at.storage.Kind == apiv1.StorageKindFilesystem && failure.Code() == apierr.CodeInvalidPath && failure.Details()["reason"] == storage.ReasonNestedMount {
+		return s.liveNestedMountRefusal(at)
+	}
 	if failure.Code() == apierr.CodeInvalidPath && failure.Details()["reason"] == nil && s.readingLive() {
 		if steps := s.keyPrefixSteps(at, at.path); steps != nil {
 			return explained(failure, failureText{sentence: failure.Message(), steps: steps})
@@ -232,6 +239,27 @@ func (s *session) liveReadRefusal(at resolved, word string, err error) error {
 			printableTarget(at.at(failureDetails(failure.Details()).text("scope_prefix"))) + ")",
 		steps: []step{{"to read it live", s.app.commandLine(prefix, word)}},
 	})
+}
+
+// liveNestedMountRefusal refuses a live read of at, a path the server refused
+// as on another disk. The folder at the top of that disk is at, or the
+// nearest above it that a live read says is one.
+func (s *session) liveNestedMountRefusal(at resolved) error {
+	ctx := s.command.Context()
+	spell := at.shown
+	if s.app.format == formatTSV {
+		spell = at.at
+	}
+	target := printableTarget(spell(at.path))
+	source := new(apiv1.SourceLive)
+	mount := at.path
+	usage, err := s.duUsage(ctx, at, apiv1.GetUsageParams{Path: &at.path, Depth: new(0), Source: source})
+	if err != nil || usage.JSON200.Issue == nil || *usage.JSON200.Issue != apiv1.EntryIssueNestedMount {
+		if above, found := s.mountAbove(ctx, at, at.path, source); found {
+			mount = above
+		}
+	}
+	return s.nestedMountRefusal(ctx, at, mount, at.path, target)
 }
 
 func listedLive(at apiv1.Timestamp) string {
