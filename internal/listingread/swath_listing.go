@@ -286,6 +286,19 @@ func (limits *settings) recordedReads() DatasetReads {
 	return reads
 }
 
+// servingTailWindow is the end of a part of a remote dataset that its first
+// read fetches, to hold the footer and every page index, which lie together
+// before it: a summary or a page needs the key's index and the locations of
+// each column it reads, and an index outside the window takes a read of its
+// own. The indexes grow with a part's rows, at 1,024 to a page: they take
+// about 130 to 185 KB in a part of 300,000 objects, and about 1.9 MB in one
+// of 70 to 80 MB, where Swath's default part size of 64 MiB cuts a listing.
+// The window is therefore the reader's default, stated here since a smaller
+// one would add reads to every part of a default listing; a listing of
+// smaller parts fetches pages of values with its indexes. An import's checks
+// read less (importFooterWindow).
+const servingTailWindow = 2 << 20
+
 // openDataset opens the dataset at location, reading only its manifest: a
 // local directory through the folder an import opens (OpenImportFolder),
 // which refuses a link anywhere in location, or a remote dataset through a
@@ -300,7 +313,11 @@ func openDataset(ctx context.Context, location string, snapshot []byte, cache *o
 		return nil, remoteInventoryRefusal(reads.storageID, reads.inventoryID)
 	}
 
-	return openRemoteDataset(ctx, location, snapshot, cache, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName, Limits: reads.Limits})
+	return openRemoteDataset(ctx, location, snapshot, cache, seekparquet.OpenOptions{
+		ManifestPath: seekparquet.ManifestName,
+		Limits:       reads.Limits,
+		Read:         seekparquet.ReadPolicy{MetadataPrefetchBytes: servingTailWindow},
+	})
 }
 
 // openLocalDataset opens the dataset in the folder at location with the
