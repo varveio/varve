@@ -46,13 +46,13 @@ var errSocketDirectoryOpenToOthers = errors.New("socket directory must be access
 
 var errSocketDirectoryLink = errors.New("socket directory and its parent must not be symbolic links")
 
-// SocketPathTooLongError is a socket path this system cannot bind: one
-// longer than a Unix socket address holds or, where the socket is bound
+// SocketPathTooLongError is a socket path this system cannot bind or connect
+// to: one longer than a Unix socket address holds or, where the socket is bound
 // through its folder's descriptor, one whose name is too long for that
 // folder (NameLimit).
 type SocketPathTooLongError struct {
 	Path string
-	// Limit is the longest path, in bytes, this system binds.
+	// Limit is the longest path, in bytes, this system binds and connects to.
 	Limit int
 	// NameLimit, when not zero, is the longest name, in bytes, of a socket
 	// bound in the folder of Path: on Linux the socket is bound through the

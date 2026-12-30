@@ -291,6 +291,17 @@ func bothWaysTimed(t *testing.T, test func(t *testing.T, fixture commitFixture))
 	})
 }
 
+// timed is how long request takes on the clock of the synctest bubble it runs
+// in. The cleanup that the fixture's own requests left in the background ends
+// first (synctest.Wait): while it held the drop-offs' lock, request would wait
+// for it, and the clock would count that wait too.
+func timed(request func()) time.Duration {
+	synctest.Wait()
+	began := time.Now()
+	request()
+	return time.Since(began)
+}
+
 // listing is a listing to commit in the fixture's own way: put at a new
 // drop-off, or at the location of that name.
 func (fixture commitFixture) listing(t *testing.T, name string) namedListing {
