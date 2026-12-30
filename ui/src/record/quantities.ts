@@ -7,7 +7,7 @@
 /**
  * QuantitySpan is what a typed size or time stands for, from `low` up to and not including `high`:
  * the whole bytes of a size, one or, for `1.1K`, none; or the nanoseconds since 1970 of a time, a
- * UTC day's or one. A time that reaches past year 9999 has no `high`.
+ * UTC day's or one. The largest size, and a time that reaches past year 9999, have no `high`.
  */
 export type QuantitySpan = { low: bigint; high?: bigint };
 
@@ -21,15 +21,20 @@ function scaled(whole: string, fraction: string, unit: bigint) {
   return { divisor, product, down: product / divisor, exact: product % divisor === 0n };
 }
 
+/** isSizeForm says whether a text is a number and a unit, a size unless it is too large. */
+export function isSizeForm(text: string) {
+  return SIZE.test(text);
+}
+
 /** parseSize reads a size, or nothing. */
-export function parseSize(text: string): { low: bigint; high: bigint } | undefined {
+export function parseSize(text: string): QuantitySpan | undefined {
   const match = SIZE.exec(text);
   if (!match) return undefined;
   const [, whole, fraction = "", letter, suffix] = match;
   const unit = letter ? (suffix?.length === 1 ? 1000n : 1024n) ** BigInt("KMGTPE".indexOf(letter.toUpperCase()) + 1) : 1n;
   const { down, exact } = scaled(whole, fraction, unit);
   if (down > MAX_INT64 || (down === MAX_INT64 && !exact)) return undefined;
-  return { low: exact ? down : down + 1n, high: down + 1n };
+  return { low: exact ? down : down + 1n, high: down === MAX_INT64 ? undefined : down + 1n };
 }
 
 const NANOSECONDS: Record<string, bigint> = { s: 1_000_000_000n, m: 60_000_000_000n, h: 3_600_000_000_000n, d: 86_400_000_000_000n, w: 604_800_000_000_000n };
@@ -52,6 +57,11 @@ function nanosecondsOf(text: string): bigint | undefined {
 export function parseDuration(text: string): number | undefined {
   const nanoseconds = nanosecondsOf(text);
   return nanoseconds === undefined ? undefined : Number(nanoseconds) / 1e9;
+}
+
+/** isDurationForm says whether a text is a duration, or a time that ends in one, unless it is too long. */
+export function isDurationForm(text: string) {
+  return DURATION.test(text.replace(/^now-/, ""));
 }
 
 const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
@@ -86,4 +96,21 @@ export function parseTime(text: string, now: bigint): QuantitySpan & { relative:
   const [, , , fraction = "", sign, hours = "0", minutes = "0"] = match;
   const offset = BigInt(hours) * NANOSECONDS.h + BigInt(minutes) * NANOSECONDS.m;
   return span(second + BigInt(fraction.padEnd(9, "0")) - (sign === "-" ? -offset : offset), 1n, false);
+}
+
+/**
+ * comparedSpan is what a comparison allows, as `>1.1K`, `<=2026-12-01`, a value alone or `LOW..HIGH`,
+ * whose values `read` reads: `>` starts past the span of its value, as after a whole day, and `<=`
+ * ends with it. It is "none" where nothing meets it, and undefined where `read` cannot read a value.
+ */
+export function comparedSpan(match: string, read: (value: string) => QuantitySpan | undefined): Partial<QuantitySpan> | "none" | undefined {
+  const [, op, value] = /^([<>]=?)?([^]*)$/.exec(match)!;
+  const ends = op ? [value] : value.split("..");
+  const [first, last] = [read(ends[0]), read(ends.at(-1)!)];
+  if (!first || !last || ends.length > 2) return undefined;
+  // Past the last time or the largest size there is nothing.
+  if (op === ">" && first.high === undefined) return "none";
+  const bounds: Partial<QuantitySpan> = op === ">" ? { low: first.high } : op === ">=" ? { low: first.low } : op === "<" ? { high: first.low } : op === "<=" ? { high: first.high } : { low: first.low, high: last.high };
+  if (bounds.low !== undefined && bounds.high !== undefined && bounds.low >= bounds.high) return "none";
+  return bounds;
 }

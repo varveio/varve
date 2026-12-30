@@ -11,13 +11,16 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/varveio/swath/report"
 	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/quantity"
 )
 
 // ReportFormat describes one native provider report format that Varve can
@@ -279,10 +282,56 @@ func ResolveImpliedReportOptions(format ReportFormat, target ReportTarget, optio
 	return effective, nil
 }
 
+// quantityOptions are the options that are a size or a time, which Varve reads
+// in its own grammar (api/v1/spec/quantities.md) and passes on in the one
+// spelling every reader takes: whole bytes, or an RFC 3339 time.
+var quantityOptions = map[string]struct {
+	takes string
+	read  func(text string) (string, error)
+}{
+	"max_bytes_billed": {quantity.SizeTakes, func(text string) (string, error) {
+		whole, _, err := quantity.ParseSize(text)
+		return strconv.FormatInt(whole, 10), err
+	}},
+	"listed_at": {quantity.TimeTakes, func(text string) (string, error) {
+		span, err := quantity.ParseTime(time.Now(), text)
+		return span.From.UTC().Format(time.RFC3339Nano), err
+	}},
+}
+
+// readQuantityOptions is options with each quantityOptions value as it is
+// passed on. A refusal never quotes the value, as Swath's do not. An empty value
+// is left for Swath to refuse.
+func readQuantityOptions(options map[string]string) (map[string]string, error) {
+	read := maps.Clone(options)
+	for _, name := range slices.Sorted(maps.Keys(options)) {
+		option, known := quantityOptions[name]
+		if !known || options[name] == "" {
+			continue
+		}
+		value, err := option.read(options[name])
+		if reason, ok := errors.AsType[quantity.RangeError](err); ok {
+			return nil, &report.OptionError{Option: name, Err: reason}
+		}
+		if err != nil {
+			return nil, &report.OptionError{Option: name, Err: errors.New("want " + option.takes)}
+		}
+		read[name] = value
+	}
+
+	return read, nil
+}
+
 // ValidateReportRequest validates formatName, location, and options via
-// swath/report.Validate under policy, returning INVALID_REQUEST on refusal.
+// swath/report.Validate under policy, returning INVALID_REQUEST on refusal. The
+// validated options hold each size and time as it is passed on
+// (quantityOptions).
 func ValidateReportRequest(formatName, location string, options map[string]string, policy report.ValidationPolicy, fieldPrefix string) (report.Validated, error) {
-	validated, err := report.Validate(formatName, location, options, policy)
+	read, err := readQuantityOptions(options)
+	var validated report.Validated
+	if err == nil {
+		validated, err = report.Validate(formatName, location, read, policy)
+	}
 	if err == nil {
 		return validated, nil
 	}

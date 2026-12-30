@@ -4,6 +4,7 @@
 package pathquery
 
 import (
+	"errors"
 	"math"
 	"regexp"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/pathcond"
+	"github.com/varveio/varve/internal/quantity"
 )
 
 // oneValue refuses a built-in term of more than one value that is not a
@@ -217,9 +219,9 @@ func sizeInterval(v value) (*int64, *int64, error) {
 	if v.wild() {
 		return nil, nil, queryError(v.start, v.end, "a size takes no wildcard")
 	}
-	whole, fraction, err := ParseSize(v.text())
+	whole, fraction, err := quantity.ParseSize(v.text())
 	if err != nil {
-		return nil, nil, queryError(v.start, v.end, "a size is %s", SizeTakes)
+		return nil, nil, quantityError(v, err, "a size is "+quantity.SizeTakes)
 	}
 
 	low := whole
@@ -232,6 +234,16 @@ func sizeInterval(v value) (*int64, *int64, error) {
 	high := whole + 1
 
 	return &low, &high, nil
+}
+
+// quantityError is the refusal of v, which err says is no size or time:
+// why, where its form is right, and else takes, what the field takes.
+func quantityError(v value, err error, takes string) error {
+	if reason, ok := errors.AsType[quantity.RangeError](err); ok {
+		return queryError(v.start, v.end, "%s: %s", v.text(), reason)
+	}
+
+	return queryError(v.start, v.end, "%s", takes)
 }
 
 var wholePattern = regexp.MustCompile(`^[0-9]+$`)
@@ -261,12 +273,12 @@ func timeInterval(now time.Time, v value) (low, high *time.Time, readsNow bool, 
 		return nil, nil, false, queryError(v.start, v.end, "a time takes no wildcard")
 	}
 	text := v.text()
-	span, err := ParseTime(now, text)
+	span, err := quantity.ParseTime(now, text)
 	if err != nil {
-		if _, err := ParseDuration(text); err == nil {
+		if _, err := quantity.ParseDuration(text); err == nil {
 			return nil, nil, false, queryError(v.start, v.end, "write now-%s for %s before now", text, text)
 		}
-		return nil, nil, false, queryError(v.start, v.end, "a time is %s", TimeTakes)
+		return nil, nil, false, quantityError(v, err, "a time is "+quantity.TimeTakes)
 	}
 	if span.Open {
 		return &span.From, nil, span.Relative, nil

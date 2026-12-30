@@ -1,9 +1,11 @@
 # Sizes, durations and times as typed
 
-A size, a duration or a time is typed in one grammar everywhere: in a flag whose value is SIZE, DURATION or TIME, in a [query](api/schemas/PathFilter.md#query), and in the browser's fields.
+A size, a duration or a time is typed in one grammar everywhere: in a flag whose value is SIZE, DURATION or TIME, in a [query](api/schemas/PathFilter.md#query), in the browser's fields, and in an option of a report format that is a size or a time ([Options](#options)).
 A member of a request or an answer that holds a number or a [`Timestamp`](../openapi/components/schemas/Timestamp.yaml) is no such text.
 
-[The shared table of cases](quantities.golden.json) gives texts and what each means. Every implementation is tested against it.
+[The shared table of cases](quantities.golden.json) gives texts and what each means, and what each comparison with one allows. Every implementation is tested against it.
+A size is its whole `bytes`, with `fraction` where part of a byte is left over; a duration its `seconds`, or `nanoseconds` where a floating-point number would round them; a time the instants `from` and up to `to`, or the one instant `at`.
+A comparison is the least value it allows, `gte`, and the first it does not, `lt`, each absent where there is no such bound, or `none` where nothing meets it.
 
 ```ebnf
 size     = number , [ [ " " ] , sizeunit ] ;
@@ -16,6 +18,12 @@ number   = digit , { digit } , [ "." , digit , { digit } ] ;
 
 No other space, sign, comma or exponent is read.
 
+## In a query
+
+A space ends a value in a query, so a size or a time that holds one is quoted or written without it: `size:>="1.2 TiB"` or `size:>=1.2TiB`, `modified:>"now-1d 4h"` or `modified:>now-1d4h`.
+Written as `size:>=1.2 TiB`, it would be 1.2 bytes and the word `TiB`. The query is refused, and the message gives both forms: `a value ends at a space: write "1.2 TiB" or 1.2TiB`.
+To look for a word that would go on a size or a time before it, quote the word: `size:>10 "k"`.
+
 ## Sizes
 
 | Unit | Bytes in one |
@@ -25,8 +33,8 @@ No other space, sign, comma or exponent is read.
 | `KB`, `MB`, `GB`, `TB`, `PB`, `EB` | 1000 to the power 1 to 6 |
 
 Letter case never changes a size: `1k`, `1K` and `1KiB` are 1024 bytes, and `1kb` is 1000.
-Every size Varve prints for a person can be typed back: `1.2 TiB` means what it says.
-The largest size is 9223372036854775807 bytes.
+Every size Varve prints for a person can be typed back: `1.2 TiB` means what it says. In a query it is [quoted](#in-a-query).
+The largest size is 9223372036854775807 bytes, one less than `8EiB`.
 
 A size may stand between two whole numbers of bytes, as `1.1K` stands for 1126.4 bytes. A bound means what it says of whole bytes:
 
@@ -82,4 +90,9 @@ A query refuses a DURATION alone, since `modified:<7d` reads both ways, and says
 | Duration | `90s`, `5m`, `1.5h`, `1h30m`, `1d 4h`, `7d`, `1w`, `0.5s` | `0s`, `5`, `1D`, `1mo`, `500ms`, `-1h`, `1h `, `P1D` |
 | Time | `2026-12-01`, `2026-12-01T09:30:00Z`, `now`, `now-1w`, `now-1.5h` | `2026-12`, `2026-02-29`, `2026-12-01 09:30`, `today`, `now+1d`, `now-0s` |
 
-A refusal says what the form takes and gives texts that are accepted.
+A refusal says what the form takes and gives texts that are accepted. Where a text is of the form and names nothing, the refusal says why: `8EiB` is too large, `106752d` is too long, and `2026-02-29` is no such day.
+
+## Options
+
+A report format's option that is a size, `max_bytes_billed`, or a time, `listed_at`, is typed in this grammar in `varve inventory import --option` and in `options` of [`createInventory`](api/createInventory.md).
+Varve reads it and passes on the whole bytes, rounded down, or the RFC 3339 time, a date as the start of its day.

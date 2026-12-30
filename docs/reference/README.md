@@ -37,7 +37,7 @@ These pages list the commands, flags and output of the CLI and the operations of
 | [`varve storage edit`](cli/storage-edit.md) | Edit a Filesystem or Bucket in the record |
 | [`varve storage remove`](cli/storage-remove.md) | Remove a Filesystem or Bucket from the record |
 | [`varve storage write-marker`](cli/storage-write-marker.md) | Write a marker so Varve can recognize a disk |
-| [`varve protocol`](cli/protocol.md) | See what kinds of Bucket Varve can add |
+| [`varve protocol`](cli/protocol.md) | See what kinds of storage are added by address |
 | [`varve protocol list`](cli/protocol-list.md) | List the kinds of storage that are added by address |
 | [`varve machine`](cli/machine.md) | View and manage machines in the record |
 | [`varve machine list`](cli/machine-list.md) | List machines in the record |

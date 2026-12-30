@@ -43,6 +43,26 @@ stderr 'no registered paths match'
 varve find lab -q 'registered:>now-1w registered:>now-1.5h' -o json
 stdin stdout
 exec jq -e '.total == 3'
+
+# A size copied from a table has a space, which ends a value in a query: it is
+# refused with the forms that say it, and read when it is quoted.
+! varve find lab -q 'file_size:>=1.4 KiB'
+status 1
+stderr 'a value ends at a space: write "1\.4 KiB" or 1\.4KiB \(at character 13\)'
+varve find lab -q 'file_size:>="1.4 KiB"' -o json
+stdin stdout
+exec jq -e '.total == 3'
+! varve find lab -q 'registered:>now-1w 2d'
+status 1
+stderr 'write "now-1w 2d" or now-1w2d'
+
+# A size or a date of the form that names nothing says why.
+! varve find lab --min-size 8EiB
+status 2
+stderr 'SIZE: too large; a size is at most 9223372036854775807 bytes'
+! varve find lab -q 'modified:2026-02-29'
+status 1
+stderr '2026-02-29: no such day'
 -- lab/before/f --
 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

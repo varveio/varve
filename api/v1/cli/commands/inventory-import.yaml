@@ -45,8 +45,9 @@
         hdfs-fsimage   hdfs_nameservice, hdfs_version_file
         listing        duckdb, listed_at, mode, partial, source_uri
 
-      Varve takes bucket, hdfs_nameservice and source_uri from the
-      storage when you leave them out.
+      max_bytes_billed is a size, such as 20GiB, and listed_at a time,
+      such as 2026-12-01. Varve takes bucket, hdfs_nameservice and
+      source_uri from the storage when you leave them out.
 
       When connected to a remote --endpoint for a server-readable
       storage, a remote location, a server-supported format available on

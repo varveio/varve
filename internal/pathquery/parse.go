@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/pathcond"
+	"github.com/varveio/varve/internal/quantity"
 )
 
 // maxQueryDepth is the most parentheses a query may nest.
@@ -226,6 +227,9 @@ func (reader *parser) item(tok token) (item, error) {
 	if err := term.readMatch(raw[headLength:], tok.start+headLength); err != nil {
 		return nil, err
 	}
+	if err := reader.spaced(term); err != nil {
+		return nil, err
+	}
 	if kind == fieldExt {
 		// An extension is compared in lower case.
 		for _, v := range term.values {
@@ -236,6 +240,64 @@ func (reader *parser) item(tok token) (item, error) {
 	}
 
 	return term, nil
+}
+
+// spaced refuses a term on a size or a time whose value goes on in the words
+// after it, as in size:>1.2 TiB copied from a table: read apart, it would be
+// 1.2 bytes and a word to look for. The browser refuses the same
+// (ui/src/record/query.ts).
+func (reader *parser) spaced(term *termNode) error {
+	if !term.kind.isSize() && !term.kind.isTime() || term.kind == fieldFiles || len(term.values) > 1 && !term.isRange {
+		return nil
+	}
+	v := term.values[len(term.values)-1]
+	if v.wild() {
+		return nil
+	}
+
+	var words []string
+	var ends []int
+	for _, tok := range reader.tokens[reader.at+1:] {
+		if tok.kind != tokenItem {
+			break
+		}
+		word := reader.text[tok.start:tok.end]
+		// The low end of a range ends at its two dots.
+		low, _, ranged := strings.Cut(word, "..")
+		words, ends = append(words, low), append(ends, tok.start+len(low))
+		if ranged {
+			break
+		}
+	}
+	whole, count := spaced(v.text(), words, term.kind.isTime())
+	if count == 0 {
+		return nil
+	}
+	if term.kind.isTime() && !strings.HasPrefix(whole, "now-") {
+		whole = "now-" + whole
+	}
+
+	return queryError(v.start, ends[count-1], `a value ends at a space: write "%s" or %s`, whole, strings.ReplaceAll(whole, " ", ""))
+}
+
+// spaced reads on from value, a size or, when clock is set, a time that a
+// query has cut at a space, through words, those that follow it: the value
+// they make when each space is one of its own, as 1.2 and TiB make 1.2 TiB,
+// and how many words are of it, 0 when none is. The parts of a duration are
+// at most two words apart.
+func spaced(value string, words []string, clock bool) (whole string, count int) {
+	joined := value
+	for index, word := range words {
+		if index >= count+2 {
+			break
+		}
+		joined += " " + word
+		if clock && quantity.DurationForm(strings.TrimPrefix(joined, "now-")) || !clock && quantity.SizeForm(joined) {
+			whole, count = joined, index+1
+		}
+	}
+
+	return whole, count
 }
 
 // ofPath is the refusal, in a usage report's query, of a field a file

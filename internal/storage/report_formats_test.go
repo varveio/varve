@@ -6,6 +6,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -205,6 +206,83 @@ func TestReportFormatServerSettableMatchesSwathPolicy(t *testing.T) {
 				t.Errorf("%s.%s: report.Validate accepted=%t (err=%v), ServerSettable=%t", f.Name, opt.Name, accepted, err, opt.ServerSettable)
 			}
 		}
+	}
+}
+
+// TestReportOptionsReadInTheOneGrammar checks that an option that is a size or
+// a time is read as a flag's SIZE or TIME is, and passed on as whole bytes or an
+// RFC 3339 time.
+func TestReportOptionsReadInTheOneGrammar(t *testing.T) {
+	for _, tc := range []struct{ option, value, want, refused string }{
+		{option: "max_bytes_billed", value: "20GiB", want: "21474836480"},
+		{option: "max_bytes_billed", value: "1.2 TiB", want: "1319413953331"},
+		{option: "max_bytes_billed", value: "1P", want: "1125899906842624"},
+		{option: "max_bytes_billed", value: "1eb", want: "1000000000000000000"},
+		{option: "max_bytes_billed", value: "1.1K", want: "1126"},
+		{option: "max_bytes_billed", value: "10737418240", want: "10737418240"},
+		{option: "max_bytes_billed", value: ".5G", refused: "option max_bytes_billed: want a number and a unit, as 10GiB, 500M or 1.5TB"},
+		{option: "max_bytes_billed", value: " 10GiB", refused: "option max_bytes_billed: want a number and a unit, as 10GiB, 500M or 1.5TB"},
+		{option: "max_bytes_billed", value: "10  GiB", refused: "option max_bytes_billed: want a number and a unit, as 10GiB, 500M or 1.5TB"},
+		{option: "max_bytes_billed", value: "8EiB", refused: "option max_bytes_billed: too large; a size is at most 9223372036854775807 bytes, just under 8 EiB"},
+		{option: "max_bytes_billed", value: "0.5", refused: "option max_bytes_billed: want a positive byte size, such as 20GiB"},
+		{option: "max_bytes_billed", value: "", refused: "option max_bytes_billed: empty: leave the option out for its default"},
+		{option: "listed_at", value: "2026-12-01", want: "2026-12-01T00:00:00Z"},
+		{option: "listed_at", value: "2026-12-01t09:30:00.5+02:00", want: "2026-12-01T07:30:00.5Z"},
+		{option: "listed_at", value: "2026-02-29", refused: "option listed_at: no such day"},
+		{option: "listed_at", value: "2026-12-01T09:30:00,5Z", refused: "option listed_at: want a day in UTC as 2026-01-31, an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d"},
+		{option: "listed_at", value: "7d", refused: "option listed_at: want a day in UTC as 2026-01-31, an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d"},
+	} {
+		format, location, options := "gcs-insights", "bq://proj.dataset", map[string]string{"bucket": "lake"}
+		if tc.option == "listed_at" {
+			format, location, options = "listing", "/tmp/listing.parquet", map[string]string{"source_uri": "https://example.org/pub/"}
+		}
+		options[tc.option] = tc.value
+		validated, err := ValidateReportRequest(format, location, options, report.ValidationPolicy{AllowLocal: true}, "report.")
+		if tc.refused != "" {
+			var refused *apierr.Error
+			if !errors.As(err, &refused) || refused.Error() != tc.refused || refused.Details()["field"] != "report.options."+tc.option {
+				t.Errorf("%s=%q: %v, want %s", tc.option, tc.value, err, tc.refused)
+			}
+			continue
+		}
+		if err != nil || validated.Options[tc.option] != tc.want {
+			t.Errorf("%s=%q is passed on as %q, %v; want %q", tc.option, tc.value, validated.Options[tc.option], err, tc.want)
+		}
+		if options[tc.option] != tc.value {
+			t.Errorf("%s=%q was changed in the caller's options", tc.option, tc.value)
+		}
+	}
+
+	options := map[string]string{"source_uri": "https://example.org/pub/", "listed_at": "now-1w"}
+	validated, err := ValidateReportRequest("listing", "/tmp/listing.parquet", options, report.ValidationPolicy{AllowLocal: true}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at, err := time.Parse(time.RFC3339, validated.Options["listed_at"]); err != nil || time.Since(at).Round(time.Hour) != 7*24*time.Hour {
+		t.Errorf("listed_at=now-1w is passed on as %q, %v", validated.Options["listed_at"], err)
+	}
+}
+
+// TestEveryQuantityOptionIsRead fails when a report format gains an option that
+// by its description is a size, a duration or a time and that Varve would pass
+// on in another tool's spelling.
+func TestEveryQuantityOptionIsRead(t *testing.T) {
+	quantity := regexp.MustCompile(`(?i)\b(bytes|size|sizes|duration|seconds|minutes|hours|days|when|time|times|date|rfc)\b`)
+	seen := 0
+	for _, format := range ReportFormats() {
+		for _, option := range format.Options {
+			if !quantity.MatchString(option.Name+" "+option.Label+" "+option.Help) && !quantity.MatchString(strings.ReplaceAll(option.Name, "_", " ")) {
+				continue
+			}
+			if _, read := quantityOptions[option.Name]; read {
+				seen++
+			} else if option.Type != source.OptionEnum && option.Type != source.OptionBool {
+				t.Errorf("%s.%s (%s) is in no grammar of Varve's", format.Name, option.Name, option.Help)
+			}
+		}
+	}
+	if seen != len(quantityOptions) {
+		t.Errorf("%d options are read as quantities, want %d", seen, len(quantityOptions))
 	}
 }
 

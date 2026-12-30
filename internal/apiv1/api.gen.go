@@ -849,6 +849,27 @@ func (e ObservedKind) Valid() bool {
 	}
 }
 
+// Defines values for OptionDescriptionType.
+const (
+	OptionDescriptionTypeBool   OptionDescriptionType = "bool"
+	OptionDescriptionTypeEnum   OptionDescriptionType = "enum"
+	OptionDescriptionTypeString OptionDescriptionType = "string"
+)
+
+// Valid indicates whether the value is a known member of the OptionDescriptionType enum.
+func (e OptionDescriptionType) Valid() bool {
+	switch e {
+	case OptionDescriptionTypeBool:
+		return true
+	case OptionDescriptionTypeEnum:
+		return true
+	case OptionDescriptionTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PathBatchItemResultStatus.
 const (
 	PathBatchItemResultStatusCreated   PathBatchItemResultStatus = "created"
@@ -1170,6 +1191,48 @@ func (e PriceBasis) Valid() bool {
 	}
 }
 
+// Defines values for ProtocolAliasResolution.
+const (
+	ProtocolAliasResolutionReaderEnv    ProtocolAliasResolution = "reader_env"
+	ProtocolAliasResolutionReaderLookup ProtocolAliasResolution = "reader_lookup"
+	ProtocolAliasResolutionStatic       ProtocolAliasResolution = "static"
+)
+
+// Valid indicates whether the value is a known member of the ProtocolAliasResolution enum.
+func (e ProtocolAliasResolution) Valid() bool {
+	switch e {
+	case ProtocolAliasResolutionReaderEnv:
+		return true
+	case ProtocolAliasResolutionReaderLookup:
+		return true
+	case ProtocolAliasResolutionStatic:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProtocolOptionType.
+const (
+	ProtocolOptionTypeBool   ProtocolOptionType = "bool"
+	ProtocolOptionTypeEnum   ProtocolOptionType = "enum"
+	ProtocolOptionTypeString ProtocolOptionType = "string"
+)
+
+// Valid indicates whether the value is a known member of the ProtocolOptionType enum.
+func (e ProtocolOptionType) Valid() bool {
+	switch e {
+	case ProtocolOptionTypeBool:
+		return true
+	case ProtocolOptionTypeEnum:
+		return true
+	case ProtocolOptionTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RecordLocation2Unplaced.
 const (
 	RecordLocation2UnplacedAmbiguous                 RecordLocation2Unplaced = "ambiguous"
@@ -1320,6 +1383,27 @@ func (e RegistrationRefreshOutcome) Valid() bool {
 	case RegistrationRefreshOutcomeSkipped:
 		return true
 	case RegistrationRefreshOutcomeSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReportFormatOptionType.
+const (
+	ReportFormatOptionTypeBool   ReportFormatOptionType = "bool"
+	ReportFormatOptionTypeEnum   ReportFormatOptionType = "enum"
+	ReportFormatOptionTypeString ReportFormatOptionType = "string"
+)
+
+// Valid indicates whether the value is a known member of the ReportFormatOptionType enum.
+func (e ReportFormatOptionType) Valid() bool {
+	switch e {
+	case ReportFormatOptionTypeBool:
+		return true
+	case ReportFormatOptionTypeEnum:
+		return true
+	case ReportFormatOptionTypeString:
 		return true
 	default:
 		return false
@@ -4032,12 +4116,15 @@ type OptionDescription struct {
 	// Required Whether nothing can be done without it.
 	Required bool `json:"required"`
 
-	// Type What a value is: `string`; `bool`; or `enum`, a string among `values`. A later version can add a type.
-	Type string `json:"type"`
+	// Type What a value is: `string`; `bool`; or `enum`, a string among `values`.
+	Type OptionDescriptionType `json:"type"`
 
 	// Values The values of an `enum`; absent for another type.
 	Values *[]string `json:"values,omitempty"`
 }
+
+// OptionDescriptionType What a value is: `string`; `bool`; or `enum`, a string among `values`.
+type OptionDescriptionType string
 
 // Path A registered path: an address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there, or a folder of a Bucket that an inventory analysis registered on its own (`registration_method`). It is identified by its storage and its path and has no ID of its own. What a person wrote (`description`, `tags`, `attributes`) and what Varve measured (`observation`) are kept apart; a refresh never changes the first, and an edit never changes the second.
 //
@@ -5693,8 +5780,8 @@ type ProtocolAlias struct {
 	// Label The service's name for people.
 	Label string `json:"label"`
 
-	// Resolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine. A later version can add a value, which a client takes as it takes `reader_lookup`.
-	Resolution string `json:"resolution"`
+	// Resolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine. A client takes a value it does not know as it takes `reader_lookup`.
+	Resolution ProtocolAliasResolution `json:"resolution"`
 
 	// Scheme The alias address scheme in lower case, without `://`.
 	Scheme string `json:"scheme"`
@@ -5702,6 +5789,9 @@ type ProtocolAlias struct {
 	// SupportsAnonymous Whether an offline provider-owned destination recipe exists for anonymous access without reader-specific credentials or account IDs. Resolution requirements still apply (for example, `b2://` still needs an explicit `region` option to expand without discovery).
 	SupportsAnonymous bool `json:"supports_anonymous"`
 }
+
+// ProtocolAliasResolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine. A client takes a value it does not know as it takes `reader_lookup`.
+type ProtocolAliasResolution string
 
 // ProtocolList Every protocol this server lists storage by, in one answer (*Paging* in spec/api/wire-rules.md).
 //
@@ -5739,12 +5829,15 @@ type ProtocolOption struct {
 	// Required Whether nothing can be done without it.
 	Required bool `json:"required"`
 
-	// Type What a value is: `string`; `bool`; or `enum`, a string among `values`. A later version can add a type.
-	Type string `json:"type"`
+	// Type What a value is: `string`; `bool`; or `enum`, a string among `values`.
+	Type ProtocolOptionType `json:"type"`
 
 	// Values The values of an `enum`; absent for another type.
 	Values *[]string `json:"values,omitempty"`
 }
+
+// ProtocolOptionType What a value is: `string`; `bool`; or `enum`, a string among `values`.
+type ProtocolOptionType string
 
 // ProtocolPreset A store that a protocol reads, and the options a Bucket there starts from.
 //
@@ -6169,8 +6262,8 @@ type ReportFormatOption struct {
 	// ServerSettable Whether a server-side conversion (`createInventory` with `report`) accepts it under the fail-closed server policy; false for every option of a format the server does not convert (`ReportFormat.server_supported`).
 	ServerSettable bool `json:"server_settable"`
 
-	// Type What a value is: `string`; `bool`; or `enum`, a string among `values`. A later version can add a type.
-	Type string `json:"type"`
+	// Type What a value is: `string`; `bool`; or `enum`, a string among `values`.
+	Type ReportFormatOptionType `json:"type"`
 
 	// Values The values of an `enum`; absent for another type.
 	Values *[]string `json:"values,omitempty"`
@@ -6178,6 +6271,9 @@ type ReportFormatOption struct {
 	// WritesStaging Whether setting it writes temporary files to a remote staging prefix.
 	WritesStaging bool `json:"writes_staging"`
 }
+
+// ReportFormatOptionType What a value is: `string`; `bool`; or `enum`, a string among `values`.
+type ReportFormatOptionType string
 
 // ReportFormatTool External command-line tool that a report format may or must invoke during conversion.
 //

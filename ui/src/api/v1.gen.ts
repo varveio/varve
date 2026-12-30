@@ -5047,8 +5047,11 @@ export interface components {
             label: string;
             /** @description Static option values implied by the alias when not given explicitly. */
             defaults: components["schemas"]["BucketOptions"];
-            /** @description What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine. A later version can add a value, which a client takes as it takes `reader_lookup`. */
-            resolution: string;
+            /**
+             * @description What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine. A client takes a value it does not know as it takes `reader_lookup`.
+             * @enum {string}
+             */
+            resolution: "static" | "reader_env" | "reader_lookup";
             /** @description Whether an offline provider-owned destination recipe exists for anonymous access without reader-specific credentials or account IDs. Resolution requirements still apply (for example, `b2://` still needs an explicit `region` option to expand without discovery). */
             supports_anonymous: boolean;
             /** @description What the alias expands to, in one sentence. */
@@ -5083,8 +5086,11 @@ export interface components {
         OptionDescription: {
             /** @description The name a request gives it by, in snake_case. */
             name: string;
-            /** @description What a value is: `string`; `bool`; or `enum`, a string among `values`. A later version can add a type. */
-            type: string;
+            /**
+             * @description What a value is: `string`; `bool`; or `enum`, a string among `values`.
+             * @enum {string}
+             */
+            type: "string" | "bool" | "enum";
             /** @description The values of an `enum`; absent for another type. */
             values?: string[];
             /** @description A regular expression a `string` matches; absent when there is none to give. */

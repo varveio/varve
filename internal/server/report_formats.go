@@ -35,7 +35,7 @@ func ReportFormatList(toolAvailable func(string) bool) apiv1.ReportFormatList {
 		for _, opt := range format.Options {
 			item := apiv1.ReportFormatOption{
 				Name:               opt.Name,
-				Type:               string(opt.Type),
+				Type:               apiv1.ReportFormatOptionType(opt.Type),
 				Default:            stated(opt.Default),
 				Label:              opt.Label,
 				Help:               opt.Help,

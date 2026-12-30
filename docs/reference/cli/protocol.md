@@ -2,10 +2,11 @@
 
 # varve protocol
 
-See what kinds of Bucket Varve can add.
+See what kinds of storage are added by address.
 
-A Bucket is read by the protocol its address names, such as s3 for
-s3://BUCKET. Use this command to see the protocols and their options.
+A Bucket, or a Filesystem that is listed by address such as HDFS, is
+read by the protocol its address names, such as s3 for s3://BUCKET.
+Use this command to see the protocols and their options.
 
 ## Usage
 

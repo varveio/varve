@@ -20,12 +20,13 @@ properties:
       Static option values implied by the alias when not given explicitly.
   resolution:
     type: string
+    enum: [static, reader_env, reader_lookup]
     description: >-
       What completing the alias needs beyond its static defaults: `static`
       completes offline, `reader_env` may read the reader's environment or
       shared configuration, and `reader_lookup` may contact the service on
-      the reading machine. A later version can add a value, which a client
-      takes as it takes `reader_lookup`.
+      the reading machine. A client takes a value it does not know as it
+      takes `reader_lookup`.
   supports_anonymous:
     type: boolean
     description: >-

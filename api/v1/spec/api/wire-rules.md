@@ -26,18 +26,25 @@ Such an answer is never cut, and its schema is a `…List`; one that is paged is
 
 ## Addresses
 
-An address names resources, then at most one thing done to them or read of them.
+An address names a resource, then at most what is done to it or read of it. Every address is of one of these shapes:
 
-| Address | Names | Example |
+| Address | Names | Every such address |
 |---|---|---|
-| `/COLLECTION` | All of a kind | `/storage`, `/storage/{storage}/inventories` |
-| `/COLLECTION/{ONE}` | One of them, in a path segment of its own ([IDs and slugs](#ids-and-slugs)) | `/storage/{storage}`, `/storage/{storage}/drop-offs/{handle}` |
-| `…/{ONE}/VERB` | An action on that one | `/storage/{storage}/check`, `/inventories/{inventory}/cancel` |
-| `/COLLECTION/VERB` | An action that names none of the collection's members | `/storage/check`, `/storage/{storage}/inventories/commit` |
-| `…/{ONE}/NOUN` | What is read of that one | `/storage/{storage}/usage`, `/machines/{machine}/mounts` |
+| `/COLLECTION` | All of a kind | `/storage`, `/paths`, `/tag-keys`, `/machines`, `/cloud-accounts`, `/inventories`, `/protocols`, `/report-formats` |
+| `/COLLECTION/{ONE}` | One of them, in a path segment of its own ([IDs and slugs](#ids-and-slugs)) | `/storage/{storage}`, `/machines/{machine}`, `/cloud-accounts/{cloud_account}`, `/inventories/{inventory}` |
+| `…/{ONE}/COLLECTION` | All of a kind that belong to that one | `/storage/{storage}/paths`, `/storage/{storage}/inventories`, `/storage/{storage}/drop-offs`, `/storage/{storage}/drop-offs/{handle}/files`, `/tag-keys/{tag_key}/values` |
+| `…/{ONE}/path` | One path of that storage, named by `path` in the query string or the body ([Paths](#paths)) | `/storage/{storage}/path` |
+| `/record` | The record | `/record` |
+| `/record/PART` | A part of the record | `/record/machine` |
+| `…/{ONE}/ACTION` | An action on that one | `/storage/{storage}/check`, `/storage/{storage}/marker`, `/machines/{machine}/refresh`, `/inventories/{inventory}/cancel`, `/inventories/{inventory}/resume` |
+| `…/path/ACTION` | An action on that path | `/storage/{storage}/path/refresh`, `/storage/{storage}/path/relink` |
+| `…/ACTION/STEP` | A step of an action whose reading the client does | `/storage/{storage}/path/refresh/begin`, `/storage/{storage}/path/refresh/complete` |
+| `…/COLLECTION/ACTION` | An action that names none of the collection's members in its address | `/storage/check`, `/paths/query`, `/storage/{storage}/paths/batch`, `/storage/{storage}/inventories/commit`, `/storage/{storage}/inventories/analyze` |
+| `…/{ONE}/READING` | What is read of that one | `/storage/{storage}/entries`, `/storage/{storage}/usage`, `/storage/{storage}/path-patterns`, `/machines/{machine}/usage`, `/machines/{machine}/mounts`, `/machines/{machine}/filesystem-check` |
+| `/public-bucket/READING` | The same of a public Bucket that is not in the record, named by `uri` in the query string | `/public-bucket/entries`, `/public-bucket/usage`, `/public-bucket/path-patterns` |
 
-An action is a `POST`. Where `/COLLECTION/VERB` could be a member's slug, only the `POST` is the action: `GET /storage/check` reads the storage whose slug is `check`.
-A path in a storage, or a file's name in a drop-off, is no segment (*Paths*).
+An ACTION or a STEP is a `POST` and nothing else, and a READING a `GET`. Where the ACTION on a collection could be a member's slug, only the `POST` is the action: `GET /storage/check` reads the storage whose slug is `check`.
+A path in a storage, or a file's name in a drop-off, is no segment ([Paths](#paths)).
 
 ## Lists in the query string
 

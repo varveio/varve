@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/varveio/varve/internal/pathquery"
+	"github.com/varveio/varve/internal/quantity"
 )
 
 // The words a flag's value is read as (cli.yaml, `values`).
@@ -176,9 +176,9 @@ func parseSize(text string) (int64, error) {
 	return whole, err
 }
 
-// sizeBytes is pathquery.ParseSize, any error errForm.
+// sizeBytes is quantity.ParseSize, any error errForm.
 func sizeBytes(text string) (int64, bool, error) {
-	whole, fraction, err := pathquery.ParseSize(text)
+	whole, fraction, err := quantity.ParseSize(text)
 	if err != nil {
 		return 0, false, errForm
 	}
@@ -189,7 +189,7 @@ func sizeBytes(text string) (int64, bool, error) {
 // parseDuration reads a DURATION flag's value, a duration of at least the one
 // second its operation counts in. Any error is errForm.
 func parseDuration(text string) (time.Duration, error) {
-	duration, err := pathquery.ParseDuration(text)
+	duration, err := quantity.ParseDuration(text)
 	if err != nil || duration < time.Second {
 		return 0, errForm
 	}
@@ -200,10 +200,10 @@ func parseDuration(text string) (time.Duration, error) {
 // parseTime reads the TIME of a flag that looks back from now, its start for
 // a date: a time, or a duration alone, meaning that long before now.
 func parseTime(now time.Time, text string) (time.Time, error) {
-	if since, err := pathquery.ParseDuration(text); err == nil {
+	if since, err := quantity.ParseDuration(text); err == nil {
 		return now.Add(-since).UTC(), nil
 	}
-	span, err := pathquery.ParseTime(now, text)
+	span, err := quantity.ParseTime(now, text)
 	if err != nil {
 		return time.Time{}, errForm
 	}

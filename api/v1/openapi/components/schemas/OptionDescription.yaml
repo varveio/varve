@@ -10,9 +10,8 @@ properties:
     description: The name a request gives it by, in snake_case.
   type:
     type: string
-    description: >-
-      What a value is: `string`; `bool`; or `enum`, a string among
-      `values`. A later version can add a type.
+    enum: [string, bool, enum]
+    description: 'What a value is: `string`; `bool`; or `enum`, a string among `values`.'
   values:
     type: array
     description: The values of an `enum`; absent for another type.

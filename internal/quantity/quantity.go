@@ -1,7 +1,11 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package pathquery
+// Package quantity reads the sizes, durations and times a person types, in the
+// one grammar of api/v1/spec/quantities.md: of a flag, a query and a report
+// format's option. The browser's parser (ui/src/record/quantities.ts) shares it
+// through the table of cases beside that page.
+package quantity
 
 import (
 	"errors"
@@ -14,11 +18,6 @@ import (
 	"github.com/varveio/varve/internal/wire"
 )
 
-// The grammar of sizes, durations and times, api/v1/spec/quantities.md: one
-// reading for the CLI's flags and the search syntax, which the browser's
-// parser (ui/src/record/quantities.ts) shares through the table of cases
-// beside that page.
-
 // What each form takes, with examples it reads: the words of every refusal of
 // one, in a query and on the command line.
 const (
@@ -27,10 +26,30 @@ const (
 	TimeTakes     = "a day in UTC as 2026-01-31, an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d"
 )
 
-// errUnit is a size, a duration or a time not in its form.
-var errUnit = errors.New("not of the form")
+// errForm is a size, a duration or a time not in its form.
+var errForm = errors.New("not of the form")
+
+// RangeError is why a text of the right form is no size, duration or time,
+// in words that follow the text.
+type RangeError string
+
+func (e RangeError) Error() string {
+	return string(e)
+}
+
+const (
+	errTooLarge  = RangeError("too large; a size is at most 9223372036854775807 bytes, just under 8 EiB")
+	errTooLong   = RangeError("too long; a duration is at most 9223372036.854775807s, about 292 years")
+	errNoSuchDay = RangeError("no such day")
+)
 
 var sizePattern = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)(?: ?(?:([KMGTPEkmgtpe])([Ii]?[Bb])?|[Bb]))?$`)
+
+// SizeForm reports whether text is a number and a unit: a size, unless it is
+// too large.
+func SizeForm(text string) bool {
+	return sizePattern.MatchString(text)
+}
 
 // ParseSize reads a number and a unit exactly, in either letter case: K, M,
 // G, T, P, E and KiB… are powers of 1024; KB… powers of 1000; no unit or B is
@@ -40,12 +59,12 @@ var sizePattern = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)(?: ?(?:([KMGTPEkmgt
 func ParseSize(text string) (whole int64, fraction bool, err error) {
 	match := sizePattern.FindStringSubmatch(text)
 	if match == nil {
-		return 0, false, errUnit
+		return 0, false, errForm
 	}
 
 	size, ok := new(big.Rat).SetString(match[1])
 	if !ok {
-		return 0, false, errUnit
+		return 0, false, errForm
 	}
 	if letter, suffix := match[2], match[3]; letter != "" {
 		base := int64(1024)
@@ -59,7 +78,7 @@ func ParseSize(text string) (whole int64, fraction bool, err error) {
 
 	bytes := new(big.Int).Quo(size.Num(), size.Denom())
 	if !bytes.IsInt64() || bytes.Int64() == math.MaxInt64 && !size.IsInt() {
-		return 0, false, errUnit
+		return 0, false, errTooLarge
 	}
 
 	return bytes.Int64(), !size.IsInt(), nil
@@ -76,30 +95,42 @@ var (
 	}
 )
 
+// durationPattern is a duration of any length.
+var durationPattern = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)? ?[smhdw](?: ?[0-9]+(?:\.[0-9]+)? ?[smhdw])*$`)
+
+// DurationForm reports whether text is numbers and units: a duration, unless it
+// is zero or too long.
+func DurationForm(text string) bool {
+	return durationPattern.MatchString(text)
+}
+
 // ParseDuration adds the parts of a duration, each a number with a unit s, m,
 // h, d or w, rounded down to the nanosecond. A total of no nanosecond, or of
 // more than a time.Duration holds, is refused.
 func ParseDuration(text string) (time.Duration, error) {
 	total := new(big.Rat)
 	if strings.HasPrefix(text, " ") {
-		return 0, errUnit
+		return 0, errForm
 	}
 	for text != "" {
 		part := durationPart.FindStringSubmatch(text)
 		if part == nil {
-			return 0, errUnit
+			return 0, errForm
 		}
 		count, ok := new(big.Rat).SetString(part[1])
 		if !ok {
-			return 0, errUnit
+			return 0, errForm
 		}
 		total.Add(total, count.Mul(count, new(big.Rat).SetInt64(int64(durationUnits[part[2]]))))
 		text = text[len(part[0]):]
 	}
 
 	nanoseconds := new(big.Int).Quo(total.Num(), total.Denom())
-	if !nanoseconds.IsInt64() || nanoseconds.Sign() == 0 {
-		return 0, errUnit
+	if nanoseconds.Sign() == 0 {
+		return 0, errForm
+	}
+	if !nanoseconds.IsInt64() {
+		return 0, errTooLong
 	}
 
 	return time.Duration(nanoseconds.Int64()), nil
@@ -117,7 +148,7 @@ type Span struct {
 	Relative bool
 }
 
-var datePattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+var datePattern = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:$|[Tt])`)
 
 // ParseTime reads a time: a date, an RFC 3339 time as a request spells one
 // (wire.Time), now, or now- and a duration.
@@ -133,19 +164,21 @@ func ParseTime(now time.Time, text string) (Span, error) {
 		at := now.Add(-before)
 		return spanOf(at, at.Add(time.Nanosecond), true), nil
 	}
-	if datePattern.MatchString(text) {
-		day, err := time.Parse(time.DateOnly, text)
+	if date := datePattern.FindStringSubmatch(text); date != nil {
+		day, err := time.Parse(time.DateOnly, date[1])
 		if err != nil {
-			return Span{}, errUnit
+			return Span{}, errNoSuchDay
 		}
-		return spanOf(day, day.AddDate(0, 0, 1), false), nil
+		if date[1] == text {
+			return spanOf(day, day.AddDate(0, 0, 1), false), nil
+		}
 	}
 
 	// An instant is read as a request's timestamp is, so that none is
 	// rounded and every one can be written back.
 	var at wire.Time
 	if err := at.UnmarshalText([]byte(text)); err != nil {
-		return Span{}, errUnit
+		return Span{}, errForm
 	}
 
 	return spanOf(at.Time, at.Time.Add(time.Nanosecond), false), nil

@@ -5,7 +5,7 @@ import { formatBytes } from "../paths/metrics";
 import { utcDate, utcTime } from "../paths/RelativeTime";
 import { keyLeaf, keySuffix, numberText } from "../record/fields";
 import { parseDuration } from "../record/quantities";
-import { sizeBytes, sizeText } from "../record/query";
+import { sizeBytes, sizeProblem, sizeText } from "../record/query";
 
 /**
  * Attributes are shown by one rule everywhere: list cells, totals, the header facts and Details.
@@ -99,7 +99,7 @@ export function parseAttributeBound(key: string, text: string, numbersOnly: bool
   const unit = keyUnit(key);
   if (unit === "bytes") {
     const bytes = plain ?? sizeBytes(trimmed);
-    return bytes === undefined ? { problem: "Use a size such as 500MiB or 10GiB" } : { value: bytes };
+    return bytes === undefined ? { problem: sizeProblem(trimmed) ?? "" } : { value: Number(bytes) };
   }
   if (unit === "seconds" || unit === "milliseconds" || unit === "hours") {
     const seconds = parseDuration(trimmed);
@@ -115,7 +115,7 @@ export function parseAttributeBound(key: string, text: string, numbersOnly: bool
 export function formatAttributeBound(key: string, value: number | string): string {
   if (typeof value === "string") return value;
   const unit = keyUnit(key);
-  if (unit === "bytes") return sizeText(value);
+  if (unit === "bytes") return Number.isSafeInteger(value) ? sizeText(BigInt(value)) : String(value);
   if (unit === "seconds") return durationInput(value);
   if (unit === "milliseconds") return Number.isInteger(value / 1000) ? durationInput(value / 1000) : String(value);
   return String(value);

@@ -38,7 +38,7 @@ func ProtocolList() apiv1.ProtocolList {
 				Scheme:            alias.Scheme,
 				Label:             alias.Label,
 				Defaults:          optionsToWire(protocol, alias.Defaults),
-				Resolution:        string(alias.Resolution),
+				Resolution:        apiv1.ProtocolAliasResolution(alias.Resolution),
 				SupportsAnonymous: alias.SupportsAnonymous,
 				Help:              alias.Help,
 			})
@@ -46,7 +46,7 @@ func ProtocolList() apiv1.ProtocolList {
 		item.Address = addressToWire(protocol.Address)
 		for _, option := range protocol.Options {
 			described := apiv1.ProtocolOption{
-				Name: option.Name, Type: string(option.Type), Pattern: stated(option.Pattern),
+				Name: option.Name, Type: apiv1.ProtocolOptionType(option.Type), Pattern: stated(option.Pattern),
 				Label: option.Label, Help: option.Help, Class: string(option.Class),
 				Required: option.Required, Identity: option.Identity, Costs: option.Costs,
 			}

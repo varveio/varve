@@ -1,6 +1,6 @@
 import { formatBytes } from "../paths/metrics";
 import type { FilterStep } from "./FilterPicker";
-import { plainTerm, presenceTerm, sizeBytes, termValues, type QueryToken } from "./query";
+import { literal, plainTerm, presenceTerm, SIZE_FIELDS, sizeBytes, termValues, type QueryToken } from "./query";
 
 /** valuesLabel says a term's values for a pill: a value with a comma, a quote or spaces at its ends is quoted, so `succ,eeded` never reads as two values. */
 export function valuesLabel(values: string[]) {
@@ -8,9 +8,6 @@ export function valuesLabel(values: string[]) {
 }
 
 const comparisons: Record<string, string> = { ">": ">", ">=": "≥", "<": "<", "<=": "≤" };
-
-/** SIZE_FIELDS are the fields whose values are sizes, which a pill writes as the page does. */
-const SIZE_FIELDS = ["size", "file_size", "on_disk"];
 
 /**
  * tokenParts says one item of the query as a pill's two parts, what it is about and its value:
@@ -24,7 +21,12 @@ export function tokenParts(text: string, token: QueryToken): { key: string; valu
   const field = token.direct ? `${token.key} (direct)` : token.field;
   if (match === "*") return { key: token.negated ? "no" : "has", value: field };
   // A size in powers of 1000 is shown in its unit, `1 GB`, as 954 MiB would not read as what was typed.
-  const shown = (value: string) => !SIZE_FIELDS.includes(field) || sizeBytes(value) === undefined ? value : /[KMGTPE]B$/i.test(value) ? value.replace(/ ?([KMGTPE]B)$/i, (_, unit: string) => ` ${unit.toUpperCase()}`) : formatBytes(sizeBytes(value)!);
+  const shown = (raw: string) => {
+    const value = literal(raw);
+    const bytes = SIZE_FIELDS.includes(field) ? sizeBytes(value) : undefined;
+    if (bytes === undefined) return raw;
+    return /[KMGTPE]B$/i.test(value) ? value.replace(/ ?([KMGTPE]B)$/i, (_, unit: string) => ` ${unit.toUpperCase()}`) : formatBytes(Number(bytes));
+  };
   const not = token.negated ? "not " : "";
   const comparison = /^([<>]=?)(.+)$/.exec(match);
   if (comparison) return { key: `${not}${field} ${comparisons[comparison[1]]}`, value: shown(comparison[2]) };

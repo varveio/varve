@@ -1,6 +1,6 @@
 import type { components } from "../api/v1.gen";
 import { KEY } from "./fields";
-import { parseSize, type QuantitySpan } from "./quantities";
+import { comparedSpan, isDurationForm, isSizeForm, parseSize, type QuantitySpan } from "./quantities";
 
 /**
  * A query is a filter in Varve's search syntax, the text of the search bar, sent as
@@ -93,7 +93,7 @@ function lex(text: string): Lexeme[] | QueryProblem {
 }
 
 /** literal reads quotes and escapes: `"exit code"` is `exit code`, `a\*b` is `a*b`. */
-function literal(raw: string) {
+export function literal(raw: string) {
   let text = "";
   for (let at = 0; at < raw.length;) {
     if (raw[at] === "\\") {
@@ -125,6 +125,44 @@ function item(text: string, { start, end }: Lexeme): QueryToken {
   };
 }
 
+/** SIZE_FIELDS and TIME_FIELDS are the built-in fields whose values are sizes and times. */
+export const SIZE_FIELDS = ["size", "file_size", "on_disk"];
+const TIME_FIELDS = ["modified", "registered", "refreshed"];
+
+/** SpacedValue is a size or a time that goes on after a space, from its start to its end in the query, and the value it was meant as. */
+type SpacedValue = Span & { value: string };
+
+/**
+ * spacedValue finds the value of a size or time term that goes on in the words after it, as
+ * `size:>1.2 TiB` copied from a table does: read apart, it is 1.2 bytes and a word to look for. The
+ * server refuses the same (`parser.spaced`, internal/pathquery/parse.go).
+ */
+function spacedValue(text: string, lexemes: Lexeme[], index: number): SpacedValue | undefined {
+  const token = item(text, lexemes[index]);
+  if (token.kind !== "term" || token.on !== "builtin") return undefined;
+  const size = SIZE_FIELDS.includes(token.key);
+  if (!size && !TIME_FIELDS.includes(token.key)) return undefined;
+  const operator = /^[<>]=?/.exec(token.match)?.[0].length ?? 0;
+  const from = operator || token.match.lastIndexOf("..") < 0 ? operator : token.match.lastIndexOf("..") + 2;
+
+  let joined = literal(token.match.slice(from));
+  let found: SpacedValue | undefined;
+  let misses = 0;
+  // The parts of a duration are at most two words apart.
+  for (let at = index + 1; at < lexemes.length && lexemes[at].kind === "item" && misses < 2; at++) {
+    const word = text.slice(lexemes[at].start, lexemes[at].end);
+    // The low end of a range ends at its two dots.
+    const low = word.split("..", 1)[0];
+    joined += ` ${low}`;
+    if (size ? isSizeForm(joined) : isDurationForm(joined)) {
+      found = { start: token.end - token.match.length + from, end: lexemes[at].start + low.length, value: size || joined.startsWith("now-") ? joined : `now-${joined}` };
+      misses = 0;
+    } else misses++;
+    if (low !== word) break;
+  }
+  return found;
+}
+
 /** topLevel splits a query into its top-level items, those joined by `OR` apart, and says whether any `OR` joins them. */
 function topLevel(text: string): { tokens: QueryToken[]; or: boolean; problem?: QueryProblem } {
   const lexemes = lex(text);
@@ -133,7 +171,9 @@ function topLevel(text: string): { tokens: QueryToken[]; or: boolean; problem?: 
   const tokens: QueryToken[] = [];
   const open: Lexeme[] = [];
   let or = false;
-  for (const lexeme of lexemes) {
+  for (const [index, lexeme] of lexemes.entries()) {
+    const spaced = lexeme.kind === "item" ? spacedValue(text, lexemes, index) : undefined;
+    if (spaced) return { tokens: [], or: false, problem: { start: spaced.start, end: spaced.end, message: `a value ends at a space: write "${spaced.value}" or ${spaced.value.replaceAll(" ", "")}` } };
     if (lexeme.kind === "open") open.push(lexeme);
     else if (lexeme.kind === "close") {
       const from = open.pop();
@@ -150,8 +190,8 @@ function topLevel(text: string): { tokens: QueryToken[]; or: boolean; problem?: 
 
 /**
  * tokenizeQuery splits a query into its top-level items. A top level joined by `OR` is one group
- * from its first item to its last, and `or` is set; `AND` joins and is no item. Everything but an unclosed quote or
- * parenthesis is left for the server to judge.
+ * from its first item to its last, and `or` is set; `AND` joins and is no item. Everything but an
+ * unclosed quote or parenthesis, and a size or time cut at a space, is left for the server to judge.
  */
 export function tokenizeQuery(text: string): { tokens: QueryToken[]; or?: true; problem?: QueryProblem } {
   const { tokens, or, problem } = topLevel(text);
@@ -278,16 +318,24 @@ export function valuesTerm(field: string, values: string[]) {
 
 /** sizeBytes reads a typed size as the least whole bytes not below it, or nothing: a bound by either is the same. */
 export function sizeBytes(text: string) {
-  const bytes = Number(parseSize(text)?.low);
-  return Number.isSafeInteger(bytes) ? bytes : undefined;
+  return parseSize(text)?.low;
 }
 
-/** sizeText writes bytes as a size term's value: in the largest binary unit that keeps them whole, as `10GiB`, else in bytes. */
-export function sizeText(bytes: number) {
-  for (const [unit, size] of [["TiB", 1024 ** 4], ["GiB", 1024 ** 3], ["MiB", 1024 ** 2], ["KiB", 1024]] as const) {
-    if (bytes >= size && bytes % size === 0) return `${bytes / size}${unit}`;
+/** sizeProblem says why a typed text is no size; undefined for a size. */
+export function sizeProblem(text: string) {
+  if (parseSize(text)) return undefined;
+  return isSizeForm(text) ? "Too large: a size is under 8 EiB" : "Use a size such as 500MiB or 10GiB";
+}
+
+/**
+ * sizeText writes bytes as a size term's value: in the largest binary unit that keeps them whole, as
+ * `10GiB`, else in bytes, as `1500B`. It always has a unit, so that no word after it is read as one.
+ */
+export function sizeText(bytes: bigint) {
+  for (const [unit, size] of [["EiB", 1024n ** 6n], ["PiB", 1024n ** 5n], ["TiB", 1024n ** 4n], ["GiB", 1024n ** 3n], ["MiB", 1024n ** 2n], ["KiB", 1024n]] as const) {
+    if (bytes >= size && bytes % size === 0n) return `${bytes / size}${unit}`;
   }
-  return String(bytes);
+  return `${bytes}B`;
 }
 
 /** SizeBand is a band of file sizes, `UsageSizeBand`. */
@@ -391,29 +439,16 @@ export function withFieldTerms(text: string, field: string, terms: string[]) {
   return withTerms(text, fieldTerms(tokenizeQuery(text).tokens, field, (token) => !token.negated || token.match === "*"), terms);
 }
 
-/** Bounds are a range of a field's values, from `low` up to and not including `high`, either open. */
-type Bounds = Partial<QuantitySpan>;
-
 /** ReadSpan reads one value of a field as the span it stands for, or nothing. */
 type ReadSpan = (value: string) => QuantitySpan | undefined;
 
 /**
- * rangeOf is the range a positive term on a field allows, read as the server reads it: `>` starts
- * past the span of its value, as after a whole day, and `<=` ends with it; a bare value allows its
- * span and `*` all. It is undefined for a match it cannot read, as `now-90d`.
+ * rangeOf is the range a positive term on a field allows, all of it for `*`. It is undefined for a
+ * match it cannot read, as `now-90d`, or that nothing meets.
  */
-function rangeOf(match: string, read: ReadSpan): Bounds | undefined {
-  if (match === "*") return {};
-  const [, op = "", value] = /^([<>]=?)?(.*)$/.exec(match)!;
-  const span = read(value);
-  switch (span && op) {
-    case ">": return { low: span!.high };
-    case ">=": return { low: span!.low };
-    case "<": return { high: span!.low };
-    case "<=": return { high: span!.high };
-    case "": return span;
-  }
-  return undefined;
+function rangeOf(match: string, read: ReadSpan) {
+  const range = match === "*" ? {} : comparedSpan(match, (value) => read(literal(value)));
+  return range === "none" ? undefined : range;
 }
 
 /**
@@ -457,6 +492,15 @@ export function utf16Offset(text: string, codePoint: number) {
   return Math.min(at, text.length);
 }
 
+/** joinSpaced writes each size or time that goes on after a space without its spaces, `size:>50 GiB` as `size:>50GiB`. */
+function joinSpaced(text: string): string {
+  const lexemes = lex(text);
+  if (!Array.isArray(lexemes)) return text;
+  const index = lexemes.findIndex((lexeme, at) => lexeme.kind === "item" && spacedValue(text, lexemes, at));
+  if (index < 0) return text;
+  const { start, end, value } = spacedValue(text, lexemes, index)!;
+  return joinSpaced(text.slice(0, start) + value.replaceAll(" ", "") + text.slice(end));
+}
 
 /**
  * syntaxHint rewrites a query that compares as other languages do, `key=value`, `key == value` or
@@ -468,5 +512,5 @@ export function syntaxHint(query: string): string | undefined {
   const rewritten = query
     .replace(/(^|\s)([A-Za-z@][\w.@-]*)\s*={1,2}\s*("[^"]*"|[^\s"]+)/g, "$1$2:$3")
     .replace(/(^|\s)([A-Za-z@][\w.@-]*)\s*(>=|<=|>|<)\s*([^\s"]+)/g, "$1$2:$3$4");
-  return rewritten === query ? undefined : rewritten;
+  return rewritten === query ? undefined : joinSpaced(rewritten);
 }

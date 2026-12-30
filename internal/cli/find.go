@@ -325,7 +325,8 @@ func timeTerm(field, operator string, at time.Time) string {
 }
 
 // sizeTerms writes the CLI's inclusive bounds as FIELD:>=BYTES and
-// FIELD:<=BYTES; a minimum that is not whole bytes starts at the next.
+// FIELD:<=BYTES, BYTES with its unit, as 1024B, so that no word after it is
+// read as one; a minimum that is not whole bytes starts at the next.
 func sizeTerms(field, minimum, maximum string) []string {
 	var terms []string
 	if minimum != "" {
@@ -333,11 +334,11 @@ func sizeTerms(field, minimum, maximum string) []string {
 		if fraction {
 			least++
 		}
-		terms = append(terms, field+":>="+strconv.FormatInt(least, 10))
+		terms = append(terms, field+":>="+strconv.FormatInt(least, 10)+"B")
 	}
 	if maximum != "" {
 		most, _ := parseSize(maximum)
-		terms = append(terms, field+":<="+strconv.FormatInt(most, 10))
+		terms = append(terms, field+":<="+strconv.FormatInt(most, 10)+"B")
 	}
 
 	return terms

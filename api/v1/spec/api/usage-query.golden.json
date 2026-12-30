@@ -774,6 +774,36 @@
      ]
     }
    }
+  },
+  {
+   "query": "ext:bam file_size:\u003e=1.2 TiB",
+   "error": {
+    "start": 20,
+    "end": 27
+   }
+  },
+  {
+   "query": "modified:\u003enow-1d 4h",
+   "error": {
+    "start": 10,
+    "end": 19
+   }
+  },
+  {
+   "query": "file_size:\u003e=\"1.2 TiB\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 21,
+     "kind": "term",
+     "field": "file_size"
+    }
+   ],
+   "filter": {
+    "size_bytes": {
+     "gte": 1319413953332
+    }
+   }
   }
  ]
 }

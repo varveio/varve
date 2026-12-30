@@ -1,9 +1,10 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package pathquery
+package quantity
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"os"
@@ -29,9 +30,10 @@ func TestQuantities(t *testing.T) {
 			Refused  bool   `json:"refused"`
 		} `json:"sizes"`
 		Durations []struct {
-			Text    string  `json:"text"`
-			Seconds float64 `json:"seconds"`
-			Refused bool    `json:"refused"`
+			Text        string  `json:"text"`
+			Seconds     float64 `json:"seconds"`
+			Nanoseconds int64   `json:"nanoseconds,string"`
+			Refused     bool    `json:"refused"`
 		} `json:"durations"`
 		Times []struct {
 			Text     string    `json:"text"`
@@ -70,7 +72,7 @@ func TestQuantities(t *testing.T) {
 			}
 			continue
 		}
-		if want := time.Duration(math.Round(row.Seconds * 1e9)); err != nil || got != want {
+		if want := cmp.Or(time.Duration(row.Nanoseconds), time.Duration(math.Round(row.Seconds*1e9))); err != nil || got != want {
 			t.Errorf("duration %q = %s, %v; want %s", row.Text, got, err, want)
 		}
 	}

@@ -145,6 +145,12 @@ Values:
 - **Sizes** are a number and an optional unit, in either letter case:
   `10GiB`, `500M`, `1.5TB`, `1k` ([the grammar](../../quantities.md#sizes)).
   `files` takes a whole number, with no unit.
+  A size or a time that holds a space is quoted or written without it,
+  as `size:>="1.2 TiB"` or `size:>=1.2TiB`: a space ends a value, and
+  `size:>=1.2 TiB` is refused with those two forms, since it would mean
+  1.2 bytes and the word `TiB`. So is `modified:>now-1d 4h`. A word to
+  look for that would go on the value before it is quoted, as `"k"` in
+  `size:>10 "k"` ([the rule](../../quantities.md#in-a-query)).
 - **Times** are `now`, `now-N` with N a duration (`now-90d`, `now-1.5h`,
   `now-1w`), a date as `2026-01-31`, which stands for its whole day in
   UTC, or an RFC 3339 time, spelled as any timestamp of a request
@@ -228,7 +234,8 @@ space     = " " | tab | newline | carriage return ;
 ```
 
 An item that starts with a `field` and `:` is read as a term, never as
-a word.
+a word. A term on a size or a time and the words after it that together
+are one size or time, as `size:>1.2 TiB`, are refused.
 
 ### How the server reads it
 
