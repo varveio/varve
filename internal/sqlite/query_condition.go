@@ -397,20 +397,24 @@ func appendNegatedAttributeValueCondition(statement *strings.Builder, arguments 
 		globPatterns    []string
 	)
 	for _, parts := range term.Globs {
-		if len(parts) >= 2 && allEmpty(parts) {
+		normalized := pathcond.NormalizeAttributeGlob(parts)
+		switch normalized.Kind {
+		case pathcond.GlobImpossible:
+			continue
+		case pathcond.GlobAny:
 			anyString = true
+		case pathcond.GlobPrefix:
+			if normalized.Bounded {
+				boundedPrefixes = append(boundedPrefixes, [2]string{normalized.Prefix, normalized.Upper})
+			} else {
+				unboundedPrefix = append(unboundedPrefix, normalized.Prefix)
+			}
+		case pathcond.GlobAnchored, pathcond.GlobGeneral:
+			globPatterns = append(globPatterns, globPattern(normalized.Parts))
+		}
+		if anyString {
 			break
 		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "" {
-			prefix := parts[0]
-			if upper, bounded := pathcond.UnicodePrefixSuccessor(prefix); bounded {
-				boundedPrefixes = append(boundedPrefixes, [2]string{prefix, upper})
-			} else {
-				unboundedPrefix = append(unboundedPrefix, prefix)
-			}
-			continue
-		}
-		globPatterns = append(globPatterns, globPattern(parts))
 	}
 
 	if anyString {
@@ -532,30 +536,31 @@ func appendPositiveAttributeValueCondition(statement *strings.Builder, arguments
 		generalGlobs    []string
 	)
 	for _, parts := range term.Globs {
-		if len(parts) >= 2 && allEmpty(parts) {
+		normalized := pathcond.NormalizeAttributeGlob(parts)
+		switch normalized.Kind {
+		case pathcond.GlobImpossible:
+			continue
+		case pathcond.GlobAny:
 			anyString = true
+		case pathcond.GlobPrefix:
+			if normalized.Bounded {
+				boundedPrefixes = append(boundedPrefixes, [2]string{normalized.Prefix, normalized.Upper})
+			} else {
+				unboundedPrefix = append(unboundedPrefix, normalized.Prefix)
+			}
+		case pathcond.GlobAnchored:
+			pattern := globPattern(normalized.Parts)
+			if normalized.Bounded {
+				boundedGlobs = append(boundedGlobs, [3]string{normalized.Prefix, normalized.Upper, pattern})
+			} else {
+				unboundedGlobs = append(unboundedGlobs, [2]string{normalized.Prefix, pattern})
+			}
+		case pathcond.GlobGeneral:
+			generalGlobs = append(generalGlobs, globPattern(normalized.Parts))
+		}
+		if anyString {
 			break
 		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "" {
-			prefix := parts[0]
-			if upper, bounded := pathcond.UnicodePrefixSuccessor(prefix); bounded {
-				boundedPrefixes = append(boundedPrefixes, [2]string{prefix, upper})
-			} else {
-				unboundedPrefix = append(unboundedPrefix, prefix)
-			}
-			continue
-		}
-		if len(parts) >= 2 && parts[0] != "" {
-			prefix := parts[0]
-			pattern := globPattern(parts)
-			if upper, bounded := pathcond.UnicodePrefixSuccessor(prefix); bounded {
-				boundedGlobs = append(boundedGlobs, [3]string{prefix, upper, pattern})
-			} else {
-				unboundedGlobs = append(unboundedGlobs, [2]string{prefix, pattern})
-			}
-			continue
-		}
-		generalGlobs = append(generalGlobs, globPattern(parts))
 	}
 
 	if anyString {
@@ -657,15 +662,6 @@ func appendPositiveAttributeValueCondition(statement *strings.Builder, arguments
 	}
 	statement.WriteString("\n    AND paths.path_pk IN (\n      " + strings.Join(branches, "\n      UNION\n      ") + "\n    )")
 	*arguments = append(*arguments, branchArgs...)
-}
-
-func allEmpty(parts []string) bool {
-	for _, p := range parts {
-		if p != "" {
-			return false
-		}
-	}
-	return true
 }
 
 // comparisonOperator is the SQL of a comparison's operator.

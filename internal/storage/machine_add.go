@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -59,8 +60,13 @@ func checkNewMachine(request NewMachine) (NewMachine, error) {
 	if err := CheckMachineSlug(request.Slug); err != nil {
 		return NewMachine{}, err
 	}
-	if request.Description != nil && *request.Description == "" {
-		return NewMachine{}, machineInvalidMember("description", "is empty")
+	if request.Description != nil {
+		if *request.Description == "" {
+			return NewMachine{}, machineInvalidMember("description", "is empty")
+		}
+		if !utf8.ValidString(*request.Description) || strings.ContainsRune(*request.Description, '\x00') {
+			return NewMachine{}, machineInvalidMember("description", "holds U+0000 or is not valid UTF-8")
+		}
 	}
 
 	var tags map[string]string
