@@ -22,7 +22,7 @@ import { absoluteAddress } from "../basePath";
 import { tagField, valuesTerm } from "../record/query";
 import { absolutePath, ADD_STORAGE_HREF, filesState, inventoriesHref, machineAddressPath, machineHref, pathComponents, recordHref, resourceHref, type MountedAt, type RecordSearch } from "../navigation";
 import type { LocationSegment, LocationSegmentPart } from "../paths/LocationBreadcrumb";
-import { APPARENT_SIZE, apparentSizeFact, formatBytes, lengthLabel, ON_DISK, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
+import { APPARENT_SIZE, apparentSizeFact, formatBytes, lengthLabel, ON_DISK, onDiskText, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
 import { kindLabels } from "../paths/kindLabels";
 import { linkAddress, resolveMachinePath, rowAddress } from "../storage/addresses";
 import { locatorComponents } from "../storage/placement";
@@ -1385,7 +1385,7 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, lead,
     {ancestorScope
       ? <p className="meta">Inventory covers {scopeAddress(kind, resource, ancestorScope)}</p>
       : bound && <Notice kind="warning">The listing is not complete.</Notice>}
-    {ancestorScope && ancestorTotal && <p className="meta">Storage total: {filesLabel(ancestorTotal.file_count, true)} · {sizeLabel(ancestorTotal.size_bytes, true)}</p>}
+    {ancestorScope && ancestorTotal && <p className="meta">Storage total: {filesLabel(ancestorTotal.file_count, true)} · {sizeBasis === "allocated" ? onDiskText(sizeLabel(ancestorTotal.allocated_bytes, true)) : sizeLabel(ancestorTotal.size_bytes, true)}</p>}
     <div className="browse-source"><p>{lead}{unreadPart && <span className="contents-unread" tabIndex={0} title={unreadPart.title}>{unreadPart.text}</span>}</p><div className="contents-source-end">{controls}{inside
       ? entries > 0 && <span className="contents-columns"><ListColumnsMenu columns={insideColumns} display={display} onChange={setDisplay} size="sm" /></span>
       : entries > 0 && sizeBasis === "allocated" && <span className="contents-columns"><ListColumnsMenu columns={["apparentSize"]} display={display} onChange={setDisplay} /></span>}</div></div>

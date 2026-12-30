@@ -3398,7 +3398,7 @@ it("explains missing folder totals once when Browse reaches the multi-name limit
 function renderImportedTree(path: string) {
   const inventoryID = "inv_00000000000000000001";
   const observedAt = "2026-11-30T03:10:00Z";
-  const subtree = { file_count: 1, size_bytes: 12, allocated_bytes: null };
+  const subtree = { file_count: 1, size_bytes: 12, allocated_bytes: 4096 };
   const overview = {
     ...rootUsage(filesystemID, subtree, inventoryID, observedAt),
     kind: "directory",
@@ -3446,7 +3446,7 @@ it("shows the scoped inventory's one leading row and lower-bound total above its
   const contents = within(screen.getByRole("table", { name: "Files" }));
   expect(contents.getAllByRole("row")).toHaveLength(2);
   expect(contents.getByRole("link", { name: "Open path lab" }).getAttribute("href")).toContain("/lab");
-  expect(await screen.findByText("Storage total: ≥1 file · ≥12 B")).toBeTruthy();
+  expect(await screen.findByText("Storage total: ≥1 file · ≥4.0 KiB on disk")).toBeTruthy();
 });
 
 it("links to the imported prefix from an outside path without showing a total or empty folder", async () => {

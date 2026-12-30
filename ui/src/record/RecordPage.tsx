@@ -353,6 +353,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   const listStorages = storageIDs ?? machineChoice?.storageIDs ?? storageItems.map((item) => item.id);
   const hasFilesystems = listStorages.some((id) => resourceKind(id) === "filesystem");
   const hasBuckets = listStorages.some((id) => resourceKind(id) === "bucket");
+  const listKind = hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" as const : "bucket" as const : undefined;
   // A grouped list measures size by default where an inventory counts the objects under its paths.
   const group = grouping(search, listStorages.some((id) => storageItems.find((item) => item.id === id)?.inventory_id));
   const sizeSort = headerSort.field === "size";
@@ -377,7 +378,9 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
     placeholderData: (previous, previousQuery) => previousQuery && withoutQuery(previousQuery.queryKey) === withoutQuery(queryKey) ? previous : undefined,
   });
 
-  const grouped = useQuery({ ...groupTableQuery(filters, group), enabled: machineReady && Boolean(group) });
+  const grouped = useQuery({ ...groupTableQuery(filters, group, listKind),
+    // The kinds of storage listed settle the size a table adds up, so it waits for them, as a list ordered by size does.
+    enabled: machineReady && Boolean(group) && (group?.measure.kind !== "size" || storageIDs !== undefined || storage.isSuccess) });
   // A later page that fails is said under the list, which stays as read.
   const loadMoreError = record.isFetchNextPageError;
   const listRead = record.isSuccess || loadMoreError;
@@ -521,7 +524,8 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   // The strip counts the whole population here and, under a query, how many of it match.
   const shown = fault ? "Showing the last results" : scopeCount.data === undefined || (query && !counted.isSuccess && !loadError) ? undefined : registeredCount(total, scopeCount.data, Boolean(query) && counted.isSuccess);
   const strip = <ScopeStrip
-    source="from the record, each as last refreshed"
+    // A list of both kinds has one Size column, of each path's own size, as `varve find` notes under its table.
+    source={`from the record, each as last refreshed${!group && hasFilesystems && hasBuckets ? " · Size is on disk for Filesystems" : ""}`}
     stale={staleRows}
     what={shown}
     where={where ?? { text: "In all storage", control: machineGroups && <MachineSelect groups={machineGroups} onNavigate={navigate} search={search} /> }}
@@ -537,7 +541,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
         viewControls={<>
           <GroupByMenu filters={filters} group={group} onChange={(rows, across) => void navigate(withGrouping(search, rows, across))} />
           {group
-            ? <MeasureSelect filters={filters} measure={group.measure} onChange={(next) => void navigate({ ...search, measure: measureToken(next) })} />
+            ? <MeasureSelect filters={filters} kind={listKind} measure={group.measure} onChange={(next) => void navigate({ ...search, measure: measureToken(next) })} />
             : <SortMenu fields={fields} filters={filters} onSort={selectSort} pathName={pathName} sort={sort} />}
         </>}
         rowKey={group ? undefined : valueRowKey}
@@ -555,17 +559,17 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
       />
     </div>
     {automaticLine}
-    {group ? groupedMessage ?? <GroupTable answer={grouped} basis={hasFilesystems && !hasBuckets ? "allocated" : "length"} group={group} loading={view === "loading"} hrefFor={(next) => recordHref(next, base)} search={search} />
+    {group ? groupedMessage ?? <GroupTable answer={grouped} group={group} hrefFor={(next) => recordHref(next, base)} kind={listKind} loading={view === "loading"} search={search} />
       // The column headings stick under the toolbar while the list fits; a list wider than the page scrolls sideways instead.
       : <section aria-labelledby="registered-paths-heading" data-testid="record-grid" className="path-list-grid" data-scrolls={gridScrolls || undefined} ref={setGrid} style={pathListStyle(columns)}>
       <div aria-busy={kept || staleRows ? true : undefined} data-testid="record-list-panel" className="path-subgrid path-list-panel" data-stale={kept || staleRows ? "" : undefined}>
         <h2 className="visually-hidden" id="registered-paths-heading" ref={listHeading} tabIndex={-1}>Registered paths</h2>
-        <PathListHeader bandProps={{ "data-has-next-page": hasNextPage, "data-loaded-count": rows.length, "data-testid": "record-header-band", "data-total": total }} columns={columns} kind={hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" : "bucket" : undefined} sort={{ onSelect: selectSort, selected: sort }} />
+        <PathListHeader bandProps={{ "data-has-next-page": hasNextPage, "data-loaded-count": rows.length, "data-testid": "record-header-band", "data-total": total }} columns={columns} kind={listKind} sort={{ onSelect: selectSort, selected: sort }} />
         {unreadable && !kept ? unreadable
           : pending && !kept ? <LoadingRows display={display} />
           : loadError && !kept ? failed
             : listed.length === 0 ? empty
-              : <><AllRow columns={columns} filters={filters} kind={hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" : "bucket" : undefined} total={listedTotal} />
+              : <><AllRow columns={columns} filters={filters} kind={listKind} total={listedTotal} />
                 <ul aria-label="Registered path list" className="path-subgrid m-0 p-0">
                   {nested ? nestedList.items.map((item) => {
                     if (item.kind !== "row") return <NestLine item={item} key={`${item.kind}:${item.path}`} location={scope?.path ?? ""} onMore={() => nestedList.loadMore(item.path)} onRetry={() => nestedList.retry(item.path)} />;

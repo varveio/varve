@@ -4,7 +4,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { groupTableQuery, type Grouping, type PathGroup } from "./group";
+import { groupTableQuery, type Grouping, type ListKind, type PathGroup } from "./group";
 import { GroupTable } from "./GroupTable";
 import type { PathGroupValue } from "./model";
 
@@ -30,7 +30,7 @@ function group(values: PathGroupValue[], total = values.length): PathGroup {
 /** CELLS are the 14 values of the column key a row holds: c0 with 14 paths down to c13 with 1. */
 const CELLS = Array.from({ length: 14 }, (_, index) => value(`c${index}`, 14 - index, (14 - index) * 2));
 
-function renderTable(grouping: Grouping | ((setGrouping: (next: Grouping) => void) => Grouping), rowCells = CELLS, rowValues = 1) {
+function renderTable(grouping: Grouping | ((setGrouping: (next: Grouping) => void) => Grouping), rowCells = CELLS, rowValues = 1, { kind }: { kind: ListKind } = { kind: "bucket" }) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({
     items: [], total: 0, next_cursor: null,
@@ -40,10 +40,10 @@ function renderTable(grouping: Grouping | ((setGrouping: (next: Grouping) => voi
   function Table() {
     const [chosen, setGrouping] = useState<Grouping>();
     const shown = chosen ?? (typeof grouping === "function" ? grouping(setGrouping) : grouping);
-    const answer = useQuery(groupTableQuery({ storageIDs: ["bk_1"] }, shown));
+    const answer = useQuery(groupTableQuery({ storageIDs: ["bk_1"] }, shown, kind));
     return <>
       <button type="button" onClick={() => setGrouping({ ...shown, measure: { kind: "paths" } })}>Measure paths</button>
-      <GroupTable answer={answer} basis="length" group={shown} hrefFor={() => "/"} loading={answer.isPending} search={{}} />
+      <GroupTable answer={answer} group={shown} hrefFor={() => "/"} kind={kind} loading={answer.isPending} search={{}} />
     </>;
   }
   const root = createRootRoute({ component: Table });
@@ -94,6 +94,14 @@ it("names the order the server kept the rows in when it leaves some out", async 
   renderTable({ rows: "p", measure: { kind: "attribute", key: "x.hours", op: "sum" } }, CELLS, 1500);
   await within(await screen.findByRole("table")).findByRole("rowheader", { name: "All" });
   expect(screen.getByText(/Showing the 1 values with the most paths, of 1,500\./)).toBeTruthy();
+});
+
+it("names a size over both kinds of storage the apparent size, and says it is the length of the files", async () => {
+  renderTable({ rows: "p", measure: { kind: "size" } }, CELLS, 1, { kind: undefined });
+  const table = await screen.findByRole("table");
+  await within(table).findByRole("rowheader", { name: "All" });
+  expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["p", "Apparent size", "Paths"]);
+  expect(screen.getByText(/^Apparent size counts the objects under these paths, .* It is the length of the files, on Filesystems too, whose space on disk can differ\.$/)).toBeTruthy();
 });
 
 it("marks the column it is ordered by, and orders by the measure once the Paths column goes", async () => {

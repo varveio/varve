@@ -31,7 +31,7 @@ function answer(summary: PathGroupValue, values = [summary]): GroupAnswer {
 function renderNotes(shown: GroupAnswer, group: Grouping = { rows: "owner", measure: { kind: "size" } }) {
   const fetcher = vi.fn();
   vi.stubGlobal("fetch", fetcher);
-  render(<GroupNotes answer={shown} group={group} />);
+  render(<GroupNotes answer={shown} group={group} kind="bucket" />);
   return fetcher;
 }
 
