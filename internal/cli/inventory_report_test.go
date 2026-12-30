@@ -14,12 +14,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	swath "github.com/varveio/swath/command"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
 )
 
 func TestInventoryImportReportFlagValidation(t *testing.T) {
@@ -33,11 +35,13 @@ func TestInventoryImportReportFlagValidation(t *testing.T) {
 		{"no-wait without endpoint", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--no-wait"}, "--no-wait needs a server"},
 		{"expected-digest with format", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--expected-digest", "sha256:" + strings.Repeat("a", 64)}, "--expected-digest cannot be used with --format"},
 		{"empty expected-digest with format", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--expected-digest="}, "--expected-digest needs DIGEST"},
-		{"unknown format", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "bogus"}, "unknown report format"},
+		{"unknown format", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "bogus"}, `--format needs s3-inventory, s3-metadata, gcs-insights, gcs-inventory, hdfs-fsimage or listing, got "bogus"`},
+		{"empty format", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", ""}, `--format needs s3-inventory, s3-metadata, gcs-insights, gcs-inventory, hdfs-fsimage or listing, got ""`},
+		{"format without a value", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format"}, "--format needs s3-inventory, s3-metadata, gcs-insights, gcs-inventory, hdfs-fsimage or listing"},
 		{"option missing equals", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "s3_region"}, "KEY=VALUE"},
 		{"option empty key", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "=us-east-1"}, "KEY=VALUE"},
 		{"duplicate option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "s3_region=us-east-1", "--option", "s3_region=us-west-2"}, "more than once"},
-		{"unknown option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "nope=1"}, "unknown option"},
+		{"unknown option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "nope=1"}, `unknown option "nope" for report format s3-inventory, which takes anonymous, duckdb, endpoint_url, mode, s3_profile, s3_region or seed_from`},
 		{"all_versions option hidden", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "all_versions=true"}, "unknown option"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -52,6 +56,28 @@ func TestInventoryImportReportFlagValidation(t *testing.T) {
 				t.Fatalf("got err=%q stderr=%q, want %q", err.Error(), stderr.String(), tc.wantErr)
 			}
 		})
+	}
+}
+
+// The help of inventory import names each report format and its options, those
+// of the catalog that listReportFormats answers.
+func TestInventoryImportHelpNamesTheReportFormats(t *testing.T) {
+	_, options, found := strings.Cut(helpPages["inventory import"], "Give a format its options")
+	if !found {
+		t.Fatal("the help has no list of options")
+	}
+	options, _, _ = strings.Cut(options, "Varve takes")
+	formats := storage.ReportFormats()
+	fields := strings.Fields(strings.ReplaceAll(strings.SplitN(options, "\n\n", 2)[1], ",", ""))
+	var want []string
+	for _, format := range formats {
+		want = append(want, format.Name)
+		for _, option := range format.Options {
+			want = append(want, option.Name)
+		}
+	}
+	if !slices.Equal(fields, want) {
+		t.Errorf("the help lists %q, want %q", fields, want)
 	}
 }
 

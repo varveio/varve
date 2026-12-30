@@ -217,14 +217,14 @@ func (a *app) newInventoryImport() *cobra.Command {
 	)
 	command := &cobra.Command{
 		Use:   "import STORAGE LOCATION",
-		Short: "Import a Swath listing into the record",
+		Short: "Import a listing or a provider's report into the record",
 		Args:  operands([]string{"STORAGE", "LOCATION"}, 0, false),
 	}
 	operationCommand(command)
 	setSingleRecordTSV(command)
 	command.Flags().BoolVar(&noUse, "no-use", false, "Record it without putting it in use")
 	stringFlag(command, &digest, "expected-digest", "", "DIGEST", "Refuse a listing whose manifest is not sha256:…")
-	stringFlag(command, &reportFormat, "format", "", "FORMAT", "Convert a provider report of this format and import it")
+	wordFlag(command, &reportFormat, "format", "FORMAT", reportFormatNames(), "Convert a provider report and import it")
 	arrayFlag(command, &options, "option", "", formKeyValue, "Pass a format-specific option with --format")
 	command.Flags().BoolVar(&noWait, "no-wait", false, "Do not wait for a server-side report conversion; needs --format and --endpoint")
 
@@ -272,10 +272,7 @@ func (a *app) newInventoryImport() *cobra.Command {
 		if noWait && a.endpointValue(command) == "" {
 			return mistake("--no-wait needs a server (--endpoint)")
 		}
-		format, ok := storage.LookupReportFormat(reportFormat)
-		if !ok {
-			return mistakef("unknown report format %q", displayWord(reportFormat))
-		}
+		format, _ := storage.LookupReportFormat(reportFormat) // one of the catalog, as the flag takes no other
 		parsedOptions, err := parseReportOptions(format, options)
 		if err != nil {
 			return err

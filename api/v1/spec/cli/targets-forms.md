@@ -6,7 +6,7 @@ The CLI chooses the first form that fits the typed word. The contents of the rec
 
 The CLI refuses an empty TARGET as a [command-line mistake](errors.md#command-line-mistakes).
 
-1. A word that begins with a scheme (`WORD://`) is a URI. Varve reads `s3`, `gs`, `az`, `vercel`, `file`, and the protocol aliases in `Protocol.aliases` (`b2`, `r2`, `t3` and `tigris`). Any other scheme is a [command-line mistake](targets-uris.md#recognize-a-scheme). On Windows a drive letter does not introduce a scheme.
+1. A word that begins with a scheme (`WORD://`) is a URI. Varve reads `s3`, `gs`, `az`, `vercel`, `hdfs`, `file`, and the protocol aliases in `Protocol.aliases` (`b2`, `r2`, `t3` and `tigris`). Any other scheme is a [command-line mistake](targets-uris.md#recognize-a-scheme). On Windows a drive letter does not introduce a scheme.
 2. A word with no `:` or with `/` before its first `:` is a path on this machine. On Windows, a backslash (`\`) before the first colon also qualifies.
 3. On Windows, one letter followed by `:` introduces a path on this machine with its drive.
 4. Otherwise, split `HEAD:REST` at the first `:`. `HEAD` names a Filesystem, a Bucket or a machine.

@@ -69,11 +69,25 @@ func parseReportOptions(format storage.ReportFormat, raw []string) (map[string]s
 			return nil, mistakef("--option %s was given more than once", key)
 		}
 		if _, known := format.Option(key); !known {
-			return nil, mistakef("unknown option %q for report format %s", key, format.Name)
+			var takes []string
+			for _, option := range format.Options {
+				takes = append(takes, option.Name)
+			}
+			return nil, mistakef("unknown option %q for report format %s, which takes %s", key, format.Name, joinOr(takes))
 		}
 		parsed[key] = value
 	}
 	return parsed, nil
+}
+
+// reportFormatNames are the report formats varve converts, in the catalog's order.
+func reportFormatNames() []string {
+	formats := storage.ReportFormats()
+	names := make([]string, len(formats))
+	for i, format := range formats {
+		names[i] = format.Name
+	}
+	return names
 }
 
 // reportImportLocation parses LOCATION for `inventory import --format`: any
