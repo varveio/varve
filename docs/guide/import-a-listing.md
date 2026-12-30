@@ -83,12 +83,8 @@ For what `origin` and `files_kept` mean, see [Inventories](../concepts/inventori
 ### A report the store made
 
 S3 Inventory and similar services write a report of a Bucket on a schedule. Convert and import
-one in a single step by naming its format:
-
-```sh
-varve inventory import archive s3://example-reports/archive/2026-11-24T01-00Z/manifest.json --format s3-inventory
-```
-
+one in a single step by naming its format: give LOCATION as the report's address, such as
+`s3://example-reports/archive/2026-11-24T01-00Z/manifest.json`, with `--format s3-inventory`.
 `varve inventory import --help` lists the formats, what each reads, and its options.
 
 A report can lack changes made shortly before its time. Varve takes it to be current through 48
