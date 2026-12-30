@@ -93,7 +93,11 @@ The read remembers at most 1,000,000 distinct files with several names, the limi
 | A verified folder on another device | The folder and everything under it are outside the Filesystem and contribute nothing. |
 | A file the listing records with one name | Counting this file requires neither a device nor an inode. |
 
-`coverage` is the coverage the inventory records, as in `getUsage`, and is `truncated` besides whenever the read leaves out a file or a folder on this Filesystem or of unknown device for one of these reasons, though the inventory records `full`.
+`coverage` and `unread_entries_only` are of the files under the path, as in `getUsage`.
+An inventory that left out nothing but unread entries, and records the place of each, is `full` for a path that none of them bears on: none lies at or under it, and it lies under none.
+It is `truncated` for any other path, and `unread_entries_only` counts those that bear on it.
+Where the places are not recorded, or the inventory left out something else, the coverage is the inventory's for every path.
+Besides, it is `truncated` whenever the read leaves out a file or a folder on this Filesystem or of unknown device for one of the reasons above, though the inventory records `full`.
 
 A file's size is its space on disk, which the listing records as it does for `getUsage`.
 Every figure gives `allocated_bytes` beside the lengths in `size_bytes`.

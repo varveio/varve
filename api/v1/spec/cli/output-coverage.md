@@ -31,8 +31,12 @@ Do the same for a target below one, which `du`, `patterns` and `ls` find in two 
 
 With `-o json`, a refusal by the operation prints as it answered it.
 
+Another disk can be mounted inside that one, where the listing did not reach.
+Take the mount points of the storage's machine: this machine's own table where the Filesystem is of the machine the command runs on, otherwise `listMachineMounts` with `all` where it is the server's.
+The folder at the top of the target's disk is the deepest of them at or above the target, if it is at or below the folder found above; otherwise it is that folder.
+
 Print `error: slug:path is on another disk, which is not recorded`, or for a target below the folder `error: slug:path is on another disk, mounted at slug:folder, which is not recorded`.
-When a Filesystem of the record holds the target's path on that machine, leave out `which is not recorded` and give one step, the same command with the path in that Filesystem: `to read it on that disk: varve du other:path`. Otherwise the step adds the disk.
+When a Filesystem of the record at or below that top holds the target's path on that machine, leave out `which is not recorded` and give one step, the same command with the path in that Filesystem: `to read it on that disk: varve du other:path`. Otherwise the step adds the disk.
 For a Filesystem of the record's own machine, give the step `to add that disk: varve storage add PATH --mount-only`, where PATH is the folder at the top of that volume. `--mount-only` is there because the disk can be gone since it was listed: `storage add` of the folder it left would add the disk that holds that folder.
 For a Filesystem of another machine, the step is `to add that disk: only MACHINE, the machine that has it, can add it`, with no command: `storage add` run from this shell would check another machine's disk. MACHINE is its slug, or its ID when it has none.
 Through an endpoint, with `VARVE_MACHINE` naming another machine than the server's own, `storage add` of a PATH is about that machine: the step is `varve storage add PATH --mount-only` for a Filesystem of that machine, with no step where `storage add` cannot add a disk of it ([`machine mounts`](commands/machine-mounts.md)), and `varve storage add PATH --machine MACHINE --mount-only` for a Filesystem of the server's own machine.

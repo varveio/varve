@@ -199,6 +199,13 @@ it("leaves the folders to the list where the patterns do not sum the path up, an
   expect(view.largest.map((file) => file.path)).toEqual(["align/a.bam", "align/b.bam"]);
 });
 
+it("sums a path up by its files less the folder markers, and by them all where the markers are not known", () => {
+  const rows = [row("run-{1}.log", 1, 40, 40)];
+  const holds = (markers: number | null) => summaryView(report(rows, { subtree: measure(100, 40), covered: measure(40, 40), outside: measure(60, 0), outside_unnamed_count: 60, outside_folder_marker_count: markers }), false).view;
+  expect(holds(60)).toBe("patterns");
+  expect(holds(null)).not.toBe("patterns");
+});
+
 it("says a path with no file is empty, and one whose files are all directly in it", () => {
   expect(summaryView(report([], { abstained: true }), false).view).toBe("empty");
 

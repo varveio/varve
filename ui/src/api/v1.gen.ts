@@ -4052,9 +4052,9 @@ export interface components {
             observed_at: components["schemas"]["Timestamp"];
             /** @description The time the figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer. */
             current_through: components["schemas"]["Timestamp"];
-            /** @description The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md). */
+            /** @description The coverage of the files under the path, as `PathUsage.coverage` is: `truncated` when the listing left out something that bears on them. An entry that a Filesystem's listing could not read bears on them where it lies at or under the path, or the path under it, and anywhere where its place is not recorded; anything else that a listing left out always does. It is `truncated` too where the summary itself left out a file or a folder under the path (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md). */
             coverage: components["schemas"]["Coverage"];
-            /** @description The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise. */
+            /** @description How many entries at or under the path, or above it, could not be read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise. Where the listing does not record their places, any of them may bear on the path, and the count is of them all. */
             unread_entries_only?: components["schemas"]["UnreadEntriesOnly"];
             /** @description Every file at or under the path, and on a Filesystem every entry's space on disk (*Which size*). */
             subtree: components["schemas"]["Measure"];
@@ -4102,14 +4102,14 @@ export interface components {
             outside_unnamed_count: number;
             /**
              * Format: int64
-             * @description How many of the files `outside_unnamed_count` counts are markers of a folder: objects of a Bucket with no bytes and a key that ends in `/`. `abstained` leaves them out of the files under the path.
+             * @description How many of the files `outside_unnamed_count` counts are markers of a folder: objects of a Bucket with no bytes and a key that ends in `/`. `abstained` leaves them out of the files under the path. Null where it is not known: `outdated_algorithm` is true.
              */
-            outside_folder_marker_count: number;
+            outside_folder_marker_count: number | null;
             /**
              * Format: int64
-             * @description How many of the files `outside` counts, beside those of `outside_unnamed_count`, have a name that was compared with no pattern: one longer than 1,024 bytes, one more than 31 folders deep, one with a NUL, or a key that ends in `/` with a size.
+             * @description How many of the files `outside` counts, beside those of `outside_unnamed_count`, have a name that was compared with no pattern: one longer than 1,024 bytes, one more than 31 folders deep, one with a NUL, or a key that ends in `/` with a size. Null where it is not known: `outdated_algorithm` is true, or the answer is an `estimate`, which compares no name with the patterns.
              */
-            outside_skipped_count: number;
+            outside_skipped_count: number | null;
             /** @description A few of the files that `outside` counts, at most 32 and none twice. First up to 16 that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the 16 largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first 16. */
             outside_examples: components["schemas"]["PathPatternFile"][];
             /** @description Every descriptor under the path (`outside_examples`), whether a row counts it or not: the files a reader looks for first to learn what the path holds. */
@@ -4127,7 +4127,7 @@ export interface components {
              *     The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
              */
             uncovered_branches: components["schemas"]["PathPatternBranch"][];
-            /** @description The folder to look at next: of the folders whose own summary would show patterns that this one does not, the one with the most bytes left out, or files where a size is unknown. It is spelled as `PathPatternFolder.name` is, without a `/` at its end, and may be more than one folder down (`big/alpha`). Null where no folder has enough of them. */
+            /** @description The folder to look at next: of the folders whose own summary would show patterns that this one does not, the one with the most bytes left out, or files where a size is unknown. It is spelled as `PathPatternFolder.name` is, without a `/` at its end, and may be more than one folder down (`big/alpha`). Null where no folder has enough of them, and where `outdated_algorithm` is true and that release named none. */
             next_folder: string | null;
             /** @description The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true. */
             largest_files: components["schemas"]["PathPatternFile"][];
@@ -4703,7 +4703,7 @@ export interface components {
             distinct: number | null;
             /** @description 256 when more than 256 different values were seen, past which they are not counted; otherwise null. */
             distinct_more_than: number | null;
-            /** @description How many different whole numbers the `distinct` spellings stand for, where that is fewer: `1` and `01` are two spellings of one number. Null otherwise. */
+            /** @description How many different whole numbers the `distinct` spellings stand for, where that is fewer: `1` and `01` are two spellings of one number. Null otherwise, and where `outdated_algorithm` is true and that release did not count them. */
             distinct_numbers: number | null;
             /**
              * @description Whether every whole number from `min` to `max` was seen, for a

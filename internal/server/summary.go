@@ -287,9 +287,6 @@ func patternReport(s pathshape.Summary) apiv1.PathPatterns {
 		Outside:             filePatternMeasure(s.Outside.Measure, s.OnDisk),
 		OutsideUnnamedCount: s.Outside.Unnamed,
 
-		OutsideFolderMarkerCount: s.Outside.FolderMarkers,
-		OutsideSkippedCount:      s.Outside.Skipped,
-
 		SampledFileCount:  *s.Inference.SampleSize,
 		Caps:              append([]string{}, s.Inference.Reasons...),
 		OutsideExamples:   patternFiles(s.Outside.Sample, s.OnDisk),
@@ -299,6 +296,14 @@ func patternReport(s pathshape.Summary) apiv1.PathPatterns {
 		Rows:              make([]apiv1.PathPatternRow, 0, len(s.Top)),
 		ImmediateFolders:  patternFolders(s),
 		UncoveredBranches: make([]apiv1.PathPatternBranch, 0, len(s.UncoveredBranches)),
+	}
+	// Another release may not have counted these, and an estimate compares no
+	// name with the patterns: null, not a 0 that nobody counted.
+	if !storage.PatternsOutdated(s) {
+		report.OutsideFolderMarkerCount = &s.Outside.FolderMarkers
+		if s.Inference.Estimate == nil {
+			report.OutsideSkippedCount = &s.Outside.Skipped
+		}
 	}
 	if s.OnDisk {
 		report.OtherEntries = new(filePatternMeasure(s.Others, true))

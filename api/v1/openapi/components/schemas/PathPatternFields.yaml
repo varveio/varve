@@ -56,19 +56,25 @@ properties:
     allOf:
       - $ref: 'Coverage.yaml'
     description: >-
-      The coverage of the inventory read, as `PathUsage.coverage`
-      is; and for a folder of a Filesystem `truncated` also where
-      the inventory records `full` and the summary left out a file
-      or a folder the listing could not give (`getPathPatterns`, *A
-      folder of a Filesystem* in spec/api/getPathPatterns.md).
+      The coverage of the files under the path, as
+      `PathUsage.coverage` is: `truncated` when the listing left out
+      something that bears on them. An entry that a Filesystem's
+      listing could not read bears on them where it lies at or under the
+      path, or the path under it, and anywhere where its place is not
+      recorded; anything else that a listing left out always does. It is
+      `truncated` too where the summary itself left out a file or a
+      folder under the path (`getPathPatterns`, *A folder of a
+      Filesystem* in spec/api/getPathPatterns.md).
   unread_entries_only:
     allOf:
       - $ref: 'UnreadEntriesOnly.yaml'
     description: >-
-      The inventory's count of entries it could not read, when they
-      are the only known reason `coverage` is `truncated`
-      (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is;
-      absent otherwise.
+      How many entries at or under the path, or above it, could not be
+      read, when they are the only known reason `coverage` is
+      `truncated` (`UnreadEntriesOnly`), as
+      `PathUsage.unread_entries_only` is; absent otherwise. Where the
+      listing does not record their places, any of them may bear on the
+      path, and the count is of them all.
   subtree:
     allOf:
       - $ref: 'Measure.yaml'
@@ -203,19 +209,24 @@ properties:
     type: integer
     format: int64
     minimum: 0
+    nullable: true
     description: >-
       How many of the files `outside_unnamed_count` counts are markers of
       a folder: objects of a Bucket with no bytes and a key that ends in
-      `/`. `abstained` leaves them out of the files under the path.
+      `/`. `abstained` leaves them out of the files under the path. Null
+      where it is not known: `outdated_algorithm` is true.
   outside_skipped_count:
     type: integer
     format: int64
     minimum: 0
+    nullable: true
     description: >-
       How many of the files `outside` counts, beside those of
       `outside_unnamed_count`, have a name that was compared with no
       pattern: one longer than 1,024 bytes, one more than 31 folders deep,
-      one with a NUL, or a key that ends in `/` with a size.
+      one with a NUL, or a key that ends in `/` with a size. Null where
+      it is not known: `outdated_algorithm` is true, or the answer is an
+      `estimate`, which compares no name with the patterns.
   outside_examples:
     type: array
     maxItems: 32
@@ -288,7 +299,8 @@ properties:
       left out, or files where a size is unknown. It is spelled as
       `PathPatternFolder.name` is, without a `/` at its end, and may be
       more than one folder down (`big/alpha`). Null where no folder has
-      enough of them.
+      enough of them, and where `outdated_algorithm` is true and that
+      release named none.
   largest_files:
     type: array
     maxItems: 4

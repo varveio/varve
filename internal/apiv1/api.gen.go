@@ -4531,7 +4531,7 @@ type PathPatternField struct {
 	// DistinctMoreThan 256 when more than 256 different values were seen, past which they are not counted; otherwise null.
 	DistinctMoreThan *int `json:"distinct_more_than"`
 
-	// DistinctNumbers How many different whole numbers the `distinct` spellings stand for, where that is fewer: `1` and `01` are two spellings of one number. Null otherwise.
+	// DistinctNumbers How many different whole numbers the `distinct` spellings stand for, where that is fewer: `1` and `01` are two spellings of one number. Null otherwise, and where `outdated_algorithm` is true and that release did not count them.
 	DistinctNumbers *int `json:"distinct_numbers"`
 
 	// FixedWidth The length of every value, in bytes, when all the values have one length; otherwise null.
@@ -4672,7 +4672,7 @@ type PathPatternFields struct {
 	// Example: []
 	Caps []string `json:"caps"`
 
-	// Coverage The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md).
+	// Coverage The coverage of the files under the path, as `PathUsage.coverage` is: `truncated` when the listing left out something that bears on them. An entry that a Filesystem's listing could not read bears on them where it lies at or under the path, or the path under it, and anywhere where its place is not recorded; anything else that a listing left out always does. It is `truncated` too where the summary itself left out a file or a folder under the path (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md).
 	Coverage Coverage `json:"coverage"`
 
 	// Covered The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire.
@@ -4706,7 +4706,7 @@ type PathPatternFields struct {
 	// LargestFiles The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true.
 	LargestFiles []PathPatternFile `json:"largest_files"`
 
-	// NextFolder The folder to look at next: of the folders whose own summary would show patterns that this one does not, the one with the most bytes left out, or files where a size is unknown. It is spelled as `PathPatternFolder.name` is, without a `/` at its end, and may be more than one folder down (`big/alpha`). Null where no folder has enough of them.
+	// NextFolder The folder to look at next: of the folders whose own summary would show patterns that this one does not, the one with the most bytes left out, or files where a size is unknown. It is spelled as `PathPatternFolder.name` is, without a `/` at its end, and may be more than one folder down (`big/alpha`). Null where no folder has enough of them, and where `outdated_algorithm` is true and that release named none.
 	NextFolder *string `json:"next_folder"`
 
 	// ObservedAt When the inventory's listing ended, or the time of a store's report.
@@ -4721,11 +4721,11 @@ type PathPatternFields struct {
 	// OutsideExamples A few of the files that `outside` counts, at most 32 and none twice. First up to 16 that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the 16 largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first 16.
 	OutsideExamples []PathPatternFile `json:"outside_examples"`
 
-	// OutsideFolderMarkerCount How many of the files `outside_unnamed_count` counts are markers of a folder: objects of a Bucket with no bytes and a key that ends in `/`. `abstained` leaves them out of the files under the path.
-	OutsideFolderMarkerCount int64 `json:"outside_folder_marker_count"`
+	// OutsideFolderMarkerCount How many of the files `outside_unnamed_count` counts are markers of a folder: objects of a Bucket with no bytes and a key that ends in `/`. `abstained` leaves them out of the files under the path. Null where it is not known: `outdated_algorithm` is true.
+	OutsideFolderMarkerCount *int64 `json:"outside_folder_marker_count"`
 
-	// OutsideSkippedCount How many of the files `outside` counts, beside those of `outside_unnamed_count`, have a name that was compared with no pattern: one longer than 1,024 bytes, one more than 31 folders deep, one with a NUL, or a key that ends in `/` with a size.
-	OutsideSkippedCount int64 `json:"outside_skipped_count"`
+	// OutsideSkippedCount How many of the files `outside` counts, beside those of `outside_unnamed_count`, have a name that was compared with no pattern: one longer than 1,024 bytes, one more than 31 folders deep, one with a NUL, or a key that ends in `/` with a size. Null where it is not known: `outdated_algorithm` is true, or the answer is an `estimate`, which compares no name with the patterns.
+	OutsideSkippedCount *int64 `json:"outside_skipped_count"`
 
 	// OutsideUnnamedCount How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
 	OutsideUnnamedCount int64 `json:"outside_unnamed_count"`
@@ -4750,7 +4750,7 @@ type PathPatternFields struct {
 	// The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
 	UncoveredBranches []PathPatternBranch `json:"uncovered_branches"`
 
-	// UnreadEntriesOnly The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise.
+	// UnreadEntriesOnly How many entries at or under the path, or above it, could not be read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise. Where the listing does not record their places, any of them may bear on the path, and the count is of them all.
 	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
 }
 
@@ -4849,7 +4849,7 @@ type PathPatterns struct {
 	// Example: []
 	Caps []string `json:"caps"`
 
-	// Coverage The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md).
+	// Coverage The coverage of the files under the path, as `PathUsage.coverage` is: `truncated` when the listing left out something that bears on them. An entry that a Filesystem's listing could not read bears on them where it lies at or under the path, or the path under it, and anywhere where its place is not recorded; anything else that a listing left out always does. It is `truncated` too where the summary itself left out a file or a folder under the path (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md).
 	Coverage Coverage `json:"coverage"`
 
 	// Covered The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire.
@@ -4883,7 +4883,7 @@ type PathPatterns struct {
 	// LargestFiles The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true.
 	LargestFiles []PathPatternFile `json:"largest_files"`
 
-	// NextFolder The folder to look at next: of the folders whose own summary would show patterns that this one does not, the one with the most bytes left out, or files where a size is unknown. It is spelled as `PathPatternFolder.name` is, without a `/` at its end, and may be more than one folder down (`big/alpha`). Null where no folder has enough of them.
+	// NextFolder The folder to look at next: of the folders whose own summary would show patterns that this one does not, the one with the most bytes left out, or files where a size is unknown. It is spelled as `PathPatternFolder.name` is, without a `/` at its end, and may be more than one folder down (`big/alpha`). Null where no folder has enough of them, and where `outdated_algorithm` is true and that release named none.
 	NextFolder *string `json:"next_folder"`
 
 	// ObservedAt When the inventory's listing ended, or the time of a store's report.
@@ -4901,11 +4901,11 @@ type PathPatterns struct {
 	// OutsideExamples A few of the files that `outside` counts, at most 32 and none twice. First up to 16 that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the 16 largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first 16.
 	OutsideExamples []PathPatternFile `json:"outside_examples"`
 
-	// OutsideFolderMarkerCount How many of the files `outside_unnamed_count` counts are markers of a folder: objects of a Bucket with no bytes and a key that ends in `/`. `abstained` leaves them out of the files under the path.
-	OutsideFolderMarkerCount int64 `json:"outside_folder_marker_count"`
+	// OutsideFolderMarkerCount How many of the files `outside_unnamed_count` counts are markers of a folder: objects of a Bucket with no bytes and a key that ends in `/`. `abstained` leaves them out of the files under the path. Null where it is not known: `outdated_algorithm` is true.
+	OutsideFolderMarkerCount *int64 `json:"outside_folder_marker_count"`
 
-	// OutsideSkippedCount How many of the files `outside` counts, beside those of `outside_unnamed_count`, have a name that was compared with no pattern: one longer than 1,024 bytes, one more than 31 folders deep, one with a NUL, or a key that ends in `/` with a size.
-	OutsideSkippedCount int64 `json:"outside_skipped_count"`
+	// OutsideSkippedCount How many of the files `outside` counts, beside those of `outside_unnamed_count`, have a name that was compared with no pattern: one longer than 1,024 bytes, one more than 31 folders deep, one with a NUL, or a key that ends in `/` with a size. Null where it is not known: `outdated_algorithm` is true, or the answer is an `estimate`, which compares no name with the patterns.
+	OutsideSkippedCount *int64 `json:"outside_skipped_count"`
 
 	// OutsideUnnamedCount How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
 	OutsideUnnamedCount int64 `json:"outside_unnamed_count"`
@@ -4938,7 +4938,7 @@ type PathPatterns struct {
 	// The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
 	UncoveredBranches []PathPatternBranch `json:"uncovered_branches"`
 
-	// UnreadEntriesOnly The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise.
+	// UnreadEntriesOnly How many entries at or under the path, or above it, could not be read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise. Where the listing does not record their places, any of them may bear on the path, and the count is of them all.
 	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
 }
 

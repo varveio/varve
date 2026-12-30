@@ -17,8 +17,8 @@ inventory records no length for a file, each `Measure` that
 counts the file leaves it out of `size_bytes` and counts it in
 `unsized_files`, as every `Measure` does, and likewise for its
 space on disk with `allocated_bytes` and `unmeasured_entries`.
-Where the inventory left something out, `coverage` is
-`truncated` and every `Measure` here is a lower bound.
+Where something that bears on the files under the path was left out,
+`coverage` is `truncated` and every `Measure` here is a lower bound.
 
 **Which size.** The bytes of a summary are its size: on a
 Bucket the length, `size_bytes`, and `allocated_bytes` is

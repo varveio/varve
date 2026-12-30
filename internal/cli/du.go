@@ -414,22 +414,26 @@ func (s *session) mountAbove(ctx context.Context, at resolved, path string, sour
 }
 
 // nestedMountRefusal refuses a read of path, a path of at's storage printed as
-// target, that is on another disk, whose top is the folder mount: path or a
-// folder above it. Its step reads the path in the Filesystem of the record
+// target, that is on another disk. mount, path or a folder above it, is the
+// top of the disk where the read stopped; path's own disk can be mounted inside
+// that one (deepestMount). Its step reads the path in the Filesystem of the record
 // that holds that disk, adds that disk to the storage's machine, or says that
 // machine must add it.
 func (s *session) nestedMountRefusal(ctx context.Context, at resolved, mount, path, target string) error {
+	settings := at.storage.Filesystem
+	if settings != nil {
+		mount = s.deepestMount(ctx, *settings, mount, path)
+	}
 	sentence := target + " is on another disk"
 	if mount != path {
 		sentence += ", mounted at " + printableTarget(at.shown(mount))
 	}
 	label := "to add that disk"
-	settings := at.storage.Filesystem
 	if settings == nil {
 		return newFailure(apierr.CodeInvalidPath, nil, sentence, step{label, s.app.commandLine(programName+" storage add", mount)})
 	}
 	top := joinMachinePath(settings.Path, mount)
-	if other, found := s.recordedDisk(ctx, at, joinMachinePath(settings.Path, path)); found {
+	if other, found := s.recordedDisk(ctx, at, joinMachinePath(settings.Path, path), top); found {
 		words := append(summaryReadFlags(s.command, s.command.Flags().Changed("live")), other.address())
 		return newFailure(apierr.CodeInvalidPath, nil, sentence, step{"to read it on that disk", s.app.commandLine(programName+" "+s.command.Name(), words...)})
 	}
@@ -448,9 +452,63 @@ func (s *session) nestedMountRefusal(ctx context.Context, at resolved, mount, pa
 	}
 }
 
+// deepestMount is the top of the disk that holds path, a path of the Filesystem
+// settings, where a read found another disk mounted at the folder mount: the
+// deepest mount point at or below mount, and at or above path, in the mount
+// table of the Filesystem's machine. It is mount where that table has none or
+// cannot be read, as of another machine.
+func (s *session) deepestMount(ctx context.Context, settings apiv1.FilesystemSettings, mount, path string) string {
+	if mount == path {
+		return mount
+	}
+	deepest := mount
+	for _, point := range s.mountPoints(ctx, settings.MachineID) {
+		found, inside := placeUnder(settings.Path, point)
+		if !inside {
+			continue
+		}
+		_, below := placeUnderPOSIX("/"+deepest, "/"+found)
+		_, above := placeUnderPOSIX("/"+found, "/"+path)
+		if below && above {
+			deepest = found
+		}
+	}
+	return deepest
+}
+
+// mountPoints are the mount points of the machine id as it spells them: from
+// this machine's own table where it is this one, and otherwise from the server
+// where it is the server's. There are none for any other machine.
+func (s *session) mountPoints(ctx context.Context, id apiv1.MachineID) []string {
+	var points []string
+	own := s.isServersMachine(ctx, id)
+	if s.namedHere(ctx).holds(id) || own && s.endpoint == "" {
+		entries, err := s.app.readMounts(ctx)
+		if err != nil {
+			return nil
+		}
+		for _, entry := range entries {
+			points = append(points, entry.Point)
+		}
+		return points
+	}
+	if !own {
+		return nil
+	}
+	response, err := s.client.ListMachineMountsWithResponse(ctx, ownMachine, &apiv1.ListMachineMountsParams{All: new(true)})
+	if err != nil || response.JSON200 == nil {
+		return nil
+	}
+	for _, mounted := range response.JSON200.Mounts {
+		points = append(points, mounted.Path)
+	}
+	return points
+}
+
 // recordedDisk is the machine's path in the recorded Filesystem that holds it
-// deepest, and whether that is another Filesystem than at's.
-func (s *session) recordedDisk(ctx context.Context, at resolved, path string) (resolved, bool) {
+// deepest, and whether that is another Filesystem than at's. A Filesystem
+// above top, where the path's disk is mounted, does not hold it.
+func (s *session) recordedDisk(ctx context.Context, at resolved, path, top string) (resolved, bool) {
 	machine := &apiv1.Machine{ID: at.storage.Filesystem.MachineID}
 	found, err := s.placements(ctx, location{machine: machine, machinePath: path})
 	if err != nil {
@@ -458,6 +516,9 @@ func (s *session) recordedDisk(ctx context.Context, at resolved, path string) (r
 	}
 	best := bestPlacement(found)
 	if best == nil || best.storage.ID == at.storage.ID {
+		return resolved{}, false
+	}
+	if below, above := placeUnder(best.storage.Filesystem.Path, top); above && below != "" {
 		return resolved{}, false
 	}
 	other := s.rooted(ctx, *best.storage)

@@ -329,7 +329,8 @@ func (record storedAt) StoredPatterns(ctx context.Context, id extid.StorageID, p
 }
 
 // A stored answer says when another release's algorithm made it, counted or
-// estimated, and one of this release does not.
+// estimated, and one of this release does not. What another release did not
+// count, or an estimate cannot, is null and never 0.
 func TestStoredSummaryOfAnotherAlgorithm(t *testing.T) {
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
@@ -340,19 +341,26 @@ func TestStoredSummaryOfAnotherAlgorithm(t *testing.T) {
 	handle := storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}
 
 	for _, tc := range []struct {
-		version  string
-		estimate bool
-		outdated bool
+		version          string
+		estimate         bool
+		outdated         bool
+		markers, skipped string
 	}{
-		{pathshape.AlgorithmVersion, false, false},
-		{"sample-frozen-17", false, true},
-		{pathshape.EstimateVersion, true, false},
-		{"sample-estimate-10", true, true},
+		{pathshape.AlgorithmVersion, false, false, "13", "2"},
+		{"sample-frozen-17", false, true, "null", "null"},
+		{pathshape.EstimateVersion, true, false, "13", "null"},
+		{"sample-estimate-10", true, true, "null", "null"},
 	} {
 		sampled := storage.ScanFileLimit + 1
 		summary := pathshape.Summary{Version: tc.version, Total: pathshape.Measure{Count: sampled}, Inference: pathshape.Inference{SampleSize: &sampled}}
 		if tc.estimate {
 			summary.Inference.Estimate = &pathshape.Estimate{Eligible: sampled}
+		}
+		if !tc.outdated {
+			summary.Outside = pathshape.OutsideSummary{Unnamed: 13, FolderMarkers: 13}
+			if !tc.estimate {
+				summary.Outside.Skipped = 2
+			}
 		}
 		stored, err := storage.EncodeStoredPatterns(summary)
 		if err != nil {
@@ -368,6 +376,13 @@ func TestStoredSummaryOfAnotherAlgorithm(t *testing.T) {
 		got := response.JSON200
 		if outdated := got.OutdatedAlgorithm != nil && *got.OutdatedAlgorithm; outdated != tc.outdated || got.AlgorithmVersion != tc.version {
 			t.Errorf("%s: algorithm %s, outdated %t, want %t", tc.version, got.AlgorithmVersion, outdated, tc.outdated)
+		}
+		var wire map[string]json.RawMessage
+		if err := json.Unmarshal(response.Body, &wire); err != nil {
+			t.Fatal(err)
+		}
+		if markers, skipped := string(wire["outside_folder_marker_count"]), string(wire["outside_skipped_count"]); markers != tc.markers || skipped != tc.skipped {
+			t.Errorf("%s: folder markers %s and skipped %s, want %s and %s", tc.version, markers, skipped, tc.markers, tc.skipped)
 		}
 	}
 }

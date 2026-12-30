@@ -620,17 +620,22 @@ func tableSummary(r *apiv1.PathPatterns, onDisk bool) (pathshape.Summary, error)
 			Reasons:    r.Caps,
 		},
 		Outside: pathshape.OutsideSummary{
-			Measure:       tableMeasure(r.Outside, onDisk),
-			Unnamed:       r.OutsideUnnamedCount,
-			FolderMarkers: r.OutsideFolderMarkerCount,
-			Skipped:       r.OutsideSkippedCount,
-			Sample:        tableExamples(r.OutsideExamples, onDisk),
+			Measure: tableMeasure(r.Outside, onDisk),
+			Unnamed: r.OutsideUnnamedCount,
+			Sample:  tableExamples(r.OutsideExamples, onDisk),
 		},
 		Descriptors:   tableMeasure(r.Descriptors, onDisk),
 		Largest:       tableExamples(r.LargestFiles, onDisk),
 		FoldersCapped: slices.Contains(r.Caps, "folder_limit"),
 		FolderLayouts: map[string]bool{},
 		OnDisk:        onDisk,
+	}
+	// Counts that are not known print nothing, as none does.
+	if r.OutsideFolderMarkerCount != nil {
+		s.Outside.FolderMarkers = *r.OutsideFolderMarkerCount
+	}
+	if r.OutsideSkippedCount != nil {
+		s.Outside.Skipped = *r.OutsideSkippedCount
 	}
 	if r.NextFolder != nil {
 		s.NextPrefix = *r.NextFolder + "/"

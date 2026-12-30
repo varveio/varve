@@ -121,7 +121,8 @@ properties:
     description: >-
       How many different whole numbers the `distinct` spellings stand
       for, where that is fewer: `1` and `01` are two spellings of one
-      number. Null otherwise.
+      number. Null otherwise, and where `outdated_algorithm` is true
+      and that release did not count them.
   range_status:
     type: string
     nullable: true

@@ -407,7 +407,7 @@ export function summaryView(report: Summary, onDisk: boolean): SummaryView {
   const shown = groups.slice(0, kept);
   const smaller = groups.slice(kept);
   const shownAmount = sumAmounts(shown.map((group) => group.amount));
-  const files = total.files - report.outside_folder_marker_count;
+  const files = total.files - (report.outside_folder_marker_count ?? 0);
   const sumsUp = files > 0 && atLeast(shownAmount.files, files, 2)
     && (!knownBytes(total) || !filesHoldBytes(report, onDisk) || (shownAmount.bytes !== null && atLeast(shownAmount.bytes, total.bytes!, 4)));
 
