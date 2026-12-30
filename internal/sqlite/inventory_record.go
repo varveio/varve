@@ -158,7 +158,6 @@ func resultOf(row sqlcgen.Inventory) (*storage.InventoryResult, error) {
 		HierarchicalNamespace: boolOf(row.HierarchicalNamespace),
 		ManifestSHA256:        digestOf(row.ManifestSha256),
 		VolumeID:              volumeIDFromColumns(row.VolumeIDKind, row.VolumeIDValue),
-		ArtifactState:         storage.InventoryArtifactState(row.ArtifactState.String),
 	}, nil
 }
 

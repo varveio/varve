@@ -224,8 +224,8 @@ func TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes(t *testing.T) {
 	id := testFilesystem(t, store)
 	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	registerTestPath(t, store, id, "runs/", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"owner": "ana"}}, now)
-	execAll(t, store.db, `INSERT INTO inventories (inventory_id, storage_pk, status, created_at, attempt, auth_mode, ownership, finished_at, coverage, observed_at, manifest_sha256, artifact_state)
-SELECT X'000000000000000000000001', storage_pk, 'completed', 0, 1, 'anonymous', 'managed', 0, 'full', 0, X'`+strings.Repeat("a", 64)+`', 'available'
+	execAll(t, store.db, `INSERT INTO inventories (inventory_id, storage_pk, status, created_at, attempt, auth_mode, ownership, finished_at, coverage, observed_at, manifest_sha256)
+SELECT X'000000000000000000000001', storage_pk, 'completed', 0, 1, 'anonymous', 'managed', 0, 'full', 0, X'`+strings.Repeat("a", 64)+`'
 FROM storages`)
 
 	rows, err := store.db.Query("SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'goose_db_version'")
@@ -1119,7 +1119,7 @@ func TestARepeatedRemoteFilesystemAddReturnsItsInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := store.db.ExecContext(ctx,
-		`INSERT INTO inventories (inventory_pk, inventory_id, storage_pk, status, created_at, finished_at, published_at, ownership, location, manifest_sha256, artifact_state, coverage, observed_from, observed_at, origin) VALUES (1, ?1, ?2, 'completed', ?3, ?3, ?3, 'external', 'file:///tmp/hdfs-inv', ?4, 'available', 'full', ?3, ?3, 'imported')`,
+		`INSERT INTO inventories (inventory_pk, inventory_id, storage_pk, status, created_at, finished_at, published_at, ownership, location, manifest_sha256, coverage, observed_from, observed_at, origin) VALUES (1, ?1, ?2, 'completed', ?3, ?3, ?3, 'external', 'file:///tmp/hdfs-inv', ?4, 'full', ?3, ?3, 'imported')`,
 		invID[:], storagePK, now, storedDigest(manifest),
 	); err != nil {
 		t.Fatal(err)

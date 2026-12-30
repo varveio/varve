@@ -224,7 +224,6 @@ type InventoryResult struct {
 	// hierarchical namespace, and nil when the listing does not say.
 	HierarchicalNamespace *bool
 	ManifestSHA256        string
-	ArtifactState         InventoryArtifactState
 	LeftOut
 }
 
@@ -252,9 +251,6 @@ func (result *InventoryResult) CurrentThrough() time.Time {
 func (result InventoryResult) SizesSummed() bool {
 	return result.SizeBytes != nil || result.FileCount == nil || *result.FileCount == 0 || result.UnsizedFiles > 0
 }
-
-// InventoryArtifactState is the recorded state of a listing artifact.
-type InventoryArtifactState string
 
 // InventoryError is a refusal or failure recorded on an inventory: the
 // contract's code and its details. Its message is never stored; it is

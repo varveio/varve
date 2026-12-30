@@ -7,7 +7,6 @@ package teststorage
 // a completed inventory's result away, for a test that gives the row another
 // status: the record refuses a result on an inventory that is not completed.
 const NoInventoryResult = `
-	artifact_state = NULL,
 	coverage = NULL,
 	unread_entries_only = NULL,
 	file_count = NULL,

@@ -309,13 +309,9 @@ func registerPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64
 		pathPK = row.PathPk
 	} else {
 		var err error
-		created, err = ensureRegisteredPath(ctx, queries, storagePK, path, now, write.Figures)
+		pathPK, created, err = ensureRegisteredPath(ctx, queries, storagePK, path, now, write.Figures)
 		if err != nil {
 			return storage.RegistrationWriteResult{}, err
-		}
-		pathPK, err = queries.GetPathPK(ctx, sqlcgen.GetPathPKParams{StoragePk: storagePK, Path: path})
-		if err != nil {
-			return storage.RegistrationWriteResult{}, classify(err)
 		}
 	}
 
@@ -463,32 +459,29 @@ func writeAttributes(ctx context.Context, queries *sqlcgen.Queries, pathPK int64
 // an automatic registration there, a folder that is not registered to
 // every request that does not ask for them, becomes a manual one
 // registered at now, which it reports as created, and changes no figure.
-func ensureRegisteredPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, now time.Time, figures *storage.RegistrationFigures) (created bool, err error) {
+func ensureRegisteredPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, now time.Time, figures *storage.RegistrationFigures) (pathPK int64, created bool, err error) {
+	stamp := storedTime(now)
+	pathPK, err = queries.GetPathPK(ctx, sqlcgen.GetPathPKParams{StoragePk: storagePK, Path: path})
+	if err == nil {
+		chosen, err := queries.ChooseRegistration(ctx, sqlcgen.ChooseRegistrationParams{Now: stamp, StoragePk: storagePK, Path: path})
+		return pathPK, chosen == 1, classify(err)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, false, classify(err)
+	}
+
 	before, err := readFiguresStamp(ctx, queries, storagePK)
 	if err != nil {
-		return false, err
+		return 0, false, err
 	}
-	stamp := storedTime(now)
-	result, err := queries.UpsertRegistration(ctx, sqlcgen.UpsertRegistrationParams{
-		StoragePk:    storagePK,
-		Path:         path,
-		RegisteredAt: storedTime(now),
-		UpdatedAt:    stamp,
-	})
+	pathPK, err = queries.InsertRegistration(ctx, sqlcgen.InsertRegistrationParams{StoragePk: storagePK, Path: path, Now: stamp})
 	if err != nil {
-		return false, classify(err)
-	}
-	if created, err = rowsChanged(result); err != nil {
-		return false, err
-	}
-	if !created {
-		chosen, err := queries.ChooseRegistration(ctx, sqlcgen.ChooseRegistrationParams{Now: stamp, StoragePk: storagePK, Path: path})
-		return chosen == 1, classify(err)
+		return 0, false, classify(err)
 	}
 	if !before.Complete() {
-		return true, nil
+		return pathPK, true, nil
 	}
-	return true, registerFigures(ctx, queries, storagePK, path, before, figures)
+	return pathPK, true, registerFigures(ctx, queries, storagePK, path, before, figures)
 }
 
 func listAttributes(ctx context.Context, queries *sqlcgen.Queries, pathPK int64) (map[string]storage.AttributeValue, error) {

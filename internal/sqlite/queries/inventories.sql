@@ -59,7 +59,6 @@ INSERT INTO inventories (
   report_format,
   hierarchical_namespace,
   manifest_sha256,
-  artifact_state,
   use_error,
   use_error_details
 ) VALUES (
@@ -89,7 +88,6 @@ INSERT INTO inventories (
   sqlc.narg(report_format),
   sqlc.narg(hierarchical_namespace),
   sqlc.arg(manifest_sha256),
-  sqlc.arg(artifact_state),
   sqlc.arg(use_error),
   sqlc.narg(use_error_details)
 )
@@ -255,7 +253,6 @@ SET
   listing_error = sqlc.narg(listing_error),
   coverage = sqlc.narg(coverage),
   unread_entries_only = sqlc.narg(unread_entries_only),
-  artifact_state = CASE WHEN sqlc.arg(status) = 'completed' THEN 'available' END,
   file_count = sqlc.narg(file_count),
   size_bytes = sqlc.narg(size_bytes),
   allocated_bytes = sqlc.narg(allocated_bytes),

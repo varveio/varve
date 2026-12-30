@@ -986,7 +986,6 @@ def copy_all_tables(
           i.object_count, i.total_bytes, i.allocated_bytes, i.unsized_files,
           i.unmeasured_entries, instant(i.observed_from), instant(i.observed_through), i.unread_entries_only,
           digest(i.manifest_sha256), i.volume_id_kind, i.volume_id_value,
-          CASE i.status WHEN 'completed' THEN 'available' END,
           i.use_error, i.use_error_details,
           {origin_expr},
           digest({commit_key_expr}),
@@ -1014,13 +1013,13 @@ def copy_all_tables(
           listing_error, coverage, file_count, size_bytes,
           allocated_bytes, unsized_files, unmeasured_entries, observed_from,
           observed_at, unread_entries_only, manifest_sha256, volume_id_kind,
-          volume_id_value, artifact_state, use_error, use_error_details, origin,
+          volume_id_value, use_error, use_error_details, origin,
           commit_key, committed_manifest_sha256, imported_from, report_format,
           hierarchical_namespace, published_at, filesystem_total_bytes,
           filesystem_free_bytes, filesystem_available_bytes, filesystem_measured_at
         ) VALUES (
           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         )
         """,
         rows,

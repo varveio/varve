@@ -481,7 +481,7 @@ func (q *Queries) GetRegistrationMethod(ctx context.Context, arg GetRegistration
 	return registration_method, err
 }
 
-const insertAutomaticPath = `-- name: InsertAutomaticPath :execrows
+const insertAutomaticPath = `-- name: InsertAutomaticPath :exec
 INSERT INTO paths (
   storage_pk,
   path,
@@ -495,7 +495,6 @@ INSERT INTO paths (
   ?3,
   ?4
 )
-ON CONFLICT(storage_pk, path) DO NOTHING
 `
 
 type InsertAutomaticPathParams struct {
@@ -505,19 +504,16 @@ type InsertAutomaticPathParams struct {
 	RegistrationMethod string `db:"registration_method"`
 }
 
-// Registers a folder automatically, by registration_method, unless it is
-// registered.
-func (q *Queries) InsertAutomaticPath(ctx context.Context, arg InsertAutomaticPathParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, insertAutomaticPath,
+// Registers a folder that is not registered automatically, by
+// registration_method.
+func (q *Queries) InsertAutomaticPath(ctx context.Context, arg InsertAutomaticPathParams) error {
+	_, err := q.db.ExecContext(ctx, insertAutomaticPath,
 		arg.StoragePk,
 		arg.Path,
 		arg.RegisteredAt,
 		arg.RegistrationMethod,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	return err
 }
 
 const insertPathProfile = `-- name: InsertPathProfile :execrows

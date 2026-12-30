@@ -24,7 +24,7 @@ The `paths` observation writers publish in [refresh_path.go](../../internal/sqli
 The `varve.` tag writers are [own_folders.go](../../internal/sqlite/own_folders.go), [inventory_attempt.go](../../internal/sqlite/inventory_attempt.go), [inventory_use.go](../../internal/sqlite/inventory_use.go), [resources.go](../../internal/sqlite/resources.go) and [machines.go](../../internal/sqlite/machines.go).
 
 Foreign keys are enabled. Deleting a storage cascades to paths, selected
-listing locations and inventories. Deleting a path cascades by `path_pk` to its tags, attributes, own classes, profile and pattern rules.
+listing locations and inventories. Deleting a path cascades by `path_pk` to its tags, attributes, own classes, profile and pattern rules. Only a `DELETE` does so: a trigger refuses to insert a registered path again, so `INSERT OR REPLACE` cannot delete it, and another refuses to change a registration's storage or path.
 
 A machine referenced by a Filesystem or the singleton cannot be deleted, and
 neither can an account that a Bucket belongs to. The composite foreign key on `inventory_selections(storage_pk, inventory_pk, manifest_sha256)` requires the selected inventory to belong to that storage and to have that manifest, which only a completed one has. It refuses deletion of the selected inventory (`ON DELETE NO ACTION`), and a new version of it changes the manifest in both rows (`ON UPDATE CASCADE`).
@@ -46,7 +46,7 @@ The API has two kinds of storage and the record three. `storages.kind` is `machi
 
 - `protocol` is the public name of the protocol (`s3`, `azure_blob`, `hdfs`), and `external` for an import-only Filesystem, which nobody reads: it has no reader and no options. The column takes any name, so that a protocol added later needs no new schema.
 - `display_mount_uri` is set only when the place is shown in another spelling than the one it is looked up by, as for a Windows share.
-- `options` and `pricing_settings` are JSON objects. Varve keeps a name it does not know, reads the storage without it, and refuses to change that storage. [Settings](../../internal/storage/stored_settings.go)
+- `options` and `pricing_settings` are JSON objects. Varve keeps a name it does not know, reads the storage without it, and refuses to change that storage. Like the tags and attributes of machines, accounts and storages, they name no key twice and hold no null. [Settings](../../internal/storage/stored_settings.go)
 - One partial unique index for each kind says what makes a storage the same one: machine and place, address, or protocol, namespace and name. A machine has at most one root: a boot volume group or `file:///`.
 - Triggers keep a storage the one it is. Its ID, kind, protocol, Bucket identity and remote address never change, a slug or a required marker is never taken away, and an `INSERT OR REPLACE` that would delete another storage with its paths is refused. Machines and storages share one namespace of slugs and IDs.
 

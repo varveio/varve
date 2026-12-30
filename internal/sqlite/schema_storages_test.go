@@ -94,11 +94,20 @@ func TestTheSchemaRefusesAStorageThatIsNone(t *testing.T) {
 		{"a Bucket with a machine", with(bucket, "machine_pk = 1"), "storages_machine_iff_machine_fs"},
 		{"a remote Filesystem with a marker", with(remote, "marker_required = 1"), "storages_marker_iff_machine_fs"},
 		{"a remote Filesystem with a volume", with(remote, "registered_volume_id_kind = 'uuid'", "registered_volume_id_value = '1'"), "storages_machine_only_columns"},
-		{"a remote Filesystem with a boot volume group", with(remote, "boot_volume_group = '{}'"), "storages_machine_only_columns"},
+		{"a remote Filesystem with a boot volume group", with(remote, `boot_volume_group = '{"root":"/","firmlinks":[]}'`), "storages_machine_only_columns"},
+		{"an empty boot volume group", with(machine, "boot_volume_group = '{}'"), "storages_boot_group_shape"},
+		{"a boot volume group of another root", with(machine, `boot_volume_group = '{"root":"/Data","firmlinks":[]}'`), "storages_boot_group_shape"},
+		{"a boot volume group without firmlinks", with(machine, `boot_volume_group = '{"root":"/","firmlinks":null}'`), "storages_boot_group_shape"},
+		{"a boot volume group with another member", with(machine, `boot_volume_group = '{"root":"/","firmlinks":[],"extra":1}'`), "storages_boot_group_shape"},
+		{"a boot volume group with two roots", with(machine, `boot_volume_group = '{"root":"/","root":"/Data","firmlinks":[]}'`), "storages_boot_group_shape"},
 		{"half a volume ID", with(machine, "registered_volume_id_kind = 'uuid'"), "storages_volume_id_pair"},
 		{"a machine's Filesystem with a protocol", with(machine, "protocol = 'hdfs'", "options = '{}'", "reader = 'server'"), "storages_protocol_iff_not_machine_fs"},
 		{"a Bucket without options", with(bucket, "options = none"), "storages_options_iff_protocol"},
 		{"options that are no object", with(bucket, "options = '[]'"), "storages_options_object"},
+		{"options that name a key twice", with(bucket, `options = '{"region":"a","region":"b"}'`), "storages_options_object"},
+		{"options that name a key twice, once escaped", with(bucket, `options = '{"region":"a","\u0072egion":"b"}'`), "storages_options_object"},
+		{"pricing settings that name a key twice", with(bucket, `pricing_settings = '{"region":"a","region":"b"}'`), "storages_pricing_object"},
+		{"attributes that name a key twice", with(bucket, `attributes = '{"owner":"ana","owner":"bob"}'`), "storages_attributes_object"},
 		{"a Bucket without a reader", with(bucket, "reader = none"), "storages_reader_rule"},
 		{"an unknown reader", with(bucket, "reader = 'nobody'"), "storages_reader"},
 		{"an import-only Filesystem with a reader", with(external, "reader = 'server'"), "storages_reader_rule"},
@@ -139,6 +148,14 @@ func TestTheSchemaRefusesAStorageThatIsNone(t *testing.T) {
 		{"a machine's slug", "UPDATE storages SET slug = 'rig' WHERE storage_pk = 1", "already in use by a machine"},
 		{"a storage's slug for a machine", "UPDATE machines SET slug = 'lake' WHERE machine_pk = 1", "already in use by a storage"},
 
+		{"a cloud account without a name", "UPDATE cloud_accounts SET display_name = ''", "cloud_accounts_display_name_nonempty"},
+		{"a cloud account without a provider", "UPDATE cloud_accounts SET cloud_provider = ''", "cloud_accounts_provider_nonempty"},
+		{"a cloud account with an empty provider ID", "UPDATE cloud_accounts SET provider_account_id = ''", "cloud_accounts_provider_account_id_nonempty"},
+		{"a cloud account with an empty description", "UPDATE cloud_accounts SET description = ''", "cloud_accounts_description_nonempty"},
+		{"account settings that name a key twice", `UPDATE cloud_accounts SET account_settings = '{"aws_profile":"a","aws_profile":"b"}'`, "cloud_accounts_settings_object"},
+		{"account tags that name a key twice", `UPDATE cloud_accounts SET tags = '{"team":"a","team":"b"}'`, "cloud_accounts_tags_object"},
+		{"machine tags that name a key twice", `UPDATE machines SET tags = '{"team":"a","team":"b"}'`, "machines_tags_object"},
+
 		{"another record machine", "UPDATE record_machine SET machine_pk = 2", "the record machine cannot change"},
 		{"no record machine", "DELETE FROM record_machine", "the record machine cannot be cleared"},
 		{"a second record machine", "INSERT INTO record_machine (singleton, machine_pk) VALUES (2, 2)", "record_machine_one_row"},
@@ -155,7 +172,7 @@ func TestTheSchemaRefusesAStorageThatIsNone(t *testing.T) {
 
 	t.Run("two roots of a machine", func(t *testing.T) {
 		execAll(t, store.db, with(machine, "filesystem_uri = 'file:///'"))
-		err := acceptedThenUndone(t.Context(), store, with(machine, "filesystem_uri = 'file:///Data'", "boot_volume_group = '{}'"))
+		err := acceptedThenUndone(t.Context(), store, with(machine, "filesystem_uri = 'file:///Data'", `boot_volume_group = '{"root":"/","firmlinks":[]}'`))
 		if err == nil || !strings.Contains(err.Error(), "UNIQUE constraint failed: storages.machine_pk") {
 			t.Fatalf("a second root = %v, want it refused", err)
 		}

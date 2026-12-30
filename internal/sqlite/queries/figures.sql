@@ -387,9 +387,9 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   AND registration_method <> 'manual'
 ORDER BY path;
 
--- name: InsertAutomaticPath :execrows
--- Registers a folder automatically, by registration_method, unless it is
--- registered.
+-- name: InsertAutomaticPath :exec
+-- Registers a folder that is not registered automatically, by
+-- registration_method.
 INSERT INTO paths (
   storage_pk,
   path,
@@ -402,8 +402,7 @@ INSERT INTO paths (
   sqlc.arg(registered_at),
   sqlc.arg(registered_at),
   sqlc.arg(registration_method)
-)
-ON CONFLICT(storage_pk, path) DO NOTHING;
+);
 
 -- name: SetAutomaticMethod :execrows
 -- Moves an automatic registration to another automatic method, unless it

@@ -541,6 +541,34 @@ func (q *Queries) InsertPathAttributeRow(ctx context.Context, arg InsertPathAttr
 	return err
 }
 
+const insertRegistration = `-- name: InsertRegistration :one
+INSERT INTO paths (
+  storage_pk,
+  path,
+  registered_at,
+  updated_at
+) VALUES (
+  ?1,
+  ?2,
+  ?3,
+  ?3
+)
+RETURNING path_pk
+`
+
+type InsertRegistrationParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	Path      string `db:"path"`
+	Now       int64  `db:"now"`
+}
+
+func (q *Queries) InsertRegistration(ctx context.Context, arg InsertRegistrationParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertRegistration, arg.StoragePk, arg.Path, arg.Now)
+	var path_pk int64
+	err := row.Scan(&path_pk)
+	return path_pk, err
+}
+
 const listAttributesForPath = `-- name: ListAttributesForPath :many
 SELECT
   key,
@@ -1021,37 +1049,6 @@ type TouchRegisteredPathParams struct {
 func (q *Queries) TouchRegisteredPath(ctx context.Context, arg TouchRegisteredPathParams) error {
 	_, err := q.db.ExecContext(ctx, touchRegisteredPath, arg.UpdatedAt, arg.PathPk)
 	return err
-}
-
-const upsertRegistration = `-- name: UpsertRegistration :execresult
-INSERT INTO paths (
-  storage_pk,
-  path,
-  registered_at,
-  updated_at
-) VALUES (
-  ?,
-  ?,
-  ?,
-  ?
-)
-ON CONFLICT(storage_pk, path) DO NOTHING
-`
-
-type UpsertRegistrationParams struct {
-	StoragePk    int64  `db:"storage_pk"`
-	Path         string `db:"path"`
-	RegisteredAt int64  `db:"registered_at"`
-	UpdatedAt    int64  `db:"updated_at"`
-}
-
-func (q *Queries) UpsertRegistration(ctx context.Context, arg UpsertRegistrationParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, upsertRegistration,
-		arg.StoragePk,
-		arg.Path,
-		arg.RegisteredAt,
-		arg.UpdatedAt,
-	)
 }
 
 const upsertTag = `-- name: UpsertTag :execresult

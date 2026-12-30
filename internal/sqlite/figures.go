@@ -263,12 +263,9 @@ func applyAutomatic(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 	}
 	registeredAt := storedTime(publication.RegisteredAt)
 	for _, path := range slices.Sorted(maps.Keys(publication.Register)) {
-		added, err := queries.InsertAutomaticPath(ctx, sqlcgen.InsertAutomaticPathParams{StoragePk: storagePK, Path: path, RegisteredAt: registeredAt, RegistrationMethod: string(publication.Register[path])})
+		err := queries.InsertAutomaticPath(ctx, sqlcgen.InsertAutomaticPathParams{StoragePk: storagePK, Path: path, RegisteredAt: registeredAt, RegistrationMethod: string(publication.Register[path])})
 		if err != nil {
-			return 0, classify(err)
-		}
-		if added != 1 {
-			return 0, fmt.Errorf("sqlite: registering %q changed %d rows", path, added)
+			return 0, fmt.Errorf("sqlite: registering %q automatically: %w", path, classify(err))
 		}
 	}
 

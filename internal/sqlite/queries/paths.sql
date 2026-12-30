@@ -166,19 +166,19 @@ WHERE p.storage_pk = sqlc.arg(storage_pk)
   AND p.path < sqlc.arg(upper_path)
 ORDER BY p.path, t.key;
 
--- name: UpsertRegistration :execresult
+-- name: InsertRegistration :one
 INSERT INTO paths (
   storage_pk,
   path,
   registered_at,
   updated_at
 ) VALUES (
-  ?,
-  ?,
-  ?,
-  ?
+  sqlc.arg(storage_pk),
+  sqlc.arg(path),
+  sqlc.arg(now),
+  sqlc.arg(now)
 )
-ON CONFLICT(storage_pk, path) DO NOTHING;
+RETURNING path_pk;
 
 -- name: ChooseRegistration :execrows
 -- Makes an automatic registration a manual one, registered at now and with

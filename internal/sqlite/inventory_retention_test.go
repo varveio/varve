@@ -92,8 +92,7 @@ func (fixture settleFixture) managed(t *testing.T, value byte, status storage.In
 	}
 	switch status {
 	case storage.InventoryCompleted:
-		columns["coverage"], columns["artifact_state"] = "full", "available"
-		columns["observed_at"], columns["manifest_sha256"] = at, storedDigest(strings.Repeat("a", 64))
+		columns["coverage"], columns["observed_at"], columns["manifest_sha256"] = "full", at, storedDigest(strings.Repeat("a", 64))
 	case storage.InventoryFailed:
 		columns["listing_error"] = `{"code":"LISTING_FAILED","details":{"reason":"unknown"}}`
 	}
@@ -127,7 +126,6 @@ func (fixture settleFixture) recorded(t *testing.T, value byte, ownership string
 		Coverage:       sql.NullString{String: "full", Valid: true},
 		ObservedAt:     stamp,
 		ManifestSha256: storedDigest(strings.Repeat("a", 64)),
-		ArtifactState:  sql.NullString{String: "available", Valid: true},
 	}
 	if prefix != nil {
 		params.ScopePrefix = sql.NullString{String: *prefix, Valid: true}

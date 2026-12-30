@@ -24,8 +24,8 @@ var inventoryRows = []string{
 }
 
 func completedInventory(key, storagePK int, manifest string) string {
-	return attemptedInventory(key, storagePK, "'completed'", "finished_at, coverage, observed_from, observed_at, artifact_state, manifest_sha256",
-		"2, 'full', 1, 2, 'available', X'"+strings.Repeat(manifest, 32)+"'")
+	return attemptedInventory(key, storagePK, "'completed'", "finished_at, coverage, observed_from, observed_at, manifest_sha256",
+		"2, 'full', 1, 2, X'"+strings.Repeat(manifest, 32)+"'")
 }
 
 func attemptedInventory(key, storagePK int, status, columns, values string) string {
@@ -58,15 +58,14 @@ func TestTheSchemaRefusesAnImpossibleInventory(t *testing.T) {
 		statement string
 		rule      string
 	}{
-		{"a completed inventory without a result", "UPDATE inventories SET coverage = NULL, observed_at = NULL, manifest_sha256 = NULL, artifact_state = NULL" + second, "inventories_completed_has_result"},
+		{"a completed inventory without a result", "UPDATE inventories SET coverage = NULL, observed_at = NULL, manifest_sha256 = NULL" + second, "inventories_completed_has_result"},
 		{"a completed inventory without a manifest", "UPDATE inventories SET manifest_sha256 = NULL" + second, "inventories_completed_has_result"},
 		{"a completed inventory without an end of its listing", "UPDATE inventories SET observed_at = NULL" + second, "inventories_completed_has_result"},
-		{"a running inventory with a result", "UPDATE inventories SET coverage = 'full', observed_at = 2, artifact_state = 'available', manifest_sha256 = " + digest("dd") + running, "inventories_completed_has_result"},
+		{"a running inventory with a result", "UPDATE inventories SET coverage = 'full', observed_at = 2, manifest_sha256 = " + digest("dd") + running, "inventories_completed_has_result"},
 		{"a failed inventory with a manifest", "UPDATE inventories SET manifest_sha256 = " + digest("dd") + failed, "inventories_completed_has_result"},
 		{"a running inventory with a count", "UPDATE inventories SET file_count = 1" + running, "inventories_result_when_completed"},
 		{"a canceled inventory with a use error", "UPDATE inventories SET use_error = 'INVENTORY_NOT_USABLE'" + canceled, "inventories_result_when_completed"},
 		{"details of no use error", "UPDATE inventories SET use_error_details = '{}'" + second, "inventories_use_error_details_need_error"},
-		{"an unknown artifact state", "UPDATE inventories SET artifact_state = 'archived'" + second, "inventories_artifact_state"},
 		{"an interruption of a completed inventory", "UPDATE inventories SET interruption_reason = 'network'" + second, "inventories_interruption"},
 		{"an interruption of a running inventory", "UPDATE inventories SET interruption_reason = 'network'" + running, "inventories_interruption"},
 		{"a failed inventory without an error", "UPDATE inventories SET listing_error = NULL" + failed, "inventories_failure"},

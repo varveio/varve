@@ -7,13 +7,16 @@ PRAGMA user_version = 3;
 -- the microseconds since the Unix epoch in UTC, in the years 1 to 9999. A
 -- column whose name ends in _sha256 or _key and has type BLOB is the 32 bytes
 -- of a SHA-256.
+--
+-- A JSON object that names settings, tags or attributes holds no null and no
+-- key twice: merged into an empty object (json_patch) it is itself.
 
 CREATE TABLE machines (
   machine_pk INTEGER PRIMARY KEY,
   machine_id BLOB NOT NULL UNIQUE CONSTRAINT machines_id_len CHECK (length(machine_id) = 12),
   slug TEXT NOT NULL UNIQUE CONSTRAINT machines_slug_nonempty CHECK (length(slug) > 0),
   description TEXT CONSTRAINT machines_description_nonempty CHECK (description IS NULL OR length(description) > 0),
-  tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT machines_tags_object CHECK (json_valid(tags) AND json_type(tags) = 'object'),
+  tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT machines_tags_object CHECK (json_valid(tags) AND json_type(tags) = 'object' AND json_patch('{}', tags) = json(tags)),
   created_at INTEGER NOT NULL CONSTRAINT machines_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
   updated_at INTEGER NOT NULL CONSTRAINT machines_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999)
 ) STRICT;
@@ -27,12 +30,12 @@ CREATE TABLE cloud_accounts (
   cloud_account_pk INTEGER PRIMARY KEY,
   cloud_account_id BLOB NOT NULL UNIQUE CONSTRAINT cloud_accounts_id_len CHECK (length(cloud_account_id) = 12),
   slug TEXT NOT NULL UNIQUE CONSTRAINT cloud_accounts_slug_nonempty CHECK (length(slug) > 0),
-  display_name TEXT NOT NULL,
-  cloud_provider TEXT NOT NULL,              -- aws, gcp, azure, ...
-  provider_account_id TEXT,
-  description TEXT,
-  tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT cloud_accounts_tags_object CHECK (json_valid(tags) AND json_type(tags) = 'object'),
-  account_settings TEXT NOT NULL DEFAULT '{}' CONSTRAINT cloud_accounts_settings_object CHECK (json_valid(account_settings) AND json_type(account_settings) = 'object'),
+  display_name TEXT NOT NULL CONSTRAINT cloud_accounts_display_name_nonempty CHECK (length(display_name) > 0),
+  cloud_provider TEXT NOT NULL CONSTRAINT cloud_accounts_provider_nonempty CHECK (length(cloud_provider) > 0), -- aws, gcp, azure, ...
+  provider_account_id TEXT CONSTRAINT cloud_accounts_provider_account_id_nonempty CHECK (length(provider_account_id) > 0),
+  description TEXT CONSTRAINT cloud_accounts_description_nonempty CHECK (length(description) > 0),
+  tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT cloud_accounts_tags_object CHECK (json_valid(tags) AND json_type(tags) = 'object' AND json_patch('{}', tags) = json(tags)),
+  account_settings TEXT NOT NULL DEFAULT '{}' CONSTRAINT cloud_accounts_settings_object CHECK (json_valid(account_settings) AND json_type(account_settings) = 'object' AND json_patch('{}', account_settings) = json(account_settings)),
   created_at INTEGER NOT NULL CONSTRAINT cloud_accounts_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
   updated_at INTEGER NOT NULL CONSTRAINT cloud_accounts_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999),
   UNIQUE (cloud_provider, provider_account_id)
@@ -55,7 +58,7 @@ CREATE TABLE storages (
   live_listing INTEGER NOT NULL DEFAULT 1 CONSTRAINT storages_live_listing_bool CHECK (live_listing IN (0, 1)),
   inventory_retention TEXT NOT NULL DEFAULT 'two' CONSTRAINT storages_retention CHECK (inventory_retention IN ('latest', 'two', 'all')),
   registration_generation INTEGER NOT NULL DEFAULT 0 CONSTRAINT storages_generation_nonneg CHECK (registration_generation >= 0),
-  attributes TEXT NOT NULL DEFAULT '{}' CONSTRAINT storages_attributes_object CHECK (json_valid(attributes) AND json_type(attributes) = 'object'),
+  attributes TEXT NOT NULL DEFAULT '{}' CONSTRAINT storages_attributes_object CHECK (json_valid(attributes) AND json_type(attributes) = 'object' AND json_patch('{}', attributes) = json(attributes)),
 
   -- filesystems (both kinds): where it is. file:// URI for a machine filesystem, e.g. hdfs://nn/path for a remote one
   filesystem_uri TEXT,
@@ -64,13 +67,19 @@ CREATE TABLE storages (
   machine_pk INTEGER REFERENCES machines(machine_pk) ON DELETE RESTRICT,
   display_mount_uri TEXT,                    -- only when the spelling to show differs (Windows share letter case)
   marker_required INTEGER CONSTRAINT storages_marker_bool CHECK (marker_required IN (0, 1)),
-  boot_volume_group TEXT CONSTRAINT storages_boot_group_object CHECK (boot_volume_group IS NULL OR (json_valid(boot_volume_group) AND json_type(boot_volume_group) = 'object')),
+  -- {"root": "/", "firmlinks": [...]} and nothing else; the code checks each firmlink
+  boot_volume_group TEXT CONSTRAINT storages_boot_group_shape CHECK (boot_volume_group IS NULL OR (
+    json_valid(boot_volume_group)
+    AND json_extract(boot_volume_group, '$.root') IS '/'
+    AND json_type(boot_volume_group, '$.firmlinks') IS 'array'
+    AND json_remove(boot_volume_group, '$.root', '$.firmlinks') = '{}'
+  )),
   registered_volume_id_kind TEXT,
   registered_volume_id_value TEXT,
 
   -- reached over a protocol (remote filesystems and buckets)
   protocol TEXT,                             -- s3, gcs, azure_blob, vercel_blob, hdfs, external, ... (open vocabulary; r2 and b2 are spellings of s3)
-  options TEXT CONSTRAINT storages_options_object CHECK (options IS NULL OR (json_valid(options) AND json_type(options) = 'object')),
+  options TEXT CONSTRAINT storages_options_object CHECK (options IS NULL OR (json_valid(options) AND json_type(options) = 'object' AND json_patch('{}', options) = json(options))),
   reader TEXT CONSTRAINT storages_reader CHECK (reader IN ('client', 'server')),
 
   -- buckets only
@@ -78,7 +87,7 @@ CREATE TABLE storages (
   bucket_name TEXT,
   anonymous INTEGER CONSTRAINT storages_anonymous_bool CHECK (anonymous IN (0, 1)),
   cloud_account_pk INTEGER REFERENCES cloud_accounts(cloud_account_pk) ON DELETE RESTRICT,
-  pricing_settings TEXT CONSTRAINT storages_pricing_object CHECK (pricing_settings IS NULL OR (json_valid(pricing_settings) AND json_type(pricing_settings) = 'object')),
+  pricing_settings TEXT CONSTRAINT storages_pricing_object CHECK (pricing_settings IS NULL OR (json_valid(pricing_settings) AND json_type(pricing_settings) = 'object' AND json_patch('{}', pricing_settings) = json(pricing_settings))),
 
   -- each column is set exactly when its kind says so
   CONSTRAINT storages_slug_required CHECK (kind = 'machine_filesystem' OR slug IS NOT NULL),
@@ -294,7 +303,6 @@ CREATE TABLE inventories (
     (volume_id_kind IS NULL) = (volume_id_value IS NULL)
     AND (volume_id_kind IS NULL OR (ownership = 'managed' AND coverage IS NOT NULL))
   ),
-  artifact_state TEXT CONSTRAINT inventories_artifact_state CHECK (artifact_state = 'available'),
   use_error TEXT,
   use_error_details TEXT CONSTRAINT inventories_use_error_details CHECK (
     CASE
@@ -358,7 +366,6 @@ CREATE TABLE inventories (
     (status = 'completed') = (coverage IS NOT NULL)
     AND (status = 'completed') = (manifest_sha256 IS NOT NULL)
     AND (status = 'completed') = (observed_at IS NOT NULL)
-    AND (status = 'completed') = (artifact_state IS NOT NULL)
   ),
   CONSTRAINT inventories_result_when_completed CHECK (
     status = 'completed'
@@ -673,6 +680,21 @@ WHEN NEW.path_pk <> OLD.path_pk
   OR NEW.path <> OLD.path
 BEGIN
   SELECT RAISE(ABORT, 'a registration keeps its storage and path');
+END;
+
+-- +goose StatementEnd
+
+-- Nor does a write replace it: INSERT OR REPLACE would delete the row and
+-- what belongs to it.
+
+-- +goose StatementBegin
+
+CREATE TRIGGER paths_never_replaced
+BEFORE INSERT ON paths
+WHEN EXISTS (SELECT 1 FROM paths WHERE storage_pk = NEW.storage_pk AND path = NEW.path)
+  OR EXISTS (SELECT 1 FROM paths WHERE path_pk = NEW.path_pk)
+BEGIN
+  SELECT RAISE(ABORT, 'path already registered');
 END;
 
 -- +goose StatementEnd

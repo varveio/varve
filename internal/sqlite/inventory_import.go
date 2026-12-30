@@ -138,7 +138,6 @@ func externalInventoryParams(storagePK int64, row storage.ExternalInventory) (sq
 		ReportFormat:          nullString(result.ReportFormat),
 		HierarchicalNamespace: nullBool(result.HierarchicalNamespace),
 		ManifestSha256:        storedDigest(result.ManifestSHA256),
-		ArtifactState:         nullString("available"),
 		UseError:              useError,
 		UseErrorDetails:       useErrorDetails,
 	}, nil

@@ -193,6 +193,7 @@ func resultWire(record storage.InventoryRecord) (*apiv1.InventoryResult, error) 
 		AllocatedBytes:    result.AllocatedBytes,
 		UnmeasuredEntries: result.UnmeasuredEntries,
 		CurrentThrough:    timestamp(result.CurrentThrough()),
+		ArtifactState:     new(apiv1.InventoryResultArtifactStateAvailable),
 		ManifestDigest:    digest,
 	}
 	if result.FromReport() {
@@ -203,9 +204,6 @@ func resultWire(record storage.InventoryRecord) (*apiv1.InventoryResult, error) 
 	}
 	if result.SizesSummed() {
 		shown.UnsizedFiles = &result.UnsizedFiles
-	}
-	if state := apiv1.InventoryResultArtifactState(result.ArtifactState); state.Valid() {
-		shown.ArtifactState = &state
 	}
 	return shown, nil
 }

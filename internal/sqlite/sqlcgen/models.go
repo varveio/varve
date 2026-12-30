@@ -60,7 +60,6 @@ type Inventory struct {
 	ManifestSha256           []byte         `db:"manifest_sha256"`
 	VolumeIDKind             sql.NullString `db:"volume_id_kind"`
 	VolumeIDValue            sql.NullString `db:"volume_id_value"`
-	ArtifactState            sql.NullString `db:"artifact_state"`
 	UseError                 sql.NullString `db:"use_error"`
 	UseErrorDetails          sql.NullString `db:"use_error_details"`
 	Origin                   string         `db:"origin"`
