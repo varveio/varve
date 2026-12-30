@@ -166,7 +166,7 @@ func TestAProtocolWithoutRulesIsAddressedByItsParts(t *testing.T) {
 		{uri: "pp://north/t7/proofs", options: map[string]string{"region": "north"}, field: "options.region", message: `"options.region" is not an option of a Paper Bucket`},
 		{uri: "pp://north/t7/proofs", options: map[string]string{"ca_file": "/ca.pem"}, field: "options.ca_file", message: `"options.ca_file" is not an option of a Paper Bucket`},
 		{uri: "pp://north/t7/proofs", options: map[string]string{"stamp": "red"}, field: "options.stamp", message: `"options.stamp" is not an option of a Paper Bucket`},
-		{uri: "pp://north/t7/proofs", options: map[string]string{"key_name": "my key"}, field: "options.key_name", message: `"options.key_name" is not the name of a credential`},
+		{uri: "pp://north/t7/proofs", options: map[string]string{"key_name": "my key"}, field: "options.key_name", message: `"options.key_name" is not the name of a credential: 1 to 128 characters, without white space or a control character`},
 		{uri: "pp://north/t7/proofs", options: map[string]string{"service_url": "ftp://paper.example"}, field: "options.service_url", message: `"options.service_url" is not an endpoint: invalid bucket endpoint URL`},
 	} {
 		bucket, err := ParseBucketURI(test.uri)

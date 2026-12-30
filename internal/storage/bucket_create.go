@@ -105,7 +105,7 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 	if bucket.LookupLocation && reader == ReaderClient && placement.ClientsRead {
 		return Resource{}, false, false, clientLooksUp()
 	}
-	description, tags, err := bucket.root()
+	description, tags, err := newMetadata(bucket.Description, bucket.Tags)
 	if err != nil {
 		return Resource{}, false, false, err
 	}
@@ -117,8 +117,8 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 	slug, explicit := bucket.Name, bucket.Slug != nil
 	if explicit {
 		slug = *bucket.Slug
-		if reason := slugRefusal(slug); reason != "" {
-			return Resource{}, false, false, invalidStorageMember("slug", slugProblem(slug, reason))
+		if err := CheckSlug(slug); err != nil {
+			return Resource{}, false, false, err
 		}
 	}
 	if err := s.checkNewBucketCloudAccount(ctx, &record); err != nil {
@@ -215,14 +215,9 @@ func addBucketError(err error, record BucketRecord, explicit bool) error {
 	var conflict *SlugConflictError
 	switch {
 	case errors.As(err, &conflict) && explicit:
-		owner := OwnerKind(conflict.Owner.Type)
-		return apierr.New(apierr.CodeSlugInUse, fmt.Sprintf("the slug %q is the %s %s", conflict.Slug, owner, conflict.Owner), map[string]any{
-			"slug":     conflict.Slug,
-			"resource": owner,
-			"id":       conflict.Owner.String(),
-		})
+		return SlugInUse(conflict)
 	case errors.As(err, &conflict):
-		return slugRequired(record.Slug, "in_use")
+		return SlugRequired("bucket", record.Slug, slugInUse)
 	case errors.Is(err, ErrCloudAccountMismatch):
 		return invalidStorageMember("cloud_account_id", err.Error())
 	case errors.Is(err, ErrCloudAccountNotFound):
@@ -232,39 +227,6 @@ func addBucketError(err error, record BucketRecord, explicit bool) error {
 	return err
 }
 
-// slugRefusal says why a slug may not be taken: "invalid" outside the slug
-// form; "reserved" for a word that starts a URI, a single letter, or the
-// shape of an ID; "" when it may.
-func slugRefusal(slug string) string {
-	switch {
-	case !slugPattern.MatchString(slug):
-		return "invalid"
-	case ReservedSlug(slug), extid.HasTypedShape(slug):
-		return "reserved"
-	default:
-		return ""
-	}
-}
-
-// slugProblem is how a refusal of slug for reason is worded after the
-// member.
-func slugProblem(slug, reason string) string {
-	if reason == "reserved" {
-		return fmt.Sprintf("%q %s", slug, reservedSlugProblem(slug))
-	}
-	return fmt.Sprintf("%q is %s", slug, reason)
-}
-
-// reservedSlugProblem is how a refusal of a reserved slug (ReservedSlug)
-// of a storage or a machine is worded, slugs a target reads before a
-// colon: a single letter says why it is reserved.
-func reservedSlugProblem(slug string) string {
-	if len(slug) == 1 {
-		return "is reserved: a single letter before a colon reads as a Windows drive"
-	}
-	return "is reserved"
-}
-
 // defaultSlugRefusal is SLUG_REQUIRED for a new Bucket that states no slug
 // and whose name gives none.
 func defaultSlugRefusal(slug string, explicit bool) error {
@@ -272,18 +234,10 @@ func defaultSlugRefusal(slug string, explicit bool) error {
 		return nil
 	}
 	if reason := slugRefusal(slug); reason != "" {
-		return slugRequired(slug, reason)
+		return SlugRequired("bucket", slug, reason)
 	}
 
 	return nil
-}
-
-func slugRequired(candidate, reason string) error {
-	return apierr.New(apierr.CodeSlugRequired, fmt.Sprintf("the bucket name %q gives no slug (%s); state one", candidate, reason), map[string]any{
-		"resource":  "bucket",
-		"candidate": candidate,
-		"reason":    reason,
-	})
 }
 
 // checkNewBucketCloudAccount refuses a cloud account the Bucket cannot
@@ -395,34 +349,6 @@ func (bucket NewBucket) Record() (BucketRecord, error) {
 		return BucketRecord{}, invalidStorageMember("anonymous", "is not taken by a Bucket with a profile or a cloud account, whose credentials it would not use")
 	}
 	return record, nil
-}
-
-// root validates the description and tags to write on the Bucket's root and
-// returns them trimmed. Tag keys are checked as a path's are, in key
-// order: a key outside the key grammar or in Varve's namespace is refused.
-func (bucket NewBucket) root() (*string, map[string]string, error) {
-	var description *string
-	if bucket.Description != nil {
-		cleaned, err := cleanDescription(*bucket.Description)
-		if err != nil {
-			return nil, nil, invalidStorageMember("description", "is empty, holds U+0000 or is not UTF-8")
-		}
-		description = &cleaned
-	}
-
-	tags := map[string]string{}
-	for _, key := range slices.Sorted(maps.Keys(bucket.Tags)) {
-		if err := checkWriteKey(key); err != nil {
-			return nil, nil, err
-		}
-		value, err := cleanTagValue(bucket.Tags[key])
-		if err != nil {
-			return nil, nil, atField(err, "tags."+key)
-		}
-		tags[key] = value
-	}
-
-	return description, tags, nil
 }
 
 // storageMember is one member of a request for a Bucket already recorded:

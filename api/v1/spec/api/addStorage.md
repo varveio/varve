@@ -57,7 +57,7 @@ Only a request that adds a local disk Filesystem may send `slug: null`; a Bucket
 Without a slug or with an explicit null, Varve adds a local disk Filesystem with a null `slug` and names it by its machine and path ([`Slug`](schemas/Slug.md)).
 
 Varve refuses a supplied slug that a machine, a Filesystem or a Bucket already has with `SLUG_IN_USE`.
-Varve writes `description` and `tags` on the new storage. A member left out takes its default. New local disk Filesystems and Buckets default to `live_listing: true`; non-live-capable remote and import-only external Filesystems default to `live_listing: false`.
+Varve writes `description` and `tags` on the new storage, by the rules of [Descriptions and tags](tags-and-descriptions.md). A member left out takes its default. New local disk Filesystems and Buckets default to `live_listing: true`; non-live-capable remote and import-only external Filesystems default to `live_listing: false`.
 
 ## A repeat is safe
 

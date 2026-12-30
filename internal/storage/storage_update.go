@@ -6,12 +6,9 @@ package storage
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
-	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 )
 
@@ -240,54 +237,33 @@ func updateStorageError(err error) error {
 	var conflict *SlugConflictError
 	switch {
 	case errors.As(err, &conflict):
-		owner := OwnerKind(conflict.Owner.Type)
-		return apierr.New(apierr.CodeSlugInUse, fmt.Sprintf("the slug %q is the %s %s", conflict.Slug, owner, conflict.Owner), map[string]any{
-			"slug":     conflict.Slug,
-			"resource": owner,
-			"id":       conflict.Owner.String(),
-		})
+		return SlugInUse(conflict)
 	}
 
 	return err
 }
 
 // checkStorageUpdate refuses what an update breaks whatever storage it
-// names, and returns it with its description and tag values trimmed, as
-// they are stored.
+// names, and returns it with its description and tag values as they
+// are stored.
 func checkStorageUpdate(update StorageUpdate) (StorageUpdate, error) {
 	if update.Slug != nil {
-		if reason := slugRefusal(*update.Slug); reason != "" {
-			return StorageUpdate{}, invalidStorageMember("slug", slugProblem(*update.Slug, reason))
+		if err := CheckSlug(*update.Slug); err != nil {
+			return StorageUpdate{}, err
 		}
 	}
-	if update.Description.Value != nil {
-		cleaned, err := cleanDescription(*update.Description.Value)
-		if err != nil {
-			return StorageUpdate{}, invalidStorageMember("description", "is empty, holds U+0000 or is not UTF-8; null removes a description")
-		}
-		update.Description.Value = &cleaned
+
+	var err error
+	if update.Description.Value, err = cleanOptionalDescription(update.Description.Value); err != nil {
+		return StorageUpdate{}, err
 	}
 	if err := checkRetention(update.InventoryRetention); err != nil {
 		return StorageUpdate{}, err
 	}
 
-	tags := make(map[string]*string, len(update.Tags))
-	for _, key := range slices.Sorted(maps.Keys(update.Tags)) {
-		if err := checkWriteKey(key); err != nil {
-			return StorageUpdate{}, err
-		}
-		value := update.Tags[key]
-		if value == nil {
-			tags[key] = nil
-			continue
-		}
-		cleaned, err := cleanTagValue(*value)
-		if err != nil {
-			return StorageUpdate{}, atField(err, "tags."+key)
-		}
-		tags[key] = &cleaned
+	if update.Tags, err = checkTagPatch(update.Tags); err != nil {
+		return StorageUpdate{}, err
 	}
-	update.Tags = tags
 
 	if update.RemoveAttributes || len(update.Attributes) > 0 || len(update.AddAttributes) > 0 || len(update.RemoveAttributeValues) > 0 {
 		if _, _, err := ApplyAttributeMutations(nil, update.Attributes, update.RemoveAttributes, update.AddAttributes, update.RemoveAttributeValues); err != nil {
@@ -326,24 +302,12 @@ func (update StorageUpdate) apply(current Resource, accounts CloudAccountLookup)
 
 	changed := Resource{
 		Description:   current.Description,
-		Tags:          maps.Clone(current.Tags),
+		Tags:          EditedTags(current.Tags, update.ClearTags, update.Tags),
 		Attributes:    nextAttrs,
 		RootUpdatedAt: current.RootUpdatedAt,
 	}
 	if update.Description.Set {
 		changed.Description = update.Description.Value
-	}
-	if update.ClearTags {
-		maps.DeleteFunc(changed.Tags, func(key, _ string) bool {
-			return !strings.HasPrefix(key, ReservedKeyPrefix)
-		})
-	}
-	for key, value := range update.Tags {
-		if value == nil {
-			delete(changed.Tags, key)
-			continue
-		}
-		changed.Tags[key] = *value
 	}
 
 	if current.Filesystem != nil {

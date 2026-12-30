@@ -142,16 +142,10 @@ func TestCreateCloudAccountRepeatsAndRefusals(t *testing.T) {
 		{"a name another cloud account has", `{"name": "lab-gcp", "provider": "azure"}`, apierr.CodeSlugRequired, `{"resource": "cloud_account", "candidate": "lab-gcp", "reason": "in_use"}`},
 		{"a reserved name", `{"name": "s3", "provider": "aws"}`, apierr.CodeSlugRequired, `{"resource": "cloud_account", "candidate": "s3", "reason": "reserved"}`},
 		{"a single letter", `{"name": "x", "provider": "aws"}`, apierr.CodeSlugRequired, `{"resource": "cloud_account", "candidate": "x", "reason": "reserved"}`},
-		{"a slug outside the form", `{"name": "New", "slug": "New", "provider": "aws"}`, apierr.CodeInvalidRequest, `{"field": "slug"}`},
-		{"a slug with the shape of an ID", `{"name": "New", "slug": "fs_d6jc2s8fctc5g3p2m7g0", "provider": "aws"}`, apierr.CodeInvalidRequest, `{"field": "slug"}`},
 		{"aws for Google Cloud", `{"name": "new", "provider": "gcp", "aws": {}}`, apierr.CodeInvalidRequest, `{"field": "aws"}`},
 		{"an AWS account ID that is not 12 digits", `{"name": "new", "provider": "aws", "provider_account_id": "1234"}`, apierr.CodeInvalidRequest, `{"field": "provider_account_id"}`},
-		{"an empty description", `{"name": "new", "provider": "aws", "description": ""}`, apierr.CodeInvalidRequest, `{"field": "description"}`},
-		{"an empty tag value", `{"name": "new", "provider": "aws", "tags": {"team": " "}}`, apierr.CodeInvalidRequest, `{"field": "tags.team"}`},
 		{"a tag value that is no string", `{"name": "new", "provider": "aws", "tags": {"area": "x", "team": 5}}`, apierr.CodeInvalidRequest, `{"field": "tags.team"}`},
 		{"a null tag value", `{"name": "new", "provider": "aws", "tags": {"team": null}}`, apierr.CodeInvalidRequest, `{"field": "tags.team"}`},
-		{"an uppercase tag key", `{"name": "new", "provider": "aws", "tags": {"Team": "x"}}`, apierr.CodeInvalidKey, `{"key": "Team", "reason": "grammar"}`},
-		{"a tag key of Varve's", `{"name": "new", "provider": "aws", "tags": {"varve.team": "x"}}`, apierr.CodeInvalidKey, `{"key": "varve.team", "reason": "reserved"}`},
 		{"an unknown provider", `{"name": "new", "provider": "ibm"}`, apierr.CodeInvalidRequest, `{"field": "provider"}`},
 		{"an unknown member", `{"name": "new", "provider": "aws", "region": "eu"}`, apierr.CodeInvalidRequest, `{"field": "region"}`},
 		{"an unknown member of aws", `{"name": "new", "provider": "aws", "aws": {"role": "x"}}`, apierr.CodeInvalidRequest, `{"field": "aws.role"}`},
@@ -167,8 +161,6 @@ func TestCreateCloudAccountRepeatsAndRefusals(t *testing.T) {
 		{"a project ID of 31 characters", `{"name": "new", "provider": "gcp", "provider_account_id": "abcdefghijklmnopqrstuvwxyz12345"}`, apierr.CodeInvalidRequest, `{"field": "provider_account_id"}`},
 		{"a scoped project ID of 31 characters", `{"name": "new", "provider": "gcp", "provider_account_id": "example.com:abcdefghijklmnopqrstuvwxyz12345"}`, apierr.CodeInvalidRequest, `{"field": "provider_account_id"}`},
 		{"a project ID of 5 characters", `{"name": "new", "provider": "gcp", "provider_account_id": "abcde"}`, apierr.CodeInvalidRequest, `{"field": "provider_account_id"}`},
-		{"a profile with a no-break space", `{"name": "new", "provider": "aws", "aws": {"profile": "lab\u00a0x"}}`, apierr.CodeInvalidRequest, `{"field": "aws.profile"}`},
-		{"a profile with a control character", `{"name": "new", "provider": "aws", "aws": {"profile": "lab\u007f"}}`, apierr.CodeInvalidRequest, `{"field": "aws.profile"}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			response, err := client.AddCloudAccountWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(test.body))
@@ -421,12 +413,9 @@ func TestCloudAccountProviderForms(t *testing.T) {
 		`{"name": "shortest", "provider": "gcp", "provider_account_id": "abcdef"}`,
 		`{"name": "longest", "provider": "gcp", "provider_account_id": "abcdefghijklmnopqrstuvwxyz1234"}`,
 		`{"name": "scoped-longest", "provider": "gcp", "provider_account_id": "example.com:abcdefghijklmnopqrstuvwxyz1234"}`,
-		`{"name": "wide", "provider": "aws", "aws": {"profile": "lab\u0080\u00e9"}}`,
+		`{"name": "wide", "provider": "aws", "aws": {"profile": "lab\u00a1\u00e9"}}`,
 	} {
 		addCloudAccount(t, client, body)
-	}
-	if _, err := patchCloudAccount(t, client, "wide", `{"aws": {"profile": "lab\u0085"}}`); err != nil {
-		t.Fatal(err)
 	}
 }
 

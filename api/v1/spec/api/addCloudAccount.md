@@ -29,4 +29,5 @@ This operation never answers `SLUG_IN_USE`.
 **A new cloud account** takes the slug given. Without `slug` it
 takes its `name`, unchanged, when that is a valid slug no cloud
 account has; otherwise the request is refused with
-`SLUG_REQUIRED`.
+`SLUG_REQUIRED`. [Descriptions and tags](tags-and-descriptions.md) gives
+the rules of `description` and `tags`.

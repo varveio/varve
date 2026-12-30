@@ -8,7 +8,6 @@ import (
 	"fmt"
 
 	"github.com/varveio/varve/internal/apierr"
-	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -23,20 +22,12 @@ func machineError(err error, machineParam string) error {
 
 	var conflict *storage.SlugConflictError
 	if errors.As(err, &conflict) {
-		return apierr.New(apierr.CodeSlugInUse, fmt.Sprintf(`the slug "%s" is %s's`, conflict.Slug, conflict.Owner), map[string]any{
-			"slug":     conflict.Slug,
-			"resource": slugResource(conflict.Owner),
-			"id":       conflict.Owner.String(),
-		})
+		return storage.SlugInUse(conflict)
 	}
 
 	var required *storage.MachineNameRequiredError
 	if errors.As(err, &required) {
-		return apierr.New(apierr.CodeSlugRequired, "the record's machine has no slug yet; give it one with a slug", map[string]any{
-			"resource":  "machine",
-			"candidate": nil,
-			"reason":    "invalid",
-		})
+		return storage.SlugRequired("machine", "", "invalid")
 	}
 
 	var failure *apierr.Error
@@ -45,19 +36,6 @@ func machineError(err error, machineParam string) error {
 	}
 
 	return domainError(err, "")
-}
-
-// slugResource is SLUG_IN_USE's name for the kind of resource that holds
-// a slug.
-func slugResource(owner extid.ID) string {
-	switch owner.Type {
-	case extid.Machine:
-		return "machine"
-	case extid.Bucket:
-		return "bucket"
-	default:
-		return "filesystem"
-	}
 }
 
 func machineNotFound(machineParam string) error {

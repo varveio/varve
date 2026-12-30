@@ -1,0 +1,14 @@
+type: object
+description: >-
+  Changes to tags, by key; each key is a `Key`. A value sets one tag and
+  null removes one; other tags are left alone (*An edit of tags* in
+  spec/api/tags-and-descriptions.md).
+additionalProperties:
+  oneOf:
+    - $ref: 'TagValue.yaml'
+    - $ref: 'NullValue.yaml'
+  nullable: true
+x-go-type: map[string]*string
+example:
+  site: lab-3
+  owner: null

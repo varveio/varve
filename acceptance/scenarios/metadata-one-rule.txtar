@@ -1,0 +1,92 @@
+# metadata-one-rule: a registered path, a storage, a machine and a cloud
+# account take a description and tags by one rule. Each edit command trims
+# them alike, and refuses the same mistake with the same exit status, code
+# and details, leaving what it was asked to edit as it was.
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve register archive:atlas/ --no-refresh
+varve machine edit --slug devbox
+varve cloud-account add lab --provider aws
+
+# White space around a tag's value and a description is not stored.
+varve edit archive:atlas/ --description '  Lab data ' --tag 'owner= dana ' --no-refresh -o json
+stdin stdout
+exec jq -e '.registration | [.description, .tags] == ["Lab data", {"owner": "dana"}]'
+varve storage edit archive --description '  Lab data ' --tag 'owner= dana ' -o json
+stdin stdout
+exec jq -e '[.description, .tags] == ["Lab data", {"owner": "dana"}]'
+varve machine edit --description '  Lab data ' --tag 'owner= dana ' -o json
+stdin stdout
+exec jq -e '[.description, .tags] == ["Lab data", {"owner": "dana"}]'
+varve cloud-account edit lab --description '  Lab data ' --tag 'owner= dana ' -o json
+stdin stdout
+exec jq -e '[.description, .tags] == ["Lab data", {"owner": "dana"}]'
+
+# KEY= is a mistake of the command line.
+! varve tag archive:atlas/ owner=
+status 2
+stderr '^error: tag "owner" needs a value$'
+! varve edit archive:atlas/ --tag owner=
+status 2
+stderr '^error: tag "owner" needs a value$'
+! varve storage edit archive --tag owner=
+status 2
+stderr '^error: tag "owner" needs a value$'
+! varve machine edit --tag owner=
+status 2
+stderr '^error: tag "owner" needs a value$'
+! varve cloud-account edit lab --tag owner=
+status 2
+stderr '^error: tag "owner" needs a value$'
+
+# A value over 2,048 UTF-8 bytes is refused: 1,025 letters of two bytes.
+exec jq -n -r '"é" * 1025'
+capture LONG stdout
+! varve edit archive:atlas/ --tag owner=$LONG --no-refresh -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "tags.owner"}]'
+! varve storage edit archive --tag owner=$LONG -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "tags.owner"}]'
+! varve machine edit --tag owner=$LONG -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "tags.owner"}]'
+! varve cloud-account edit lab --tag owner=$LONG -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "tags.owner"}]'
+
+# So is a description of white space, and the good tag beside it is not
+# written.
+! varve edit archive:atlas/ --description ' ' --tag owner=lee --no-refresh -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "description"}]'
+! varve storage edit archive --description ' ' --tag owner=lee -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "description"}]'
+! varve machine edit --description ' ' --tag owner=lee -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "description"}]'
+! varve cloud-account edit lab --description ' ' --tag owner=lee -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "description"}]'
+
+varve show archive:atlas/ -o json
+stdin stdout
+exec jq -e '[.description, .tags] == ["Lab data", {"owner": "dana"}]'
+varve storage show archive -o json
+stdin stdout
+exec jq -e '[.description, .tags] == ["Lab data", {"owner": "dana"}]'
+varve machine show -o json
+stdin stdout
+exec jq -e '[.description, .tags] == ["Lab data", {"owner": "dana"}]'
+varve cloud-account list -o json
+stdin stdout
+exec jq -e '[.items[] | [.description, .tags]] == [["Lab data", {"owner": "dana"}]]'

@@ -11,27 +11,25 @@ additionalProperties: false
 # nothing about the wire.
 properties:
   description:
-    type: string
+    oneOf:
+      - $ref: 'Description.yaml'
+      - $ref: 'NullValue.yaml'
     nullable: true
-    minLength: 1
-    description: Null removes the description. An empty string is refused.
+    description: Null removes the description.
     x-go-type: wire.Field[string]
     x-go-type-import:
       path: github.com/varveio/varve/internal/wire
     x-go-type-skip-optional-pointer: true
     x-omitzero: true
   tags:
-    type: object
+    oneOf:
+      - $ref: 'TagsPatch.yaml'
+      - $ref: 'NullValue.yaml'
     nullable: true
     description: >-
-      A value sets one tag and null removes one; other tags are left
-      alone. Null for the whole member removes every tag a request
-      may remove: a tag whose key begins `varve.` stays, and its
-      presence does not refuse the patch.
-    additionalProperties:
-      type: string
-      nullable: true
-      minLength: 1
+      Null for the whole member removes every tag a request may remove: a
+      tag whose key begins `varve.` stays, and its presence does not
+      refuse the patch.
     x-go-type: wire.Field[map[string]*string]
     x-go-type-import:
       path: github.com/varveio/varve/internal/wire

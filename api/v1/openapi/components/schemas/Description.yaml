@@ -1,0 +1,9 @@
+type: string
+description: >-
+  Free text about a path, a storage, a machine or a cloud account: not
+  empty, without U+0000. Leading and trailing white space is removed when
+  it is stored (*Descriptions and tags* in
+  spec/api/tags-and-descriptions.md).
+minLength: 1
+pattern: '^[^\x00]+$'
+example: The lab's shared dev box

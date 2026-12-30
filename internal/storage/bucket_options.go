@@ -247,7 +247,7 @@ func (protocol BucketProtocol) optionValue(name, value string) (string, error) {
 		value = endpoint
 	case source.ClassCredentialRef:
 		if !credentialName(value) {
-			return "", invalidOption(name, "is not the name of a credential")
+			return "", invalidOption(name, notCredentialName)
 		}
 	}
 	_, err := protocol.decode(map[string]string{name: value})

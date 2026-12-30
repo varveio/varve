@@ -23,7 +23,7 @@ Make changes with [`updateMachine`](updateMachine.md).
 A new machine takes the slug given, with `description` and `tags`.
 Machines, Filesystems and Buckets share slugs ([`Slug`](schemas/Slug.md)). A slug that a Filesystem or a Bucket has is `SLUG_IN_USE`.
 A slug with the shape of an ID, or a reserved one, is `INVALID_REQUEST`.
-A tag key outside the key grammar, or one that begins `varve.`, is `INVALID_KEY`.
+[Descriptions and tags](tags-and-descriptions.md) gives the rules of `description` and `tags`.
 
 ## It is never the record's own
 

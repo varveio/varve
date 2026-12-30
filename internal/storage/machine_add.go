@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -47,43 +45,21 @@ func (s *Service) AddMachine(ctx context.Context, request NewMachine) (MachineRe
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
-	if record.Tags == nil {
-		record.Tags = map[string]string{}
-	}
 
 	return s.repository.AddMachine(ctx, record, request.repeatConflict)
 }
 
 // checkNewMachine refuses a request outside the contract's rules and
-// returns it with its tag values trimmed, as they are stored.
+// returns it with its description and tag values as they are stored.
 func checkNewMachine(request NewMachine) (NewMachine, error) {
-	if err := CheckMachineSlug(request.Slug); err != nil {
+	if err := CheckSlug(request.Slug); err != nil {
 		return NewMachine{}, err
 	}
-	if request.Description != nil {
-		if *request.Description == "" {
-			return NewMachine{}, machineInvalidMember("description", "is empty")
-		}
-		if !utf8.ValidString(*request.Description) || strings.ContainsRune(*request.Description, '\x00') {
-			return NewMachine{}, machineInvalidMember("description", "holds U+0000 or is not valid UTF-8")
-		}
-	}
 
-	var tags map[string]string
-	if request.Tags != nil {
-		tags = make(map[string]string, len(request.Tags))
+	var err error
+	if request.Description, request.Tags, err = newMetadata(request.Description, request.Tags); err != nil {
+		return NewMachine{}, err
 	}
-	for _, key := range slices.Sorted(maps.Keys(request.Tags)) {
-		if err := CheckMachineTagKey(key); err != nil {
-			return NewMachine{}, err
-		}
-		trimmed := strings.TrimSpace(request.Tags[key])
-		if trimmed == "" || strings.ContainsRune(trimmed, '\x00') {
-			return NewMachine{}, machineInvalidMember("tags."+key, "is empty or holds U+0000")
-		}
-		tags[key] = trimmed
-	}
-	request.Tags = tags
 
 	return request, nil
 }

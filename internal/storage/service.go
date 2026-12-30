@@ -12,10 +12,8 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"strings"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -320,22 +318,6 @@ func LiveListingOff(id extid.StorageID) error {
 	return InventoryRequired(id.Owner(), ReasonLiveListingOff, "a live read needs live_listing on")
 }
 
-func cleanDescription(description string) (string, error) {
-	if !utf8.ValidString(description) {
-		return "", apierr.New(apierr.CodeInvalidRequest, "description must be valid UTF-8", nil)
-	}
-	if strings.ContainsRune(description, '\x00') {
-		return "", apierr.New(apierr.CodeInvalidRequest, "description must not contain NUL", nil)
-	}
-
-	description = strings.TrimSpace(description)
-	if description == "" {
-		return "", apierr.New(apierr.CodeInvalidRequest, "description must be non-empty", nil)
-	}
-
-	return description, nil
-}
-
 // slugFree reports whether no machine, Filesystem or Bucket holds name.
 func (s *Service) slugFree(ctx context.Context, name string) (bool, error) {
 	machines, err := s.repository.ListMachines(ctx)
@@ -382,10 +364,6 @@ func AncestorsFor(kind extid.Type, path string) AncestorIterator {
 // ReservedKeyPrefix is Varve's namespace in tag and attribute keys. A
 // request never sets or removes a key in it.
 const ReservedKeyPrefix = "varve."
-
-// reservedKeyPrefix is ReservedKeyPrefix under the name the machine checks
-// use.
-const reservedKeyPrefix = ReservedKeyPrefix
 
 // requireStorageKind refuses an ID that is not a Filesystem's or a Bucket's,
 // a machine's wrapped as a storage ID included, so no storage-only operation
