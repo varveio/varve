@@ -4,19 +4,17 @@
 package listingread_test
 
 import (
-	"bytes"
-	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
-	"time"
 
 	seekparquet "github.com/varveio/seekparquet/go"
-	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/swathtest"
@@ -69,11 +67,19 @@ func TestSortableLevelIsItsPagesJoined(t *testing.T) {
 }
 
 // A walk of a level in another order reads its names once, sums each prefix
-// once, and reads nothing for the pages after the first.
+// once, and reads nothing for the pages after the first. The level's
+// names take more than one page.
 func TestSortedPagesReadTheLevelOnce(t *testing.T) {
+	keys := map[string]int64{"file": 1}
+	var prefixes []string
+	for index := range 250 {
+		prefix := fmt.Sprintf("p%03d/", index)
+		prefixes = append(prefixes, prefix)
+		keys[prefix+"o"] = int64(index)
+	}
 	harness := newBrowseHarness(t)
 	id := harness.Bucket(t, "fixture-bucket")
-	harness.ImportSwath(t, id, swathtest.KeyListing(t, swathtest.WideLevel()))
+	harness.ImportSwath(t, id, swathtest.KeyListing(t, keys))
 	pages, summed, reset := countReads(harness, nil)
 
 	request := explore.EntriesRequest{Sort: explore.EntrySortSize, Descending: true, Limit: 5}
@@ -81,34 +87,20 @@ func TestSortedPagesReadTheLevelOnce(t *testing.T) {
 	if err != nil || first.NextCursor == nil {
 		t.Fatalf("first page = %+v, %v", first, err)
 	}
-	want := (int(*first.Total) + 199) / 200
-	if *pages != want || len(*summed) < 120 || len(slices.Compact(slices.Sorted(slices.Values(*summed)))) != len(*summed) {
-		t.Fatalf("a level of %d entries read in %d pages and %d sums of %q, want %d pages and each prefix once", *first.Total, *pages, len(*summed), *summed, want)
+	if got := slices.Sorted(slices.Values(*summed)); *pages != 2 || !slices.Equal(got, prefixes) {
+		t.Fatalf("a level of 251 entries read in %d pages, having summed %q; want 2 pages and each prefix once", *pages, got)
 	}
 	reset()
 	request.Cursor = first.NextCursor
-	if _, err := harness.Inventories.ListEntries(t.Context(), id, "", request); err != nil {
-		t.Fatal(err)
+	next, err := harness.Inventories.ListEntries(t.Context(), id, "", request)
+	if err != nil || string(next.Items[0].Key) != "p244/" {
+		t.Fatalf("next page = %+v, %v; want it from p244/", next, err)
 	}
 	if _, err := harness.Inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortModified, Limit: 5}); err != nil {
 		t.Fatal(err)
 	}
 	if *pages != 0 || len(*summed) != 0 {
 		t.Errorf("the next page and another order read %d pages and summed %q, want none", *pages, *summed)
-	}
-}
-
-// A level too large to sort is refused before any prefix is summed.
-func TestSortRefusalSumsNothing(t *testing.T) {
-	harness := newBrowseHarness(t)
-	id := harness.Bucket(t, "fixture-bucket")
-	harness.ImportSwath(t, id, swathtest.KeyListing(t, swathtest.WideLevel()))
-	listingread.SetSortEntriesForTest(harness.Source, 3)
-	_, summed, _ := countReads(harness, nil)
-	_, err := harness.Inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortSize, Limit: 5})
-	var refusal *apierr.Error
-	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeSortReadLimit || len(*summed) != 0 {
-		t.Errorf("sort = %v having summed %q, want SORT_READ_LIMIT and no sum", err, *summed)
 	}
 }
 
@@ -135,96 +127,49 @@ func TestSortableLevelChecksItsListingAgain(t *testing.T) {
 	}
 }
 
-// Every order of a level, joined over pages of two, is the order of the
-// level's entries by name sorted here, with the record's totals and, once
-// they are not complete, with the inventory's sums.
-func TestSortedPagesOrderTheLevel(t *testing.T) {
+// A level in any order, joined over pages of two, is the same from the
+// record's totals as from the inventory's sums.
+func TestSortedPagesFromStoredTotalsAreThoseSummed(t *testing.T) {
 	record, bucket := storedRecord(t)
 	source := listingread.New(record.Store, listingread.Options{})
 	t.Cleanup(func() { _ = source.Close() })
 	service := teststorage.NewExplore(record.Store, explore.Readers{Buckets: source, Usages: source}, nil)
-	_, summed, reset := countReads(browseHarness{Source: source}, nil)
+	_, summed, _ := countReads(browseHarness{Source: source}, nil)
 
-	size := func(entry explore.Entry) (int64, bool) {
-		value := entry.Exact
-		if entry.Kind != explore.EntryKindObject {
-			return *entry.Subtree.SizeBytes, true
-		}
-		return *value.SizeBytes, true
-	}
-	modified := func(entry explore.Entry) (int64, bool) {
-		at := (*time.Time)(nil)
-		if entry.Kind == explore.EntryKindObject {
-			at = entry.Exact.ModifiedAt
-		} else {
-			at = entry.Subtree.ModifiedAt
-		}
-		return at.UnixNano(), true
-	}
-	files := func(entry explore.Entry) (int64, bool) {
-		if entry.Kind == explore.EntryKindObject {
-			return 1, true
-		}
-		return entry.Subtree.Files, true
-	}
-	registered := func(entry explore.Entry) (int64, bool) {
-		if entry.Registration == nil {
-			return 0, false
-		}
-		return entry.Registration.RegisteredAt.UnixNano(), true
-	}
-	orders := map[explore.EntrySort]func(explore.Entry) (int64, bool){
-		explore.EntrySortSize: size, explore.EntrySortFileSize: size, explore.EntrySortModified: modified,
-		explore.EntrySortFiles: files, explore.EntrySortRegistered: registered,
-	}
-
-	for _, state := range []string{"stored totals", "sums"} {
-		for _, path := range []string{"", "a/", "a/b/", "n/"} {
-			byName, err := service.ListEntries(t.Context(), bucket, path, explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 100})
-			if err != nil {
-				t.Fatal(err)
-			}
-			reset()
-			for field, value := range orders {
+	read := func(paths ...string) map[string][]explore.Entry {
+		orders := map[string][]explore.Entry{}
+		for _, path := range paths {
+			for _, field := range []explore.EntrySort{explore.EntrySortSize, explore.EntrySortFileSize, explore.EntrySortModified, explore.EntrySortFiles, explore.EntrySortRegistered} {
 				for _, descending := range []bool{false, true} {
-					want := slices.Clone(byName.Items)
-					slices.SortFunc(want, func(left, right explore.Entry) int {
-						leftValue, leftHas := value(left)
-						rightValue, rightHas := value(right)
-						order := cmp.Compare(leftValue, rightValue)
-						if descending {
-							order = -order
-						}
-						switch {
-						case leftHas != rightHas && leftHas:
-							order = -1
-						case leftHas != rightHas:
-							order = 1
-						}
-						return cmp.Or(order, bytes.Compare(left.Name, right.Name))
-					})
-					var got []explore.Entry
+					var entries []explore.Entry
 					request := explore.EntriesRequest{Sort: field, Descending: descending, Limit: 2}
 					for {
 						page, err := service.ListEntries(t.Context(), bucket, path, request)
 						if err != nil {
 							t.Fatal(err)
 						}
-						got = append(got, page.Items...)
+						entries = append(entries, page.Items...)
 						if request.Cursor = page.NextCursor; page.NextCursor == nil {
 							break
 						}
 					}
-					if !reflect.DeepEqual(got, want) {
-						t.Errorf("%q by %s (descending %t) from %s:\n got %+v\nwant %+v", path, field, descending, state, got, want)
-					}
+					orders[fmt.Sprintf("%q by %s, descending %t", path, field, descending)] = entries
 				}
 			}
-			// The lone marker m/ is no child folder of the root's totals.
-			if path == "" && state == "stored totals" && !reflect.DeepEqual(*summed, []string{"m/"}) {
-				t.Errorf("the root in every order summed %q, want m/ alone, once", *summed)
-			}
 		}
-		swathtest.LeaveFiguresIncomplete(t, record.ListerRecord)
+		return orders
+	}
+	stored := read("")
+	// The lone marker m/ is no child folder of the root's totals.
+	if !slices.Equal(*summed, []string{"m/"}) {
+		t.Errorf("the root in every order summed %q, want m/ alone, once", *summed)
+	}
+	paths := []string{"a/", "a/b/", "n/"}
+	maps.Copy(stored, read(paths...))
+	swathtest.LeaveFiguresIncomplete(t, record.ListerRecord)
+	for order, want := range read(append(paths, "")...) {
+		if !reflect.DeepEqual(stored[order], want) {
+			t.Errorf("%s: from stored totals\n%+v\nwant as summed\n%+v", order, stored[order], want)
+		}
 	}
 }

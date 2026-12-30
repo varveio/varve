@@ -46,7 +46,7 @@ func (s *Service) bucketNamePage(ctx context.Context, id extid.StorageID, bucket
 		token = &position.token
 	}
 	known := recordedPrefixes{}
-	listed, err := s.bucketSource.ListBucketChildren(ctx, bucket, BucketChildrenRequest{ID: id, Scope: path, Limit: request.Limit, Cursor: token, Handle: &handle, RawKeys: true, Classes: cost.split(), BoundedSums: true, Stored: known.reader(s, id, path, handle, cost)})
+	listed, err := s.bucketSource.ListBucketChildren(ctx, bucket, BucketChildrenRequest{ID: id, Scope: path, Limit: request.Limit, Cursor: token, Handle: &handle, RawKeys: true, Classes: cost.split(), BoundedSums: true, Stored: known.reader(s, id, path, handle, cost, func(prefix knownPrefix) bool { return !prefix.wantsSum(cost) })})
 	if err != nil {
 		return nil, nil, nil, 0, false, err
 	}
@@ -96,15 +96,15 @@ func (s *Service) bucketNamePage(ctx context.Context, id extid.StorageID, bucket
 type recordedPrefixes map[string]knownPrefix
 
 // reader reads into known, and is the BucketChildrenRequest.Stored of a
-// read of level: it leaves out each prefix that a sum would give an estimate
-// the record does not hold (knownPrefix.wantsSum).
-func (known recordedPrefixes) reader(s *Service, id extid.StorageID, level string, handle storage.InventoryHandleRecord, cost *storageCost) func(context.Context, []string) (map[string]int64, error) {
+// read of level: it reports the prefixes whose totals are whole, and leaves
+// the others to the inventory.
+func (known recordedPrefixes) reader(s *Service, id extid.StorageID, level string, handle storage.InventoryHandleRecord, cost *storageCost, whole func(knownPrefix) bool) func(context.Context, []string) (map[string]int64, error) {
 	return func(ctx context.Context, paths []string) (map[string]int64, error) {
 		prefixes, err := s.knownPrefixes(ctx, id, level, handle, paths, cost)
 		files := make(map[string]int64, len(prefixes))
 		for path, prefix := range prefixes {
 			known[path] = prefix
-			if !prefix.wantsSum(cost) {
+			if whole(prefix) {
 				files[path] = prefix.subtree.Files
 			}
 		}
@@ -112,8 +112,7 @@ func (known recordedPrefixes) reader(s *Service, id extid.StorageID, level strin
 	}
 }
 
-// fill gives each folder of items that the read left without totals those
-// that are known.
+// fill sets the known totals on each folder of items that has none.
 func (known recordedPrefixes) fill(items []Entry) {
 	for index := range items {
 		item := &items[index]

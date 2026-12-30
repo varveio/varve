@@ -173,7 +173,7 @@ func treeSummarySize(summary listing.TargetSummary) (int64, *int64) {
 // is the key of the directory the page lists.
 func directoryTotals(ctx, limited context.Context, inventory swathsource.Inventory, scope []byte, page []listing.Entry, metadata reader.Metadata, root rootDevice, linkedFiles int) ([]*directoryTotal, error) {
 	if storage.IsTreeSchema(metadata.SchemaID) {
-		summaries, err := folderSummaries(ctx, limited, inventory, page, fileNames)
+		summaries, err := folderSummaries(ctx, limited, inventory, page, nil, fileNames)
 		if err != nil {
 			return nil, err
 		}
@@ -205,7 +205,7 @@ func directoryTotals(ctx, limited context.Context, inventory swathsource.Invento
 		return directoryMeasures(ctx, limited, inventory, page, bounds, linkedFiles)
 	}
 
-	summaries, err := folderSummaries(ctx, limited, inventory, page, fileNames)
+	summaries, err := folderSummaries(ctx, limited, inventory, page, nil, fileNames)
 	if err != nil {
 		return nil, err
 	}

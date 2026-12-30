@@ -202,7 +202,8 @@ func TestBucketNamePageSumsWithinItsTime(t *testing.T) {
 // holds more objects than a page in name order sums under one prefix, and
 // refuses every order but name ascending of a level that holds more
 // objects than a request reads to size its entries, or that has more
-// entries than a sort orders, with SORT_READ_LIMIT and the reason; a
+// entries than a sort orders, with SORT_READ_LIMIT and the reason, before
+// it sums anything; a
 // smaller level is ordered as before.
 func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
 	harness := newBrowseHarness(t)
@@ -225,6 +226,7 @@ func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
 	} {
 		reads := listingread.New(store, limit.options)
 		t.Cleanup(func() { _ = reads.Close() })
+		_, summed, _ := countReads(browseHarness{Source: reads}, nil)
 		explorer := teststorage.NewExplore(store, explore.Readers{Buckets: reads, Usages: reads}, nil)
 		for _, request := range []explore.EntriesRequest{
 			{Sort: explore.EntrySortSize, Limit: 10},
@@ -237,6 +239,9 @@ func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
 				refusal.Details()["field"] != "sort" || refusal.Details()[map[string]string{"files": "limit_files", "entries": "limit_entries"}[limit.reason]] != int64(3) || refusal.Details()["reason"] != limit.reason {
 				t.Errorf("%s: sort %s (descending %t) of the root = %v, want SORT_READ_LIMIT", limit.reason, request.Sort, request.Descending, err)
 			}
+		}
+		if len(*summed) != 0 {
+			t.Errorf("%s: a refused sort summed %q, want nothing", limit.reason, *summed)
 		}
 
 		page, err := explorer.ListEntries(t.Context(), id, "p002/", explore.EntriesRequest{Sort: explore.EntrySortSize, Descending: true, Limit: 10})

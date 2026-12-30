@@ -294,7 +294,7 @@ func (r *PublicBucketRead) Entries(ctx context.Context, request EntriesRequest) 
 		if err := position.usePricing(cost); err != nil {
 			return EntryPage{}, err
 		}
-		read, err := r.service.bucketLevel(ctx, id, b, r.Path, budget, nil, true, cost)
+		read, err := r.service.bucketLevel(ctx, id, b, r.Path, budget, true, cost)
 		if err != nil {
 			return EntryPage{}, err
 		}

@@ -152,11 +152,10 @@ type InventoryReader interface {
 	// totals the level was listed without.
 	TotalFilesystemInventoryDirectories(ctx context.Context, id extid.StorageID, filesystem storage.FilesystemRecord, handle storage.InventoryHandleRecord, path string, directories []storage.FilesystemInventoryDirectory) ([]storage.FilesystemEntry, error)
 
-	// ListSortableLevel reads the whole Bucket level request asks for from
-	// the version of its inventory request.Handle names, which it reads
-	// alone (ErrInventoryMoved), for an order that needs every entry's
-	// figures: as the pages of ListBucketChildren joined, with Limit
-	// entries of the level read, and summed, at once. Before it sums any
+	// ListSortableLevel reads a whole Bucket level for an order that needs
+	// every entry's figures. It reads only the version request.Handle names
+	// (ErrInventoryMoved), Limit entries at a time, and gives the pages of
+	// ListBucketChildren joined. Before it sums any
 	// child prefix it refuses, with SORT_READ_LIMIT, a level that has too
 	// many entries to order, or holds too many objects for every one of its
 	// child prefixes to be summed. It sums no prefix that Stored, when set,

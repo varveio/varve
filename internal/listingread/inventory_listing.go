@@ -68,25 +68,12 @@ func (source *listingSource) inventory(ctx context.Context, bucket storage.Bucke
 		}
 
 		var err error
-		page, err = inventory.Page(limited, listing.PageRequest{
-			Prefix: []byte(request.Scope),
-			Token:  cursor.ProviderCursor,
-			Limit:  request.Limit,
-		})
+		page, err = levelPage(limited, inventory, request, cursor.ProviderCursor, &result)
 		switch {
 		case err != nil && timeLimitEnded(ctx, limited):
 			return true, nil
 		case err != nil:
 			return false, err
-		}
-
-		if request.Scope != "" && cursor.ProviderCursor == "" && page.Self == nil && len(page.Entries) == 0 && page.Next == "" {
-			return false, missingPath()
-		}
-		if unlocated := page.Evidence.Unlocated; unlocated != nil {
-			result.UnreadEntries = *unlocated
-		} else {
-			result.Incomplete = true
 		}
 
 		objects, err := prefixObjects(limited, inventory, page.Entries)
@@ -131,6 +118,24 @@ func (source *listingSource) inventory(ctx context.Context, bucket storage.Bucke
 	}
 	result.NextCursor = &next
 	return result, nil
+}
+
+// levelPage reads the page of request's level at token, "" for the first,
+// and sets on result what its evidence says the inventory may lack.
+func levelPage(ctx context.Context, inventory swathsource.Inventory, request explore.BucketChildrenRequest, token string, result *explore.BucketChildrenResult) (listing.Page, error) {
+	page, err := inventory.Page(ctx, listing.PageRequest{Prefix: []byte(request.Scope), Token: token, Limit: request.Limit})
+	if err != nil {
+		return listing.Page{}, err
+	}
+	if request.Scope != "" && token == "" && page.Self == nil && len(page.Entries) == 0 && page.Next == "" {
+		return listing.Page{}, missingPath()
+	}
+	if unlocated := page.Evidence.Unlocated; unlocated != nil {
+		result.UnreadEntries = *unlocated
+	} else {
+		result.Incomplete = true
+	}
+	return page, nil
 }
 
 // levelTotalLimit is the most entries of a Bucket level whose names a
@@ -248,7 +253,7 @@ func (source *listingSource) pageSummaries(ctx, limited context.Context, invento
 	if request.BoundedSums {
 		return source.boundedSummaries(ctx, limited, inventory, rows, request, entries, objects)
 	}
-	summaries, err = folderSummaries(ctx, limited, inventory, entries, objectSummary(request.Classes))
+	summaries, err = folderSummaries(ctx, limited, inventory, entries, nil, objectSummary(request.Classes))
 	return summaries, nil, nil, err
 }
 
@@ -408,14 +413,14 @@ func storageClass(class *string) string {
 
 // folderSummaries count a page's child folders (its KindDir and KindPrefix
 // entries) with one Summarize of them as subtree targets, counting and
-// splitting as options say, under limited. The summaries align with
-// entries, nil for any other entry; when limited's time limit ends first,
+// splitting as options say, under limited, but for those stored has the
+// files of. The summaries align with entries, nil for any other entry; when limited's time limit ends first,
 // every summary is nil and the page shows no sizes.
-func folderSummaries(ctx, limited context.Context, inventory swathsource.Inventory, entries []listing.Entry, options listing.SummaryOptions) ([]*listing.TargetSummary, error) {
+func folderSummaries(ctx, limited context.Context, inventory swathsource.Inventory, entries []listing.Entry, stored map[string]int64, options listing.SummaryOptions) ([]*listing.TargetSummary, error) {
 	var targets []listing.Target
 	var folders []int
 	for index, entry := range entries {
-		if entry.Kind == listing.KindDir || entry.Kind == listing.KindPrefix {
+		if _, known := stored[string(entry.Key)]; !known && (entry.Kind == listing.KindDir || entry.Kind == listing.KindPrefix) {
 			targets = append(targets, listing.Target{Key: entry.Key, Subtree: true})
 			folders = append(folders, index)
 		}

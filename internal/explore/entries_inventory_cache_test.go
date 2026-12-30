@@ -212,7 +212,8 @@ func (l *sizedLevel) ListSortableLevel(ctx context.Context, _ storage.BucketReco
 
 // A sorted level takes a folder's totals from the record only where they
 // have every figure an order needs and nothing that a sum would add, and
-// orders entries with no figure last. It is read again at other prices.
+// orders entries with no figure last. Its next page takes the order the
+// last was cut from. It is read again at other prices.
 func TestSortedLevelTakesWholeStoredFigures(t *testing.T) {
 	inventory := extid.Payload{7}
 	at := time.Unix(100, 0).UTC()
@@ -267,8 +268,12 @@ func TestSortedLevelTakesWholeStoredFigures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.region = "us-west-2"
+	ordered := &s.inventoryFolder.last.ordered[0]
 	request.Cursor = first.NextCursor
+	if _, err := s.ListEntries(t.Context(), id, "", request); err != nil || &s.inventoryFolder.last.ordered[0] != ordered {
+		t.Errorf("the next page sorted the level again (%v)", err)
+	}
+	l.region = "us-west-2"
 	var failure *apierr.Error
 	if _, err := s.ListEntries(t.Context(), id, "", request); !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidCursor {
 		t.Errorf("a cursor of other prices = %v, want INVALID_CURSOR", err)

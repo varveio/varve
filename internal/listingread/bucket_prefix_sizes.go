@@ -55,20 +55,9 @@ const sizeBatchRows = 100_000
 func (source *listingSource) boundedSummaries(ctx, limited context.Context, inventory swathsource.Inventory, rows prefixRows, request explore.BucketChildrenRequest, entries []listing.Entry, objects map[string]*listing.Entry) (summaries []*listing.TargetSummary, single, unsized map[string]bool, err error) {
 	summaries = make([]*listing.TargetSummary, len(entries))
 	single, unsized = make(map[string]bool), make(map[string]bool)
-	var paths []string
-	for _, entry := range entries {
-		if entry.Kind == listing.KindPrefix {
-			paths = append(paths, string(entry.Key))
-		}
-	}
-	if len(paths) == 0 {
-		return summaries, single, unsized, nil
-	}
-	var stored map[string]int64
-	if request.Stored != nil {
-		if stored, err = request.Stored(ctx, paths); err != nil {
-			return nil, nil, nil, err
-		}
+	stored, err := storedFiles(ctx, request, entries)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 
 	// The prefixes to count: those with an object at their own key first,
@@ -230,22 +219,13 @@ func (source *listingSource) ListSortableLevel(ctx context.Context, bucket stora
 		return explore.BucketChildrenResult{}, err
 	}
 
-	var stored map[string]int64
-	if request.Stored != nil {
-		var paths []string
-		for _, entries := range pages {
-			for _, entry := range entries {
-				if entry.Kind == listing.KindPrefix {
-					paths = append(paths, string(entry.Key))
-				}
-			}
-		}
-		if len(paths) > 0 {
-			var err error
-			if stored, err = request.Stored(ctx, paths); err != nil {
-				return explore.BucketChildrenResult{}, err
-			}
-		}
+	stored, err := storedFiles(ctx, request, pages...)
+	if err != nil {
+		return explore.BucketChildrenResult{}, err
+	}
+	single := make(map[string]bool, len(stored))
+	for path, files := range stored {
+		single[path] = files == 1
 	}
 
 	for index, entries := range pages {
@@ -255,7 +235,7 @@ func (source *listingSource) ListSortableLevel(ctx context.Context, bucket stora
 			if err != nil {
 				return false, err
 			}
-			summaries, single, err := unstoredSummaries(ctx, limited, inventory, request, entries, stored)
+			summaries, err := folderSummaries(ctx, limited, inventory, entries, stored, objectSummary(request.Classes))
 			if err != nil {
 				return false, err
 			}
@@ -286,20 +266,11 @@ func (source *listingSource) sortableNames(ctx context.Context, inventory swaths
 
 	var pages [][]listing.Entry
 	var entries int64
-	next := listing.PageRequest{Prefix: []byte(request.Scope), Limit: request.Limit}
+	token := ""
 	for {
-		page, err := inventory.Page(ctx, next)
+		page, err := levelPage(ctx, inventory, request, token, result)
 		if err != nil {
 			return nil, err
-		}
-		if request.Scope != "" && next.Token == "" && page.Self == nil && len(page.Entries) == 0 && page.Next == "" {
-			return nil, missingPath()
-		}
-		result.UnreadEntries = 0
-		if unlocated := page.Evidence.Unlocated; unlocated != nil {
-			result.UnreadEntries = *unlocated
-		} else {
-			result.Incomplete = true
 		}
 		entries += int64(len(page.Entries))
 		if entries > source.sortEntries {
@@ -310,34 +281,23 @@ func (source *listingSource) sortableNames(ctx context.Context, inventory swaths
 		if page.Next == "" {
 			return pages, nil
 		}
-		next.Token = page.Next
+		token = page.Next
 	}
 }
 
-// unstoredSummaries count a page's child prefixes as folderSummaries do,
-// but for those stored has the files of: single has the ones of those that
-// hold one object alone (bucketInventoryChildren).
-func unstoredSummaries(ctx, limited context.Context, inventory swathsource.Inventory, request explore.BucketChildrenRequest, entries []listing.Entry, stored map[string]int64) (summaries []*listing.TargetSummary, single map[string]bool, err error) {
-	single = make(map[string]bool)
-	var unstored []listing.Entry
-	var at []int
-	for index, entry := range entries {
-		if entry.Kind != listing.KindPrefix {
-			continue
+// storedFiles are the files of the child prefixes of pages that the caller
+// has the totals of (BucketChildrenRequest.Stored), by path.
+func storedFiles(ctx context.Context, request explore.BucketChildrenRequest, pages ...[]listing.Entry) (map[string]int64, error) {
+	var paths []string
+	for _, entries := range pages {
+		for _, entry := range entries {
+			if entry.Kind == listing.KindPrefix {
+				paths = append(paths, string(entry.Key))
+			}
 		}
-		if files, ok := stored[string(entry.Key)]; ok {
-			single[string(entry.Key)] = files == 1
-			continue
-		}
-		unstored, at = append(unstored, entry), append(at, index)
 	}
-	found, err := folderSummaries(ctx, limited, inventory, unstored, objectSummary(request.Classes))
-	if err != nil {
-		return nil, nil, err
+	if request.Stored == nil || len(paths) == 0 {
+		return nil, nil
 	}
-	summaries = make([]*listing.TargetSummary, len(entries))
-	for index, summary := range found {
-		summaries[at[index]] = summary
-	}
-	return summaries, single, nil
+	return request.Stored(ctx, paths)
 }
