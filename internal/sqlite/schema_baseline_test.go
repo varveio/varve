@@ -413,13 +413,18 @@ func bucketInsert(id, slug string) string {
 
 // TestTagAndInventoryFolderLookupsSeekTheirIndexes verifies SQLite uses the
 // v0.5 covering indexes for tag, Option C inventory folder, and own-figures
-// queries.
+// queries, and reads the attributes of a list of paths path by path.
 func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 	store, err := Open(context.Background(), filepath.Join(t.TempDir(), "varve.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
+
+	// attributesOfEachPath seeks each path of a list, then that path's keys.
+	// The other order reads the list again for every path that has the key.
+	const attributesOfEachPath = "SEARCH p USING COVERING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path=?)\n" +
+		"SEARCH attribute USING PRIMARY KEY (path_pk=? AND key=?)"
 
 	lookups := []struct {
 		file  string
@@ -431,6 +436,9 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 		{"figures.sql", "ListOwnFiguresUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
 		{"figures.sql", "SumOwnFilesUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
 		{"figures.sql", "ListOwnClassesUnder", "SEARCH p USING COVERING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
+		{"query_attributes.sql", "ListAttributesOfKeys", "SCAN member VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
+		{"query_attributes.sql", "CountAttributeFacets", "SCAN matched VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
+		{"query_attributes.sql", "ListAttributeSortKeysOfPaths", "SCAN matched VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
 	}
 	for _, lookup := range lookups {
 		t.Run(lookup.query, func(t *testing.T) {
@@ -456,7 +464,7 @@ func namedQuery(t *testing.T, file, query string) string {
 	statement, _, _ := strings.Cut(rest, "-- name: ")
 	_, statement, _ = strings.Cut(statement, "\n")
 
-	return regexp.MustCompile(`sqlc\.arg\(\w+\)`).ReplaceAllString(statement, "?")
+	return regexp.MustCompile(`sqlc\.(arg\(\w+\)|slice\('\w+'\))`).ReplaceAllString(statement, "?")
 }
 
 func queryPlan(t *testing.T, store *Store, statement string) string {
