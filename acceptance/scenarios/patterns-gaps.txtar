@@ -36,6 +36,13 @@ stdout '^  Next: varve patterns --live \S*lab2/big/$'
 varve patterns lab2/big --live
 stdout '^  12 patterns hold 108 files \(100%\)'
 
+# A control character is shown by its escape, \u{1}, which is no placeholder,
+# and TSV writes its backslash as two. Windows has no such names.
+[!windows] varve patterns odd --live
+[!windows] stdout -count=1 '^ +30 +\S+ \S+  a\\u\{1\}b-\{1,2,3\}-\{00\.\.09\}\.bin$'
+[!windows] varve patterns odd --live -o tsv
+[!windows] stdout -count=1 '\ta\\\\u\{1\}b-\{1,2,3\}-\{00\.\.09\}\.bin\t30\t'
+
 -- make.py --
 import os
 
@@ -56,6 +63,11 @@ for chapter in range(1, 41):
         put("lab/chapters/ch-%02d.md" % chapter)
 for n in (3, 41, 97, 260, 333, 512, 640, 788, 907):
     put("lab/ids/job-%03d.log" % n)
+
+if os.name != "nt":
+    for i in range(1, 4):
+        for j in range(10):
+            put("odd/a\x01b-%d-%02d.bin" % (i, j))
 
 for kind in range(12):
     for i in range(9):

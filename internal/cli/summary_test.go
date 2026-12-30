@@ -72,7 +72,7 @@ func TestSummaryFolderCommandControlByte(t *testing.T) {
 // TestSummaryNoHeader checks that --no-header leaves out the header row
 // of -o tsv and the column heads of the table.
 func TestSummaryNoHeader(t *testing.T) {
-	const body = `{"coverage":"full","algorithm_version":"sample-frozen-21","abstained":true,"outside":{"file_count":0},"descriptors":{"file_count":0},"subtree":{"file_count":2,"size_bytes":20},"direct":{"file_count":2,"size_bytes":20},"covered":{"file_count":2,"size_bytes":20},"rows":[{"pattern":"ts/{1}.json","matched":{"file_count":2,"size_bytes":20},"examples":["ts/01.json"]}]}`
+	const body = `{"coverage":"full","algorithm_version":"sample-frozen-22","abstained":true,"outside":{"file_count":0},"descriptors":{"file_count":0},"subtree":{"file_count":2,"size_bytes":20},"direct":{"file_count":2,"size_bytes":20},"covered":{"file_count":2,"size_bytes":20},"rows":[{"pattern":"ts/{1}.json","matched":{"file_count":2,"size_bytes":20},"examples":["ts/01.json"]}]}`
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                               {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"inv_d6jf8q0fctc5g3p2m7k0"}`)},
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {ok(body)},
@@ -252,7 +252,7 @@ func TestSummaryRefusesAFileOfItsInventory(t *testing.T) {
 	const other = "inv_d6jf8q0fctc5g3p2m7kg"
 	work := strings.TrimSuffix(standInWorkAt(nativeFixturePath("/mnt/work")), "}") + `,"inventory_id":"` + standInInventoryID + `"}`
 	zero := `{"file_count":0,"size_bytes":0,"allocated_bytes":0,"unmeasured_entries":0}`
-	summary := `{"storage_id":"` + id + `","inventory_id":"` + standInInventoryID + `","path":"data/a","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":` + zero + `,"direct":` + zero + `,"covered":` + zero + `,"outside":` + zero + `,"descriptors":` + zero + `,"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"algorithm_version":"sample-frozen-21","abstained":false}`
+	summary := `{"storage_id":"` + id + `","inventory_id":"` + standInInventoryID + `","path":"data/a","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":` + zero + `,"direct":` + zero + `,"covered":` + zero + `,"outside":` + zero + `,"descriptors":` + zero + `,"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"algorithm_version":"sample-frozen-22","abstained":false}`
 	usage := func(inventory, facts string) standInAnswer {
 		return ok(`{"storage_id":"` + id + `","inventory_id":"` + inventory + `","path":"data/a","coverage":"full",` + facts + `}`)
 	}
@@ -506,6 +506,44 @@ func TestSummaryHTTPToCLIParity(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSummaryEscapeBeforePlaceholder shows a control character in the names'
+// own text by its escape, \u{1}, which is no placeholder though it reads {1}.
+func TestSummaryEscapeBeforePlaceholder(t *testing.T) {
+	const want = `a\u{1}b-{1,2,3}-{00..09}.bin`
+	field := func(placeholder, distinct int, least, most string, values []string) string {
+		var top []string
+		for _, value := range values {
+			top = append(top, fmt.Sprintf(`{"value":%q,"file_count":%d}`, value, 30/distinct))
+		}
+		return fmt.Sprintf(`{"placeholder":%d,"type":"counter","min":%q,"max":%q,"distinct":%d,"range_status":"complete","missing_count":0,"missing_examples":[],"top_values":[%s]}`,
+			placeholder, least, most, distinct, strings.Join(top, ","))
+	}
+	body := `{"storage_id":"bk_d6jc2u0fctc5g3p2m7hg","path":"","coverage":"full","observed_at":"2026-11-29T09:06:00.000000000Z","current_through":"2026-11-29T09:06:00.000000000Z",` +
+		`"algorithm_version":"` + pathshape.AlgorithmVersion + `","abstained":false,"caps":[],"sampled_file_count":30,"candidate_count":1,"subtree":{"file_count":30,"size_bytes":30000},"direct":{"file_count":30,"size_bytes":30000},` +
+		`"covered":{"file_count":30,"size_bytes":30000},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0},` +
+		`"rows":[{"pattern":"a\\u{1}b-{1}-{2}.bin","group":1,"matched":{"file_count":30,"size_bytes":30000},"combination_count":30,"possible_combination_count":30,"examples":["a\u0001b-1-00.bin"],"fields":[` +
+		field(1, 3, "1", "3", []string{"1", "2", "3"}) + "," + field(2, 10, "00", "09", []string{"00", "01", "02", "03", "04"}) + `]}]}`
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                               {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {ok(body)},
+		"POST /api/v1/paths/query":                                  {ok(`{"items":[],"next_cursor":null,"total":0}`)},
+	})
+
+	if table := runAgainst(t, server, "patterns", "archive:"); table.exit != 0 || !strings.Contains(table.stdout, "  "+want+"\n") {
+		t.Errorf("table = %+v, want %s", table, want)
+	}
+	tsv := runAgainst(t, server, "patterns", "archive:", "-o", "tsv")
+	rows := strings.Split(tsv.stdout, "\n")
+	if tsv.exit != 0 || len(rows) < 2 {
+		t.Fatalf("tsv = %+v", tsv)
+	}
+	// A TSV cell writes a backslash as two.
+	unescape := strings.NewReplacer(`\\`, `\`)
+	if cells := strings.Split(rows[1], "\t"); unescape.Replace(cells[0]) != `a\u{1}b-{1}-{2}.bin` || unescape.Replace(cells[1]) != want {
+		t.Errorf("tsv row = %q, want display_pattern %s", rows[1], want)
 	}
 }
 
@@ -1113,7 +1151,7 @@ func TestWriteSummaryTSV(t *testing.T) {
 // read live for want of an inventory.
 func TestSummaryFolderCommandsReadAsAsked(t *testing.T) {
 	const report = `{"path":"public/","direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":10},"descriptors":{"file_count":0},
-		"coverage":"full","algorithm_version":"sample-frozen-21","next_folder":"raw","abstained":true,"caps":["folder_limit"],"subtree":{"file_count":10,"size_bytes":1000},
+		"coverage":"full","algorithm_version":"sample-frozen-22","next_folder":"raw","abstained":true,"caps":["folder_limit"],"subtree":{"file_count":10,"size_bytes":1000},
 		"uncovered_branches":[{"name":"raw","subtree":{"file_count":3,"size_bytes":100},"covered":{"file_count":0},"unexplained_bytes":100}]}`
 	for _, tc := range []struct {
 		storage, target, flags, typed string
@@ -1475,7 +1513,7 @@ func TestSummaryOutsideHostileEscaping(t *testing.T) {
 // same request query as without --outside, as TSV and JSON do.
 func TestSummaryOutsideCommand(t *testing.T) {
 	const wantQuery = "path="
-	const body = `{"storage_id":"bk_d6jc2u0fctc5g3p2m7hg","path":"","coverage":"full","algorithm_version":"sample-frozen-21","subtree":{"file_count":3,"size_bytes":1300},"direct":{"file_count":3,"size_bytes":1300},"covered":{"file_count":2,"size_bytes":1000},"outside":{"file_count":1,"size_bytes":300},"outside_examples":[{"path":"README.md","size_bytes":300,"allocated_bytes":null}],"descriptors":{"file_count":1,"size_bytes":300},"descriptor_files":[{"name":"README.md","nearest":"README.md","matched":{"file_count":1,"size_bytes":300}}],"sampled_file_count":3,"rows":[{"pattern":"part-{1}.bin","fields":[{"placeholder":1,"type":"counter","min":"1","max":"2"}],"group":1,"matched":{"file_count":2,"size_bytes":1000,"unsized_files":0,"allocated_bytes":null},"examples":["part-1.bin"]}]}`
+	const body = `{"storage_id":"bk_d6jc2u0fctc5g3p2m7hg","path":"","coverage":"full","algorithm_version":"sample-frozen-22","subtree":{"file_count":3,"size_bytes":1300},"direct":{"file_count":3,"size_bytes":1300},"covered":{"file_count":2,"size_bytes":1000},"outside":{"file_count":1,"size_bytes":300},"outside_examples":[{"path":"README.md","size_bytes":300,"allocated_bytes":null}],"descriptors":{"file_count":1,"size_bytes":300},"descriptor_files":[{"name":"README.md","nearest":"README.md","matched":{"file_count":1,"size_bytes":300}}],"sampled_file_count":3,"rows":[{"pattern":"part-{1}.bin","fields":[{"placeholder":1,"type":"counter","min":"1","max":"2"}],"group":1,"matched":{"file_count":2,"size_bytes":1000,"unsized_files":0,"allocated_bytes":null},"examples":["part-1.bin"]}]}`
 	server, stand := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                               {ok(standInInventoried)},
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {ok(body)},

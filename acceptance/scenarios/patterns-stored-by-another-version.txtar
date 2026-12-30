@@ -21,7 +21,7 @@ exec python3 older.py $VARVE_HOME/db/varve.db old.json
 varve patterns lake: --values
 stdout -count=1 '^         22    21\.5 KiB  runs/run-\{01\.\.06 · 6 values\}/step-\{01,02,03,05\}\.bin$'
 stdout -count=1 '^  Outside the pattern: 2 files · 100 B · 1 empty, invalid or folder-marker name$'
-stdout -count=1 '^  Gaps and combinations are left out: '
+stdout -count=1 '^  Gaps and combinations are left out: this answer was made by an older version of the pattern finder \(sample-frozen-19, this one is sample-frozen-[0-9]+\)\.$'
 ! stdout 'missing'
 ! stdout 'possible'
 stderr '^note: another release of Varve found these patterns; this one may find others\n  to find them again: varve inventory analyze lake --pattern-counts fresh\n'

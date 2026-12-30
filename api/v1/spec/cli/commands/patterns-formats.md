@@ -57,7 +57,7 @@ When the applicable count in the answer's `subtree` is above 0, print one note o
 When a `table` answer has `outdated_algorithm`, print `note: another release of Varve found these patterns; this one may find others` on standard error, with the step `to find them again: varve inventory analyze STORAGE --pattern-counts fresh`, STORAGE the storage's slug.
 A read-only server gets no step.
 The table prints the patterns with their exact files and sizes, and none of the gaps and combinations of that release, which the answer leaves out.
-Its last line says so: `Gaps and combinations are left out: this answer was made by sample-frozen-19, not sample-frozen-21.`
+Its last line says so: `Gaps and combinations are left out: this answer was made by an older version of the pattern finder (sample-frozen-19, this one is sample-frozen-22).`
 `tsv` and JSON print no such note.
 
 ## Report newer path measurements
