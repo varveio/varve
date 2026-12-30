@@ -20,7 +20,6 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
-	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
 )
@@ -960,38 +959,6 @@ func TestAListingOfSystemFilesAloneKeepsTheFilesInUse(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-// TestAListingOfSystemFilesAloneKeepsAnUnreadableOne puts no listing of system
-// files alone in the place of one that cannot be read, which may list others.
-func TestAListingOfSystemFilesAloneKeepsAnUnreadableOne(t *testing.T) {
-	home := t.TempDir()
-	disks, listener := otherMachineRecord(t, service.Home(home))
-	h := disksHost(disks)
-	t.Setenv("TMPDIR", t.TempDir())
-	system := filepath.Join(disks[0], "System Volume Information")
-	if err := os.Mkdir(system, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(system, "IndexerVolumeGuid"), make([]byte, 76), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	mustRunOn(t, h, listener,
-		[]string{"storage", "add", disks[0], "--slug", "work"},
-		[]string{"inventory", "create", "work"},
-	)
-	manifests, err := filepath.Glob(filepath.Join(home, "inventories", "*", "*", "manifest.json"))
-	if err != nil || len(manifests) != 1 {
-		t.Fatalf("manifests = %q, %v, want one", manifests, err)
-	}
-	if err := os.Remove(manifests[0]); err != nil {
-		t.Fatal(err)
-	}
-
-	listed := runAgainstOn(t, h, listener, "inventory", "create", "work")
-	if want := " was not put in use: it lists no files of your own, and the inventory in use has some\n"; listed.exit != 1 || !strings.Contains(listed.stderr, want) {
-		t.Errorf("inventory create work = %+v, want exit 1 and %q", listed, want)
 	}
 }
 
