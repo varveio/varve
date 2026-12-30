@@ -12,9 +12,9 @@ import (
 )
 
 // commitInPlace is Commit of a listing that stays at request.Location. It is
-// recorded as an external inventory, with the versions of the objects read. The
-// same place with the same manifest answers the inventory recorded for it, and
-// tries again to put it in use.
+// recorded as an external inventory, with the versions of the objects read.
+// Before the answer it reads the manifest alone, for its digest: the same place
+// with the same manifest answers the inventory recorded for it, unchanged.
 func (receiver *InventoryReceiver) commitInPlace(ctx context.Context, drops DropOffs, id extid.StorageID, binding RefreshBinding, request InventoryCommitRequest) (Received, error) {
 	location, err := receiver.namedLocation(ctx, request.Location)
 	if err != nil {
@@ -27,19 +27,73 @@ func (receiver *InventoryReceiver) commitInPlace(ctx context.Context, drops Drop
 	if err != nil {
 		return Received{}, err
 	}
-	defer giveBack()
 
-	var listing ImportedListing
-	return receiver.runCommitWithinAllowance(ctx,
-		func(reading context.Context) error {
-			var err error
-			listing, err = receiver.importer.checkListing(reading, id, location, binding, request.ManifestSHA256)
-			return err
-		},
-		func(recording, settling context.Context) (Received, error) {
-			return receiver.recordInPlace(recording, settling, id, location, listing, request.Use)
-		},
-	)
+	source := &commitAtLocation{receiver: receiver, storage: id, at: location, binding: binding, expected: request.ManifestSHA256, giveBack: giveBack}
+	found, err := receiver.importer.manifestAt(ctx, location, binding)
+	if err != nil {
+		giveBack()
+		return Received{}, err
+	}
+	if source.expected == "" {
+		// The listing committed is the one the answer is about.
+		source.expected = found
+	}
+	if source.expected == found && found != "" {
+		recorded, known, err := receiver.store.FindExternalInventory(ctx, id, location, found)
+		if err != nil || known {
+			giveBack()
+			return Received{Inventory: recorded}, err
+		}
+	}
+	return receiver.start(ctx, PendingCommit{StorageID: id, Origin: OriginImported, Location: location, ManifestSHA256: source.expected}, request.Use, source)
+}
+
+// manifestAt is the hex SHA-256 of the manifest at location, and "" when no
+// listing can be read there, which the commit's own read then tells.
+func (importer *InventoryImporter) manifestAt(ctx context.Context, location string, binding RefreshBinding) (string, error) {
+	var digest string
+	_, err := importer.listings.ReadListing(ctx, location, binding, func(manifest ImportedListing) error {
+		digest = manifest.ManifestSHA256
+		return errManifestPasses
+	})
+	var refusal *ListingRefusal
+	if errors.Is(err, errManifestPasses) || errors.As(err, &refusal) || errors.Is(err, ErrNotAListing) || errors.Is(err, ErrIndexLimit) {
+		if !ValidSHA256(digest) {
+			return "", nil
+		}
+		return digest, nil
+	}
+	if err == nil {
+		err = errors.New("the manifest of a listing was not judged")
+	}
+	return "", err
+}
+
+// commitAtLocation is the source of a commit that leaves the listing where it is.
+type commitAtLocation struct {
+	receiver *InventoryReceiver
+	storage  extid.StorageID
+	at       string
+	binding  RefreshBinding
+	expected string
+	giveBack func()
+}
+
+func (source *commitAtLocation) read(ctx context.Context) (ImportedListing, error) {
+	return source.receiver.importer.checkListing(ctx, source.storage, source.at, source.binding, source.expected)
+}
+
+func (source *commitAtLocation) keep(context.Context, extid.Payload) error { return nil }
+
+func (source *commitAtLocation) location(extid.Payload) string { return source.at }
+
+func (source *commitAtLocation) recorded(context.Context) error { return nil }
+
+func (source *commitAtLocation) abandon(context.Context, extid.Payload) error { return nil }
+
+func (source *commitAtLocation) close() error {
+	source.giveBack()
+	return nil
 }
 
 // namedLocation is the one form of location, a listing's address as a client
@@ -58,70 +112,4 @@ func (receiver *InventoryReceiver) namedLocation(ctx context.Context, location s
 		})
 	}
 	return location, err
-}
-
-// recordInPlace records listing at location, unless the storage id has the
-// inventory of that place and manifest, and puts it in use when use asks for
-// it. ctx and settling are commitCopy's.
-func (receiver *InventoryReceiver) recordInPlace(ctx, settling context.Context, id extid.StorageID, location string, listing ImportedListing, use bool) (Received, error) {
-	recorded, found, err := receiver.store.FindExternalInventory(ctx, id, location, listing.ManifestSHA256)
-	if err != nil {
-		return Received{}, err
-	}
-	if use {
-		kept, err := receiver.importer.keepsInUse(settling, id, listing)
-		if err != nil {
-			return Received{}, err
-		}
-		use = !kept
-	}
-	created := false
-	if !found {
-		if recorded, created, err = receiver.insertInPlace(ctx, settling, id, location, listing, use); err != nil {
-			return Received{}, err
-		}
-	}
-	result := Received{Inventory: recorded, Created: created}
-	if !use || recorded.InUse {
-		return result, nil
-	}
-
-	if !created {
-		// As the first call's row does, it says so until the use has ended.
-		err = receiver.store.RecordInventoryUseRefusal(settling, recorded.ID, *useNotFinished())
-	}
-	used := recorded
-	if err == nil {
-		used, err = receiver.importer.putInUse(ctx, id, recorded)
-	}
-	gone := receiver.settleUse(settling, &result, used, err)
-	if _, err := receiver.store.InventoryAttachmentBinding(settling, id); errors.Is(err, ErrStorageNotFound) {
-		return Received{}, ErrStorageNotFound
-	}
-	if gone != nil {
-		return Received{}, gone
-	}
-	return result, nil
-}
-
-// insertInPlace writes the inventory of listing at location. A write whose
-// outcome is open is looked for by its place, and is an uncertainWrite when it
-// is not found there.
-func (receiver *InventoryReceiver) insertInPlace(ctx, settling context.Context, id extid.StorageID, location string, listing ImportedListing, use bool) (InventoryRecord, bool, error) {
-	row, err := receiver.importer.newRow(id, listing, use)
-	if err != nil {
-		return InventoryRecord{}, false, err
-	}
-	row.Location = location
-	if err := requestEnd(ctx); err != nil {
-		return InventoryRecord{}, false, err
-	}
-	recorded, created, err := receiver.store.InsertExternalInventory(ctx, row)
-	if err != nil && rowUncertain(err) {
-		if stored, found, readErr := receiver.store.FindExternalInventory(settling, id, location, listing.ManifestSHA256); readErr == nil && found {
-			return stored, stored.ID == row.ID, nil
-		}
-		return InventoryRecord{}, false, uncertainWrite{err}
-	}
-	return recorded, created, err
 }

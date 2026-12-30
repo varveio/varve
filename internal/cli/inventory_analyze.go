@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,8 +23,9 @@ import (
 // newInventoryAnalyze is inventory analyze over analyzeInventory: it analyzes a
 // Bucket's inventory in use and stores the totals of its registered
 // paths, registering the folders above them unless --no-register-parents
-// says not to, and with --register-min-objects its large folders too. The read
-// has no time limit: a large Bucket takes minutes.
+// says not to, and with --register-min-objects its large folders too. The server
+// answers at once, and the command waits for the analysis to end: a large Bucket
+// takes minutes.
 func (a *app) newInventoryAnalyze() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "analyze STORAGE",
@@ -85,7 +87,7 @@ func (a *app) newInventoryAnalyze() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := s.client.AnalyzeInventoryWithResponse(ctx, name, body)
+			build, result, err := s.analyzeInventory(ctx, name, body)
 			var failure *apierr.Error
 			if errors.As(err, &failure) && failure.Code() == apierr.CodeRegistrationLimit {
 				return explained(failure, failureText{sentence: failure.Message(), steps: registrationLimitSteps(a.host, storage, failureDetails(failure.Details()), noRegisterParents, noRegisterMinObjects, registerMinObjects, patternCounts)})
@@ -93,12 +95,8 @@ func (a *app) newInventoryAnalyze() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			build, err := answered(response.JSON200, response.Status())
-			if err != nil {
-				return err
-			}
 			if a.format == formatJSON {
-				return writeJSON(command.OutOrStdout(), response.Body)
+				return writeJSON(command.OutOrStdout(), result)
 			}
 			if err := writeInventoryAnalysis(command.OutOrStdout(), storage, *build); err != nil {
 				return err
@@ -118,6 +116,62 @@ func (a *app) newInventoryAnalyze() *cobra.Command {
 	}
 
 	return command
+}
+
+// analyzeInventory starts or joins the analysis of the storage name, waits until
+// it has ended, showing progress as inventory create does, and returns what it
+// stored, with its JSON as the server answered it. The error of one that failed
+// is returned as the server's refusal.
+func (s *session) analyzeInventory(ctx context.Context, name string, request apiv1.AnalyzeInventoryRequest) (*apiv1.InventoryAnalysis, []byte, error) {
+	response, err := s.client.AnalyzeInventoryWithResponse(ctx, name, request)
+	if err != nil {
+		return nil, nil, err
+	}
+	started, err := answered(response.JSON200, response.Status())
+	if err != nil {
+		return nil, nil, err
+	}
+	label := s.storageLabel(ctx, started.Inventory.StorageID)
+	ended, body, err := s.waitWork(ctx, started.Inventory, label, "analyzing", analysisWork)
+	if err != nil {
+		return nil, nil, err
+	}
+	if body == nil {
+		// It ended before the server answered.
+		var answer struct{ Inventory json.RawMessage }
+		if err := json.Unmarshal(response.Body, &answer); err != nil {
+			return nil, nil, err
+		}
+		body = answer.Inventory
+	}
+
+	again := step{"to analyze it again", s.app.commandLine(programName+" inventory analyze", label)}
+	analysis := ended.Analysis
+	switch {
+	case analysis == nil:
+		return nil, nil, newFailure(apierr.CodeUnavailable, nil, "the server no longer knows how the analysis of "+label+" ended, as after a restart", again)
+	case analysis.Status == apiv1.InventoryStatusFailed && analysis.Error != nil:
+		return nil, nil, apierr.New(apierr.Code(analysis.Error.Code), analysis.Error.Message, analysis.Error.Details)
+	case analysis.Result == nil:
+		return nil, nil, newFailure(apierr.CodeUnavailable, nil, "the analysis of "+label+" was "+string(analysis.Status)+", and nothing was stored", again)
+	}
+	var answer struct {
+		Analysis struct{ Result json.RawMessage }
+	}
+	if err := json.Unmarshal(body, &answer); err != nil {
+		return nil, nil, err
+	}
+	return analysis.Result, answer.Analysis.Result, nil
+}
+
+// analysisWork is the analysis of inventory as a listing (waitWork). One that
+// the server does not know has ended.
+func analysisWork(inventory apiv1.Inventory) apiv1.Inventory {
+	analysis := inventory.Analysis
+	if analysis == nil {
+		return apiv1.Inventory{Origin: apiv1.InventoryOriginServer, Status: apiv1.InventoryStatusInterrupted}
+	}
+	return apiv1.Inventory{Origin: apiv1.InventoryOriginServer, Status: analysis.Status, AttemptStartedAt: &analysis.StartedAt, Progress: analysis.Progress}
 }
 
 // writeInventoryAnalysis writes what inventory analyze stored, the storage named

@@ -215,6 +215,7 @@ beta
 {
   "items": [
     {
+      "analysis": null,
       "anonymous": true,
       "attempt": 1,
       "attempt_started_at": "TIME-OR-NULL",

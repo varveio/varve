@@ -69,14 +69,15 @@ export async function createInventory(storage: string, request: boolean | Create
 }
 
 /**
- * importListing records a listing that sits in an object store as an inventory of the storage, by
- * its address as typed, and puts it in use as the contract's default says (`commitInventory`).
+ * importListing starts to import a listing that sits in an object store as an inventory of the
+ * storage, by its address as typed (`commitInventory`). The inventory it answers is active until the
+ * server has read the listing, and is then put in use as the contract's default says.
  */
 export async function importListing(storage: string, location: string) {
   return post<CreateInventoryResult>(route`/storage/${storage}/inventories/commit`, { location });
 }
 
-/** cancelInventory asks a listing to stop. The operation takes no body, so none is sent. */
+/** cancelInventory asks a listing, or an import, to stop. The operation takes no body, so none is sent. */
 export async function cancelInventory(inventoryID: string) {
   return post<InventoryChangeResult>(route`/inventories/${inventoryID}/cancel`, undefined);
 }

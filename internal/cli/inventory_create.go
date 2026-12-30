@@ -25,8 +25,8 @@ import (
 
 // The commands that start, import or carry on a listing. create and
 // resume wait for it unless --no-wait is given
-// (api/v1/spec/cli/waiting-for-a-listing.md); import takes one that
-// is complete already.
+// (api/v1/spec/cli/waiting-for-a-listing.md); import waits until the server
+// has read one that exists already.
 
 func (a *app) newInventoryCreate() *cobra.Command {
 	var anonymous, noWait bool
@@ -154,7 +154,7 @@ func (s *session) noteInventoryRetention(ctx context.Context, inventory apiv1.In
 // its line, and why it was not put in use when it was not. With -o json it
 // writes body, the answer as it came, with that last getInventory answer
 // in place of its inventory. It does not wait for a listing the client
-// sent, which has ended.
+// sent, whose commit has ended (commitListing).
 func (s *session) waitListingReceipt(ctx context.Context, writer io.Writer, body []byte, inventory apiv1.Inventory, receipt string) error {
 	slug := s.storageLabel(ctx, inventory.StorageID)
 	ended, endedBody, err := s.waitListing(ctx, inventory, slug)
@@ -324,7 +324,11 @@ func (s *session) importAddress(ctx context.Context, name string, imported listi
 	if err != nil {
 		return nil, nil, s.addressRefused(ctx, err, imported)
 	}
-	return committedInventory(response)
+	committed, body, err := s.commitListing(ctx, response, name)
+	if err != nil {
+		return nil, nil, s.addressRefused(ctx, err, imported)
+	}
+	return committed, body, nil
 }
 
 // addressRefused is err, the refusal of the listing at an address, with the
@@ -405,9 +409,10 @@ func (imported listingImport) shown() (name, place string) {
 	return imported.typed, imported.location
 }
 
-// writeRecordedInventory prints the inventory that commitInventory answered in
-// body, and whether it was put in use. A failed use exits 1 (errReported). A
-// use asked for but not tried is only noted.
+// writeRecordedInventory prints the inventory of a commit that ended, in body as
+// -o json prints it, and whether it was put in use. A failed use exits 1
+// (errReported), and so does a commit that was stopped. A use asked for but not
+// tried is only noted.
 func (s *session) writeRecordedInventory(ctx context.Context, command *cobra.Command, body []byte, inventory apiv1.Inventory, use bool) error {
 	a := s.app
 	writer := command.OutOrStdout()
@@ -432,6 +437,12 @@ func (s *session) writeRecordedInventory(ctx context.Context, command *cobra.Com
 	}
 	if err != nil {
 		return err
+	}
+	if inventory.Status != apiv1.InventoryStatusCompleted {
+		if a.format == formatTable {
+			return s.reportListingEnd(ctx, inventory, s.storageLabel(ctx, inventory.StorageID))
+		}
+		return errReported
 	}
 	s.noteInventoryLeftOut(ctx, inventory)
 	s.noteStorageMatch(ctx, command, inventory)
@@ -574,6 +585,9 @@ func (s *session) explainNotResumable(ctx context.Context, err error, id string)
 		"workspace_missing": "its files are gone",
 		"report_conversion": "report conversions cannot be resumed",
 	}[details.text("reason")]
+	if details.text("reason") == "committed_listing" {
+		return explained(failure, failureText{sentence: id + " cannot be resumed: its listing was sent or imported; run that command again"})
+	}
 	if reason == "" {
 		return err
 	}

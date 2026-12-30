@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -74,7 +75,7 @@ func TestImportMatchesAnS3ListingByName(t *testing.T) {
 // into an S3 Bucket, and listings of a bucket of the same name but of
 // another provider, an S3 listing into a Cloud Storage Bucket and a Cloud
 // Storage listing into an S3 Bucket. Each is other_storage
-// (INVALID_INVENTORY), and nothing is recorded or observed.
+// (INVALID_INVENTORY), and nothing is completed or observed.
 func TestImportRefusesAnotherBucketOfTheName(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
@@ -103,8 +104,8 @@ func TestImportRefusesAnotherBucketOfTheName(t *testing.T) {
 	}
 
 	for _, id := range []string{s3, gcs} {
-		if listed := selected.inventoriesOf(t, id); len(listed) != 0 {
-			t.Errorf("%s inventories after the refusals = %+v, want none", id, listed)
+		if listed := selected.completedOf(t, id); len(listed) != 0 {
+			t.Errorf("%s inventories completed after the refusals = %+v, want none", id, listed)
 		}
 		for _, path := range []string{"", "nulls/"} {
 			if got, err := selected.Path(ctx, id, path); err != nil || got.Observation != nil {
@@ -144,6 +145,14 @@ func (record *v1Record) inventoriesOf(t *testing.T, storage string) []apiv1.Inve
 		t.Fatal(err)
 	}
 	return page.Items
+}
+
+// completedOf are those of inventoriesOf that completed.
+func (record *v1Record) completedOf(t *testing.T, storage string) []apiv1.Inventory {
+	t.Helper()
+	return slices.DeleteFunc(record.inventoriesOf(t, storage), func(inventory apiv1.Inventory) bool {
+		return inventory.Status != apiv1.InventoryStatusCompleted
+	})
 }
 
 // TestImportPublishesAbsenceWithoutProvider puts in use a listing of a

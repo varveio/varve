@@ -9,13 +9,14 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/wire"
 )
 
-// AnalyzeInventory counts the inventory in use of the Bucket the route names
-// into stored totals and answers what it counted
-// (api/v1/spec/api/analyzeInventory.md).
+// AnalyzeInventory starts to count the inventory in use of the Bucket the route
+// names into stored totals, and answers that inventory with the state of the
+// analysis (api/v1/spec/api/analyzeInventory.md).
 func (ops *operations) AnalyzeInventory(ctx context.Context, request apiv1.AnalyzeInventoryRequestObject) (apiv1.AnalyzeInventoryResponseObject, error) {
-	if !ops.servesPaths() {
+	if !ops.servesPaths() || ops.backend.Lister == nil {
 		return nil, errNotImplemented
 	}
 	// Both rules apply unless the request says not to: the folders above
@@ -58,10 +59,37 @@ func (ops *operations) AnalyzeInventory(ctx context.Context, request apiv1.Analy
 		return nil, err
 	}
 
-	build, err := ops.backend.Service.AnalyzeInventory(ctx, id, options)
+	started, err := ops.backend.Lister.Analyze(ctx, id, options)
 	if err != nil {
 		return nil, domainErrorWithContext(ctx, err, request.Storage)
 	}
+	// The analysis goes on whatever comes of the request.
+	inventory, err := ops.backend.showInventory(ops.withInventoryDetails(context.WithoutCancel(ctx), started.Inventory))
+	if err != nil {
+		return nil, err
+	}
+	return apiv1.AnalyzeInventory200JSONResponse{Inventory: inventory, Changed: started.Changed}, nil
+}
+
+// analysisWire is analysis, of an inventory of the storage id, as the contract
+// shows it.
+func analysisWire(id extid.StorageID, analysis storage.AnalysisState) *apiv1.InventoryAnalysisState {
+	shown := &apiv1.InventoryAnalysisState{Status: apiv1.InventoryStatus(analysis.Status), StartedAt: wire.Time{Time: analysis.StartedAt}}
+	if analysis.Progress != nil {
+		shown.Progress = progressWire(*analysis.Progress)
+	}
+	if analysis.Result != nil {
+		shown.Result = analysisResultWire(id, *analysis.Result)
+	}
+	if analysis.Err != nil {
+		// The work outlived its request: no error of it is the caller's.
+		failure := errorBody(detachedError(analysis.Err, id.String()))
+		shown.Error = &failure
+	}
+	return shown
+}
+
+func analysisResultWire(id extid.StorageID, build storage.InventoryAnalysis) *apiv1.InventoryAnalysis {
 	var automatic *apiv1.AutomaticRegistrations
 	if registered := build.Automatic; registered != nil {
 		automatic = &apiv1.AutomaticRegistrations{
@@ -78,7 +106,7 @@ func (ops *operations) AnalyzeInventory(ctx context.Context, request apiv1.Analy
 			automatic.RegisterMinObjects = &registered.MinObjects
 		}
 	}
-	return apiv1.AnalyzeInventory200JSONResponse{
+	return &apiv1.InventoryAnalysis{
 		StorageID:          id.String(),
 		InventoryID:        extid.NewInventoryID(build.InventoryID).String(),
 		ManifestDigest:     apiv1.ManifestDigest(storage.ManifestDigest(build.ManifestSHA256)),
@@ -100,7 +128,7 @@ func (ops *operations) AnalyzeInventory(ctx context.Context, request apiv1.Analy
 		},
 		ReadCount:      int64(build.Patterns.Reads),
 		ElapsedSeconds: build.Elapsed.Seconds(),
-	}, nil
+	}
 }
 
 // maxAutomaticPaths is the most paths each list of AutomaticRegistrations

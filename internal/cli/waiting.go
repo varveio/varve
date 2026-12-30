@@ -47,7 +47,19 @@ func (s *session) waitInventory(ctx context.Context, inventory apiv1.Inventory, 
 // a time, and shows the progress at the line's, from the last answer,
 // while a request is on its way too.
 func (s *session) waitListing(ctx context.Context, inventory apiv1.Inventory, slug string) (apiv1.Inventory, []byte, error) {
+	word := "listing"
+	if inventory.Origin == apiv1.InventoryOriginClient || inventory.Origin == apiv1.InventoryOriginImported {
+		word = "reading"
+	}
+	return s.waitWork(ctx, inventory, slug, word, func(answer apiv1.Inventory) apiv1.Inventory { return answer })
+}
+
+// waitWork is waitListing for work on inventory that word names while it runs.
+// work is an answer as one of a listing, whose status, start and progress are
+// the work's.
+func (s *session) waitWork(ctx context.Context, inventory apiv1.Inventory, slug, word string, work func(apiv1.Inventory) apiv1.Inventory) (apiv1.Inventory, []byte, error) {
 	progress := s.listingProgress(slug, s.app.now())
+	progress.word = word
 	progress.disk = progress.writer != nil && s.onDisk(ctx, inventory.StorageID)
 	defer progress.clear()
 
@@ -58,7 +70,7 @@ func (s *session) waitListing(ctx context.Context, inventory apiv1.Inventory, sl
 	defer poll.Stop()
 	frame := time.NewTimer(firstFrame)
 	defer frame.Stop()
-	for listingActive(inventory.Status) {
+	for listingActive(work(inventory).Status) {
 		select {
 		case <-ctx.Done():
 			// The request, which ctx ends, writes nothing after the wait.
@@ -71,7 +83,7 @@ func (s *session) waitListing(ctx context.Context, inventory apiv1.Inventory, sl
 			if asking != nil {
 				<-asking.sent
 			}
-			progress.show(inventory, s.app.now())
+			progress.show(work(inventory), s.app.now())
 			frame.Reset(redrawEvery)
 		case <-poll.C:
 			// The --verbose line of the request begins a line of its own.
@@ -89,7 +101,7 @@ func (s *session) waitListing(ctx context.Context, inventory apiv1.Inventory, sl
 			}
 			inventory = *answer.response.JSON200
 			body = answer.response.Body
-			progress.observe(inventory)
+			progress.observe(work(inventory))
 
 			pause = min(2*pause, lastPoll)
 			poll.Reset(pause)
@@ -365,7 +377,8 @@ const (
 type listingProgress struct {
 	writer io.Writer
 	slug   string
-	disk   bool // of a storage that shows space on disk (session.onDisk)
+	word   string // what is done while it runs, "" for listing
+	disk   bool   // of a storage that shows space on disk (session.onDisk)
 	color  bool
 	// began is when the wait began, from which the time shown.
 	began time.Time
@@ -489,7 +502,11 @@ func (p *listingProgress) fields(inventory apiv1.Inventory, now time.Time) []str
 	average := 0.0
 	if progress := inventory.Progress; progress != nil {
 		entries = progress.EntryCount
-		if started := inventory.AttemptStartedAt; started != nil {
+		started := inventory.AttemptStartedAt
+		if started == nil && inventory.Origin != apiv1.InventoryOriginServer {
+			started = &inventory.CreatedAt // The server reads a committed listing from then.
+		}
+		if started != nil {
 			if listed := progress.UpdatedAt.Sub(started.Time); listed > 0 {
 				average = float64(entries) / listed.Seconds()
 			}
@@ -504,7 +521,7 @@ func (p *listingProgress) fields(inventory apiv1.Inventory, now time.Time) []str
 	if entries == 1 {
 		noun = "entry"
 	}
-	fields := []string{listingPhase(inventory.Status) + " " + printable(p.slug), tree.Grouped(entries) + " " + noun}
+	fields := []string{listingPhase(inventory.Status, p.word) + " " + printable(p.slug), tree.Grouped(entries) + " " + noun}
 	if figure != "" {
 		fields = append(fields, figure)
 	}
@@ -534,13 +551,13 @@ func frameFigure(disk bool, progress *apiv1.InventoryProgress) string {
 }
 
 // listingPhase is the first word of a frame: starting before the listing
-// runs, as swath's before its first request.
-func listingPhase(status apiv1.InventoryStatus) string {
+// runs, as swath's before its first request, and then word, "" for listing.
+func listingPhase(status apiv1.InventoryStatus, word string) string {
 	switch status {
 	case apiv1.InventoryStatusPending:
 		return "starting"
 	case apiv1.InventoryStatusRunning:
-		return "listing"
+		return cmp.Or(word, "listing")
 	default:
 		return printable(string(status))
 	}

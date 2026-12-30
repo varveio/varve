@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -508,6 +509,69 @@ func TestInventoryImport(t *testing.T) {
 			}
 			got.check(t, test.want)
 			sameWrites(t, stand, commitInventoryRoute+" "+test.sent)
+		})
+	}
+}
+
+// TestInventoryImportWaits imports an address whose commit the server answers
+// while it reads the listing, and checks what is printed of each end.
+func TestInventoryImportWaits(t *testing.T) {
+	completed := strings.Replace(standInExternal, `"result": {`, `"created_at": "2026-11-19T14:00:00Z", "result": {"listing_started_at": "2026-11-19T12:00:00Z", "listing_finished_at": "2026-11-19T13:00:00Z",`, 1)
+	at := func(status, more string) string {
+		return `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "imported", "files_kept": "in_place", "refreshable": false, "status": "` + status + `", "in_use": false, "progress": null, "result": null, "use_error": null, ` + more + `}`
+	}
+	running := at("running", `"error": null`)
+	const place = "s3://example-inventories/work/"
+	for _, test := range []struct {
+		name string
+		args []string
+		end  standInAnswer
+		// stdout begins what is printed there.
+		stdout, stderr string
+		exit           int
+	}{
+		{name: "completed", end: ok(completed), stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, — on disk)\nID: "},
+		{
+			name:   "failed: the refusal alone",
+			end:    ok(at("failed", `"error": {"code": "INVALID_INVENTORY", "message": "the server's own words", "details": {"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "location": "`+place+`", "reason": "location_unreadable"}, "request_id": null}`)),
+			stderr: "error: the server's own words\n  to let the server read it: give the server's account read access to " + place + "\n",
+			exit:   1,
+		},
+		{
+			name: "failed for the server's fault",
+			end:  ok(at("failed", `"error": {"code": "LISTING_FAILED", "message": "the server's own words", "details": {"reason": "unknown"}, "request_id": null}`)),
+			stderr: "error: the server's own words\n  this is a fault in varve; --verbose shows the request\n" +
+				"  report it with varve version output at https://github.com/varveio/varve/issues\n",
+			exit: 1,
+		},
+		{name: "canceled", end: ok(at("canceled", `"error": null`)), stdout: "inv_d6jf8q0fctc5g3p2m7k0 canceled\nID: ", exit: 1},
+		{
+			name:   "interrupted",
+			end:    ok(at("interrupted", `"error": null, "interruption_reason": "process_lost", "resumable": false`)),
+			stdout: "inv_d6jf8q0fctc5g3p2m7k0 interrupted\nID: ",
+			stderr: "error: the listing of work was interrupted: the process that made it ended\n",
+			exit:   1,
+		},
+		{
+			name:   "deleted",
+			end:    refusal(http.StatusNotFound, "INVENTORY_NOT_FOUND", `{"inventory": "inv_d6jf8q0fctc5g3p2m7k0"}`),
+			stderr: "error: the server's own words\n  to see what is recorded: varve inventory list work\n",
+			exit:   1,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server, stand := serveRoutes(t, map[string][]standInAnswer{
+				commitInventoryRoute: {{http.StatusCreated, started(running)}},
+				inventoryRoute:       {ok(running), test.end},
+				workByID:             {ok(standInWork)},
+			})
+			got := runAgainst(t, server, "inventory", "import", "work", place, "--no-use")
+			if got.exit != test.exit || got.stderr != test.stderr || !strings.HasPrefix(got.stdout, test.stdout) || (test.stdout == "") != (got.stdout == "") {
+				t.Errorf("inventory import = %+v, want exit %d, standard error %q and standard output that begins %q", got, test.exit, test.stderr, test.stdout)
+			}
+			if asked := len(stand.queries(inventoryRoute)); asked != 2 {
+				t.Errorf("the inventory was asked for %d times, want 2", asked)
+			}
 		})
 	}
 }

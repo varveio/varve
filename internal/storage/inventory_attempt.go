@@ -74,13 +74,17 @@ type InventoryChange struct {
 // was pending or running, and as it is otherwise, after settling it when
 // no process carries its listing any more. The listing ends as the four
 // rules say, by the process that carries it: this one at once, another
-// one once it reads the request.
+// one once it reads the request. Of a completed inventory it stops the
+// analysis that this process makes, if any.
 func (lister *InventoryLister) Cancel(ctx context.Context, id extid.Payload) (InventoryChange, error) {
 	record, err := lister.settledRecord(ctx, id)
 	if err != nil {
 		return InventoryChange{}, err
 	}
-	if record.Ownership != InventoryManaged || (record.Status != InventoryPending && record.Status != InventoryRunning) {
+	if record.Status == InventoryCompleted {
+		return InventoryChange{Inventory: record, Changed: lister.cancelAnalysis(record)}, nil
+	}
+	if record.Status != InventoryPending && record.Status != InventoryRunning {
 		return InventoryChange{Inventory: record}, nil
 	}
 
@@ -94,7 +98,7 @@ func (lister *InventoryLister) Cancel(ctx context.Context, id extid.Payload) (In
 		record, err := lister.settledRecord(ctx, id)
 		return InventoryChange{Inventory: record}, err
 	}
-	lister.stopCarried(id)
+	lister.stopCarried(carriedWork{inventory: id})
 	return InventoryChange{Inventory: canceling, Changed: true}, nil
 }
 
@@ -113,8 +117,11 @@ func (lister *InventoryLister) Resume(ctx context.Context, id extid.Payload) (In
 		if err != nil {
 			return InventoryChange{}, err
 		}
-		if record.Ownership != InventoryManaged || record.Status != InventoryInterrupted {
+		if record.Status != InventoryInterrupted {
 			return InventoryChange{}, inventoryNotResumable(record, "status")
+		}
+		if record.Ownership != InventoryManaged {
+			return InventoryChange{}, inventoryNotResumable(record, "committed_listing")
 		}
 		if record.IsReport() {
 			return InventoryChange{}, inventoryNotResumable(record, "report_conversion")
@@ -167,7 +174,7 @@ var errResumeHeld = apierr.New(apierr.CodeUnavailable, "another request is resum
 // again (check 2), then checks 3 and 4, the write, and the start of the
 // attempt.
 func (lister *InventoryLister) resumeInterrupted(ctx context.Context, record InventoryRecord) (InventoryRecord, error) {
-	attemptCtx, err := lister.carry(record.ID)
+	attemptCtx, err := lister.carry(carriedWork{inventory: record.ID})
 	if errors.Is(err, errCarried) {
 		return InventoryRecord{}, errResumeContended
 	}
@@ -177,7 +184,7 @@ func (lister *InventoryLister) resumeInterrupted(ctx context.Context, record Inv
 
 	resumed, err := lister.resume(ctx, attemptCtx, record)
 	if err != nil {
-		lister.drop(record.ID)
+		lister.drop(carriedWork{inventory: record.ID})
 	}
 	return resumed, err
 }
@@ -352,10 +359,10 @@ func (lister *InventoryLister) checkReachable(ctx context.Context, place listing
 	return err
 }
 
-// watchCancel asks the lister of the attempt to stop once the record says
-// that a cancel was asked for, as cancelInventory in another process
-// writes it. It reads the record every poll until ctx ends.
-func (lister *InventoryLister) watchCancel(ctx context.Context, id extid.Payload, attempt int64) {
+// watchCancel asks the work carried for the inventory id to stop once requested
+// reports that a cancel was asked for, as cancelInventory in another process
+// writes it. It asks every poll until ctx ends.
+func (lister *InventoryLister) watchCancel(ctx context.Context, id extid.Payload, requested func(ctx context.Context) bool) {
 	ticker := time.NewTicker(lister.poll)
 	defer ticker.Stop()
 	for {
@@ -365,9 +372,8 @@ func (lister *InventoryLister) watchCancel(ctx context.Context, id extid.Payload
 		case <-ticker.C:
 		}
 
-		state, err := lister.store.ListingAttemptState(ctx, id, attempt)
-		if err == nil && state.CancelRequested {
-			lister.stopCarried(id)
+		if requested(ctx) {
+			lister.stopCarried(carriedWork{inventory: id})
 			return
 		}
 	}
@@ -387,7 +393,7 @@ func (lister *InventoryLister) settledRecord(ctx context.Context, id extid.Paylo
 }
 
 // inventoryNotResumable refuses to resume record for reason: status,
-// workspace_missing, or report_conversion.
+// workspace_missing, report_conversion or committed_listing.
 func inventoryNotResumable(record InventoryRecord, reason string) error {
 	id := extid.NewInventoryID(record.ID).String()
 	message := fmt.Sprintf("%s is %s and cannot be resumed", id, record.Status)
@@ -396,6 +402,8 @@ func inventoryNotResumable(record InventoryRecord, reason string) error {
 		message = fmt.Sprintf("the folder of %s is no longer there, so it cannot be resumed", id)
 	case "report_conversion":
 		message = fmt.Sprintf("%s is a report conversion and cannot be resumed", id)
+	case "committed_listing":
+		message = fmt.Sprintf("the listing of %s was committed by a client and cannot be resumed; commit it again", id)
 	}
 	return apierr.New(apierr.CodeInventoryNotResumable, message, map[string]any{
 		"inventory_id": id,

@@ -72,7 +72,7 @@ func (a *app) newInventoryUse() *cobra.Command {
 func (a *app) newInventoryCancel() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "cancel INVENTORY",
-		Short: "Stop a listing",
+		Short: "Stop a listing, an import or an analysis",
 		Args:  operands([]string{"INVENTORY"}, 0, false),
 	}
 	operationCommand(command)
@@ -103,11 +103,16 @@ func (a *app) newInventoryCancel() *cobra.Command {
 			}
 
 			receipt := inventory.ID + " is not active; nothing changed"
+			analysis := inventory.Analysis
 			switch {
+			case canceled.Changed && inventory.Status == apiv1.InventoryStatusCompleted && analysis != nil:
+				receipt = "Requested stop of the analysis of " + inventory.ID
 			case canceled.Changed:
 				receipt = "Requested stop of " + inventory.ID
 			case inventory.Status == apiv1.InventoryStatusCanceling:
 				receipt = inventory.ID + " is stopping already; nothing changed"
+			case analysis != nil && analysis.Status == apiv1.InventoryStatusCanceling:
+				receipt = "the analysis of " + inventory.ID + " is stopping already; nothing changed"
 			}
 			if _, err := fmt.Fprintln(stdout, receipt); err != nil {
 				return err

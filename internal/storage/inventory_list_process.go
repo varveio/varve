@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/varveio/varve/internal/extid"
 )
@@ -18,11 +19,19 @@ import (
 // asks its lister to stop, and the lifetime that ends them all.
 type carriedListings struct {
 	mu       sync.Mutex
-	running  map[extid.Payload]*carriedListing
+	running  map[carriedWork]*carriedListing
 	lifetime context.Context
 	stop     context.CancelFunc
 	closed   bool
 	done     sync.WaitGroup
+}
+
+// carriedWork names what a process carries: the listing or the commit of an
+// inventory, which its status shows, or an analysis of it, which can start
+// while the last of the other is still being given up.
+type carriedWork struct {
+	inventory extid.Payload
+	analysis  bool
 }
 
 // carriedListing holds the stop signal and the attempt currently reading
@@ -30,12 +39,15 @@ type carriedListings struct {
 type carriedListing struct {
 	stop      context.CancelFunc
 	importing int64
+
+	// read counts the entries read under the listing's context (CountEntries).
+	read *readEntries
 }
 
 // carry counts one more listing this process carries and returns the
 // context whose end asks its lister to stop: errStopping once Close has
 // begun, errCarried for a listing it carries already.
-func (lister *InventoryLister) carry(id extid.Payload) (context.Context, error) {
+func (lister *InventoryLister) carry(id carriedWork) (context.Context, error) {
 	carried := &lister.carried
 	carried.mu.Lock()
 	defer carried.mu.Unlock()
@@ -47,13 +59,63 @@ func (lister *InventoryLister) carry(id extid.Payload) (context.Context, error) 
 	}
 
 	ctx, stop := context.WithCancel(carried.lifetime)
-	carried.running[id] = &carriedListing{stop: stop}
+	read := &readEntries{now: lister.now}
+	carried.running[id] = &carriedListing{stop: stop, read: read}
 	carried.done.Add(1)
-	return ctx, nil
+	return context.WithValue(ctx, readEntriesKey{}, read), nil
+}
+
+// readEntries counts the entries of a listing as they are read.
+type readEntries struct {
+	now func() time.Time
+
+	mu      sync.Mutex
+	entries int64
+	bytes   int64
+	at      time.Time
+}
+
+type readEntriesKey struct{}
+
+// CountEntries counts entries more read of a listing, whose files and objects
+// are bytes long together, for the progress of the commit or analysis whose
+// context ctx is. Under any other context it does nothing. An entry read twice
+// counts twice.
+func CountEntries(ctx context.Context, entries int, bytes int64) {
+	read, _ := ctx.Value(readEntriesKey{}).(*readEntries)
+	if read == nil {
+		return
+	}
+	at := Instant(read.now())
+	read.mu.Lock()
+	defer read.mu.Unlock()
+	read.entries += int64(entries)
+	read.bytes += bytes
+	read.at = at
+}
+
+// readProgress is how much this process has read for the work id, nil when it
+// does not carry it or has read nothing yet.
+func (lister *InventoryLister) readProgress(id carriedWork) *InventoryProgress {
+	carried := &lister.carried
+	carried.mu.Lock()
+	listing := carried.running[id]
+	carried.mu.Unlock()
+	if listing == nil {
+		return nil
+	}
+	read := listing.read
+	read.mu.Lock()
+	defer read.mu.Unlock()
+	if read.at.IsZero() {
+		return nil
+	}
+	bytes := read.bytes
+	return &InventoryProgress{EntryCount: read.entries, SizeBytes: &bytes, UpdatedAt: read.at}
 }
 
 // drop ends what carry counted.
-func (lister *InventoryLister) drop(id extid.Payload) {
+func (lister *InventoryLister) drop(id carriedWork) {
 	carried := &lister.carried
 	carried.mu.Lock()
 	listing := carried.running[id]
@@ -63,7 +125,7 @@ func (lister *InventoryLister) drop(id extid.Payload) {
 	carried.done.Done()
 }
 
-func (lister *InventoryLister) carries(id extid.Payload) bool {
+func (lister *InventoryLister) carries(id carriedWork) bool {
 	carried := &lister.carried
 	carried.mu.Lock()
 	defer carried.mu.Unlock()
@@ -72,7 +134,7 @@ func (lister *InventoryLister) carries(id extid.Payload) bool {
 
 // stopCarried asks the lister of the listing id to stop, when this
 // process carries it.
-func (lister *InventoryLister) stopCarried(id extid.Payload) {
+func (lister *InventoryLister) stopCarried(id carriedWork) {
 	carried := &lister.carried
 	carried.mu.Lock()
 	listing := carried.running[id]
@@ -86,7 +148,7 @@ func (lister *InventoryLister) stopCarried(id extid.Payload) {
 // lister reads anything. Ending ctx or requesting a cancel asks the
 // listing to stop. The attempt is settled before its ownership is released.
 func (lister *InventoryLister) run(ctx context.Context, process ListingProcess, record InventoryRecord, target ListingTarget) {
-	defer lister.drop(record.ID)
+	defer lister.drop(carriedWork{inventory: record.ID})
 	record.Attempt = attemptOrFirst(record.Attempt)
 
 	// The record's writes outlive the stop of the listing: an attempt
@@ -112,7 +174,10 @@ func (lister *InventoryLister) runStartingAttempt(ctx, write context.Context, pr
 		return false
 	}
 
-	go lister.watchCancel(ctx, record.ID, attempt)
+	go lister.watchCancel(ctx, record.ID, func(ctx context.Context) bool {
+		state, err := lister.store.ListingAttemptState(ctx, record.ID, attempt)
+		return err == nil && state.CancelRequested
+	})
 	return errors.Is(process.Run(ctx, target, attempt), ErrListerNotStarted)
 }
 
@@ -128,7 +193,7 @@ func (lister *InventoryLister) setImportingAttempt(id extid.Payload, attempt int
 	carried := &lister.carried
 	carried.mu.Lock()
 	defer carried.mu.Unlock()
-	if listing := carried.running[id]; listing != nil {
+	if listing := carried.running[carriedWork{inventory: id}]; listing != nil {
 		listing.importing = attempt
 	}
 }
@@ -169,9 +234,9 @@ func (lister *InventoryLister) carriedIDs() []string {
 	defer carried.mu.Unlock()
 
 	ids := make([]string, 0, len(carried.running))
-	for id := range carried.running {
-		ids = append(ids, extid.NewInventoryID(id).String())
+	for work := range carried.running {
+		ids = append(ids, extid.NewInventoryID(work.inventory).String())
 	}
 	slices.Sort(ids)
-	return ids
+	return slices.Compact(ids)
 }

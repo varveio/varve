@@ -86,7 +86,7 @@ var listingFaults = []listingFault{
 			coverage["listing_started_at"] = "2026-01-01T00:05:01Z"
 			coverage["listing_finished_at"] = "2026-01-01T00:00:00Z"
 		})
-	}, "not_a_listing", nil},
+	}, "not_a_listing", map[string]any{"cause": "began_after_end"}},
 	{6, "a listing of versions", func(t *testing.T, listing *faultyListing) {
 		swathtest.EditManifest(t, listing.directory, func(manifest map[string]any) {
 			manifest["schema_id"] = "swath/s3-versions/v1"
@@ -109,7 +109,7 @@ var listingFaults = []listingFault{
 	}, "report_time_missing", nil},
 	{11, "published in the future", func(t *testing.T, listing *faultyListing) {
 		listing.extension(t, func(extension map[string]any) { extension["published_at"] = "2099-01-01T00:00:00Z" })
-	}, "ends_in_future", nil},
+	}, "ends_in_future", map[string]any{"cause": "publication", "time": "2099-01-01T00:00:00.000000000Z"}},
 	{12, "a part that is missing", func(t *testing.T, listing *faultyListing) {
 		if err := os.Remove(filepath.Join(listing.directory, "data", "part-00001.parquet")); err != nil {
 			t.Fatal(err)

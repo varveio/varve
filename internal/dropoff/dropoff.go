@@ -141,7 +141,7 @@ type Options struct {
 	Now func() time.Time
 
 	// Over reports whether the record no longer needs an open drop-off for
-	// storage: either a commit with commitKey recorded its listing, or the
+	// storage: either a commit with commitKey completed its inventory, or the
 	// storage no longer exists. OverByRecord adapts a record store.
 	Over func(ctx context.Context, storage extid.StorageID, commitKey string) (bool, error)
 }
@@ -155,19 +155,21 @@ type CommittedInventories interface {
 }
 
 // OverByRecord builds Options.Over backed by record. A drop-off is over when
-// record has an inventory for commitKey or returns storage.ErrStorageNotFound.
-// Any other error is returned and the drop-off is kept.
+// record has a completed inventory for commitKey or returns
+// storage.ErrStorageNotFound. One whose commit is on its way is not, as it can
+// still fail and be made again. Any other error is returned and the drop-off is
+// kept.
 //
 // record must be the current primary record for this drop-offs folder; a stale
 // replica could report ErrStorageNotFound for a live storage and cause staged
 // files to be removed before commit.
 func OverByRecord(record CommittedInventories) func(ctx context.Context, id extid.StorageID, commitKey string) (bool, error) {
 	return func(ctx context.Context, id extid.StorageID, commitKey string) (bool, error) {
-		_, recorded, err := record.FindCommittedInventory(ctx, id, commitKey)
+		inventory, found, err := record.FindCommittedInventory(ctx, id, commitKey)
 		if errors.Is(err, storage.ErrStorageNotFound) {
 			return true, nil
 		}
-		return recorded, err
+		return found && inventory.Status == storage.InventoryCompleted, err
 	}
 }
 

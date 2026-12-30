@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -53,9 +54,9 @@ func (record *Record) AssertImportRefused(t *testing.T, storage extid.StorageID,
 		t.Fatalf("import = %v, want INVALID_INVENTORY with reason %s", err, reason)
 	}
 
-	page, err := record.Client.ListInventoriesWithResponse(ctx, &apiv1.ListInventoriesParams{Storage: new(storage.String())})
+	page, err := record.Client.ListInventoriesWithResponse(ctx, &apiv1.ListInventoriesParams{Storage: new(storage.String()), Status: new(apiv1.InventoryStatusParam{apiv1.InventoryStatusCompleted})})
 	if err != nil || page.JSON200 == nil || page.JSON200.Total != 0 {
-		t.Fatalf("inventories after the refused import = (%s, %v)", page.Body, err)
+		t.Fatalf("completed inventories after the refused import = (%s, %v)", page.Body, err)
 	}
 }
 
@@ -225,19 +226,47 @@ func (record *Record) Usage(ctx context.Context, storage string, params apiv1.Ge
 // minute, and returns it.
 func (record *Record) WaitInventory(t *testing.T, id string) apiv1.Inventory {
 	t.Helper()
-	deadline := time.Now().Add(time.Minute)
-	for {
-		listed, err := record.Inventory(t.Context(), id)
-		if err != nil {
+	var listed apiv1.Inventory
+	Poll(t, "inventory "+id, func() bool {
+		var err error
+		if listed, err = record.Inventory(t.Context(), id); err != nil {
 			t.Fatal(err)
 		}
 		switch listed.Status {
 		case apiv1.InventoryStatusCompleted, apiv1.InventoryStatusFailed, apiv1.InventoryStatusCanceled, apiv1.InventoryStatusInterrupted:
-			return listed
+			return true
 		}
+		return false
+	})
+	return listed
+}
+
+// Poll calls ended until it reports true, as a client polls work that a request
+// started, for at most a minute. what names the work in the failure.
+func Poll(t *testing.T, what string, ended func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); !ended(); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("inventory %s is still %s", listed.ID, listed.Status)
+			t.Fatalf("%s has not ended", what)
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// WaitEnded reads with serve the inventory id until its listing or its commit has
+// ended, and returns it.
+func WaitEnded(t *testing.T, serve func(method, target, body string) (int, map[string]any), id string) map[string]any {
+	t.Helper()
+	var inventory map[string]any
+	Poll(t, "inventory "+id, func() bool {
+		var status int
+		if status, inventory = serve(http.MethodGet, "/api/v1/inventories/"+id, ""); status != http.StatusOK {
+			t.Fatalf("getInventory = %d %v", status, inventory)
+		}
+		switch inventory["status"] {
+		case "pending", "running", "canceling":
+			return false
+		}
+		return true
+	})
+	return inventory
 }

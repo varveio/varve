@@ -34,6 +34,7 @@ required:
   - error
   - use_error
   - deleted_inventory_ids
+  - analysis
 properties:
   id:
     $ref: 'InventoryID.yaml'
@@ -134,7 +135,7 @@ properties:
       - $ref: 'Timestamp.yaml'
     description: >-
       When the inventory was recorded: when its listing was asked for,
-      or when a client committed it.
+      or when a client asked to commit it.
   attempt:
     type: integer
     minimum: 1
@@ -160,8 +161,7 @@ properties:
     nullable: true
     x-go-type: Timestamp
     description: >-
-      When the inventory entered the status it ended in; for one a
-      client committed, when it was recorded. Null while it is active,
+      When the inventory entered the status it ended in. Null while it is active,
       and null again once `resumeInventory` has made it `pending`.
   cancel_requested_at:
     oneOf:
@@ -169,7 +169,7 @@ properties:
       - $ref: 'NullValue.yaml'
     nullable: true
     x-go-type: Timestamp
-    description: When `cancelInventory` first asked the listing to stop; null when it never did.
+    description: When `cancelInventory` first asked the listing or the commit to stop; null when it never did.
   resumable:
     type: boolean
     description: >-
@@ -187,9 +187,11 @@ properties:
     nullable: true
     x-go-type: InventoryProgress
     description: >-
-      How far the current attempt has got, while the inventory is
+      How far the current attempt, or the server's read of a
+      committed listing, has got, while the inventory is
       `running` or `canceling`; null before its first report and
-      in every other status.
+      in every other status. For a committed listing it is also null
+      from any server but the one that reads it.
   result:
     oneOf:
       - $ref: 'InventoryResult.yaml'
@@ -204,8 +206,13 @@ properties:
     nullable: true
     x-go-type: ErrorBody
     description: >-
-      Why the listing failed, as a `LISTING_FAILED` with its
-      `reason`; null unless the inventory is `failed`.
+      Why the inventory is `failed`; null in every other status. For a
+      listing the server made it is `LISTING_FAILED` with its `reason`.
+      For one a client committed it is `INVALID_INVENTORY` when the
+      listing cannot be an inventory of the storage, `UNAVAILABLE` when the
+      server could not copy or read it then, and `LISTING_FAILED` with the
+      reason `unknown` otherwise (`commitInventory`, *How it ends* in
+      spec/api/commitInventory.md).
   use_error:
     oneOf:
       - $ref: 'ErrorBody.yaml'
@@ -215,8 +222,8 @@ properties:
     description: >-
       Why this inventory was not put in use when it completed or
       was committed: the refusal that `updateStorage` would have
-      answered, the reason `use_not_finished` when the commit ended
-      before it (`commitInventory`), the reason `empty_listing` when it
+      answered, the reason `use_not_finished` when the commit could
+      not try it to its end (`commitInventory`), the reason `empty_listing` when it
       lists no files, or only those in folders that systems make, and
       would have replaced one that lists others
       (`createInventory`, *Automatic use of an empty listing*), or the
@@ -242,6 +249,20 @@ properties:
       it deleted none. Null when that is not known, as the record does not
       keep it: until this inventory has completed, and once the server that
       completed or committed it has stopped.
+  analysis:
+    oneOf:
+      - $ref: 'InventoryAnalysisState.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryAnalysisState
+    description: >-
+      The last analysis of this inventory (`analyzeInventory`): whether it
+      is running, how far it has got, and what it stored or why it stored
+      nothing. The server keeps it in memory. Null when that is not known:
+      no analysis was made since the server started, another server made
+      it, or another inventory of the storage was analyzed since. The
+      totals that an analysis stored stay in the record whatever this
+      member says.
   stage:
     oneOf:
       - $ref: 'InventoryStage.yaml'
@@ -338,3 +359,4 @@ example:
   error: null
   use_error: null
   deleted_inventory_ids: []
+  analysis: null

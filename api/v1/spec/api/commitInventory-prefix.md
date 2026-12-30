@@ -24,8 +24,8 @@ Varve checks every component from the Filesystem root to the folder: each must b
 `scope_prefix` uses the spelling returned by the disk and is never the root.
 Placement fails for a missing, uninspectable, non-directory, cross-device, or symlinked component, or for an unreachable Filesystem or one on another machine.
 
-- If placement fails when the listing root is under `path`, the commit fails with `other_storage`.
-- If placement fails when the listing root is `path` itself with a prefix, the commit fails with `scoped`.
+- If placement fails when the listing root is under `path`, the inventory fails with `other_storage`.
+- If placement fails when the listing root is `path` itself with a prefix, the inventory fails with `scoped`.
 
 When the listing root is a folder under `path`, its entries must record the placed folder's device (an empty folder listing records no device and fails with `other_storage`).
 In both forms, a folder listing must stay on one filesystem and contain no entries from another device; otherwise it is refused with `scoped` (with `cause: not_one_filesystem` when only the single-filesystem filter is missing).

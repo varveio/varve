@@ -10,8 +10,8 @@ properties:
     type: boolean
     description: >-
       True when this call recorded the inventory; false when it
-      was there already: a listing on its way that the call
-      joined, or a listing committed before.
+      was there already: a listing or a commit on its way that the
+      call joined, or a listing committed before.
 example:
   inventory:
     id: inv_d6jf8q0fctc5g3p2m7k0
@@ -36,4 +36,5 @@ example:
     error: null
     use_error: null
     deleted_inventory_ids: null
+    analysis: null
   created: true

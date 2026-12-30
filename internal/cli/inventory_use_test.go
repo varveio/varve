@@ -114,6 +114,19 @@ func TestInventoryCancel(t *testing.T) {
 	const cancelRoute = "POST /api/v1/inventories/" + standInInventoryID + "/cancel"
 	disk := testtemp.NewDisk(t)
 	canceling := strings.Replace(standInRunning, `"running"`, `"canceling"`, 1)
+	analyzing := func(status string) string {
+		completed := strings.Replace(standInRunning, `"running"`, `"completed"`, 1)
+		return strings.TrimSuffix(completed, "}") + `, "analysis": {"status": "` + status + `", "started_at": "2026-11-26T09:18:40Z", "progress": null, "result": null, "error": null}}`
+	}
+	const analyzed = standInInventoryID + " completed\n" +
+		"ID:           inv_d6jf8q0fctc5g3p2m7k0\n" +
+		"Storage:      work\n" +
+		"Origin:       server\n" +
+		"Files kept:   in record\n" +
+		"Refreshable:  no\n" +
+		"Status:       completed\n" +
+		"In use:       no\n" +
+		"Created:      0001-01-01 00:00 UTC\n"
 
 	for _, test := range []struct {
 		name   string
@@ -193,6 +206,21 @@ func TestInventoryCancel(t *testing.T) {
 				"Created:         2026-11-24 02:58 UTC\n" +
 				"Ended:           2026-11-24 03:10 UTC\n" +
 				"Stop requested:  2026-11-24 03:09 UTC\n",
+		},
+		{
+			name:   "the analysis of a completed inventory",
+			answer: changedInventory(analyzing("canceling"), true),
+			stdout: "Requested stop of the analysis of " + standInInventoryID + "\n" + analyzed,
+		},
+		{
+			name:   "an analysis that is stopping already",
+			answer: changedInventory(analyzing("canceling"), false),
+			stdout: "the analysis of " + standInInventoryID + " is stopping already; nothing changed\n" + analyzed,
+		},
+		{
+			name:   "not active: an analysis that has ended",
+			answer: changedInventory(analyzing("completed"), false),
+			stdout: standInInventoryID + " is not active; nothing changed\n" + analyzed,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

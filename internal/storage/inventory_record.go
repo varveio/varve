@@ -152,6 +152,10 @@ type InventoryRecord struct {
 	// and not this one.
 	CommittedManifestSHA256 string
 
+	// CommitKey names the drop-off that a received inventory was committed from
+	// (CommitKey), while it is active and once it is completed.
+	CommitKey string
+
 	// StorageMatch is how the imported listing or managed report was found
 	// to be of the storage, recorded at import or settlement; empty for
 	// every other inventory.
@@ -185,6 +189,10 @@ type InventoryRecord struct {
 	// deleted when this process settled or committed this one: empty for none,
 	// and nil when that is not known.
 	Deleted []extid.Payload
+
+	// Analysis is the last analysis that this process made of the inventory, nil
+	// for none.
+	Analysis *AnalysisState
 
 	// ListingError is why the listing failed; nil when the row holds none.
 	ListingError *InventoryError
@@ -279,7 +287,12 @@ func (settlement ListingSettlement) StoredListingError() ([]byte, error) {
 	if settlement.Status != InventoryFailed {
 		return nil, nil
 	}
-	failure := settlement.ListingError
+	return StoredInventoryFailure(settlement.ListingError)
+}
+
+// StoredInventoryFailure is the JSON a record stores of failure, why an
+// inventory failed. One that is nil or has no code is refused.
+func StoredInventoryFailure(failure *InventoryError) ([]byte, error) {
 	if failure == nil || failure.Code == "" {
 		return nil, errors.New("a failed inventory settlement needs a listing error with a code")
 	}

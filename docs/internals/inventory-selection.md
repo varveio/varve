@@ -13,8 +13,9 @@ An accepted import can remain completed even if it cannot be selected. Start wit
 
 An import of a folder is a copy, checked where the copy is. An import of an address reads
 the manifest and parts in place, at the object versions it records. Check readability, the
-expected digest when supplied, storage identity, scope and listing times before a repeat of an
-address is accepted. A repeat of a drop-off's handle is answered before anything is read.
+expected digest when supplied, storage identity, scope and listing times before the inventory
+completes. A repeat of an address is answered once its manifest is read and has the digest recorded,
+and a repeat of a drop-off's handle before anything is read.
 [Listings a client commits](inventories.md#listings-a-client-commits)
 
 An S3 listing may establish its Bucket by name alone. Keep that qualification on the

@@ -37,10 +37,7 @@ func TestAnalyzeInventoryStoresEveryPath(t *testing.T) {
 	}
 
 	// deep/, above deep/one/, stays unregistered: the paths are those registered.
-	status, build := record.Call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/inventories/analyze", `{"register_parents": false}`)
-	if status != http.StatusOK {
-		t.Fatalf("analyzeInventory = %d %v", status, build)
-	}
+	build := swathtest.Analyzed(t, record.serving(t), bucket, `{"register_parents": false}`)
 	expected := swathtest.LoadExpectation(t, swathtest.GCSObjects)
 	if build["path_count"] != float64(7) || build["file_count"] != float64(expected.Rows) || build["size_bytes"] != float64(expected.Bytes) ||
 		build["coverage"] != "full" || build["capped_path_count"] != float64(0) || build["manifest_digest"] != manifestDigest(t, location) {

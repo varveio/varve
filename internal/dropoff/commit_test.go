@@ -549,3 +549,41 @@ func TestPlanDropOffBindingAndHeldFiles(t *testing.T) {
 		t.Errorf("expired plan drop-off folder still exists after Clean: %v", err)
 	}
 }
+
+// committedInventories answers what the record knows of a commit key.
+type committedInventories func() (storage.InventoryRecord, bool, error)
+
+func (answer committedInventories) FindCommittedInventory(context.Context, extid.StorageID, string) (storage.InventoryRecord, bool, error) {
+	return answer()
+}
+
+// TestADropOffIsOverOnceItsInventoryIsComplete goes by the status of the
+// inventory that a commit of the handle recorded: one on its way, or that ended
+// otherwise, keeps the files for a repeat.
+func TestADropOffIsOverOnceItsInventoryIsComplete(t *testing.T) {
+	unreadable := errors.New("the record cannot be read")
+	for _, test := range []struct {
+		name   string
+		status storage.InventoryStatus
+		found  bool
+		err    error
+		over   bool
+		fails  error
+	}{
+		{name: "no commit"},
+		{name: "running", status: storage.InventoryRunning, found: true},
+		{name: "interrupted", status: storage.InventoryInterrupted, found: true},
+		{name: "completed", status: storage.InventoryCompleted, found: true, over: true},
+		{name: "no storage", err: storage.ErrStorageNotFound, over: true},
+		{name: "no answer", err: unreadable, fails: unreadable},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			over, err := dropoff.OverByRecord(committedInventories(func() (storage.InventoryRecord, bool, error) {
+				return storage.InventoryRecord{Status: test.status}, test.found, test.err
+			}))(t.Context(), lake, "key")
+			if over != test.over || !errors.Is(err, test.fails) {
+				t.Errorf("over = %v, %v, want %v, %v", over, err, test.over, test.fails)
+			}
+		})
+	}
+}

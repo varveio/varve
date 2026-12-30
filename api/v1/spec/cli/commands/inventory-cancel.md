@@ -12,8 +12,10 @@ The first receipt line reports that distinction. With `-o json`, read `changed`.
 
 | Returned state | First line |
 |---|---|
-| `changed` is true | `Requested stop of ID` |
+| `changed` is true, and the inventory is `completed` | `Requested stop of the analysis of ID` |
+| `changed` is true otherwise | `Requested stop of ID` |
 | Unchanged and `canceling` | `ID is stopping already; nothing changed` |
+| Unchanged, and its `analysis` is `canceling` | `the analysis of ID is stopping already; nothing changed` |
 | Unchanged and ended | `ID is not active; nothing changed` |
 
 The exit code is 0 in each case.

@@ -9,13 +9,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/testtemp"
 )
@@ -30,8 +33,9 @@ type Import struct {
 	ManifestDigest *string
 }
 
-// ImportListing imports a listing into storage; an answer that is not a
-// success is an error.
+// ImportListing imports a listing into storage and waits for the inventory to
+// end. An answer that is not a success is an error, and so is an inventory that
+// failed: an *apierr.Error of its error. Any other end than completed is one too.
 func (record *Record) ImportListing(ctx context.Context, storage string, wanted Import) (apiv1.CreateInventoryResult, error) {
 	commit := apiv1.CommitInventoryRequest{Use: wanted.Use, ManifestDigest: wanted.ManifestDigest}
 	if inObjectStore(wanted.Location) {
@@ -58,12 +62,32 @@ func (record *Record) ImportListing(ctx context.Context, storage string, wanted 
 	if err != nil {
 		return apiv1.CreateInventoryResult{}, err
 	}
-	return FirstBody(response.StatusCode(), response.Body, response.JSON201, response.JSON200)
+	result, err := FirstBody(response.StatusCode(), response.Body, response.JSON201, response.JSON200)
+	if err != nil {
+		return result, err
+	}
+	for result.Inventory.Status == apiv1.InventoryStatusRunning || result.Inventory.Status == apiv1.InventoryStatusCanceling {
+		select {
+		case <-ctx.Done():
+			return result, ctx.Err()
+		case <-time.After(5 * time.Millisecond):
+		}
+		if result.Inventory, err = record.Inventory(ctx, result.Inventory.ID); err != nil {
+			return result, err
+		}
+	}
+	if failure := result.Inventory.Error; failure != nil {
+		return result, apierr.New(apierr.Code(failure.Code), failure.Message, failure.Details)
+	}
+	if result.Inventory.Status != apiv1.InventoryStatusCompleted {
+		return result, fmt.Errorf("the inventory imported ended %s", result.Inventory.Status)
+	}
+	return result, nil
 }
 
 // Importing is ImportListing by requests of the wire's JSON. members are
 // those of commitInventory, with a folder as the location too. It returns the
-// last answer.
+// last answer, with the inventory as it is once its commit has ended.
 func (record Wired) Importing(t *testing.T, storage string, members map[string]any) (int, map[string]any) {
 	t.Helper()
 	call := func(method, target, body string) (int, map[string]any) { return record.Call(t, method, target, body) }
@@ -96,7 +120,12 @@ func importing(t *testing.T, call func(method, target, body string) (int, map[st
 			commit["manifest_digest"] = folderDigest(location)
 		}
 	}
-	return call(http.MethodPost, "/api/v1/storage/"+storage+"/inventories/commit", marshaled(t, commit))
+	status, answer := call(http.MethodPost, "/api/v1/storage/"+storage+"/inventories/commit", marshaled(t, commit))
+	inventory, _ := answer["inventory"].(map[string]any)
+	if inventory["status"] == "running" {
+		answer["inventory"] = WaitEnded(t, call, inventory["id"].(string))
+	}
+	return status, answer
 }
 
 func inObjectStore(location string) bool { return strings.Contains(location, "://") }

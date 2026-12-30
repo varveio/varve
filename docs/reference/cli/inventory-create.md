@@ -63,7 +63,7 @@ varve inventory create STORAGE
 
 ## Operation
 
-- for a Filesystem of another machine than the server's, on that machine, or for a Bucket read by the client through a server at an endpoint: [`reserveDropOff`](../api.md#reservedropoff), [`uploadDropOffFile`](../api.md#uploaddropofffile) and [`commitInventory`](../api.md#commitinventory), with the listing made on the client (*The calls, in order* in spec/cli/sending-a-listing.md)
+- for a Filesystem of another machine than the server's, on that machine, or for a Bucket read by the client through a server at an endpoint: [`reserveDropOff`](../api.md#reservedropoff), [`uploadDropOffFile`](../api.md#uploaddropofffile), [`commitInventory`](../api.md#commitinventory) and [`getInventory`](../api.md#getinventory), with the listing made on the client (*The calls, in order* in spec/cli/sending-a-listing.md)
 - otherwise: [`createInventory`](../api.md#createinventory)
 
 ## Output

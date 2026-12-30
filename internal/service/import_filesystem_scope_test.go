@@ -73,8 +73,8 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 				if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidInventory || refusal.Details()["reason"] != test.refusal || refusal.Details()["cause"] != test.cause {
 					t.Fatalf("import error = %v, want INVALID_INVENTORY %s, cause %v", err, test.refusal, test.cause)
 				}
-				if got := record.inventoriesOf(t, disk.ID); len(got) != 0 {
-					t.Fatalf("inventories after refusal = %+v, want none", got)
+				if got := record.completedOf(t, disk.ID); len(got) != 0 {
+					t.Fatalf("completed inventories after the refusal = %+v, want none", got)
 				}
 				return
 			}

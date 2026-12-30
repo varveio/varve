@@ -12,8 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
@@ -83,12 +81,16 @@ func TestCommitOfALocationAgain(t *testing.T) {
 	remote.ServeAlso(t, "other", listing)
 	fixture := newLocationFixture(t)
 	first := committed(t, fixture.record.Handler, datasetsRun, unused, true)
+	reads := remote.PartReads()
 	repeat := committed(t, fixture.record.Handler, inArchive("s3://datasets/run"), unused, false)
 	if !reflect.DeepEqual(repeat, first) || first["in_use"] != false || first["use_error"] != nil {
 		t.Fatalf("the repeat = %v, want %v, not in use", repeat, first)
 	}
-	if used := committed(t, fixture.record.Handler, datasetsRun, nil, false); used["id"] != first["id"] || used["in_use"] != true {
-		t.Fatalf("a repeat with use = %v, want %v in use", used, first["id"])
+	if repeat := committed(t, fixture.record.Handler, datasetsRun, nil, false); !reflect.DeepEqual(repeat, first) {
+		t.Fatalf("a repeat with use = %v, want %v unchanged", repeat, first)
+	}
+	if remote.PartReads() != reads {
+		t.Errorf("the repeats read %d parts, want none", remote.PartReads()-reads)
 	}
 	other := committed(t, fixture.record.Handler, inArchive("s3://datasets/other/"), unused, true)
 
@@ -186,7 +188,6 @@ func TestTheOrderOfALocationsChecks(t *testing.T) {
 	remote := swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
 	fixture := newLocationFixture(t)
 	fixture.serving("s3://datasets/")
-	wrong := "sha256:" + strings.Repeat("0", 64)
 	for _, test := range []struct {
 		name, storage string
 		members       map[string]any
@@ -197,53 +198,35 @@ func TestTheOrderOfALocationsChecks(t *testing.T) {
 		{"the storage before the location", "missing", map[string]any{"location": "foo/bar"}, http.StatusNotFound, "STORAGE_NOT_FOUND", map[string]any{"storage": "missing"}},
 		{"imported_from before the storage", "missing", map[string]any{"location": "foo/bar", "imported_from": "/old"}, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "imported_from"}},
 		{"both before imported_from", "archive", map[string]any{"location": "foo/bar", "handle": "h", "imported_from": "/old"}, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "location"}},
-		{"the digest of the manifest", "archive", map[string]any{"location": "s3://datasets/run/", "manifest_digest": wrong}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"storage_id": fixture.id, "location": "s3://datasets/run/", "reason": "digest_mismatch"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			refused(t, fixture.record.Handler, namedListing{storage: test.storage}, test.members, test.status, test.code, test.details)
 		})
 	}
-	if ids := fixture.inventories(t, "archive"); len(ids) != 0 || remote.PartReads() != 0 {
-		t.Errorf("after the refusals there are the inventories %q, and %d parts were read", ids, remote.PartReads())
+	if ids := fixture.inventories(t, "archive"); len(ids) != 0 || remote.RequestCount() != 0 {
+		t.Errorf("after the refusals there are the inventories %q, and %d requests were made", ids, remote.RequestCount())
 	}
 }
 
-// TestRequestsDuringACommitOfALocation holds two commits: a third is refused
-// at once, by a location and by a handle, and reads nothing.
-func TestRequestsDuringACommitOfALocation(t *testing.T) {
+// TestALocationAtFaultFailsItsInventory commits places with no listing to take.
+// Whatever is wrong there is the inventory's to tell, and no part is read.
+func TestALocationAtFaultFailsItsInventory(t *testing.T) {
 	remote := swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
-	remote.ServeAlso(t, "other", swathtest.Dataset(t, swathtest.S3Objects))
 	fixture := newLocationFixture(t)
-	reached, proceed := make(chan struct{}), make(chan struct{})
-	held := fixture.over(t, eventStore{Store: fixture.record.store, insert: func(context.Context) error {
-		reached <- struct{}{}
-		<-proceed
-		return nil
-	}}, nil)
-	answers := make(chan int, 2)
-	for _, location := range []string{"s3://datasets/run/", "s3://datasets/other/"} {
-		go func() {
-			status, _ := commit(context.Background(), t, held, inArchive(location), unused)
-			answers <- status
-		}()
-		<-reached
-	}
-
-	requests := remote.RequestCount()
-	refused(t, fixture.record.Handler, datasetsRun, nil, http.StatusServiceUnavailable, "UNAVAILABLE", nil)
-	if after := remote.RequestCount(); after != requests {
-		t.Errorf("the refused commit made %d requests, want none", after-requests)
-	}
-	at := fixture.drop(t, "scratch", "upload", "client", fixture.list(t))
-	refused(t, fixture.record.Handler, at, nil, http.StatusServiceUnavailable, "UNAVAILABLE", nil)
-
-	close(proceed)
-	for range 2 {
-		if status := <-answers; status != http.StatusCreated {
-			t.Errorf("a commit that was held = %d, want 201", status)
+	for _, test := range []struct{ location, digest, reason string }{
+		{"s3://datasets/run/", "sha256:" + strings.Repeat("0", 64), "digest_mismatch"},
+		{"s3://datasets/nothing/", "", "not_a_listing"},
+	} {
+		at := inArchive(test.location)
+		at.digest = test.digest
+		inventory := failed(t, fixture.record.Handler, at, nil, "INVALID_INVENTORY", map[string]any{"storage_id": fixture.id, "location": test.location, "reason": test.reason})
+		if inventory["location"] != test.location || inventory["files_kept"] != "in_place" {
+			t.Errorf("the inventory failed = %v, want it to name %s", inventory, test.location)
 		}
 	}
-	committed(t, fixture.record.Handler, at, nil, true)
+	if remote.PartReads() != 0 {
+		t.Errorf("%d parts were read, want none", remote.PartReads())
+	}
 }
 
 // TestTwoCommitsOfOneLocationRecordItOnce holds both before the write.
@@ -276,39 +259,6 @@ func TestTwoCommitsOfOneLocationRecordItOnce(t *testing.T) {
 	}
 }
 
-// TestALocationWhoseWriteIsUncertain writes the row and loses the answer.
-func TestALocationWhoseWriteIsUncertain(t *testing.T) {
-	swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
-	fixture := newLocationFixture(t)
-	lost := fixture.over(t, eventStore{Store: fixture.record.store, lost: errLostAcknowledgement}, nil)
-	if inventory := committed(t, lost, datasetsRun, nil, true); inventory["in_use"] != true {
-		t.Errorf("inventory = %v, want it in use", inventory)
-	}
-}
-
-// TestARepeatOfALocationSaysItsUseDidNotFinish lets the time of a repeat run
-// out before it puts the inventory in use.
-func TestARepeatOfALocationSaysItsUseDidNotFinish(t *testing.T) {
-	folder := swathtest.Dataset(t, swathtest.S3Objects)
-	synctest.Test(t, func(t *testing.T) {
-		fixture := newLocationFixture(t)
-		fixture.listings = folderReader{folder: folder}
-		first := committed(t, fixture.over(t, fixture.record.store, nil), datasetsRun, unused, true)
-		if first["use_error"] != nil {
-			t.Fatalf("use_error = %v, want none", first["use_error"])
-		}
-		handler := fixture.over(t, eventStore{Store: fixture.record.store, usable: timeEnds}, nil)
-		began := time.Now()
-		repeat := committed(t, handler, datasetsRun, nil, false)
-		if took := time.Since(began); took != 2*time.Hour {
-			t.Errorf("the repeat took %s, want 2h", took)
-		}
-		if repeat["in_use"] != false || useErrorOf(repeat) != "use_not_finished" {
-			t.Errorf("the repeat = %v, want the use_error use_not_finished", repeat)
-		}
-	})
-}
-
 // TestAListingKeptInAClientsBucketIsNotRead makes the client the reader of the
 // Bucket that holds the listings in use. A server that reads for others then
 // reads nothing of them, whatever asks, until the reader is changed back. One
@@ -326,11 +276,7 @@ func TestAListingKeptInAClientsBucketIsNotRead(t *testing.T) {
 	mustCall(t, handler, http.MethodPost, "/api/v1/storage/archive/paths", `{"path": "a/", "refresh": false}`, http.StatusCreated)
 	fixture.serving("s3://datasets/")
 	bucketListing := committed(t, handler, datasetsRun, nil, true)["id"]
-	status, answer := commit(t.Context(), t, handler, namedListing{storage: "work", location: "s3://datasets/disk/"}, nil)
-	if status != http.StatusCreated {
-		t.Fatalf("commitInventory = %d %v", status, answer)
-	}
-	diskListing := answer["inventory"].(map[string]any)["id"]
+	diskListing := committed(t, handler, namedListing{storage: "work", location: "s3://datasets/disk/"}, nil, true)["id"]
 	reader := func(reader string) {
 		mustCall(t, handler, http.MethodPatch, "/api/v1/storage/datasets", `{"reader": "`+reader+`"}`, http.StatusOK)
 	}
@@ -343,7 +289,6 @@ func TestAListingKeptInAClientsBucketIsNotRead(t *testing.T) {
 		{"getUsage", http.MethodGet, "/storage/archive/usage?source=inventory&depth=2", "", fixture.id, bucketListing},
 		{"getPathPatterns", http.MethodGet, "/storage/archive/path-patterns?source=inventory&path=a/", "", fixture.id, bucketListing},
 		{"refreshPath", http.MethodPost, "/storage/archive/path/refresh?path=a/", `{"source": "inventory"}`, fixture.id, bucketListing},
-		{"analyzeInventory", http.MethodPost, "/storage/archive/inventories/analyze", "", fixture.id, bucketListing},
 		{"queryPaths", http.MethodPost, "/paths/query", `{"include": ["groups"], "group_by": ["owner"]}`, disk, diskListing},
 		{"refreshPath, named", http.MethodPost, "/storage/work/path/refresh?path=lab", `{"source": "inventory", "inventory_id": "` + diskListing.(string) + `"}`, disk, diskListing},
 		{"getUsage of a Filesystem", http.MethodGet, "/storage/work/usage?source=inventory", "", disk, diskListing},
@@ -367,8 +312,12 @@ func TestAListingKeptInAClientsBucketIsNotRead(t *testing.T) {
 			wantRefusal(t, status, answer, http.StatusConflict, "INVENTORY_NOT_USABLE", refusal(read.storage, read.inventory))
 		})
 	}
+	analysis := swathtest.Analyze(t, fixture.record.serving(t), "archive", "")
+	if failure, _ := analysis["error"].(map[string]any); analysis["status"] != "failed" || failure["code"] != "INVENTORY_NOT_USABLE" || !reflect.DeepEqual(failure["details"], refusal(fixture.id, bucketListing)) {
+		t.Errorf("the analysis ended as %v, want it failed for INVENTORY_NOT_USABLE %v", analysis, refusal(fixture.id, bucketListing))
+	}
 	mustCall(t, handler, http.MethodPatch, "/api/v1/storage/archive", `{"inventory_id": null}`, http.StatusOK)
-	status, answer = call(t.Context(), t, handler, http.MethodPatch, "/api/v1/storage/archive", "application/merge-patch+json", `{"inventory_id": "`+bucketListing.(string)+`"}`)
+	status, answer := call(t.Context(), t, handler, http.MethodPatch, "/api/v1/storage/archive", "application/merge-patch+json", `{"inventory_id": "`+bucketListing.(string)+`"}`)
 	wantRefusal(t, status, answer, http.StatusConflict, "INVENTORY_NOT_USABLE", refusal(fixture.id, bucketListing))
 	if after := remote.RequestCount(); after != requests {
 		t.Errorf("the refused reads made %d requests, want none", after-requests)
@@ -380,22 +329,28 @@ func TestAListingKeptInAClientsBucketIsNotRead(t *testing.T) {
 	fixture.serving("s3://datasets/")
 	reader("server")
 	for _, read := range reads {
-		if status, answer := ask(t, read.method, read.target, read.body); status != http.StatusOK {
+		status, answer := ask(t, read.method, read.target, read.body)
+		if status != http.StatusOK {
 			t.Errorf("%s by the reader = %d %v", read.name, status, answer)
 		}
+	}
+	if analysis := swathtest.Analyze(t, fixture.record.serving(t), "archive", ""); analysis["status"] != "completed" {
+		t.Errorf("the analysis by the reader ended as %v, want it completed", analysis)
 	}
 }
 
 // TestTheReaderChangesBeforeALocationIsInUse makes the client the reader of
-// the Bucket that holds the listing between its recording and its use.
+// the Bucket that holds the listing once it has been read, before its use is
+// prepared.
 func TestTheReaderChangesBeforeALocationIsInUse(t *testing.T) {
 	swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
 	fixture := newLocationFixture(t)
 	held := mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage", `{"slug": "datasets", "uri": "s3://datasets", "options": {"region": "us-east-1"}}`, http.StatusCreated)["storage"].(map[string]any)["id"]
 	fixture.serving("s3://datasets/")
-	handler := fixture.over(t, eventStore{Store: fixture.record.store, inserted: func() {
+	fixture.uses = usesAfter{fixture.record.backend.Refresher, func() {
 		mustCall(t, fixture.record.Handler, http.MethodPatch, "/api/v1/storage/datasets", `{"reader": "client"}`, http.StatusOK)
-	}}, nil)
+	}}
+	handler := fixture.over(t, fixture.record.store, nil)
 	inventory := committed(t, handler, datasetsRun, nil, true)
 	useError, _ := inventory["use_error"].(map[string]any)
 	want := map[string]any{"storage_id": fixture.id, "inventory_id": inventory["id"], "reason": "unreadable", "cause": "client_reader", "bucket_storage_id": held}

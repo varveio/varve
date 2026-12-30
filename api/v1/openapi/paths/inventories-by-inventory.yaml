@@ -23,6 +23,8 @@ get:
               $ref: '../components/examples/inventories.yaml#/InventoryArchiveRunning'
             interrupted:
               $ref: '../components/examples/inventories.yaml#/InventoryArchiveInterrupted'
+            analyzed:
+              $ref: '../components/examples/storage-by-storage-inventories-analyze.yaml#/InventoryArchiveAnalyzed'
     default:
       $ref: '../components/responses.yaml#/Error'
 delete:

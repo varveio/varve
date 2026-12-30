@@ -7,14 +7,17 @@ post:
   description: |
     The listing is at a drop-off (`reserveDropOff`), named by its
     `handle`, or sits already at a `location` the server is set up to
-    read. Varve checks it and records a completed inventory. It copies a
-    listing at a drop-off into its record. It keeps one named by its
-    `location`, in an object store, in place at the versions it read.
+    read. The call records the inventory, `running`, and answers at once.
+    Varve then checks the listing. It copies a listing at a drop-off into
+    its record. It keeps one named by its `location`, in an object store,
+    in place at the versions it read. Follow the inventory with
+    `getInventory` until it has ended, as after `createInventory`: it is
+    `completed`, or `failed` with the reason in `error`.
 
     Varve normally tries to put the inventory in use, and for a listing
     the client made then applies the storage's `inventory_retention`. Set
     `use: false` to skip both. A failed switch leaves the inventory
-    recorded and returns `use_error`.
+    `completed` with a `use_error`.
 
     The full rules are in spec/api/commitInventory.md, beside this file.
   requestBody:
@@ -32,7 +35,7 @@ post:
             $ref: '../components/examples/inventories.yaml#/CommitInventoryRequestLocation'
   responses:
     '200':
-      description: The inventory this handle, or this location with the same manifest, recorded before.
+      description: The inventory this handle, or this location with the same manifest, recorded before, whether its commit is on its way or completed.
       content:
         application/json:
           schema:
@@ -41,7 +44,7 @@ post:
             repeat:
               $ref: '../components/examples/inventories.yaml#/CommitInventoryResultRepeat'
     '201':
-      description: The listing was recorded by this call.
+      description: The inventory, recorded by this call, whose listing the server now reads.
       content:
         application/json:
           schema:

@@ -39,10 +39,10 @@ func activeInventory(ctx context.Context, queries *sqlcgen.Queries, storagePK in
 	return record, err == nil, err
 }
 
-// ActiveManagedInventories reads every managed inventory that is pending,
-// running or canceling.
-func (store *Store) ActiveManagedInventories(ctx context.Context) ([]storage.InventoryRecord, error) {
-	rows, err := sqlcgen.New(store.db).ListActiveManagedInventories(ctx)
+// ActiveInventories reads every inventory that is pending, running or
+// canceling.
+func (store *Store) ActiveInventories(ctx context.Context) ([]storage.InventoryRecord, error) {
+	rows, err := sqlcgen.New(store.db).ListActiveInventories(ctx)
 	if err != nil {
 		return nil, classify(err)
 	}

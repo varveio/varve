@@ -8,11 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
-	"net/http"
 	"os"
-	"slices"
-	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -100,13 +96,6 @@ type InventoryCommitRequest struct {
 	Use            bool
 }
 
-// commitAllowance is how long one commit has, from when it begins to read
-// (api/v1/spec/api/commitInventory.md#record-it-then-put-it-in-use).
-const commitAllowance = 2 * time.Hour
-
-// errCommitTimedOut is the cause of a context ended by commitAllowance.
-var errCommitTimedOut = errors.New("the commit did not end in time")
-
 // errManifestPasses stops the first read of a copied listing.
 var errManifestPasses = errors.New("the manifest passes")
 
@@ -115,22 +104,22 @@ func droppedListing(id extid.StorageID) checkedListing {
 	return checkedListing{storage: id, name: "the listing at the drop-off", notAListing: "no listing that Varve can read is at the drop-off"}
 }
 
-// Commit records a listing as an inventory of the storage id: a copy of the one
-// at a drop-off of drops, or the one at request.Location, left where it is. The
-// checks, in order, are the contract's
-// (api/v1/spec/api/commitInventory.md#the-order-of-the-checks). A handle that
-// recorded an inventory answers it as it is now, not created.
+// Commit starts to record a listing as an inventory of the storage id: a copy
+// of the one at a drop-off of drops, or the one at request.Location, left where
+// it is. It answers the inventory running, and the work goes on after it
+// returns, until it ends, is canceled or the lister closes (InventoryLister).
+// The checks before the answer, in order, are the contract's
+// (api/v1/spec/api/commitInventory.md#the-order-of-the-checks). A refusal
+// leaves no inventory, and the drop-off as it was.
 //
-// A refusal before the inventory is recorded leaves none, no copy, and the
-// drop-off as it was. What stops a recorded one from being put in use is its
-// use_error (Received.NotUsed). Only its deletion meanwhile is then a refusal:
-// ErrStorageNotFound with its storage, INVENTORY_NOT_FOUND alone.
+// A commit made before, or one on its way, is answered as it is now, not
+// created. Another active inventory of the storage refuses the commit
+// (InventoryInProgress).
 //
-// A row's write whose outcome stays open can leave the copy for
-// ListingInbox.Sweep. The drop-off is spent when the record then cannot be
-// asked for the row, and when the server stops during the write
-// (DropOff.Recording).
-func (receiver *InventoryReceiver) Commit(ctx context.Context, drops DropOffs, id extid.StorageID, request InventoryCommitRequest) (result Received, err error) {
+// What the work finds is the inventory's to tell: a listing at fault fails it
+// (InventoryRecord.ListingError), and only a completed one is ever in use. The
+// drop-off of any other can be committed again.
+func (receiver *InventoryReceiver) Commit(ctx context.Context, drops DropOffs, id extid.StorageID, request InventoryCommitRequest) (Received, error) {
 	binding, err := receiver.store.InventoryAttachmentBinding(ctx, id)
 	if err != nil {
 		return Received{}, err
@@ -147,80 +136,50 @@ func (receiver *InventoryReceiver) Commit(ctx context.Context, drops DropOffs, i
 		return receiver.takes(ctx, id, binding, origin)
 	}})
 	if err != nil {
-		// A handle that recorded an inventory names no open drop-off.
+		// A handle that recorded an inventory names no open drop-off, and its
+		// commit holds the drop-off while it runs.
 		if repeat, found, repeatErr := receiver.repeat(ctx, id, request); found || repeatErr != nil {
 			return repeat, repeatErr
 		}
 		return Received{}, err
 	}
-	defer drop.Close()
 	if repeat, found, err := receiver.repeat(ctx, id, request); found || err != nil {
-		if found {
-			repeat.Cleanup = drop.End(context.WithoutCancel(ctx))
+		if found && !repeat.Inventory.Status.Active() {
+			receiver.lister.logError(ctx, "a drop-off not ended after a repeated commit", repeat.Inventory, drop.End(context.WithoutCancel(ctx)))
 		}
+		drop.Close()
 		return repeat, err
 	}
 
-	var (
-		copied  CopiedListing
-		listing ImportedListing
-		swept   error
-	)
-	defer func() {
-		if copied != nil {
-			_ = copied.Discard()
-		}
-		result.Cleanup = errors.Join(swept, result.Cleanup)
-	}()
-	return receiver.runCommitWithinAllowance(ctx,
-		func(reading context.Context) error {
-			swept = receiver.inbox.Sweep(reading, id, receiver.recorded)
-			var err error
-			copied, listing, err = receiver.copy(reading, id, drop, binding, request)
-			return err
-		},
-		func(recording, settling context.Context) (Received, error) {
-			return receiver.commitCopy(recording, settling, id, drop, copied, listing, request)
-		},
-	)
+	row := PendingCommit{
+		StorageID:      id,
+		Origin:         drop.Origin(),
+		ManifestSHA256: request.ManifestSHA256,
+		CommitKey:      CommitKey(request.Handle),
+		ImportedFrom:   request.ImportedFrom,
+	}
+	started, err := receiver.start(ctx, row, request.Use, &droppedCommit{receiver: receiver, storage: id, drop: drop, binding: binding, request: request})
+	if err != nil || started.Created {
+		return started, err
+	}
+	return repeatOf(id, started.Inventory, request)
 }
 
-// runCommitWithinAllowance runs the check/copy phase bounded by ctx and
-// commitAllowance, then the record/activation phase bounded by commitAllowance
-// (detached from client cancellation once the listing passed its checks) with a
-// non-canceled settling context for final cleanup and record settlement.
-func (receiver *InventoryReceiver) runCommitWithinAllowance(
-	ctx context.Context,
-	checkPhase func(reading context.Context) error,
-	recordPhase func(recording, settling context.Context) (Received, error),
-) (Received, error) {
-	deadline := time.Now().Add(commitAllowance)
-	reading, stopRead := context.WithDeadlineCause(ctx, deadline, errCommitTimedOut)
-	defer stopRead()
-	err := checkPhase(reading)
-	if err == nil {
-		// The read can succeed as its context ends.
-		err = requestEnd(reading)
-	}
-	if err != nil {
-		return Received{}, commitTimedOut(reading, err)
-	}
-
-	settling := context.WithoutCancel(ctx)
-	recording, stopRecord := context.WithDeadlineCause(settling, deadline, errCommitTimedOut)
-	defer stopRecord()
-	result, err := recordPhase(recording, settling)
-	result.Checked = true
-	return result, commitTimedOut(recording, err)
-}
-
-// repeat is what request's handle recorded in the storage id, if anything.
+// repeat is what request's handle recorded in the storage id, or is recording,
+// if anything. A commit that no process carries any more is settled first, and
+// its handle then names nothing.
 func (receiver *InventoryReceiver) repeat(ctx context.Context, id extid.StorageID, request InventoryCommitRequest) (Received, bool, error) {
-	recorded, found, err := receiver.store.FindCommittedInventory(ctx, id, CommitKey(request.Handle))
-	if err != nil || !found {
+	records, err := receiver.lister.ReadSettled(ctx, func() ([]InventoryRecord, error) {
+		recorded, found, err := receiver.store.FindCommittedInventory(ctx, id, CommitKey(request.Handle))
+		if err != nil || !found {
+			return nil, err
+		}
+		return []InventoryRecord{recorded}, nil
+	})
+	if err != nil || len(records) == 0 {
 		return Received{}, false, err
 	}
-	repeat, err := repeatOf(id, recorded, request)
+	repeat, err := repeatOf(id, records[0], request)
 	return repeat, true, err
 }
 
@@ -290,110 +249,61 @@ func copyChecked(ctx context.Context, copied CopiedListing, binding RefreshBindi
 	return listing, err
 }
 
-// commitTimedOut is err, or a refusal with status 408 when the commit's
-// allowance is what ended it. The 408 says that nothing was recorded, so an
-// uncertainWrite keeps its own answer.
-func commitTimedOut(ctx context.Context, err error) error {
-	if _, uncertain := errors.AsType[uncertainWrite](err); uncertain {
-		return err
-	}
-	ended := errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, errCommitTimedOut)
-	if !ended || !errors.Is(context.Cause(ctx), errCommitTimedOut) {
-		return err
-	}
-	return apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf("the listing was not checked and recorded within %s", commitAllowance), nil).WithHTTPStatus(http.StatusRequestTimeout)
+// droppedCommit is the source of a commit that copies the listing at a drop-off.
+type droppedCommit struct {
+	receiver *InventoryReceiver
+	storage  extid.StorageID
+	drop     DropOff
+	binding  RefreshBinding
+	request  InventoryCommitRequest
+
+	copied       CopiedListing
+	kept, marked bool
 }
 
-// commitCopy records listing, whose copy is copied, and puts the inventory in
-// use when request asks for it. Both end with ctx, the commit's allowance.
-// Finding what was recorded and the cleanup go by settling, which does not end.
-func (receiver *InventoryReceiver) commitCopy(ctx, settling context.Context, id extid.StorageID, drop DropOff, copied CopiedListing, listing ImportedListing, request InventoryCommitRequest) (Received, error) {
-	discarded := func(err error) (Received, error) { return Received{Cleanup: copied.Discard()}, err }
-	use := request.Use
-	if use && drop.Origin() == OriginImported {
-		kept, err := receiver.importer.keepsInUse(ctx, id, listing)
-		if err != nil {
-			return discarded(err)
-		}
-		use = !kept
-	}
-	row, err := receiver.importer.newRow(id, listing, use)
-	if err != nil {
-		return discarded(err)
-	}
-	row.Origin, row.CommitKey, row.ImportedFrom = drop.Origin(), CommitKey(request.Handle), request.ImportedFrom
-
-	result, err := receiver.record(ctx, copied, row, drop)
-	deleted := result.Inventory.Deleted
-	if err != nil && rowUncertain(err) {
-		// The record can hold the row whatever its write said.
-		if stored, readErr := receiver.store.UsableInventory(settling, row.ID); readErr == nil {
-			result, err = Received{Inventory: stored.Record, Created: true, Cleanup: result.Cleanup}, nil
-		}
-	}
-	if err != nil {
-		result.Cleanup = errors.Join(result.Cleanup, copied.Discard())
-		return receiver.withoutStorage(settling, id, result, droppedListing(id).unread(err))
-	}
-	result.Cleanup = errors.Join(result.Cleanup, drop.End(settling))
-	if !result.Created {
-		// An earlier write for the handle came to be recorded meanwhile.
-		repeat, err := repeatOf(id, result.Inventory, request)
-		repeat.Cleanup = result.Cleanup
-		return repeat, err
-	}
-
-	var gone error
-	var dropped []ListingFiles
-	if use {
-		var used InventoryRecord
-		used, dropped, err = receiver.putInUse(ctx, id, result.Inventory)
-		result.Cleanup = errors.Join(result.Cleanup, receiver.removeListings(ctx, dropped))
-		gone = receiver.settleUse(settling, &result, used, err)
-	}
-	surplus, err := receiver.dropSurplus(settling, id)
-	result.Inventory.Deleted = append([]extid.Payload{}, slices.Concat(deleted, inventoriesOf(dropped), surplus)...)
-	receiver.deletions.committed(row.ID, result.Inventory.Deleted)
-	result.Cleanup = errors.Join(result.Cleanup, err)
-	if _, err := receiver.store.InventoryAttachmentBinding(settling, id); errors.Is(err, ErrStorageNotFound) {
-		result.Cleanup = errors.Join(result.Cleanup, receiver.removeListings(ctx, []ListingFiles{copyOf(id, row.ID)}))
-		return receiver.withoutStorage(settling, id, result, err)
-	}
-	if gone != nil {
-		return Received{Cleanup: result.Cleanup}, gone
-	}
-	return result, nil
+func (source *droppedCommit) read(ctx context.Context) (ImportedListing, error) {
+	receiver := source.receiver
+	receiver.lister.logError(ctx, "files of stopped commits not all removed", InventoryRecord{StorageID: source.storage}, receiver.inbox.Sweep(ctx, source.storage, receiver.recorded))
+	var listing ImportedListing
+	var err error
+	source.copied, listing, err = receiver.copy(ctx, source.storage, source.drop, source.binding, source.request)
+	return listing, err
 }
 
-// settleUse gives result the inventory after a call to put it in use: used, or,
-// when that call failed with err, as the record has it now. It returns the
-// refusal of an inventory deleted meanwhile, as by another commit's retention.
-func (receiver *InventoryReceiver) settleUse(ctx context.Context, result *Received, used InventoryRecord, err error) error {
-	if err != nil {
-		// It can be in use all the same, when a later read is what failed.
-		used = result.Inventory
-		stored, readErr := receiver.store.UsableInventory(ctx, used.ID)
-		switch {
-		case errors.Is(readErr, ErrInventoryNotFound):
-			id := extid.NewInventoryID(used.ID).String()
-			return apierr.New(apierr.CodeInventoryNotFound, "the listing was recorded as "+id+", and that inventory was deleted before it was put in use", map[string]any{"inventory": id})
-		case readErr == nil:
-			used = stored.Record
-		}
-		if !used.InUse {
-			result.NotUsed = err
-		}
+func (source *droppedCommit) keep(ctx context.Context, id extid.Payload) error {
+	if err := source.copied.Keep(ctx, id); err != nil {
+		return droppedListing(source.storage).unread(err)
 	}
-	result.Inventory = used
+	source.kept = true
+	if err := source.drop.Recording(ctx); err != nil {
+		return err
+	}
+	source.marked = true
 	return nil
 }
 
-// withoutStorage is result and err of a commit that recorded nothing, or whose
-// inventory went with its storage. When the storage id is gone, that is the
-// refusal, and its empty folder is removed.
-func (receiver *InventoryReceiver) withoutStorage(ctx context.Context, id extid.StorageID, result Received, err error) (Received, error) {
-	if _, gone := receiver.store.InventoryAttachmentBinding(ctx, id); !errors.Is(gone, ErrStorageNotFound) {
-		return Received{Cleanup: result.Cleanup}, err
+func (source *droppedCommit) location(id extid.Payload) string {
+	return InventoryFolder(source.receiver.home, source.storage, id)
+}
+
+func (source *droppedCommit) recorded(ctx context.Context) error { return source.drop.End(ctx) }
+
+func (source *droppedCommit) abandon(ctx context.Context, id extid.Payload) error {
+	var err error
+	if source.kept {
+		err = source.receiver.removeListings(ctx, []ListingFiles{copyOf(source.storage, id)})
 	}
-	return Received{Cleanup: errors.Join(result.Cleanup, receiver.remove.RemoveStorageFolder(ctx, id))}, ErrStorageNotFound
+	if source.marked {
+		err = errors.Join(err, source.drop.NotRecorded(ctx))
+	}
+	return err
+}
+
+func (source *droppedCommit) close() error {
+	var err error
+	if source.copied != nil {
+		err = source.copied.Discard()
+	}
+	source.drop.Close()
+	return err
 }

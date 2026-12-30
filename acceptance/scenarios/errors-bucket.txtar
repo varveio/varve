@@ -1,6 +1,6 @@
 # A Bucket with live listing disabled and no inventory refuses refresh.
 # refresh says how to create one. An inventory imported from an address
-# that cannot be reached is refused as one that cannot be read, and records
+# that cannot be reached fails as one that cannot be read, and holds
 # nothing. Nothing listens on port 1 of this machine, where the provider's
 # own variables put the store.
 
@@ -25,7 +25,7 @@ stdin stderr
 exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_INVENTORY" and .error.details.reason == "location_unreadable"'
 varve inventory list archive -o json
 stdin stdout
-exec jq -e '.total == 0 and .items == []'
+exec jq -e '[.items[] | [.status, .in_use, .result, .error.details.reason]] == [["failed", false, null, "location_unreadable"]]'
 
 -- want/no-inventory.txt --
 error: archive has no inventory in use

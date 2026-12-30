@@ -298,9 +298,11 @@ type FakeS3 struct {
 
 	// block, when set, holds part reads until hold closes or the request
 	// ends, and signals held once a part read waits.
-	block bool
-	held  chan struct{}
-	hold  chan struct{}
+	// With blockPart only the reads of the part at that name wait.
+	block     bool
+	blockPart string
+	held      chan struct{}
+	hold      chan struct{}
 	// connections counts the connections clients opened to it.
 	connections int
 }
@@ -411,6 +413,13 @@ func (store *FakeS3) SetBlocking(block bool) {
 	store.block = block
 }
 
+// HoldPart is SetBlocking of the part name alone.
+func (store *FakeS3) HoldPart(name string) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	store.block, store.blockPart = true, name
+}
+
 // Release lets every part read held while blocking go on (SetBlocking).
 func (store *FakeS3) Release() {
 	close(store.hold)
@@ -432,6 +441,9 @@ func (store *FakeS3) serve(response http.ResponseWriter, request *http.Request) 
 	}
 	data, found := store.files[request.URL.Path]
 	etag, block, version, deny, drop := store.etags[request.URL.Path], store.block, store.Version, store.deny, store.drop
+	if store.blockPart != "" && !strings.HasSuffix(request.URL.Path, "/"+store.blockPart) {
+		block = false
+	}
 	if store.denyParts && !strings.HasSuffix(request.URL.Path, ".parquet") {
 		deny = ""
 	}

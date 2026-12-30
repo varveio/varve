@@ -100,7 +100,7 @@ A `PATH_REFRESH_CONFLICT` it still gets is printed by its reason, with the step 
 The command reads `getRecord`, and refuses before it lists anything when the server is read-only (`READ_ONLY`), and then `--no-wait` (`INVALID_REQUEST`): no listing is left to the server.
 It lists the storage with the Swath lister built into Varve into a temporary folder. Then it [sends the listing](sending-a-listing.md), which the server records with the `origin` `client` and tries to put in use.
 A disk is listed kept to that one disk and with each entry's metadata, into a temporary folder on neither its mount nor its device; a Bucket is listed as the server's lister lists it, with the credentials a read on the client uses.
-`inventory create` prints the inventory the server answered as it prints a listing of the server's that it waited for: [the inventory line](commands/inventory-create.md#the-inventory-line) alone, then the same notes and errors.
+`inventory create` prints the inventory, once the server has read the listing, as it prints a listing of the server's that it waited for: [the inventory line](commands/inventory-create.md#the-inventory-line) alone, then the same notes and errors.
 `refresh` of the root prints the same one line, whoever listed the storage ([*The root receipt*](commands/refresh.md#the-root-receipt)).
 Both print the note that a listing was matched to its Bucket by name alone ([`storage_match`](commands/inventory-import.md#the-bucket-name-match-note)), and exit 1 when the listing was not put in use.
 
@@ -198,8 +198,9 @@ own refusal.
 ## Waiting
 
 A command that [waits for a listing](waiting-for-a-listing.md) calls `getInventory` until the inventory has ended.
-The commands are `refresh` of a root, `machine refresh`, `inventory create`, `inventory resume` and `inventory
+The commands are `refresh` of a root, `machine refresh`, `inventory create`, `inventory resume`, `inventory import` and `inventory
   show --wait`.
+`inventory analyze` calls it until the inventory's `analysis` has ended.
 
 ## The cost of a path in a Bucket
 

@@ -1,7 +1,8 @@
 # A folder is imported through a server by each kind of drop-off. An address in
 # an object store is read by the server only where it was started to read. Every
-# other address is refused, and nothing is recorded. Nothing listens on port 1,
-# where the provider's own variables put the store.
+# other address is refused, and nothing is recorded. An address that it may read
+# and cannot leaves a failed inventory. Nothing listens on port 1, where the
+# provider's own variables put the store.
 
 cp $SCENARIO_HELPERS/s3-inventory-listing.zip.b64 listing.zip.b64
 
@@ -40,9 +41,9 @@ stdin stdout
 exec jq -e '.total == 2'
 interrupt
 
-# One that was told reads below that prefix alone. What it cannot reach there is
-# refused as unreadable, and an address in a Bucket that only the client reads is
-# refused wherever it may read.
+# One that was told reads below that prefix alone. An address in a Bucket that
+# only the client reads is refused wherever it may read. What the server cannot
+# reach there fails as unreadable, in the record too.
 env VARVE_HOME=$WORK/other-home
 varve storage add s3://fixture-bucket --slug sample --s3-region us-east-1
 varve storage add s3://example-inventories --slug private --s3-region us-east-1 --reader client
@@ -67,7 +68,7 @@ empty stdout
 cmp stderr want/unreadable.txt
 varve inventory list sample -o json
 stdin stdout
-exec jq -e '.total == 0'
+exec jq -e '[.items[] | [.status, .in_use, .error.code, .error.details.reason]] == [["failed", false, "INVALID_INVENTORY", "location_unreadable"]]'
 interrupt
 
 -- want/not-allowed.txt --

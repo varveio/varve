@@ -84,9 +84,12 @@ RETURNING
 
 -- name: DeleteSurplusReceivedInventories :many
 -- What a commit keeps of the received inventories of the storage that are not
--- in use. It is the newest sqlc.arg(kept) of each origin, by the order they
--- were recorded in. The others are deleted. Each deleted inventory returns
--- with its ownership and attempt, which name the files Varve wrote.
+-- in use, unless its retention is all. It is the newest sqlc.arg(kept) of the
+-- completed ones of each origin and, apart from them, of those that ended
+-- otherwise, which hold no listing, by the order they were recorded in. The
+-- others are deleted. An active one is neither counted nor deleted. Each
+-- deleted inventory returns with its ownership and attempt, which name the
+-- files Varve wrote.
 DELETE FROM inventories
 WHERE inventories.inventory_pk IN (
   SELECT
@@ -95,12 +98,16 @@ WHERE inventories.inventory_pk IN (
     SELECT
       copies.inventory_pk,
       row_number() OVER (
-        PARTITION BY copies.origin
+        PARTITION BY copies.origin, copies.status = 'completed'
         ORDER BY copies.inventory_pk DESC
       ) AS age
     FROM inventories AS copies
+    JOIN storages
+      ON storages.storage_pk = copies.storage_pk
     WHERE copies.storage_pk = sqlc.arg(storage_pk)
       AND copies.ownership = 'received'
+      AND copies.status IN ('completed', 'failed', 'canceled', 'interrupted')
+      AND storages.inventory_retention <> 'all'
       AND NOT EXISTS (
         SELECT 1
         FROM inventory_selections AS h

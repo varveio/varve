@@ -5,8 +5,8 @@
 #
 # Each request goes on to the server, and its answer comes back. The file
 # `requests` beside this script gets a line for each, "METHOD ROUTE", with
-# STORAGE in the place of a storage's ID, HANDLE in that of a drop-off's and
-# no query. While the file `lose-commit` is there, the server's answer to a
+# STORAGE in the place of a storage's ID, INVENTORY in that of an inventory's,
+# HANDLE in that of a drop-off's and no query. While the file `lose-commit` is there, the server's answer to a
 # commitInventory is thrown away and the connection closed. The file is then
 # removed.
 import http.client
@@ -27,6 +27,7 @@ class Front(http.server.BaseHTTPRequestHandler):
     def forward(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         route = re.sub(r"/(fs|bk)_[0-9a-v]{20}", "/STORAGE", self.path.split("?")[0])
+        route = re.sub(r"/inv_[0-9a-v]{20}", "/INVENTORY", route)
         route = re.sub(r"/drop-offs/[^/]+", "/drop-offs/HANDLE", route)
         with open(os.path.join(HERE, "requests"), "a", encoding="utf-8", newline="\n") as requests:
             requests.write(f"{self.command} {route}\n")

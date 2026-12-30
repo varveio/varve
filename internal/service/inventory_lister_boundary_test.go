@@ -185,11 +185,11 @@ func TestCreateThatLosesTheInsertJoinsTheWinnerAndLeavesNothing(t *testing.T) {
 	}
 }
 
-// TestAnImportDuringAListingIsReplacedWhenTheListingSettles holds a
-// listing of work before it lists, imports a listing of work with use
-// meanwhile, then lets the listing run: the import is in use until the
-// listing settles, and the listing, committed later, is in use after.
-func TestAnImportDuringAListingIsReplacedWhenTheListingSettles(t *testing.T) {
+// TestAnImportPutInUseDuringAListingIsReplacedWhenTheListingSettles holds a
+// listing of work before it lists. No listing of work is imported meanwhile, and
+// one imported before is put in use. It is until the listing settles, and the
+// listing is in use after.
+func TestAnImportPutInUseDuringAListingIsReplacedWhenTheListingSettles(t *testing.T) {
 	signals := t.TempDir()
 	ready := filepath.Join(signals, "ready")
 	release := filepath.Join(signals, "release")
@@ -197,26 +197,27 @@ func TestAnImportDuringAListingIsReplacedWhenTheListingSettles(t *testing.T) {
 	t.Setenv(releaseFileVariable, release)
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
 	record := newListerRecord(t)
+	dataset := swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, record.work)
+	status, answer := record.Importing(t, map[string]any{"location": dataset, "use": false})
+	if status != http.StatusCreated {
+		t.Fatalf("commitInventory = %d %v", status, answer)
+	}
+	importedID := answer["inventory"].(map[string]any)["id"].(string)
 
-	status, answer := record.Create(t, "")
+	status, answer = record.Create(t, "")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
-	listed := answer["inventory"].(map[string]any)["id"].(string)
+	listing := answer["inventory"].(map[string]any)
+	listed := listing["id"].(string)
 	waitForFile(t, ready)
-
-	dataset := swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, record.work)
-	status, imported := record.Importing(t, map[string]any{"location": dataset})
-	importedInventory, _ := imported["inventory"].(map[string]any)
-	importedID, _ := importedInventory["id"].(string)
-	if status != http.StatusCreated || importedInventory["in_use"] != true {
-		t.Fatalf("commitInventory with use = %d %v", status, imported)
+	status, answer = record.Importing(t, map[string]any{"location": dataset})
+	swathtest.WantError(t, "an import during the listing", status, answer, http.StatusConflict, "INVENTORY_IN_PROGRESS", map[string]any{"storage_id": listing["storage_id"], "inventory_id": listed})
+	if status, answer := record.serve(http.MethodPatch, "/api/v1/storage/work", `{"inventory_id": "`+importedID+`"}`); status != http.StatusOK || answer["inventory_id"] != importedID {
+		t.Fatalf("updateStorage while the listing is held = %d %v, want the import %s in use", status, answer, importedID)
 	}
 	if held := record.Inventory(t, listed); held["status"] != "pending" && held["status"] != "running" {
 		t.Fatalf("the listing held before it lists is %v", held)
-	}
-	if _, work := record.serve(http.MethodGet, "/api/v1/storage/work", ""); work["inventory_id"] != importedID {
-		t.Fatalf("while the listing is held, work names %v in use, want the import %s", work["inventory_id"], importedID)
 	}
 
 	if err := os.WriteFile(release, nil, 0o600); err != nil {

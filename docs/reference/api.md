@@ -766,7 +766,7 @@ Body: `AnalyzeInventoryRequest`
 
 | Status | Answer |
 |---|---|
-| 200 | `InventoryAnalysis` |
+| 200 | `InventoryChangeResult` |
 | default | `Error` |
 
 ### listInventories
@@ -813,7 +813,7 @@ Body: `AnalyzeInventoryRequest`
 
 ### cancelInventory
 
-[`POST /inventories/{inventory}/cancel`](../../api/v1/openapi/paths/inventories-by-inventory-cancel.yaml): Request cancellation of an inventory listing
+[`POST /inventories/{inventory}/cancel`](../../api/v1/openapi/paths/inventories-by-inventory-cancel.yaml): Request cancellation of an inventory listing, commit or analysis
 
 | Parameter | In | Required |
 |---|---|---|
