@@ -16,7 +16,8 @@ import (
 // also take a case-folded spelling: {"ITEMS":[...]} is refused, not read
 // as items. A member given more than once is refused too. A refusal of a
 // member names it in details.field, an item's member after the item's
-// index, as items[0].zebra; any other refusal of an item names items.
+// index, as items[0].zebra, and so does one of a tag's value, as
+// items[0].tags.team; any other refusal of an item names items.
 
 var pathBatchItemMembers = []objectMember{
 	{name: "path", nullable: true},
@@ -70,8 +71,8 @@ func (request *PathBatchRequest) UnmarshalJSON(data []byte) error {
 }
 
 // readBatchItems refuses a member of an item in items that is not path,
-// description, tags, attributes or refresh, naming it after the item's
-// index. An items or an item that is not an object is left to its decoding.
+// description, tags, attributes or refresh, and tags of the wrong type,
+// naming the member after the item's index. An items or an item that is not an object is left to its decoding.
 func readBatchItems(items json.RawMessage) error {
 	var raw []json.RawMessage
 	if json.Unmarshal(items, &raw) != nil {
@@ -82,7 +83,12 @@ func readBatchItems(items json.RawMessage) error {
 		if !bytes.HasPrefix(bytes.TrimSpace(item), []byte("{")) {
 			continue
 		}
-		if _, err := readObject(item, fmt.Sprintf("items[%d]", index), pathBatchItemMembers); err != nil {
+		at := fmt.Sprintf("items[%d]", index)
+		members, err := readObject(item, at, pathBatchItemMembers)
+		if err != nil {
+			return err
+		}
+		if err := checkTags(members, at, tagsMember{nullValues: true}); err != nil {
 			return err
 		}
 	}

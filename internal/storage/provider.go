@@ -411,10 +411,10 @@ func protocolWhere(match func(BucketProtocol) bool) (BucketProtocol, bool) {
 
 // ValidStoredBucket reports whether record's identity and settings are in
 // the form its protocol stores them: adding the Bucket again as it is
-// gives the same namespace, name and settings. Its cloud account and
-// anonymity are not checked.
+// gives the same namespace, name and settings. Its cloud account, its
+// anonymity and the name of a credential are not checked.
 func ValidStoredBucket(record BucketRecord) bool {
-	added, err := newBucketFrom(record).address()
+	added, err := newBucketFrom(record).address(false)
 	if err != nil {
 		return false
 	}

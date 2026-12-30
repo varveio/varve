@@ -422,8 +422,10 @@ func copyAzurePricing(named, sibling BucketRecord) (BucketRecord, error) {
 	return sibling, nil
 }
 
-// bucket is stored with update applied. The merged settings are checked by
-// the rules a new Bucket's are, which name the member at fault; then a
+// bucket is stored with update applied. The names of credentials update gives
+// are checked, and not those it leaves as they are. The merged settings are
+// checked by the other rules a new Bucket's are, which name the member at
+// fault; then a
 // region is corrected only within the AWS partition the Bucket's name is
 // unique in, and a cloud account is checked as a new Bucket's is. Which
 // bucket it is never changes.
@@ -432,6 +434,11 @@ func (update StorageUpdate) bucket(stored BucketRecord, accounts CloudAccountLoo
 	for _, name := range slices.Sorted(maps.Keys(update.Options)) {
 		if _, known := protocol.Option(name); !known {
 			return BucketRecord{}, invalidOption(name, "is not an option of "+protocol.rules.noun)
+		}
+		if value := update.Options[name]; value != nil {
+			if err := protocol.checkCredentialName(name, *value); err != nil {
+				return BucketRecord{}, err
+			}
 		}
 	}
 	if update.Pricing != nil {
@@ -443,7 +450,7 @@ func (update StorageUpdate) bucket(stored BucketRecord, accounts CloudAccountLoo
 	}
 
 	merged := update.mergedBucket(stored)
-	binding, err := merged.Record()
+	binding, err := merged.StoredRecord()
 	if err != nil {
 		return BucketRecord{}, err
 	}

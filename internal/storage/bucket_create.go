@@ -328,11 +328,18 @@ func (option BucketOption) Transient() bool {
 	return option.Class == source.ClassPlain && !option.Costs && (option.Type != source.OptionString || option.Pattern != "")
 }
 
-// Record is the Bucket's identity and settings in their stored form. A
-// public Bucket has no credentials to state: anonymous is refused beside the
-// name of one or a cloud account, and for a protocol that needs one.
-func (bucket NewBucket) Record() (BucketRecord, error) {
-	record, err := bucket.address()
+// Record is the Bucket's identity and settings in their stored form, as a
+// request gives them. A public Bucket has no credentials to state: anonymous
+// is refused beside the name of one or a cloud account, and for a protocol
+// that needs one.
+func (bucket NewBucket) Record() (BucketRecord, error) { return bucket.record(true) }
+
+// StoredRecord is Record of a Bucket that is recorded already. The name of a
+// credential it was stored with is taken as it is.
+func (bucket NewBucket) StoredRecord() (BucketRecord, error) { return bucket.record(false) }
+
+func (bucket NewBucket) record(requested bool) (BucketRecord, error) {
+	record, err := bucket.address(requested)
 	if err != nil {
 		return BucketRecord{}, err
 	}

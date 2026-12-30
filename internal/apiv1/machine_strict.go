@@ -5,12 +5,20 @@ package apiv1
 
 // UnmarshalJSON rejects unknown request members.
 func (request *MachinePatch) UnmarshalJSON(data []byte) error {
-	type closed MachinePatch
-	return decodeClosed(data, (*closed)(request), "", []objectMember{
+	members, err := readObject(data, "", []objectMember{
 		{name: "slug", nullable: true},
 		{name: "description", nullable: true},
 		{name: "tags", nullable: true},
 	})
+	if err != nil {
+		return err
+	}
+	if err := checkTags(members, "", tagsMember{nullValues: true}); err != nil {
+		return err
+	}
+
+	type closed MachinePatch
+	return decodeObject(data, (*closed)(request), "")
 }
 
 // UnmarshalJSON decodes an addMachine body. It requires a slug and refuses
@@ -26,7 +34,7 @@ func (request *CreateMachineRequest) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := checkStorageTags(members, tagsMember{}); err != nil {
+	if err := checkTags(members, "", tagsMember{}); err != nil {
 		return err
 	}
 

@@ -6,8 +6,14 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // metadataKind is one kind of thing that has a description and tags, with the
@@ -93,6 +99,12 @@ func invalid(field, problem string) refusal {
 	return refusal{"INVALID_REQUEST", fmt.Sprintf(`{"field": %q}`, field), fmt.Sprintf(`"%s" %s`, field, problem)}
 }
 
+// wrongType is the refusal of a value of the wrong JSON type, made while the
+// body is read.
+func wrongType(field, problem string) refusal {
+	return refusal{"INVALID_REQUEST", fmt.Sprintf(`{"field": %q}`, field), field + " " + problem}
+}
+
 func invalidKey(key, reason, message string) refusal {
 	return refusal{"INVALID_KEY", fmt.Sprintf(`{"key": %q, "reason": %q}`, key, reason), message}
 }
@@ -147,10 +159,15 @@ func TestDescriptionAndTagRulesAreOne(t *testing.T) {
 		{name: "an empty value", body: `"tags": {"owner": ""}`, refused: invalid("tags.owner", "is empty or only white space")},
 		{name: "a value of white space", body: `"tags": {"owner": " \u00a0\t"}`, refused: invalid("tags.owner", "is empty or only white space")},
 		{name: "a value with U+0000", body: `"tags": {"owner": "a\u0000b"}`, refused: invalid("tags.owner", "holds U+0000")},
+		{name: "a value not UTF-8", body: "\"tags\": {\"owner\": \"a\xffb\"}", want: `{"owner": "a\ufffdb"}`},
+		{name: "a value that is a number", body: `"tags": {"owner": 5}`, refused: wrongType("tags.owner", "is not a string")},
+		{name: "tags that are a list", body: `"tags": ["owner"]`, refused: wrongType("tags", "is not an object")},
 		{name: "the first wrong tag by key", body: `"tags": {"c": "", "b": "", "a": "x"}`, refused: invalid("tags.b", "is empty or only white space")},
 
 		{name: "a description", body: `"description": "The lab's data"`, want: `"The lab's data"`},
 		{name: "a description trimmed", body: `"description": "\t x y \u00a0"`, want: `"x y"`},
+		{name: "a description not UTF-8", body: "\"description\": \"a\xffb\"", want: `"a\ufffdb"`},
+		{name: "a description that is a number", body: `"description": 5`, refused: wrongType("description", "has the wrong type")},
 		{name: "a description of two lines", body: `"description": "a\nb"`, want: `"a\nb"`},
 		{name: "an empty description", body: `"description": ""`, refused: invalid("description", "is empty or only white space")},
 		{name: "a description of white space", body: `"description": "  "`, refused: invalid("description", "is empty or only white space")},
@@ -215,6 +232,105 @@ func TestTagEditsAreOne(t *testing.T) {
 				t.Fatalf("edit the tags of a %s = %d %v", kind.name, status, answer)
 			}
 			wantJSON(t, kind.edited(answer)["tags"], edit.want)
+		}
+	}
+}
+
+// TestNullsOfAnAdd gives null for a description, for all tags and for one tag
+// in the request that adds each kind. A request that registers a path is a
+// patch when the path is registered already, so it takes a null as one. No
+// other add changes what is recorded, and each refuses a null alike.
+func TestNullsOfAnAdd(t *testing.T) {
+	record := newMetadataRecord(t)
+	for _, test := range []struct{ body, field string }{
+		{`"description": null`, "description"},
+		{`"tags": null`, "tags"},
+		{`"tags": {"owner": null}`, "tags.owner"},
+	} {
+		for n, kind := range metadataKinds {
+			status, answer := record.serve(t, http.MethodPost, kind.add, `{`+kind.members(n)+`, `+test.body+`}`)
+			if kind.name != "path" {
+				wantRefusal(t, "add a "+kind.name+" with "+test.body, status, answer, wrongType(test.field, "cannot be null"))
+				continue
+			}
+
+			target := "/api/v1/storage/archive/path?path=atlas/"
+			_, before := record.serve(t, http.MethodPatch, target, `{"description": "kept", "tags": {"owner": "dana"}}`)
+			if tags := kind.edited(before)["tags"].(map[string]any); tags["owner"] != "dana" {
+				t.Fatalf("PATCH %s = %v", target, before)
+			}
+			status, answer = record.serve(t, http.MethodPost, kind.add, `{"path": "atlas/", `+test.body+`}`)
+			added := kind.added(answer)
+			if status != http.StatusOK && status != http.StatusCreated {
+				t.Fatalf("register a path again with %s = %d %v", test.body, status, answer)
+			}
+			if test.field == "description" {
+				wantJSON(t, added["description"], `null`)
+				wantJSON(t, added["tags"], `{"owner": "dana"}`)
+			} else {
+				wantJSON(t, added["description"], `"kept"`)
+				wantJSON(t, added["tags"], `{}`)
+			}
+		}
+	}
+}
+
+// TestAStoredCredentialNameIsStillEdited opens a record that holds profiles
+// no request may give now, as an earlier version stored them. Each is shown
+// and does not keep the rest of its Bucket or cloud account from being
+// edited. A request may replace or remove it, and may not give it again.
+func TestAStoredCredentialNameIsStillEdited(t *testing.T) {
+	for _, removal := range []struct {
+		profile string
+		want    any
+	}{
+		{`null`, nil},
+		{`"lab"`, "lab"},
+	} {
+		database := filepath.Join(t.TempDir(), "db", "varve.db")
+		store, err := sqlite.Open(t.Context(), database)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service := unknownProviderService(store)
+		profile, archive := "lab-readonly", "archive"
+		if _, _, err := service.AddCloudAccount(t.Context(), storage.NewCloudAccount{Name: "lab-aws", Provider: storage.CloudProviderAWS, AWS: true, AWSProfile: &profile}); err != nil {
+			t.Fatal(err)
+		}
+		addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &archive, Options: map[string]string{storage.OptionRegion: "eu-west-1", storage.OptionProfile: profile}})
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		updateRecord(t, database,
+			`UPDATE bucket_bindings SET settings = replace(settings, 'lab-readonly', 'a' || char(0xfeff) || 'b')`,
+			`UPDATE cloud_accounts SET settings = replace(settings, 'lab-readonly', 'a' || char(0x85) || 'b')`)
+
+		if store, err = sqlite.Open(t.Context(), database); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = store.Close() })
+		handler := NewHandler(Backend{Service: unknownProviderService(store), Explore: teststorage.NewExplore(store, explore.Readers{}, nil), Store: store})
+		for _, thing := range []struct{ target, object, stored string }{
+			{"/api/v1/storage/archive", "options", "a\ufeffb"},
+			{"/api/v1/cloud-accounts/lab-aws", "aws", "a\u0085b"},
+		} {
+			serve := func(method, body string) (int, any, map[string]any) {
+				status, answer := serveJSON(t, handler, method, thing.target, body)
+				settings, _ := answer[thing.object].(map[string]any)
+				return status, settings["profile"], answer
+			}
+			if status, got, answer := serve(http.MethodGet, ""); status != http.StatusOK || got != thing.stored {
+				t.Errorf("GET %s = %d %v, want the profile %q", thing.target, status, answer, thing.stored)
+			}
+			if status, got, answer := serve(http.MethodPatch, `{"tags": {"owner": "dana"}}`); status != http.StatusOK || got != thing.stored {
+				t.Errorf("tag %s = %d %v, want the profile %q", thing.target, status, answer, thing.stored)
+			}
+			status, _, answer := serve(http.MethodPatch, `{"`+thing.object+`": {"profile": `+jsonText(t, thing.stored)+`}}`)
+			wantRefusal(t, "give "+thing.target+" its profile again", status, answer,
+				invalid(thing.object+".profile", "is not the name of a credential: 1 to 128 characters, without white space or a control character"))
+			if status, got, answer := serve(http.MethodPatch, `{"`+thing.object+`": {"profile": `+removal.profile+`}}`); status != http.StatusOK || got != removal.want {
+				t.Errorf("give %s the profile %s = %d %v", thing.target, removal.profile, status, answer)
+			}
 		}
 	}
 }

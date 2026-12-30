@@ -461,6 +461,77 @@ def check_dest_absent(dest_path: Path) -> None:
             )
 
 
+def refused_metadata(
+    src: sqlite3.Connection, storage_labels: dict[int, str]
+) -> list[str]:
+    """Name each description, tag and credential name that Varve 0.5 refuses.
+
+    The rules are those of api/v1/spec/api/tags-and-descriptions.md and of the
+    contract's AWSProfile. The byte limits of path_tags are checked elsewhere.
+    A problem says where a value is and does not repeat it.
+    """
+    problems: list[str] = []
+    # White_Space of Unicode; str.isspace also takes U+001C to U+001F.
+    space = r"\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+
+    def check_text(where: str, value: Optional[str]) -> None:
+        if value is not None and "\x00" in value:
+            problems.append(f"{where} holds U+0000")
+        elif value is not None and re.fullmatch(f"[{space}]*", value):
+            problems.append(f"{where} is empty or only white space")
+
+    def check_tag(where: str, key: str, value: str) -> None:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", key):
+            problems.append(f"{where} key={key!r}: not a tag key of Varve 0.5")
+        check_text(f"{where} key={key!r}: value", value)
+
+    def check_credential(where: str, settings: dict[str, Any]) -> None:
+        for name in ("aws_profile", "profile", "token_env"):
+            value = settings.get(name)
+            if value is not None and not re.fullmatch(
+                rf"[^{space}\x00-\x1f\x7f-\x9f\ufeff]{{1,128}}", value
+            ):
+                problems.append(
+                    f"{where} {name} is not 1 to 128 characters without white "
+                    "space or a control character"
+                )
+
+    for table, name in (("machines", "name"), ("cloud_accounts", "slug")):
+        for label, description, tags in src.execute(
+            f"SELECT {name}, description, tags FROM {table}"
+        ):
+            where = f"{table}: {label}"
+            check_text(f"{where}: description", description)
+            for key, value in json.loads(tags).items():
+                check_tag(where, key, value)
+                if len(key) > MAX_KEY_BYTES:
+                    problems.append(f"{where} key={key!r}: key is over {MAX_KEY_BYTES} bytes")
+                if len(value.encode("utf-8")) > MAX_TAG_VALUE_BYTES:
+                    problems.append(
+                        f"{where} key={key!r}: value is over {MAX_TAG_VALUE_BYTES} UTF-8 bytes"
+                    )
+    for slug, settings in src.execute("SELECT slug, settings FROM cloud_accounts"):
+        check_credential(f"cloud_accounts: {slug}:", json.loads(settings))
+    for spk, text in src.execute("SELECT storage_pk, settings FROM bucket_bindings"):
+        settings = json.loads(text)
+        check_credential(
+            f"bucket_bindings: storage={storage_labels.get(spk, spk)}:",
+            {**settings, **(settings.get("options") or {})},
+        )
+    for spk, path, description in src.execute(
+        "SELECT storage_pk, path, description FROM paths"
+    ):
+        where = f"paths: storage={storage_labels.get(spk, spk)} path={path!r}"
+        check_text(f"{where}: description", description)
+    for spk, path, key, value in src.execute(
+        "SELECT storage_pk, path, key, value FROM path_tags"
+    ):
+        where = f"path_tags: storage={storage_labels.get(spk, spk)} path={path!r}"
+        if key and value:
+            check_tag(where, key, value)
+    return problems
+
+
 def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
     """Validate source format and every legacy row before touching destination.
 
@@ -592,6 +663,9 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
                 f"path_own_classes: storage={storage_labels.get(spk, spk)} path={path!r} "
                 f"storage_class={storage_class!r}: {sc_bytes} UTF-8 bytes (max {MAX_STORAGE_CLASS_BYTES})"
             )
+
+    for problem in refused_metadata(src, storage_labels):
+        add_error(problem)
 
     if total_errors > 0:
         header = (
