@@ -67,6 +67,11 @@ The listing's location decides what Varve keeps.
   shows their size as unknown. To sum the sizes, run `varve inventory analyze`.
   Putting the listing in use reads the sizes of the registered paths, unless it
   holds more than 1,000,000 objects.
+- Until you analyze a listing at a cloud address, `varve du` of a folder reads
+  the sizes of every object under it from that address. Varve keeps only a
+  limited part in memory, so a later report on a large folder reads them again.
+  An analysis reads the listing once and stores totals for the root and
+  registered folders.
 
 <!-- example: continue -->
 ```console
