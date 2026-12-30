@@ -9,7 +9,8 @@ record. Use --include-varve to include Varve's own folders in that
 search, and --include-automatic to include the folders that
 an inventory analysis registered automatically.
 
-Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
+Use a size like 10GiB, and a time like 2026-12-01 for that day in
+UTC, 30d for that long ago, or an RFC 3339 timestamp.
 With --group-by, Varve totals the matches by tag value, each file
 once, from the inventory in use: for a Bucket, the totals an
 inventory analysis stored, without reading the inventory; for a
@@ -58,7 +59,7 @@ varve find [TARGET]
 |---|---|
 | `--all` | Print every row. |
 | `--direct-tag KEY=VALUE` | Only paths the tag is set on directly. Repeatable. |
-| `--facet KEY` | Count matching paths by attribute value (counts can overlap for string-set attributes). Repeatable. |
+| `--facet @KEY` | Count matching paths by the values of an attribute (counts can overlap for string-set attributes). Repeatable. |
 | `--facet-limit N` | Print at most N values of each facet key (default 50, up to 500). Needs `--facet`. |
 | `--group-by KEY` | Show totals by tag value. Repeatable. Needs a server that lists `query.groups`. |
 | `--group-limit N` | Print at most N values of each key (default 100). Needs `--group-by`. Needs a server that lists `query.groups`. |

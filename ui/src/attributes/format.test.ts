@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { factLabel, formatAttribute, formatAttributeBound, formatDuration, headerSetting, naturalOp, parseAttributeBound, parseDuration } from "./format";
+import { factLabel, formatAttribute, formatAttributeBound, formatDuration, headerSetting, naturalOp, parseAttributeBound } from "./format";
 
 it("totals peaks and maxima by the greatest, sizes, durations and counts by the sum, shares by the average", () => {
   expect(naturalOp("task.peak-rss-bytes")).toBe("max");
@@ -56,13 +56,10 @@ it("reads the storage's header setting, and names a key by its whole leaf, unit 
 });
 
 it("reads typed range ends by the key's suffix, and writes them back the same way", () => {
-  expect(parseDuration("1h30m")).toBe(5400);
-  expect(parseDuration("1d 4h")).toBe(100800);
-  expect(parseDuration("2x")).toBeUndefined();
   expect(parseAttributeBound("task.realtime-s", "2h", true)).toEqual({ value: 7200 });
   expect(parseAttributeBound("task.realtime-s", "90", true)).toEqual({ value: 90 });
   expect(parseAttributeBound("task.realtime-s", "soon", true)).toEqual({ problem: "Use a duration such as 90s, 30m or 2h" });
-  expect(parseAttributeBound("task.realtime-ms", "2s", true)).toEqual({ value: 2000 });
+  expect(parseAttributeBound("task.realtime-ms", "1.5s", true)).toEqual({ value: 1500 });
   expect(parseAttributeBound("nextflow.cpu-hours", "90m", true)).toEqual({ value: 1.5 });
   expect(parseAttributeBound("task.peak-rss-bytes", "10G", true)).toEqual({ value: 10737418240 });
   expect(parseAttributeBound("task.peak-rss-bytes", "lots", false)).toEqual({ problem: "Use a size such as 500MiB or 10GiB" });

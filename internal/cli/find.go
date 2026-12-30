@@ -84,7 +84,7 @@ func (f *findFlags) add(command *cobra.Command, groups bool) {
 		wordFlag(command, &f.groupSort, "group-sort", "FIELD", []string{"size", "on_disk", "file_size", "files", "paths"}, "Order the values by: size, on_disk, file_size, files or paths")
 		stringFlag(command, &f.groupLimit, "group-limit", "", formN, "Print at most N values of each key (default 100)")
 	}
-	arrayFlag(command, &f.facets, "facet", "", "KEY", "Count matching paths by attribute value (counts can overlap for string-set attributes)")
+	arrayFlag(command, &f.facets, "facet", "", "@KEY", "Count matching paths by the values of an attribute (counts can overlap for string-set attributes)")
 	stringFlag(command, &f.facetLimit, "facet-limit", "", formN, "Print at most N values of each facet key (default 50, up to 500)")
 	f.paging.add(command)
 }
@@ -154,6 +154,7 @@ func (f *findFlags) query(now time.Time, words ...string) apiv1.PathQuery {
 		query.GroupLimit = &value
 	}
 	if len(f.facets) > 0 {
+		// checkFacets has refused a key without its @.
 		keys := make([]string, len(f.facets))
 		for i, key := range f.facets {
 			keys[i] = strings.TrimPrefix(key, "@")
@@ -190,6 +191,28 @@ func (f *findFlags) check(now time.Time) error {
 	}
 
 	return checkQuery("filter.query", f.queryText, now, pathquery.Parse)
+}
+
+// checkFacets refuses a --facet that is not @KEY, the spelling of an attribute
+// everywhere: KEY alone names a tag, whose values --group-by counts.
+func (a *app) checkFacets(command *cobra.Command, facets []string) error {
+	for _, facet := range facets {
+		key, attribute := strings.CutPrefix(facet, "@")
+		if attribute && key != "" {
+			continue
+		}
+		mistake := &usageError{sentence: fmt.Sprintf("--facet needs @KEY, got %q", displayWord(facet))}
+		if storage.CheckReadKey(key) == nil {
+			finder := &session{app: a, command: command}
+			mistake.steps = a.connected(command, []step{
+				{"to count the values of an attribute", a.commandLine("--facet", "@"+key)},
+				{"to count the values of a tag", finder.groupByCommand(key)},
+			})
+		}
+		return mistake
+	}
+
+	return nil
 }
 
 // checkQuery refuses a query text that read cannot read, at its place in
@@ -348,6 +371,9 @@ func (a *app) newFind() *cobra.Command {
 		if err := flags.check(now); err != nil {
 			return a.refused(command, err)
 		}
+		if err := a.checkFacets(command, flags.facets); err != nil {
+			return err
+		}
 
 		return a.queryPaths(command, typed, flags.query(now), flags.paging.all, queryView{})
 	}
@@ -386,6 +412,9 @@ func (a *app) newSearch() *cobra.Command {
 		now := a.now()
 		if err := flags.check(now); err != nil {
 			return a.refused(command, err)
+		}
+		if err := a.checkFacets(command, flags.facets); err != nil {
+			return err
 		}
 
 		return a.queryPaths(command, typed, flags.query(now, args...), flags.paging.all, queryView{matches: true})

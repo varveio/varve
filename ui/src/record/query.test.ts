@@ -187,11 +187,9 @@ describe("splices", () => {
     expect(fieldValues("env:prod,dev", "env")).toEqual(["prod", "dev"]);
   });
 
-  it("reads sizes as the server does", () => {
-    expect(sizeBytes("10GiB")).toBe(10 * 1024 ** 3);
-    expect(sizeBytes("1.5K")).toBe(1536);
-    expect(sizeBytes("2 KB")).toBe(2000);
-    for (const text of ["10gb", "1P", "1.1K", "x"]) expect(sizeBytes(text)).toBeUndefined();
+  it("reads a size between two bytes as a bound on whole ones", () => {
+    expect(sizeBytes("1.1k")).toBe(1127);
+    expect(sizeBytes("x")).toBeUndefined();
   });
 
   it("writes sizes it reads back, in the largest whole binary unit", () => {

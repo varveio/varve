@@ -16,6 +16,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/pathquery"
 )
 
 // Exit statuses (cli.yaml, *Errors*, *Exit codes*).
@@ -58,13 +59,21 @@ func mistakef(format string, args ...any) error {
 	return mistake(fmt.Sprintf(format, args...))
 }
 
-// durationMistake is the mistake of a value of --NAME that is no DURATION:
-// the sentence of a value of the wrong form, and the rule of the form
-// (api/v1/cli/values.yaml) as a step.
-func durationMistake(name, value string) error {
+// formTakes says what a flag's form takes, with values it reads
+// (api/v1/spec/quantities.md).
+var formTakes = map[string]string{
+	formSize:     pathquery.SizeTakes,
+	formDuration: pathquery.DurationTakes + "; at least 1s",
+	formTime:     pathquery.TimeTakes + "; 90d alone is now-90d",
+}
+
+// quantityMistake is the mistake of a value of --NAME that is no SIZE,
+// DURATION or TIME: the sentence of a value of the wrong form, and what the
+// form takes as a step.
+func quantityMistake(name, form, value string) error {
 	return &usageError{
-		sentence: fmt.Sprintf("--%s needs %s, got %q", name, formDuration, displayWord(value)),
-		steps:    []step{{formDuration, "one or more parts written together, each a whole number and s, m, h or d, at least one second in all (90s, 5m, 1h30m)"}},
+		sentence: fmt.Sprintf("--%s needs %s, got %q", name, form, displayWord(value)),
+		steps:    []step{{form, formTakes[form]}},
 	}
 }
 

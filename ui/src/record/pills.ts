@@ -24,7 +24,7 @@ export function tokenParts(text: string, token: QueryToken): { key: string; valu
   const field = token.direct ? `${token.key} (direct)` : token.field;
   if (match === "*") return { key: token.negated ? "no" : "has", value: field };
   // A size in powers of 1000 is shown in its unit, `1 GB`, as 954 MiB would not read as what was typed.
-  const shown = (value: string) => !SIZE_FIELDS.includes(field) || sizeBytes(value) === undefined ? value : /[KMGT]B$/.test(value) ? value.replace(/ ?([KMGT]B)$/, " $1") : formatBytes(sizeBytes(value)!);
+  const shown = (value: string) => !SIZE_FIELDS.includes(field) || sizeBytes(value) === undefined ? value : /[KMGTPE]B$/i.test(value) ? value.replace(/ ?([KMGTPE]B)$/i, (_, unit: string) => ` ${unit.toUpperCase()}`) : formatBytes(sizeBytes(value)!);
   const not = token.negated ? "not " : "";
   const comparison = /^([<>]=?)(.+)$/.exec(match);
   if (comparison) return { key: `${not}${field} ${comparisons[comparison[1]]}`, value: shown(comparison[2]) };

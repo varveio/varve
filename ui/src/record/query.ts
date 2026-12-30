@@ -1,5 +1,6 @@
 import type { components } from "../api/v1.gen";
 import { KEY } from "./fields";
+import { parseSize, type QuantitySpan } from "./quantities";
 
 /**
  * A query is a filter in Varve's search syntax, the text of the search bar, sent as
@@ -275,15 +276,9 @@ export function valuesTerm(field: string, values: string[]) {
   return `${field}:${values.map(quoteValue).join(",")}`;
 }
 
-/**
- * sizeBytes reads a size term's value as the server does: a number and K, M, G, T (and KiB…) in
- * powers of 1024, KB… in powers of 1000, or bytes. A size that is not whole bytes is undefined.
- */
+/** sizeBytes reads a typed size as the least whole bytes not below it, or nothing: a bound by either is the same. */
 export function sizeBytes(text: string) {
-  const match = /^([0-9]+(?:\.[0-9]+)?) ?(B|[KMGT]|[KMGT]iB|[KMGT]B)?$/.exec(text);
-  if (!match) return undefined;
-  const unit = match[2] && match[2] !== "B" ? (match[2].length === 2 ? 1000 : 1024) ** ("KMGT".indexOf(match[2][0]) + 1) : 1;
-  const bytes = Number(match[1]) * unit;
+  const bytes = Number(parseSize(text)?.low);
   return Number.isSafeInteger(bytes) ? bytes : undefined;
 }
 
@@ -396,42 +391,48 @@ export function withFieldTerms(text: string, field: string, terms: string[]) {
   return withTerms(text, fieldTerms(tokenizeQuery(text).tokens, field, (token) => !token.negated || token.match === "*"), terms);
 }
 
-/** Bound is one end of a range of a field's values, read by a field's own reader; `open` leaves the end out. */
-type Bound = { at: bigint; open: boolean };
+/** Bounds are a range of a field's values, from `low` up to and not including `high`, either open. */
+type Bounds = Partial<QuantitySpan>;
+
+/** ReadSpan reads one value of a field as the span it stands for, or nothing. */
+type ReadSpan = (value: string) => QuantitySpan | undefined;
 
 /**
- * rangeOf is the range a positive term on a field allows: `>`, `>=`, `<` and `<=` one end, a bare
- * value read by `exact` both, `*` all. It is undefined for a match it cannot read, as `now-90d`.
+ * rangeOf is the range a positive term on a field allows, read as the server reads it: `>` starts
+ * past the span of its value, as after a whole day, and `<=` ends with it; a bare value allows its
+ * span and `*` all. It is undefined for a match it cannot read, as `now-90d`.
  */
-function rangeOf(match: string, read: (value: string) => bigint | undefined, exact: boolean): { low?: Bound; high?: Bound } | undefined {
+function rangeOf(match: string, read: ReadSpan): Bounds | undefined {
   if (match === "*") return {};
   const [, op = "", value] = /^([<>]=?)?(.*)$/.exec(match)!;
-  const at = read(value);
-  if (at === undefined || (op === "" && !exact)) return undefined;
-  const low = op.startsWith(">") ? { at, open: op === ">" } : op === "" ? { at, open: false } : undefined;
-  const high = op.startsWith("<") ? { at, open: op === "<" } : op === "" ? { at, open: false } : undefined;
-  return { low, high };
+  const span = read(value);
+  switch (span && op) {
+    case ">": return { low: span!.high };
+    case ">=": return { low: span!.low };
+    case "<": return { high: span!.low };
+    case "<=": return { high: span!.high };
+    case "": return span;
+  }
+  return undefined;
 }
 
 /**
  * withRange narrows the text to a range of a field, as a click on a bar or a band does: its
  * `terms` go beside the field's own, so the result is never wider than the query was, and the
  * field's positive terms the range lies inside go, an earlier click's range among them. A term
- * whose value `read` cannot read stays. A bare value is one value when `exact`, else a span the
- * reader does not know, as a day.
+ * whose value `read` cannot read stays.
  */
-export function withRange(text: string, field: string, terms: string[], read: (value: string) => bigint | undefined, exact = false) {
-  // One end is within another when it leaves out at least as much: past it, or at it and open, or both closed.
-  const within = (one: Bound, two: Bound, sign: 1 | -1) => (sign === 1 ? one.at > two.at : one.at < two.at) || (one.at === two.at && (one.open || !two.open));
-  const tighter = (sign: 1 | -1) => (one?: Bound, two?: Bound) => !one || !two ? one ?? two : within(one, two, sign) ? one : two;
-  const ranges = tokenizeQuery(terms.join(" ")).tokens.map((token) => token.kind === "term" && !token.negated ? rangeOf(token.match, read, exact) : undefined);
-  const range = ranges.every((each) => each !== undefined) ? ranges.reduce((all, each) => ({ low: tighter(1)(all.low, each.low), high: tighter(-1)(all.high, each.high) }), {}) : undefined;
+export function withRange(text: string, field: string, terms: string[], read: ReadSpan) {
+  const greater = (one?: bigint, two?: bigint) => one === undefined || (two !== undefined && two > one) ? two : one;
+  const lesser = (one?: bigint, two?: bigint) => one === undefined || (two !== undefined && two < one) ? two : one;
+  const ranges = tokenizeQuery(terms.join(" ")).tokens.map((token) => token.kind === "term" && !token.negated ? rangeOf(token.match, read) : undefined);
+  const range = ranges.every((each) => each !== undefined) ? ranges.reduce((all, each) => ({ low: greater(all.low, each.low), high: lesser(all.high, each.high) }), {}) : undefined;
   // A term the range lies inside: the range's ends are each within the term's.
   const inside = (token: TermToken) => {
-    const term = range && !token.negated ? rangeOf(token.match, read, exact) : undefined;
+    const term = range && !token.negated ? rangeOf(token.match, read) : undefined;
     return term !== undefined && range !== undefined
-      && (!term.low || (range.low !== undefined && within(range.low, term.low, 1)))
-      && (!term.high || (range.high !== undefined && within(range.high, term.high, -1)));
+      && (term.low === undefined || (range.low !== undefined && range.low >= term.low))
+      && (term.high === undefined || (range.high !== undefined && range.high <= term.high));
   };
   return withTerms(text, fieldTerms(tokenizeQuery(text).tokens, field, inside), terms);
 }

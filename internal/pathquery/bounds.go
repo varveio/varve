@@ -8,11 +8,9 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/varveio/varve/internal/pathcond"
-	"github.com/varveio/varve/internal/wire"
 )
 
 // oneValue refuses a built-in term of more than one value that is not a
@@ -221,7 +219,7 @@ func sizeInterval(v value) (*int64, *int64, error) {
 	}
 	whole, fraction, err := ParseSize(v.text())
 	if err != nil {
-		return nil, nil, queryError(v.start, v.end, "a size is a number and a unit, as 10GiB, 500M or 1.5TB")
+		return nil, nil, queryError(v.start, v.end, "a size is %s", SizeTakes)
 	}
 
 	low := whole
@@ -253,56 +251,26 @@ func filesInterval(v value) (*int64, *int64, error) {
 	return &n, &high, nil
 }
 
-var datePattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
-
 // timeInterval is [low, high) of the instants a time stands for: a day for
 // a date, and one instant for now, now-N or an RFC 3339 time; high is nil
 // past the latest time a query takes, as a record's text times compare
 // only to four-digit years. readsNow is set when the time is written
 // relative to now.
 func timeInterval(now time.Time, v value) (low, high *time.Time, readsNow bool, err error) {
-	text := v.text()
-	interval := func(at, end time.Time) (*time.Time, *time.Time) {
-		if end.UTC().Year() > 9999 {
-			return &at, nil
-		}
-		return &at, &end
-	}
-	instant := func(at time.Time) (*time.Time, *time.Time) {
-		return interval(at, at.Add(time.Nanosecond))
-	}
-	switch {
-	case v.wild():
+	if v.wild() {
 		return nil, nil, false, queryError(v.start, v.end, "a time takes no wildcard")
-	case text == "now":
-		low, high = instant(now)
-		return low, high, true, nil
-	case strings.HasPrefix(text, "now-"):
-		before, err := ParseDuration(text[len("now-"):])
-		if err != nil {
-			break
-		}
-		low, high = instant(now.Add(-before))
-		return low, high, true, nil
-	case datePattern.MatchString(text):
-		day, err := time.Parse(time.DateOnly, text)
-		if err != nil {
-			break
-		}
-		low, high = interval(day, day.AddDate(0, 0, 1))
-		return low, high, false, nil
-	default:
-		// An instant is read as a request's timestamp is, so that none is
-		// rounded and every one can be written back.
-		var at wire.Time
-		if err := at.UnmarshalText([]byte(text)); err == nil {
-			low, high = instant(at.Time)
-			return low, high, false, nil
-		}
+	}
+	text := v.text()
+	span, err := ParseTime(now, text)
+	if err != nil {
 		if _, err := ParseDuration(text); err == nil {
 			return nil, nil, false, queryError(v.start, v.end, "write now-%s for %s before now", text, text)
 		}
+		return nil, nil, false, queryError(v.start, v.end, "a time is %s", TimeTakes)
+	}
+	if span.Open {
+		return &span.From, nil, span.Relative, nil
 	}
 
-	return nil, nil, false, queryError(v.start, v.end, "a time is now, now-90d, a date as 2026-01-31, or an RFC 3339 time")
+	return &span.From, &span.To, span.Relative, nil
 }

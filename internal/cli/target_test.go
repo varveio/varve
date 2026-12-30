@@ -140,18 +140,9 @@ func TestReadTarget(t *testing.T) {
 }
 
 func TestValueForms(t *testing.T) {
-	sizes := map[string]int64{"0": 0, "512B": 512, "4K": 4096, "1.5G": 1610612736, "2KB": 2000, "3KiB": 3072, "10G": 10 << 30}
-	for text, want := range sizes {
-		if got, err := parseSize(text); err != nil || got != want {
-			t.Errorf("parseSize(%q) = %d, %v; want %d", text, got, err, want)
-		}
-	}
-	for _, text := range []string{"big", "", "1X", "iB", "-1K"} {
-		if _, err := parseSize(text); err == nil {
-			t.Errorf("parseSize(%q) is accepted", text)
-		}
-	}
-	for _, text := range []string{"0s", "soon", "1.5m", "5"} {
+	// A duration below the second its operation counts in; the grammar's own
+	// cases are in internal/pathquery.
+	for _, text := range []string{"0s", "0.5s", "soon"} {
 		if _, err := parseDuration(text); err == nil {
 			t.Errorf("parseDuration(%q) is accepted", text)
 		}

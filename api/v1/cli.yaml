@@ -69,9 +69,9 @@ values:
   KEY=VALUE: A key, `=`, and a value; split at the first `=`. The value may be empty only where the operation allows it.
   KEY=JSON: A key, `=`, and a JSON string, number or boolean. An object, an array or null is a mistake of the command line.
   N: A whole number, written in digits.
-  SIZE: A number and a unit. `K`, `M`, `G`, `T` and `KiB`… are powers of 1024; `KB`, `MB`, `GB`, `TB` powers of 1000; no unit or `B` is bytes. `1.5G` is allowed.
-  DURATION: One or more parts written together, each a whole number and `s`, `m`, `h` or `d`, at least one second in all (`90s`, `5m`, `1h30m`, `1m30s`, `2d`). The parts are added up; no order of units is asked, and a unit may be given twice.
-  TIME: A DURATION, meaning that long ago, or an RFC 3339 instant.
+  SIZE: A number and an optional unit, in either letter case. `K`, `M`, `G`, `T`, `P`, `E` and `KiB`… are powers of 1024; `KB`, `MB`… powers of 1000; no unit or `B` is bytes. `1.5G` and `1k` are allowed ([the grammar](spec/quantities.md)).
+  DURATION: One or more parts written together, each a number and `s`, `m`, `h`, `d` or `w`, at least one second in all (`90s`, `1.5h`, `1h30m`, `2w`). The parts are added up ([the grammar](spec/quantities.md)).
+  TIME: A date (`2026-12-01`), which is that day in UTC, an RFC 3339 instant, `now` or `now-DURATION`, or a DURATION alone, meaning that long ago ([the grammar](spec/quantities.md)).
   FORMAT: One of the formats the command takes.
   NAMES: Names of the columns of `ls`, of `paths` or of `storage list`, separated by commas with no space (`path,size_bytes`), as *Choosing columns* reads them.
   PREFIX: A folder's path inside a Filesystem, as it follows the storage's slug in a TARGET (`atlas/runs` of `work:atlas/runs`). It is sent as it was typed, and the operation checks it.
@@ -454,7 +454,8 @@ commands:
       search, and --include-automatic to include the folders that
       an inventory analysis registered automatically.
 
-      Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
+      Use a size like 10GiB, and a time like 2026-12-01 for that day in
+      UTC, 30d for that long ago, or an RFC 3339 timestamp.
       With --group-by, Varve totals the matches by tag value, each file
       once, from the inventory in use: for a Bucket, the totals an
       inventory analysis stored, without reading the inventory; for a
@@ -530,27 +531,27 @@ commands:
         help: Only paths whose files add up to at most SIZE
       - name: registered-since
         value: TIME
-        sends: 'registered:>=TIME, TIME as an RFC 3339 instant'
+        sends: 'registered:>=TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths registered at or after TIME
       - name: registered-before
         value: TIME
-        sends: 'registered:<TIME, TIME as an RFC 3339 instant'
+        sends: 'registered:<TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths registered before TIME
       - name: refreshed-since
         value: TIME
-        sends: 'refreshed:>=TIME, TIME as an RFC 3339 instant'
+        sends: 'refreshed:>=TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths refreshed at or after TIME
       - name: refreshed-before
         value: TIME
-        sends: 'refreshed:<TIME, TIME as an RFC 3339 instant'
+        sends: 'refreshed:<TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths last refreshed before TIME
       - name: modified-since
         value: TIME
-        sends: 'modified:>=TIME, TIME as an RFC 3339 instant'
+        sends: 'modified:>=TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths with a file modified at or after TIME
       - name: modified-before
         value: TIME
-        sends: 'modified:<TIME, TIME as an RFC 3339 instant'
+        sends: 'modified:<TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths with no file modified at or after TIME
       - name: include-varve
         sends: 'filter.include_varve: true'
@@ -590,10 +591,10 @@ commands:
         requires_capabilities: [query.groups]
         help: Print at most N values of each key (default 100)
       - name: facet
-        value: KEY
+        value: '@KEY'
         repeatable: true
-        sends: 'include: [facets], facets: [KEY, ...] (strips a leading @ if typed)'
-        help: Count matching paths by attribute value (counts can overlap for string-set attributes)
+        sends: 'include: [facets], facets: [KEY, ...], without the @'
+        help: Count matching paths by the values of an attribute (counts can overlap for string-set attributes)
       - name: facet-limit
         value: N
         sends: facet_limit
@@ -669,7 +670,8 @@ commands:
       Varve looks for every term in the path, its description, directly
       assigned tag values, or attribute names and text values. It reads
       the record and accepts the same filters as find. Use --in to
-      search at or below a path.
+      search at or below a path, and --facet @KEY to count the matches
+      by the values of an attribute instead of listing them.
     arguments:
       - name: TERM
         repeatable: true
@@ -684,9 +686,11 @@ commands:
         help: Only paths at or under TARGET
     columns:
       paths: 'The same path columns as find, plus the matching fields in wide output. [Rules](spec/cli/commands/search.md#the-match-column).'
+      facets: 'With --facet, the columns that find --facet prints.'
     examples:
       - varve search benchmark march
       - varve search dana --in work:atlas
+      - varve search sigma --facet @format
 
   - name: du
     group: paths

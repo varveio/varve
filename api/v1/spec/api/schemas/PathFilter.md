@@ -142,13 +142,14 @@ Values:
   every path that matches `@key:match` (for a string array, if any
   member matches, the path is left out) and keeps paths that do not
   carry the key.
-- **Sizes** are a number and an optional unit, as the CLI's SIZE:
-  `10GiB`, `500M`, `1.5TB`. `files` takes a whole number, with no unit.
-- **Times** are `now`, `now-N` with N as the CLI's DURATION (`now-90d`,
-  `now-12h`), a date as `2026-01-31`, which stands for its whole day in
+- **Sizes** are a number and an optional unit, in either letter case:
+  `10GiB`, `500M`, `1.5TB`, `1k` ([the grammar](../../quantities.md#sizes)).
+  `files` takes a whole number, with no unit.
+- **Times** are `now`, `now-N` with N a duration (`now-90d`, `now-1.5h`,
+  `now-1w`), a date as `2026-01-31`, which stands for its whole day in
   UTC, or an RFC 3339 time, spelled as any timestamp of a request
-  (`TimestampInput`): at most nine fractional digits, no leap second,
-  and a year from 0000 to 9999 in UTC. `modified:<now-90d` keeps the paths with no
+  (`TimestampInput`) ([the grammar](../../quantities.md#times)).
+  `modified:<now-90d` keeps the paths with no
   file modified in the last 90 days. A bare `90d` is refused, since it
   reads both ways. Every page of a request reads the same `now`, the
   first page's.

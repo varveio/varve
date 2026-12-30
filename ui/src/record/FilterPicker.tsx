@@ -464,7 +464,7 @@ function SizeStep({ onNavigate, search }: { onNavigate(next: RecordSearch): void
         {sizeField("At least", atLeast, setAtLeast, invalidAtLeast, "e.g. 10GiB")}
         {sizeField("Under", under, setUnder, invalidUnder, "e.g. 1TiB")}
       </div>
-      <p className="filter-note">K, M, G, T and KiB… are powers of 1024; KB, MB, GB, TB of 1000.</p>
+      <p className="filter-note">K, M, G… and KiB… are powers of 1024; KB, MB… of 1000. Either letter case.</p>
     </>}
   </div>;
 }

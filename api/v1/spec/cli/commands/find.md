@@ -115,6 +115,19 @@ Name at most three paths in path order. Print them relative to the asked folder 
 Append `…` when there are more. Give the steps `for the newer figure: varve show TARGET` (TARGET the first path) and `to list SLUG again: varve inventory create SLUG`.
 With `tsv` and JSON, omit this note.
 
+## Count the values of an attribute
+
+`--facet @KEY` counts the matching paths by the values of the attribute KEY, in place of listing them.
+The `@` is required, as in `--query`, `--sort` and every place that names an attribute. KEY alone is a tag there, and `--group-by KEY` counts a tag's values.
+
+A `--facet` without `@` or without a key is a mistake of the command line: `--facet needs @KEY, got "WORD"`. It is found before any request is sent.
+When WORD is a key, two steps come before the one that names the help:
+
+| Step | Text |
+|---|---|
+| `to count the values of an attribute` | `--facet @WORD` |
+| `to count the values of a tag` | `varve find TARGET FLAGS --group-by WORD`, which counts the same paths, as [below](#print-an-empty-result) |
+
 ## Print an empty result
 
 No row is exit 0, in every format.
@@ -128,7 +141,7 @@ No row is exit 0, in every format.
 The human-readable note distinguishes an empty result from a command that printed nothing, as `paths` does for a folder with no registered path.
 In table and wide output, `search` with no row and `--group-by` with no value to print give the same note.
 
-With `--facet`, paths can match while none has the attribute KEY. In table and wide output, print one note for each such key:
+With `--facet @KEY`, paths can match while none has the attribute KEY. In table and wide output, print one note for each such key:
 
 | KEY | Note |
 |---|---|
@@ -192,7 +205,7 @@ Values are written in double quotes, so they are read to the letter.
 | `--refresh-status STATUS` | `refresh:STATUS`, several in one term, as `refresh:never,absent` |
 | `--min-size SIZE`, `--max-size SIZE` | `size:>=BYTES`, `size:<=BYTES` |
 | `--min-file-size SIZE`, `--max-file-size SIZE` | `file_size:>=BYTES`, `file_size:<=BYTES` |
-| `--registered-since TIME`, `--registered-before TIME` | `registered:>=TIME`, `registered:<TIME`, TIME as an RFC 3339 instant |
+| `--registered-since TIME`, `--registered-before TIME` | `registered:>=TIME`, `registered:<TIME`, TIME as an RFC 3339 instant, a date as the [start of its day](../../quantities.md#times) |
 | `--refreshed-since TIME`, `--refreshed-before TIME` | `refreshed:>=TIME`, `refreshed:<TIME` |
 | `--modified-since TIME`, `--modified-before TIME` | `modified:>=TIME`, `modified:<TIME` |
 | `search` TERM | the TERM in double quotes, as free text, before the flags' terms |

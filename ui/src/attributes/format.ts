@@ -4,6 +4,7 @@ import { resourceHref } from "../navigation";
 import { formatBytes } from "../paths/metrics";
 import { utcDate, utcTime } from "../paths/RelativeTime";
 import { keyLeaf, keySuffix, numberText } from "../record/fields";
+import { parseDuration } from "../record/quantities";
 import { sizeBytes, sizeText } from "../record/query";
 
 /**
@@ -66,26 +67,15 @@ export function formatDuration(seconds: number): string {
   return pair(minutes, "m", rest, "s");
 }
 
-/** DURATION_UNITS are the seconds in each unit a typed duration may use. */
-const DURATION_UNITS: Record<string, number> = { ms: 0.001, s: 1, m: 60, h: 3600, d: 86400, w: 604800 };
-
-/** parseDuration reads `90s`, `30m`, `2h`, `1h30m` or `1d 4h` as seconds, or nothing. */
-export function parseDuration(text: string): number | undefined {
-  const parts = text.trim().toLowerCase().match(/\d+(?:\.\d+)?\s*(?:ms|[smhdw])/g);
-  if (!parts || parts.join("").replace(/\s/g, "") !== text.trim().toLowerCase().replace(/\s/g, "")) return undefined;
-  return parts.reduce((total, part) => {
-    const [, amount, unit] = /^(\d+(?:\.\d+)?)\s*(ms|[smhdw])$/.exec(part)!;
-    return total + Number(amount) * DURATION_UNITS[unit];
-  }, 0);
-}
+/** DURATION_UNITS are the seconds in each unit durationInput writes. */
+const DURATION_UNITS: Record<string, number> = { d: 86400, h: 3600, m: 60, s: 1 };
 
 /** durationInput writes seconds as a typed duration, such as `2h` or `1h30m`, or a plain number when not whole. */
 function durationInput(seconds: number) {
   if (!Number.isInteger(seconds) || seconds <= 0) return String(seconds);
   const parts: string[] = [];
   let rest = seconds;
-  for (const unit of ["d", "h", "m", "s"]) {
-    const size = DURATION_UNITS[unit];
+  for (const [unit, size] of Object.entries(DURATION_UNITS)) {
     if (rest >= size) {
       parts.push(`${Math.floor(rest / size)}${unit}`);
       rest %= size;

@@ -89,8 +89,8 @@ func checkForms(now func() time.Time, command *cobra.Command) error {
 		for _, value := range flagValues(flag) {
 			if !validForm(now, flag, value) {
 				refused = mistakef("--%s needs %s, got %q", flag.Name, flagForm(flag), displayWord(value))
-				if flagForm(flag) == formDuration {
-					refused = durationMistake(flag.Name, value)
+				if _, explained := formTakes[flagForm(flag)]; explained {
+					refused = quantityMistake(flag.Name, flagForm(flag), value)
 				}
 				return
 			}
@@ -186,30 +186,29 @@ func sizeBytes(text string) (int64, bool, error) {
 	return whole, fraction, nil
 }
 
-// parseDuration is pathquery.ParseDuration, any error errForm.
+// parseDuration reads a DURATION flag's value, a duration of at least the one
+// second its operation counts in. Any error is errForm.
 func parseDuration(text string) (time.Duration, error) {
 	duration, err := pathquery.ParseDuration(text)
-	if err != nil {
+	if err != nil || duration < time.Second {
 		return 0, errForm
 	}
 
 	return duration, nil
 }
 
-// parseTime reads a DURATION, meaning that long before now, or an RFC 3339
-// instant.
+// parseTime reads the TIME of a flag that looks back from now, its start for
+// a date: a time, or a duration alone, meaning that long before now.
 func parseTime(now time.Time, text string) (time.Time, error) {
-	if since, err := parseDuration(text); err == nil {
+	if since, err := pathquery.ParseDuration(text); err == nil {
 		return now.Add(-since).UTC(), nil
 	}
-
-	at, err := time.Parse(time.RFC3339Nano, text)
-	// The time is sent in UTC, as RFC 3339 writes years 0000 to 9999 only.
-	if err != nil || at.UTC().Year() < 0 || at.UTC().Year() > 9999 {
+	span, err := pathquery.ParseTime(now, text)
+	if err != nil {
 		return time.Time{}, errForm
 	}
 
-	return at.UTC(), nil
+	return span.From.UTC(), nil
 }
 
 // parseKeyValue splits KEY=VALUE at its first =. The key is not checked:
