@@ -40,6 +40,7 @@ func TestSchemaFingerprintLeavesCommentsOut(t *testing.T) {
 	fingerprint := func(statement string) string {
 		t.Helper()
 		db := rollbackDatabase(t, filepath.Join(t.TempDir(), "varve.db"))
+		defer func() { _ = db.Close() }()
 		execAll(t, db, statement)
 		tx, err := db.BeginTx(t.Context(), nil)
 		if err != nil {
