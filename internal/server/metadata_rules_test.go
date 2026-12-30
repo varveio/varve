@@ -5,12 +5,17 @@ package server
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
+
+	"github.com/getkin/kin-openapi/openapi3"
 
 	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/pathquery"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/teststorage"
@@ -334,6 +339,86 @@ func TestStoredTextIsStillEdited(t *testing.T) {
 				want(`{"description": null, "tags": {"owner": null}}`, `null`, `{"team": "ops"}`)
 			}
 		})
+	}
+}
+
+// TestATagFilterReadsAValueAsAWriteStoresIt gives a write and then each
+// filter the same text, and wants the path found; and it finds a value
+// stored before the rules by that value, which no write takes now.
+func TestATagFilterReadsAValueAsAWriteStoresIt(t *testing.T) {
+	record := newMetadataRecord(t)
+	const edit = "/api/v1/storage/archive/path?path=atlas/"
+	found := func(value string) map[string]int {
+		t.Helper()
+		counts := map[string]int{}
+		for _, query := range []string{"note:", "direct:note:", "(-note:* OR note:", "-note:"} {
+			text := query + pathquery.QuoteValue(value)
+			if strings.HasPrefix(query, "(") {
+				text += ")"
+			}
+			status, answer := record.serve(t, http.MethodPost, "/api/v1/paths/query", `{"filter": {"query": `+jsonText(t, "path:atlas/ "+text)+`}}`)
+			items, _ := answer["items"].([]any)
+			if status != http.StatusOK {
+				t.Fatalf("query %q = %d %v", text, status, answer)
+			}
+			counts[query] = len(items)
+		}
+		return counts
+	}
+	one := map[string]int{"note:": 1, "direct:note:": 1, "(-note:* OR note:": 1, "-note:": 0}
+	none := map[string]int{"note:": 0, "direct:note:": 0, "(-note:* OR note:": 0, "-note:": 1}
+
+	for _, value := range []string{"a\r\nb", " a\nb\t", "a\nb"} {
+		if status, answer := record.serve(t, http.MethodPatch, edit, `{"tags": {"note": `+jsonText(t, value)+`}}`); status != http.StatusOK {
+			t.Fatalf("tag with %q = %d %v", value, status, answer)
+		}
+		if got := found(value); !maps.Equal(got, one) {
+			t.Errorf("filters by %q find %v, want %v", value, got, one)
+		}
+	}
+	if got := found("a\rb"); !maps.Equal(got, none) {
+		t.Errorf("filters by another value find %v, want %v", got, none)
+	}
+
+	for _, stored := range []string{"a\x01b", "a\r\nb", " a ", "a\rb"} {
+		updateRecord(t, record.database, `UPDATE path_tags SET value = '`+stored+`' WHERE key = 'note'`)
+		if got := found(stored); !maps.Equal(got, one) {
+			t.Errorf("filters by the stored %q find %v, want %v", stored, got, one)
+		}
+	}
+}
+
+// TestTextSchemasTakeWhatTheServerTakes compares the patterns of TagValue
+// and Description with the check of a request, for each character of the
+// ranges they name at the start, inside and at the end of a text. The
+// length is left out: the schemas state it in words. TagFilter takes any.
+func TestTextSchemasTakeWhatTheServerTakes(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromFile("../../api/v1/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schemas := doc.Components.Schemas
+	texts := []string{"", " ", "\r\n", "a\r\nb", "a\r\r\nb", "\r\r\na", "a \t\n\r\n b", "\v \u2003\va\u0085\r", "a \x01", "😀", strings.Repeat("é", 2048) + " "}
+	for character := rune(0); character <= 0x3001; character++ {
+		if text := string(character); character < 0x100 || unicode.IsSpace(character) || unicode.IsSpace(character-1) || unicode.IsSpace(character+1) {
+			texts = append(texts, text, text+"a", "a"+text+"b", "a"+text)
+		}
+	}
+	for _, text := range texts {
+		_, tagErr := storage.CleanTagValue("owner", text)
+		if len(text) > storage.MaxTagValueBytes {
+			tagErr = nil
+		}
+		if err := schemas["TagValue"].Value.VisitJSON(text); (err == nil) != (tagErr == nil) {
+			t.Errorf("TagValue of %.20q: the schema says %v, the server %v", text, err, tagErr)
+		}
+		_, descriptionErr := storage.CleanDescription(text)
+		if err := schemas["Description"].Value.VisitJSON(text); (err == nil) != (descriptionErr == nil) {
+			t.Errorf("Description %.20q: the schema says %v, the server %v", text, err, descriptionErr)
+		}
+		if err := schemas["TagFilter"].Value.VisitJSON(map[string]any{"owner": []any{text}}); err != nil {
+			t.Errorf("TagFilter of %.20q: %v", text, err)
+		}
 	}
 }
 

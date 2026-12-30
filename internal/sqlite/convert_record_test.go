@@ -164,7 +164,10 @@ func TestConvertRefusesMetadataTheReleaseRefuses(t *testing.T) {
 		UPDATE paths SET description = ' ' WHERE storage_pk = 1 AND path = 'lab';
 		UPDATE paths SET description = ' a' || char(13, 10, 9) || 'b' || char(13) WHERE storage_pk = 1 AND path = 'lab/runs/42';
 		UPDATE paths SET description = 'a' || char(13) || 'b' WHERE storage_pk = 3 AND path = '';
-		UPDATE path_tags SET value = 'a' || char(0x9b) || 'b';`)
+		UPDATE path_tags SET value = 'a' || char(0x9b) || 'b';
+		INSERT INTO path_tags (storage_pk, path, key, value) VALUES
+			(1, 'lab/runs/42', 'padded', printf('%.2048c', 'x') || ' '),
+			(1, 'lab/runs/42', 'long', printf('%.2049c', 'x'));`)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -191,6 +194,7 @@ func TestConvertRefusesMetadataTheReleaseRefuses(t *testing.T) {
 		"paths: storage=work path='lab': description is empty or only white space",
 		"paths: storage=prod path='': description holds U+000D",
 		"path_tags: storage=work path='lab/runs/42' key='owner': value holds U+009B",
+		"path_tags: storage=work path='lab/runs/42' key='long': value is over 2048 UTF-8 bytes",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("problems =\n%s\nwant\n%s\noutput:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), output)

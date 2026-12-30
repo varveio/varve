@@ -1541,7 +1541,7 @@ export interface components {
          */
         Key: string;
         /**
-         * @description A tag's value: free text, not empty, at most 2,048 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
+         * @description A tag's value: free text, not empty, at most 2,048 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed. The limit counts what is then stored, so no `maxLength` states it, and the pattern is of the text as it is sent (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
          * @example atlas
          */
         TagValue: string;
@@ -1556,7 +1556,7 @@ export interface components {
             [key: string]: (components["schemas"]["TagValue"] | components["schemas"]["NullValue"]) | null;
         };
         /**
-         * @description Free text about a path, a storage, a machine or a cloud account: not empty, at most 4,096 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
+         * @description Free text about a path, a storage, a machine or a cloud account: not empty, at most 4,096 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed. The limit counts what is then stored, so no `maxLength` states it, and the pattern is of the text as it is sent (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
          * @example The lab's shared dev box
          */
         Description: string;
@@ -2397,7 +2397,7 @@ export interface components {
             path?: string;
         };
         /**
-         * @description Tag values to match, by key. A path matches when, for every key given, it has one of the values listed.
+         * @description Tag values to match, by key. A path matches when, for every key given, it has one of the values listed, as given or as a write stores it (*A filter by a tag's value* in spec/api/tags-and-descriptions.md). A value is any text, so that it can name one no request may give now.
          * @example {
          *       "project": [
          *         "atlas"
@@ -2409,7 +2409,7 @@ export interface components {
          *     }
          */
         TagFilter: {
-            [key: string]: components["schemas"]["TagValue"][];
+            [key: string]: string[];
         };
         /**
          * @description The answer to a `PathQuery`.
@@ -9406,7 +9406,7 @@ export interface operations {
                 include?: "conventions";
                 /** @description With `view=status`: limit the examples to one place and what is under it, as JSON (`RecordScope`), by exact identity: the client resolves what a person typed before it asks, as it does for `location`. Implies conventions. */
                 under?: string;
-                /** @description With `view=status`: limit the examples to the registered paths whose effective tags match, each condition as `KEY=VALUE`, split at the first `=`, as `TagFilter` matches: KEY is a `Key` and VALUE a non-empty `TagValue`, by those grammars and no other, the values given for one key are alternatives, and every key given must be matched. Any other condition is `INVALID_REQUEST` with `details.field` `tag`. Implies conventions. */
+                /** @description With `view=status`: limit the examples to the registered paths whose effective tags match, each condition as `KEY=VALUE`, split at the first `=`, as `TagFilter` matches: KEY is a `Key` and VALUE any text that is not empty and holds no U+0000, the values given for one key are alternatives, and every key given must be matched. Any other condition is `INVALID_REQUEST` with `details.field` `tag`. Implies conventions. */
                 tag?: string[];
             };
             header?: never;

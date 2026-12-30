@@ -55,6 +55,17 @@ These rules hold for what a request gives. A value already recorded that they wo
 It can be replaced or removed, and it cannot be given again. An answer that shows a recorded tag value may then hold text outside `TagValue`.
 The same holds for the name of a credential ([`AWSProfile`](../../openapi/components/schemas/AWSProfile.yaml)).
 
+A client that reads a thing and writes it back leaves out what it does not change: a recorded value that breaks a rule must be replaced or removed, not sent as it was read.
+
+## A filter by a tag's value
+
+A value in a filter is not checked by the rules of this page, and none is refused for breaking one. This holds for `KEY:VALUE` and `direct:KEY:VALUE` in [`PathFilter.query`](schemas/PathFilter.md) and in [the query of a usage report](schemas/UsageQueryParam.md), and for `tag` of [`getRecord`](getRecord.md).
+It matches a tag whose value is the text as given, or that text [cleaned](#text), when that is not empty.
+So a filter finds what a write of the same text stored, and still finds a value recorded before these rules.
+
+With `*`, the text at each end that is not beside the `*` is cleaned. In a comparison or a range, text is cleaned.
+Free text is looked for as given.
+
 ## The order of the checks
 
 Check `description` before `tags`.

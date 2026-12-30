@@ -133,6 +133,23 @@ status 1
 stdin stderr
 exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "description"}]'
 
+# A filter reads a tag's value as the write did, without the white space
+# around it.
+varve tag archive:atlas/ 'note= a b ' --no-refresh
+varve find --tag 'note= a b ' -o json
+stdin stdout
+exec jq -e '[.items[] | [.path, .tags.note]] == [["atlas/", "a b"]]'
+varve find --direct-tag 'note= a b ' -o json
+stdin stdout
+exec jq -e '[.items[].path] == ["atlas/"]'
+varve search atlas --tag 'note= a b ' -o json
+stdin stdout
+exec jq -e '[.items[].path] == ["atlas/"]'
+varve find --tag 'note= a b ' --group-by owner -o json
+stdin stdout
+exec jq -e '.total == 1'
+varve edit archive:atlas/ --remove-tag note --no-refresh
+
 varve show archive:atlas/ -o json
 stdin stdout
 exec jq -e '[.description, .tags] == ["Lab data", {"owner": "dana"}]'

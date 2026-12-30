@@ -98,7 +98,8 @@ A match is:
   query; sizes, counts and times take one value, a comparison or a
   range. `path` and `ext` take values and `*` patterns alone: a
   comparison or a range is refused, as `path takes text or a pattern,
-  not a comparison`.
+  not a comparison`. A tag also meets VALUE as a write would store it
+  ([*A filter by a tag's value*](../tags-and-descriptions.md#a-filter-by-a-tags-value)).
 - `>VALUE`, `>=VALUE`, `<VALUE` or `<=VALUE`, and `LOW..HIGH`, both ends
   included. On a tag, a bound that reads as a number and is not quoted
   meets only values that read as numbers, compared as numbers; any

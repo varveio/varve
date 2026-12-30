@@ -120,7 +120,7 @@ func (request *TagFilter) UnmarshalJSON(data []byte) error {
 		if isJSONNull(raw) {
 			return memberError(key, "cannot be null")
 		}
-		var values []TagValue
+		var values []string
 		if err := json.Unmarshal(raw, &values); err != nil {
 			return memberError(key, "has the wrong type")
 		}

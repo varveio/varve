@@ -49,15 +49,15 @@ func CleanDescription(description string) (string, error) {
 	return cleanText("description", description, MaxDescriptionBytes)
 }
 
-// cleanText returns the text of the member field as it is stored: each CRLF
-// as a line break, and no leading or trailing white space. It refuses text
+// cleanText returns the text of the member field as it is stored,
+// pathcond.CleanText of it, which a filter applies too. It refuses text
 // that is not UTF-8, and text that is then empty, holds a control character
 // other than a line break and a tab, or is longer than limit bytes.
 func cleanText(field, value string, limit int) (string, error) {
 	if !utf8.ValidString(value) {
 		return "", invalidStorageMember(field, "is not valid UTF-8")
 	}
-	value = strings.TrimSpace(strings.ReplaceAll(value, "\r\n", "\n"))
+	value = pathcond.CleanText(value)
 	if value == "" {
 		return "", invalidStorageMember(field, "is empty or only white space")
 	}

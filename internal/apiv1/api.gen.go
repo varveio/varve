@@ -2348,7 +2348,7 @@ type CreateCloudAccountRequest struct {
 	// Example: {"profile":"lab-readonly"}
 	Aws *NewAWSAccount `json:"aws,omitempty"`
 
-	// Description Free text about a path, a storage, a machine or a cloud account: not empty, at most 4,096 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
+	// Description Free text about a path, a storage, a machine or a cloud account: not empty, at most 4,096 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed. The limit counts what is then stored, so no `maxLength` states it, and the pattern is of the text as it is sent (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
 	//
 	// Example: The lab's shared dev box
 	Description *Description `json:"description,omitempty"`
@@ -2440,7 +2440,7 @@ type CreateInventoryResult struct {
 //
 // Example: {"description":"The build sandbox","slug":"sandbox"}
 type CreateMachineRequest struct {
-	// Description Free text about a path, a storage, a machine or a cloud account: not empty, at most 4,096 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
+	// Description Free text about a path, a storage, a machine or a cloud account: not empty, at most 4,096 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed. The limit counts what is then stored, so no `maxLength` states it, and the pattern is of the text as it is sent (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
 	//
 	// Example: The lab's shared dev box
 	Description *Description `json:"description,omitempty"`
@@ -2503,7 +2503,7 @@ type CreateStorageRequest struct {
 	// CloudAccountID The cloud account a Bucket belongs to, by its ID. `Storage.cloud_account_id` says which may be stated and how a wrong one is refused.
 	CloudAccountID *CloudAccountID `json:"cloud_account_id,omitempty"`
 
-	// Description Free text about a path, a storage, a machine or a cloud account: not empty, at most 4,096 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
+	// Description Free text about a path, a storage, a machine or a cloud account: not empty, at most 4,096 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed. The limit counts what is then stored, so no `maxLength` states it, and the pattern is of the text as it is sent (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
 	//
 	// Example: The lab's shared dev box
 	Description *Description `json:"description,omitempty"`
@@ -2575,7 +2575,7 @@ type CreateStorageResult struct {
 	Storage Storage `json:"storage"`
 }
 
-// Description Free text about a path, a storage, a machine or a cloud account: not empty, at most 4,096 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
+// Description Free text about a path, a storage, a machine or a cloud account: not empty, at most 4,096 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed. The limit counts what is then stored, so no `maxLength` states it, and the pattern is of the text as it is sent (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
 //
 // Example: The lab's shared dev box
 type Description = string
@@ -2671,7 +2671,7 @@ type EffectiveTag struct {
 	// InheritedFrom The path the value is set on, in the same storage; null when it is set on the path itself. The root is the empty string, which is why `inherited` exists: test that, not this.
 	InheritedFrom *string `json:"inherited_from"`
 
-	// Value A tag's value: free text, not empty, at most 2,048 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
+	// Value A tag's value: free text, not empty, at most 2,048 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed. The limit counts what is then stored, so no `maxLength` states it, and the pattern is of the text as it is sent (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
 	//
 	// Example: atlas
 	Value TagValue `json:"value"`
@@ -6649,10 +6649,10 @@ type SubtreeFacts struct {
 	UnsizedFiles int64 `json:"unsized_files"`
 }
 
-// TagFilter Tag values to match, by key. A path matches when, for every key given, it has one of the values listed.
+// TagFilter Tag values to match, by key. A path matches when, for every key given, it has one of the values listed, as given or as a write stores it (*A filter by a tag's value* in spec/api/tags-and-descriptions.md). A value is any text, so that it can name one no request may give now.
 //
 // Example: {"project":["atlas"],"retention":["keep","archive"]}
-type TagFilter map[string][]TagValue
+type TagFilter map[string][]string
 
 // TagKeyPage One page of the tag keys in use.
 //
@@ -6679,7 +6679,7 @@ type TagKeySummary struct {
 	ValueCount int64 `json:"value_count"`
 }
 
-// TagValue A tag's value: free text, not empty, at most 2,048 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
+// TagValue A tag's value: free text, not empty, at most 2,048 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed. The limit counts what is then stored, so no `maxLength` states it, and the pattern is of the text as it is sent (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
 //
 // Example: atlas
 type TagValue = string
@@ -6705,7 +6705,7 @@ type TagValueSummary struct {
 	// PathCount The registered paths counted under this value: under the basis `set` those the key is set to this value on, and under `effective` those whose effective value of the key is this one, inherited or not (`listTagValues`).
 	PathCount int64 `json:"path_count"`
 
-	// Value A tag's value: free text, not empty, at most 2,048 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
+	// Value A tag's value: free text, not empty, at most 2,048 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed. The limit counts what is then stored, so no `maxLength` states it, and the pattern is of the text as it is sent (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
 	//
 	// Example: atlas
 	Value TagValue `json:"value"`
@@ -7254,7 +7254,7 @@ type UsageTagValue struct {
 	// Example: {"allocated_bytes":8246390784,"file_count":310,"size_bytes":8246337208,"unmeasured_entries":1,"unsized_files":0}
 	Subtree Measure `json:"subtree"`
 
-	// Value A tag's value: free text, not empty, at most 2,048 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
+	// Value A tag's value: free text, not empty, at most 2,048 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed. The limit counts what is then stored, so no `maxLength` states it, and the pattern is of the text as it is sent (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
 	//
 	// Example: atlas
 	Value TagValue `json:"value"`
@@ -7793,7 +7793,7 @@ type GetRecordParams struct {
 	// Under With `view=status`: limit the examples to one place and what is under it, as JSON (`RecordScope`), by exact identity: the client resolves what a person typed before it asks, as it does for `location`. Implies conventions.
 	Under *RecordScope `form:"under,omitempty" json:"under,omitempty"`
 
-	// Tag With `view=status`: limit the examples to the registered paths whose effective tags match, each condition as `KEY=VALUE`, split at the first `=`, as `TagFilter` matches: KEY is a `Key` and VALUE a non-empty `TagValue`, by those grammars and no other, the values given for one key are alternatives, and every key given must be matched. Any other condition is `INVALID_REQUEST` with `details.field` `tag`. Implies conventions.
+	// Tag With `view=status`: limit the examples to the registered paths whose effective tags match, each condition as `KEY=VALUE`, split at the first `=`, as `TagFilter` matches: KEY is a `Key` and VALUE any text that is not empty and holds no U+0000, the values given for one key are alternatives, and every key given must be matched. Any other condition is `INVALID_REQUEST` with `details.field` `tag`. Implies conventions.
 	Tag *[]string `form:"tag,omitempty" json:"tag,omitempty"`
 }
 

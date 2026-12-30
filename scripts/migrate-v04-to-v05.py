@@ -468,7 +468,7 @@ def refused_metadata(
     """Name each description, tag and credential name that Varve 0.5 refuses.
 
     The rules are those of api/v1/spec/api/tags-and-descriptions.md and of the
-    contract's AWSProfile. The byte limits of path_tags are checked elsewhere.
+    contract's AWSProfile. The keys of path_tags are measured elsewhere.
     A problem says where a value is and does not repeat it. Text is checked as
     Varve 0.5 would store it, without outer white space and with each CRLF as a
     line break; the conversion itself copies it as it is.
@@ -477,7 +477,7 @@ def refused_metadata(
     # White_Space of Unicode; str.isspace also takes U+001C to U+001F.
     space = r"\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
 
-    def check_text(where: str, value: Optional[str], limit: Optional[int]) -> None:
+    def check_text(where: str, value: Optional[str], limit: int) -> None:
         if value is None:
             return
         text = re.sub(rf"\A[{space}]+|[{space}]+\Z", "", value.replace("\r\n", "\n"))
@@ -486,13 +486,13 @@ def refused_metadata(
             problems.append(f"{where} is empty or only white space")
         elif control:
             problems.append(f"{where} holds U+{ord(control[0]):04X}")
-        elif limit is not None and len(text.encode("utf-8")) > limit:
+        elif len(text.encode("utf-8")) > limit:
             problems.append(f"{where} is over {limit} UTF-8 bytes")
 
-    def check_tag(where: str, key: str, value: str, limit: Optional[int]) -> None:
+    def check_tag(where: str, key: str, value: str) -> None:
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", key):
             problems.append(f"{where} key={key!r}: not a tag key of Varve 0.5")
-        check_text(f"{where} key={key!r}: value", value, limit)
+        check_text(f"{where} key={key!r}: value", value, MAX_TAG_VALUE_BYTES)
 
     def check_credential(where: str, settings: dict[str, Any]) -> None:
         for name in ("aws_profile", "profile", "token_env"):
@@ -512,7 +512,7 @@ def refused_metadata(
             where = f"{table}: {label}"
             check_text(f"{where}: description", description, MAX_DESCRIPTION_BYTES)
             for key, value in json.loads(tags).items():
-                check_tag(where, key, value, MAX_TAG_VALUE_BYTES)
+                check_tag(where, key, value)
                 if len(key) > MAX_KEY_BYTES:
                     problems.append(f"{where} key={key!r}: key is over {MAX_KEY_BYTES} bytes")
     for slug, settings in src.execute("SELECT slug, settings FROM cloud_accounts"):
@@ -532,8 +532,8 @@ def refused_metadata(
         "SELECT storage_pk, path, key, value FROM path_tags"
     ):
         where = f"path_tags: storage={storage_labels.get(spk, spk)} path={path!r}"
-        if key and value:
-            check_tag(where, key, value, None)
+        if key:
+            check_tag(where, key, value)
     return problems
 
 
@@ -618,21 +618,15 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
             f"(storage_pk={spk}) has no matching inventories row for storage_resources.inventory_id"
         )
 
-    # Check path_tags lengths (key <= 128 B, value <= 2048 B).
-    for spk, path, key, value in src.execute(
-        "SELECT storage_pk, path, key, value FROM path_tags"
+    # Check path_tags keys (<= 128 B); refused_metadata checks the values.
+    for spk, path, key in src.execute(
+        "SELECT storage_pk, path, key FROM path_tags"
     ):
         key_bytes = len(key.encode("utf-8"))
-        val_bytes = len(value.encode("utf-8"))
         if key_bytes == 0 or key_bytes > MAX_KEY_BYTES:
             add_error(
                 f"path_tags: storage={storage_labels.get(spk, spk)} path={path!r} "
                 f"key={key!r}: key is {key_bytes} UTF-8 bytes (max {MAX_KEY_BYTES})"
-            )
-        if val_bytes == 0 or val_bytes > MAX_TAG_VALUE_BYTES:
-            add_error(
-                f"path_tags: storage={storage_labels.get(spk, spk)} path={path!r} "
-                f"key={key!r}: value is {val_bytes} UTF-8 bytes (max {MAX_TAG_VALUE_BYTES})"
             )
 
     # Check path_attributes keys and value_json decoding / limits.
