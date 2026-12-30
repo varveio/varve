@@ -52,10 +52,13 @@ func seedV04Record(t *testing.T, schemaVersion int64) string {
 
 // TestOpenRefusesV04Records verifies that Open, OpenRead, OpenReadOnly, and
 // OpenExisting refuse pre-v0.5 records (application_id = VRV1, user_version = 0)
-// with an actionable v0.4 migration message instead of a misleading newer-version
+// that says whether it can be converted and names the guide, not a misleading newer-version
 // Goose error, and leave files byte-identical on read-only refusal.
 func TestOpenRefusesV04Records(t *testing.T) {
-	for _, version := range []int64{1, 6, 12} {
+	const candidate = "a Varve 0.4 release candidate wrote this record (schema version %d). Convert it"
+	const earlier = "Varve 0.3.0 or earlier wrote this record (schema version %d), and it cannot be converted"
+	for version, message := range map[int64]string{1: earlier, 2: earlier, 5: earlier, 6: candidate, 12: candidate} {
+		refusal := fmt.Sprintf(message, version)
 		t.Run(fmt.Sprintf("v04-schema-%d", version), func(t *testing.T) {
 			path := seedV04Record(t, version)
 			before := snapshotFiles(t, []string{path, path + "-wal", path + "-shm", path + "-journal"})
@@ -67,15 +70,15 @@ func TestOpenRefusesV04Records(t *testing.T) {
 			if !exists {
 				t.Error("OpenReadOnly reported no record")
 			}
-			wantUnavailable(t, err, "v0.4 layout")
-			wantUnavailable(t, err, "scripts/migrate-v04-to-v05.py")
+			wantUnavailable(t, err, refusal)
+			wantUnavailable(t, err, "https://varve.io/docs/guide/upgrade-a-record")
 			requireFilesUnchanged(t, "read-only refusal", before)
 
 			if store, err := OpenExisting(t.Context(), path); err == nil {
 				store.Close()
 				t.Fatal("OpenExisting opened a v0.4 record")
 			} else {
-				wantUnavailable(t, err, "v0.4 layout")
+				wantUnavailable(t, err, refusal)
 			}
 
 			for _, opening := range recordOpens {
@@ -83,8 +86,34 @@ func TestOpenRefusesV04Records(t *testing.T) {
 				if store != nil {
 					store.Close()
 				}
-				wantUnavailable(t, err, "v0.4 layout")
+				wantUnavailable(t, err, refusal)
 			}
+		})
+	}
+}
+
+// TestOpenRefusesDevelopmentRecords opens records of development builds that
+// share the released baseline's version numbers but not its schema, or
+// carry a lower format version. Every open refuses them, says so, and leaves
+// the files as they were.
+func TestOpenRefusesDevelopmentRecords(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change string
+	}{
+		{"an earlier draft of the baseline", "ALTER TABLE inventories RENAME COLUMN report_request_key TO not_yet_added"},
+		{"a lower format version", "PRAGMA user_version = 1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertOpenRefusesUnchanged(t, func(t *testing.T) string {
+				path := freshRecord(t)
+				db := rawDatabase(t, path)
+				execAll(t, db, tc.change, "PRAGMA journal_mode = DELETE")
+				if err := db.Close(); err != nil {
+					t.Fatal(err)
+				}
+				return path
+			}, "a development build of Varve wrote this record")
 		})
 	}
 }
