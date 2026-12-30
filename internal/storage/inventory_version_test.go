@@ -123,6 +123,7 @@ func TestRefreshFromAReplacedVersionReadsTheCurrentOne(t *testing.T) {
 		Expected:       storage.InventoryVersion{InventoryID: inventory, ManifestSHA256: versionA},
 		ManifestSHA256: versionB,
 		PublishedAt:    read.EndedAt,
+		Totals:         storage.InventoryTotals{ObjectCount: new(int64(0))},
 		Coverage:       storage.InventoryCoverageFull,
 		Read: storage.PathRead{
 			StorageID: fixture.id,
@@ -205,6 +206,7 @@ func TestRefreshFromAVersionGoneBeforeItOpenedReadsTheCurrentOne(t *testing.T) {
 			Expected:       storage.InventoryVersion{InventoryID: inventory, ManifestSHA256: versionA},
 			ManifestSHA256: versionB,
 			PublishedAt:    listed,
+			Totals:         storage.InventoryTotals{ObjectCount: new(int64(0))},
 			Coverage:       storage.InventoryCoverageFull,
 			Read: storage.PathRead{
 				StorageID: fixture.id,
@@ -409,6 +411,7 @@ func (observer *liveVersionObserver) PrepareVersion(_ context.Context, read stor
 		Expected:       observer.expected,
 		ManifestSHA256: observer.manifest,
 		PublishedAt:    read.EndedAt,
+		Totals:         storage.InventoryTotals{ObjectCount: new(int64(0))},
 		Coverage:       storage.InventoryCoverageFull,
 		Read:           read,
 		Ancestors:      prepared,
@@ -437,6 +440,7 @@ func TestLiveFolderRefreshNamesInventoryOnlyWhenItPublishesAVersion(t *testing.T
 	}
 	listing := storage.InventoryResult{
 		Coverage: storage.InventoryCoverageFull, ListingStartedAt: &listed,
+		FileCount:         new(int64(0)),
 		ListingFinishedAt: listed, ManifestSHA256: before,
 	}
 	use := storage.InventoryUse{
@@ -512,6 +516,7 @@ func TestSettleAncestorsRecomputesCurrentThrough(t *testing.T) {
 		Expected:       expected,
 		ManifestSHA256: strings.Repeat("b", 64),
 		PublishedAt:    readEnd,
+		Totals:         storage.InventoryTotals{ObjectCount: new(int64(0))},
 		Read: storage.PathRead{
 			StorageID: extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{2}}},
 			Path:      "a/b/c",

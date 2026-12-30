@@ -63,6 +63,7 @@ func TestFilesystemInventoryRefreshKeepsPathsHiddenByABoundary(t *testing.T) {
 		ID: inventoryID, StorageID: id, Location: handle.Location, ImportedAt: started,
 		Result: storage.InventoryResult{
 			Coverage: storage.InventoryCoverageFull, ListingStartedAt: &started,
+			FileCount:         new(int64(0)),
 			ListingFinishedAt: finished, ManifestSHA256: digest,
 		},
 	})

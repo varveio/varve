@@ -266,40 +266,36 @@ func (q *Queries) DeleteStorageProfiles(ctx context.Context, storagePk int64) er
 const fillInventoryTotals = `-- name: FillInventoryTotals :exec
 UPDATE inventories
 SET
-  file_count = ?1,
-  size_bytes = ?2,
-  unsized_files = ?3
-WHERE storage_pk = ?4
-  AND inventory_id = ?5
-  AND manifest_sha256 = ?6
-  AND (
-    file_count IS NULL
-    OR file_count = ?1
-  )
+  size_bytes = ?1,
+  unsized_files = ?2
+WHERE storage_pk = ?3
+  AND inventory_id = ?4
+  AND manifest_sha256 = ?5
+  AND file_count = ?6
   AND size_bytes IS NULL
 `
 
 type FillInventoryTotalsParams struct {
-	FileCount      sql.NullInt64 `db:"file_count"`
 	SizeBytes      sql.NullInt64 `db:"size_bytes"`
 	UnsizedFiles   int64         `db:"unsized_files"`
 	StoragePk      int64         `db:"storage_pk"`
 	InventoryID    []byte        `db:"inventory_id"`
 	ManifestSha256 []byte        `db:"manifest_sha256"`
+	FileCount      sql.NullInt64 `db:"file_count"`
 }
 
-// The totals of an inventory that has no sum of lengths, from a count of
-// every object of its listing at the manifest it holds: an import that
-// counted the objects without summing them, or counted neither. A count
-// of objects it holds already is kept where it is another.
+// The totals of an inventory that has no sum of lengths, as an import that
+// counted the objects without summing them, from a count of every object of
+// its listing at the manifest it holds. A count of objects that is not the
+// inventory's own changes nothing.
 func (q *Queries) FillInventoryTotals(ctx context.Context, arg FillInventoryTotalsParams) error {
 	_, err := q.db.ExecContext(ctx, fillInventoryTotals,
-		arg.FileCount,
 		arg.SizeBytes,
 		arg.UnsizedFiles,
 		arg.StoragePk,
 		arg.InventoryID,
 		arg.ManifestSha256,
+		arg.FileCount,
 	)
 	return err
 }

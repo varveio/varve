@@ -758,7 +758,7 @@ func (record *testRecord) putInUse(t *testing.T, id extid.StorageID, inventoryID
 		StorageID:  id,
 		Location:   location,
 		ImportedAt: listed,
-		Result:     storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &listed, ListingFinishedAt: listed, ManifestSHA256: manifest},
+		Result:     storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &listed, FileCount: new(int64(0)), ListingFinishedAt: listed, ManifestSHA256: manifest},
 	}
 	if _, _, err := record.store.InsertExternalInventory(t.Context(), row); err != nil {
 		t.Fatal(err)

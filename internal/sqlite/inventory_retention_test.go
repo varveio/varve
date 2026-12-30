@@ -92,7 +92,8 @@ func (fixture settleFixture) managed(t *testing.T, value byte, status storage.In
 	}
 	switch status {
 	case storage.InventoryCompleted:
-		columns["coverage"], columns["observed_at"], columns["manifest_sha256"] = "full", at, storedDigest(strings.Repeat("a", 64))
+		columns["coverage"], columns["file_count"], columns["manifest_sha256"] = "full", 0, storedDigest(strings.Repeat("a", 64))
+		columns["observed_from"], columns["observed_at"] = at, at
 	case storage.InventoryFailed:
 		columns["listing_error"] = `{"code":"LISTING_FAILED","details":{"reason":"unknown"}}`
 	}
@@ -124,6 +125,8 @@ func (fixture settleFixture) recorded(t *testing.T, value byte, ownership string
 		Snapshot:       []byte{},
 		FinishedAt:     stamp,
 		Coverage:       sql.NullString{String: "full", Valid: true},
+		FileCount:      sql.NullInt64{Valid: true},
+		ObservedFrom:   stamp,
 		ObservedAt:     stamp,
 		ManifestSha256: storedDigest(strings.Repeat("a", 64)),
 	}
@@ -188,7 +191,7 @@ func (fixture settleFixture) ended(id extid.Payload, status storage.InventorySta
 	switch status {
 	case storage.InventoryCompleted:
 		count, size := int64(1), int64(1)
-		settlement.Result = &storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: &count, SizeBytes: &size, ListingFinishedAt: inventoryTestTime, ManifestSHA256: strings.Repeat("b", 64)}
+		settlement.Result = &storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: &count, SizeBytes: &size, ListingStartedAt: new(inventoryTestTime), ListingFinishedAt: inventoryTestTime, ManifestSHA256: strings.Repeat("b", 64)}
 	case storage.InventoryFailed:
 		settlement.ListingError = &storage.InventoryError{Code: "LISTING_FAILED"}
 	}

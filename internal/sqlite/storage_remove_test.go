@@ -52,7 +52,7 @@ func newRemovalRecord(t *testing.T) removalRecord {
 		Attempt:    1,
 		Status:     storage.InventoryCompleted,
 		FinishedAt: inventoryTestTime,
-		Result:     &storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: &count, ListingFinishedAt: inventoryTestTime, ManifestSHA256: strings.Repeat("a", 64)},
+		Result:     &storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: &count, ListingStartedAt: new(inventoryTestTime), ListingFinishedAt: inventoryTestTime, ManifestSHA256: strings.Repeat("a", 64)},
 		Use:        &use,
 	})
 	settleTestInventory(t, store, bucket, insertTestInventory(t, store, bucket, 2), storage.InventoryFailed)

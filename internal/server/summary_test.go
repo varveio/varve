@@ -411,7 +411,7 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 	finished, files := time.Date(2026, 11, 24, 3, 9, 41, 0, time.UTC), int64(3)
 	if _, _, err := record.store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
 		ID: inventory, StorageID: bucket, Location: t.TempDir(), ImportedAt: finished,
-		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: finished, ManifestSHA256: manifest, FileCount: &files},
+		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: new(finished), ListingFinishedAt: finished, ManifestSHA256: manifest, FileCount: &files},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -581,7 +581,7 @@ func summaryBackendWithInventoryLimit(t *testing.T, record testRecord, id extid.
 	manifest := strings.Repeat("a", 64)
 	_, _, err := record.store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
 		ID: inventory, StorageID: id, Location: t.TempDir(), ImportedAt: finished,
-		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: finished, ManifestSHA256: manifest},
+		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)), ListingStartedAt: new(finished), ListingFinishedAt: finished, ManifestSHA256: manifest},
 	})
 	if err != nil {
 		t.Fatal(err)

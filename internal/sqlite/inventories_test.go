@@ -48,6 +48,8 @@ func settleTestInventory(t *testing.T, store *Store, storageID extid.StorageID, 
 		ListingError: &storage.InventoryError{Code: "LISTING_FAILED"},
 		Result: &storage.InventoryResult{
 			Coverage:          storage.InventoryCoverageFull,
+			FileCount:         new(int64(0)),
+			ListingStartedAt:  new(inventoryTestTime),
 			ListingFinishedAt: inventoryTestTime,
 			ManifestSHA256:    strings.Repeat("a", 64),
 		},

@@ -34,7 +34,7 @@ const varveUserVersion = 3
 // (schemaFingerprint). An open refuses a record whose own differs. Each new
 // migration adds one, and none ever changes once a release has written it.
 var schemaFingerprints = map[int64]string{
-	1: "65dd72e944b8cc5553cf3fcfd4330a493ed9c65128ed68896e4f247adb0d4cae",
+	1: "7e7961e03160d89c83cf8402a5f8c3a2595b839e36205086c9d9e39f1251b4a6",
 }
 
 // firstConvertibleVersion is the lowest schema version from before the

@@ -493,7 +493,7 @@ func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 		inventory, now := extid.Payload{9, 9, 9}, time.Now().UTC()
 		_, _, err = store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
 			ID: inventory, StorageID: record.ID, Location: location, ImportedAt: now,
-			Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &now, ListingFinishedAt: now, ManifestSHA256: handle.ManifestSHA256},
+			Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &now, FileCount: new(int64(0)), ListingFinishedAt: now, ManifestSHA256: handle.ManifestSHA256},
 		})
 		if err != nil {
 			t.Fatal(err)

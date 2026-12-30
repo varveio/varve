@@ -310,7 +310,7 @@ func testExternalInventory(t *testing.T, s *suite) {
 		ImportedAt:  at(5),
 		ScopePrefix: "lab/",
 		Snapshot:    []byte("{}"),
-		Result:      storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)), SizeBytes: new(int64(0)), ListingFinishedAt: at(5), ManifestSHA256: manifest(4)},
+		Result:      storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)), SizeBytes: new(int64(0)), ListingStartedAt: new(at(5)), ListingFinishedAt: at(5), ManifestSHA256: manifest(4)},
 	}
 	if _, created, err := r.store.InsertExternalInventory(r.ctx(), scoped); err != nil || !created {
 		t.Fatalf("InsertExternalInventory of a key prefix = (%t, %v)", created, err)
@@ -1257,7 +1257,7 @@ func noFolders(storage.OwnFolderPlace, storage.ListedStorage) []storage.OwnFolde
 
 // listingResult is what a completed listing of manifest n found.
 func listingResult(n, minutes int) *storage.InventoryResult {
-	return &storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(2)), SizeBytes: new(int64(20)), ListingFinishedAt: at(minutes), ManifestSHA256: manifest(n)}
+	return &storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(2)), SizeBytes: new(int64(20)), ListingStartedAt: new(at(minutes)), ListingFinishedAt: at(minutes), ManifestSHA256: manifest(n)}
 }
 
 // testReportFreshness puts in use a store's report, which is current through 48

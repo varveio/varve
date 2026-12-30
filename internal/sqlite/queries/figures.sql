@@ -295,22 +295,18 @@ SET
 WHERE storage_pk = sqlc.arg(storage_pk);
 
 -- name: FillInventoryTotals :exec
--- The totals of an inventory that has no sum of lengths, from a count of
--- every object of its listing at the manifest it holds: an import that
--- counted the objects without summing them, or counted neither. A count
--- of objects it holds already is kept where it is another.
+-- The totals of an inventory that has no sum of lengths, as an import that
+-- counted the objects without summing them, from a count of every object of
+-- its listing at the manifest it holds. A count of objects that is not the
+-- inventory's own changes nothing.
 UPDATE inventories
 SET
-  file_count = sqlc.arg(file_count),
   size_bytes = sqlc.arg(size_bytes),
   unsized_files = sqlc.arg(unsized_files)
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND inventory_id = sqlc.arg(inventory_id)
   AND manifest_sha256 = sqlc.arg(manifest_sha256)
-  AND (
-    file_count IS NULL
-    OR file_count = sqlc.arg(file_count)
-  )
+  AND file_count = sqlc.arg(file_count)
   AND size_bytes IS NULL;
 
 -- name: ListPathProfilesAt :many

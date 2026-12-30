@@ -6,10 +6,15 @@ package sqlite
 import (
 	"context"
 	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 // ruleRows are what the statements of schemaRules are written beside:
@@ -143,6 +148,7 @@ var schemaRules = map[string]string{
 	"storages_texts_nonempty":              insertRow("storages", newBucket, "bucket_name = ''"),
 	"storages_uri_scheme":                  insertRow("storages", newDisk, "filesystem_uri = 'FILE:///new'"),
 	"storages_file_uri_iff_machine_fs":     insertRow("storages", newDisk, "filesystem_uri = 'hdfs://nn/new'"),
+	"storages_file_uri_canonical":          insertRow("storages", newDisk, "filesystem_uri = 'file:////'"),
 	"storages_display_uri_differs":         insertRow("storages", newDisk, "display_mount_uri = 'file:///new'"),
 	"storages_endpoint_is_namespace":       insertRow("storages", newBucket, `options = '{"endpoint_url":"https://store.example"}'`),
 
@@ -244,6 +250,7 @@ var schemaRules = map[string]string{
 	"paths_entry_modified_needs_size":        observe("3", "other", "entry_last_modified_at = 1"),
 	"paths_subtree_kind":                     observe("3", "file", "entry_size_bytes = 1", "subtree_file_count = 1"),
 	"paths_subtree_whole":                    observe("4", "prefix", append([]string{"subtree_file_count = 1"}, fromInventory...)...),
+	"paths_observation_details_members":      observe("3", "other", `observation_details = '{"io_error_count":-1}'`),
 	"paths_observation_details_fit":          observe("3", "other", `observation_details = '{"unread_entries_only_count":1}'`),
 	"paths_absent_is_full":                   observe("3", "absent", "observation_coverage = 'truncated'"),
 	"paths_entry_measured":                   observe("4", "object"),
@@ -449,6 +456,86 @@ func TestEveryCheckRefuses(t *testing.T) {
 		if err := acceptedThenUndone(t.Context(), store, row); err != nil {
 			t.Errorf("%s = %v, want it written", row, err)
 		}
+	}
+}
+
+// TestAFileURIHasOneSpelling writes a machine's filesystem at each spelling of
+// an address. The record takes the one that the code writes, so that no other
+// spelling makes a second row of a place, or a second root of a machine.
+func TestAFileURIHasOneSpelling(t *testing.T) {
+	store := ruleStore(t)
+	written := []string{"file:///"}
+	for _, path := range []string{"/new", "/a b/c", "/a%2Eb", "/.varveio/..x/y..", "/C:/x", "/C:x", `D:\`, `D:\data`, `\\NAS\Lab`, `\\NAS\Lab\data`, "/é"} {
+		uri, _, ok := storagepath.MachinePathLocators(path)
+		if !ok {
+			t.Fatalf("%s names no place", path)
+		}
+		written = append(written, uri)
+	}
+	// Windows gives the root of a drive or share of its own a "/" at its end.
+	written = append(written, "file:///D:/", "file://nas/lab/")
+	for _, uri := range written {
+		if err := acceptedThenUndone(t.Context(), store, insertRow("storages", newDisk, "machine_pk = 2", "filesystem_uri = '"+uri+"'")); err != nil {
+			t.Errorf("%s = %v, want it written", uri, err)
+		}
+	}
+
+	for _, uri := range []string{
+		"file:////", "file://///", "file:///.", "file:///./", "file:///..", "file:///%2e", "file:///%2E%2E", "file:///%2F", "file:///%2f", "file://", "file:///a/..", "FILE:///", "File:///new",
+		"file:///new/", "file:////new", "file:///a//b", "file:///a/./b", "file:///a/../b", "file:///D:/data/", "file:///D://", "file:///%2Fnew",
+		"file://nas", "file://nas/", "file://nas//lab", "file://nas/lab/data/", "file://nas/lab//",
+	} {
+		err := acceptedThenUndone(t.Context(), store, insertRow("storages", newDisk, "machine_pk = 2", "filesystem_uri = '"+uri+"'"))
+		if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed: storages_") {
+			t.Errorf("%s = %v, want a CHECK that failed", uri, err)
+		}
+	}
+}
+
+// TestACompletedInventoryHasItsFigures leaves out, one at a time, each value
+// without which a completed inventory cannot be shown.
+func TestACompletedInventoryHasItsFigures(t *testing.T) {
+	store := ruleStore(t)
+	for _, column := range []string{"coverage", "file_count", "observed_from", "observed_at", "manifest_sha256", "finished_at"} {
+		for _, statement := range []string{insertRow("inventories", newImported, column+" = NULL"), "UPDATE inventories SET " + column + " = NULL WHERE inventory_pk = 2"} {
+			if err := acceptedThenUndone(t.Context(), store, statement); err == nil || !strings.Contains(err.Error(), "constraint failed: inventories_") {
+				t.Errorf("%s = %v, want a CHECK that failed", statement, err)
+			}
+		}
+	}
+}
+
+// TestDetailsThatTheRecordKeepsAreRead writes observation details of every
+// shape: the record keeps those alone that a read takes.
+func TestDetailsThatTheRecordKeepsAreRead(t *testing.T) {
+	store := ruleStore(t)
+	members := reflect.TypeFor[storage.ObservationDetails]()
+	var cases []string
+	for i := range members.NumField() {
+		name, _, _ := strings.Cut(members.Field(i).Tag.Get("json"), ",")
+		for _, value := range []string{"0", "1", "-1", "1.0", "1.5", "1e2", "9223372036854775807", "9223372036854775808", "-9223372036854775808", "null", "true", "false", `"1"`, "[]", "{}"} {
+			cases = append(cases, `{"`+name+`":`+value+`}`, `{"`+strings.ToUpper(name)+`":`+value+`}`, `{"`+name+`":1,"`+name+`":`+value+`}`)
+		}
+	}
+	cases = append(cases, "{}", `{"other":1}`, `{"io_error_count":1,"symlink_count":2,"from_report":true}`)
+
+	kept := 0
+	for _, details := range cases {
+		for _, coverage := range []observation.Coverage{observation.CoverageFull, observation.CoverageTruncated} {
+			row := observe("3", "directory", "subtree_file_count = 9223372036854775807", "subtree_size_bytes = 1", "observation_coverage = '"+string(coverage)+"'", "observation_details = '"+details+"'")
+			if acceptedThenUndone(t.Context(), store, row) != nil {
+				continue
+			}
+			kept++
+			if _, err := storage.UnmarshalObservationDetails([]byte(details), coverage, true); err != nil {
+				t.Errorf("the record keeps %s of a %s observation, and a read refuses it: %v", details, coverage, err)
+			}
+		}
+	}
+	// Of eight counts 0, 1 and the largest, of which one fits a truncated
+	// observation alone and never 0, and of from_report either value.
+	if want := 2*(7*3+2+2) + 2; kept != want {
+		t.Errorf("the record keeps %d of the details, want %d", kept, want)
 	}
 }
 

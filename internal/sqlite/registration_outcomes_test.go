@@ -96,6 +96,9 @@ func TestFiguresReadUnderAnotherHolderLeaveThePathUncounted(t *testing.T) {
 func TestABatchWhoseReceiptsCannotBeReadKeepsItsRegistrations(t *testing.T) {
 	record := newFiguresRecord(t)
 	record.publish(t)
+	// No statement can write a row that no read takes, so the checks are off.
+	record.store.db.SetMaxOpenConns(1)
+	execAll(t, record.store.db, "PRAGMA ignore_check_constraints = ON")
 	const unreadable = `observed_kind = 'absent', observation_coverage = 'full', observation_source = 'live', observed_at = 0, current_through_at = 0, observation_details = '{"io_error_count": -1}'`
 	// Registering y/ makes the row of z/, already written, unreadable.
 	execAll(t, record.store.db, "CREATE TRIGGER unreadable_receipt AFTER INSERT ON paths WHEN NEW.path = 'y/' BEGIN UPDATE paths SET "+unreadable+" WHERE path = 'z/'; END")

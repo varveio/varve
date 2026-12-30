@@ -261,6 +261,7 @@ func (w fakePatchWriter) PrepareVersion(ctx context.Context, read PathRead, _ []
 		Expected:       InventoryVersion{InventoryID: extid.Payload{1}, ManifestSHA256: strings.Repeat("a", 64)},
 		ManifestSHA256: strings.Repeat("b", 64),
 		PublishedAt:    read.EndedAt,
+		Totals:         InventoryTotals{ObjectCount: new(int64(0))},
 		Coverage:       InventoryCoverageFull,
 		Read:           read,
 	}, nil
@@ -576,6 +577,7 @@ func TestCompletePathRefreshPatchLifecycleAndOrder(t *testing.T) {
 					Expected:       baseVer,
 					ManifestSHA256: strings.Repeat("b", 64),
 					PublishedAt:    read.EndedAt,
+					Totals:         InventoryTotals{ObjectCount: new(int64(0))},
 					Coverage:       InventoryCoverageFull,
 					Read:           read,
 				}, nil

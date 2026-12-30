@@ -83,7 +83,7 @@ func TestCanceledInventoryUseIsNotARefusal(t *testing.T) {
 		StorageID:  fixture.id,
 		Location:   "/listings/whole",
 		ImportedAt: listed,
-		Result:     storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &listed, ListingFinishedAt: listed, ManifestSHA256: strings.Repeat("c", 64)},
+		Result:     storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &listed, FileCount: new(int64(0)), ListingFinishedAt: listed, ManifestSHA256: strings.Repeat("c", 64)},
 	}
 	if _, _, err := fixture.store.InsertExternalInventory(t.Context(), row); err != nil {
 		t.Fatal(err)

@@ -26,6 +26,7 @@ func insertTestImport(t *testing.T, store *Store, storageID extid.StorageID, val
 		Result: storage.InventoryResult{
 			Coverage:          storage.InventoryCoverageFull,
 			FileCount:         &count,
+			ListingStartedAt:  new(inventoryTestTime),
 			ListingFinishedAt: inventoryTestTime,
 			ManifestSHA256:    strings.Repeat("c", 64),
 		},

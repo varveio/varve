@@ -211,7 +211,7 @@ func truncatedUse(fixture filesystemInventoryFixture, inventoryID extid.Payload,
 // truncatedResult is the result of a listing that left something out and
 // ended at listed.
 func truncatedResult(listed time.Time) storage.InventoryResult {
-	return storage.InventoryResult{Coverage: storage.InventoryCoverageTruncated, ListingStartedAt: &listed, ListingFinishedAt: listed, ManifestSHA256: strings.Repeat("b", 64)}
+	return storage.InventoryResult{Coverage: storage.InventoryCoverageTruncated, ListingStartedAt: &listed, FileCount: new(int64(0)), ListingFinishedAt: listed, ManifestSHA256: strings.Repeat("b", 64)}
 }
 
 // putTruncatedInUse imports inventoryID as an external inventory that

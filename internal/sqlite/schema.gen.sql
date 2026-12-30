@@ -154,6 +154,7 @@ CREATE TABLE inventories (
     (status = 'completed') = (coverage IS NOT NULL)
     AND (status = 'completed') = (manifest_sha256 IS NOT NULL)
     AND (status = 'completed') = (observed_at IS NOT NULL)
+    AND (status <> 'completed' OR (observed_from IS NOT NULL AND file_count IS NOT NULL))
   ),
   CONSTRAINT inventories_result_when_completed CHECK (
     status = 'completed'
@@ -471,6 +472,32 @@ CREATE TABLE paths (
       )
     )
   ),
+  -- Every member is one that a reader knows, of its type and not negative: a
+  -- read refuses any other, and with it the whole answer. A later fact is a
+  -- column of its own.
+  CONSTRAINT paths_observation_details_members CHECK (
+    observation_details IS NULL
+    OR (
+      json_remove(observation_details, '$.permission_denied_count', '$.nested_mount_count', '$.symlink_count', '$.over_budget_count', '$.io_error_count',
+        '$.unread_entries_only_count', '$.subtree_unsized_file_count', '$.subtree_unmeasured_entry_count', '$.from_report') = '{}'
+      AND coalesce(json_type(observation_details, '$.permission_denied_count'), 'integer') = 'integer'
+      AND coalesce(json_type(observation_details, '$.nested_mount_count'), 'integer') = 'integer'
+      AND coalesce(json_type(observation_details, '$.symlink_count'), 'integer') = 'integer'
+      AND coalesce(json_type(observation_details, '$.over_budget_count'), 'integer') = 'integer'
+      AND coalesce(json_type(observation_details, '$.io_error_count'), 'integer') = 'integer'
+      AND coalesce(json_type(observation_details, '$.unread_entries_only_count'), 'integer') = 'integer'
+      AND coalesce(json_type(observation_details, '$.subtree_unsized_file_count'), 'integer') = 'integer'
+      AND coalesce(json_type(observation_details, '$.subtree_unmeasured_entry_count'), 'integer') = 'integer'
+      AND coalesce(json_type(observation_details, '$.from_report'), 'true') IN ('true', 'false')
+      AND coalesce(json_extract(observation_details, '$.permission_denied_count'), 0) BETWEEN 0 AND 9223372036854775807
+      AND coalesce(json_extract(observation_details, '$.nested_mount_count'), 0) BETWEEN 0 AND 9223372036854775807
+      AND coalesce(json_extract(observation_details, '$.symlink_count'), 0) BETWEEN 0 AND 9223372036854775807
+      AND coalesce(json_extract(observation_details, '$.over_budget_count'), 0) BETWEEN 0 AND 9223372036854775807
+      AND coalesce(json_extract(observation_details, '$.io_error_count'), 0) BETWEEN 0 AND 9223372036854775807
+      AND coalesce(json_extract(observation_details, '$.unread_entries_only_count'), 0) BETWEEN 0 AND 9223372036854775807
+      AND coalesce(json_extract(observation_details, '$.subtree_unmeasured_entry_count'), 0) BETWEEN 0 AND 9223372036854775807
+    )
+  ),
   -- A count of the details that an answer would refuse to give.
   CONSTRAINT paths_observation_details_fit CHECK (
     observation_details IS NULL
@@ -557,6 +584,17 @@ CREATE TABLE storages (
   CONSTRAINT storages_uri_scheme CHECK (instr(filesystem_uri, '://') > 1 AND substr(filesystem_uri, 1, instr(filesystem_uri, '://')) = lower(substr(filesystem_uri, 1, instr(filesystem_uri, '://')))),
   -- a machine filesystem's address is a file: URI and nothing else's is
   CONSTRAINT storages_file_uri_iff_machine_fs CHECK (kind = 'bucket' OR (kind = 'machine_filesystem') = (filesystem_uri GLOB 'file://*')),
+  -- One spelling of each address: no empty, "." or ".." name, no escaped "."
+  -- or "/", and a "/" at the end of a root alone, "/", "D:/" or "//nas/lab/".
+  CONSTRAINT storages_file_uri_canonical CHECK (kind <> 'machine_filesystem' OR filesystem_uri = 'file:///' OR (
+    (filesystem_uri GLOB 'file:///*' OR filesystem_uri GLOB 'file://[^/]*/[^/]*')
+    AND substr(filesystem_uri, 8) NOT GLOB '*//*'
+    AND filesystem_uri || '/' NOT GLOB '*/./*'
+    AND filesystem_uri || '/' NOT GLOB '*/../*'
+    AND filesystem_uri NOT GLOB '*%2[EeFf]*'
+    AND (filesystem_uri NOT GLOB '*/' OR filesystem_uri GLOB 'file:///[A-Za-z]:/'
+      OR (filesystem_uri GLOB 'file://[^/]*' AND length(filesystem_uri) - length(replace(filesystem_uri, '/', '')) = 4))
+  )),
   CONSTRAINT storages_display_uri_differs CHECK (display_mount_uri IS NULL OR (display_mount_uri GLOB 'file://*' AND display_mount_uri <> filesystem_uri)),
   -- a custom endpoint is the bucket's namespace, and such a bucket belongs to no cloud account
   CONSTRAINT storages_endpoint_is_namespace CHECK (json_extract(options, '$.endpoint_url') IS NULL OR (cloud_account_pk IS NULL AND (kind <> 'bucket' OR bucket_namespace = json_extract(options, '$.endpoint_url'))))
@@ -640,7 +678,7 @@ BEGIN
 END;
 
 CREATE TRIGGER cloud_accounts_never_replaced_update
-BEFORE UPDATE OF cloud_account_pk, cloud_account_id, slug, provider, provider_account_id ON cloud_accounts
+BEFORE UPDATE OF cloud_account_pk, rowid, _rowid_, oid, cloud_account_id, slug, provider, provider_account_id ON cloud_accounts
 WHEN NEW.cloud_account_pk <> OLD.cloud_account_pk OR NEW.cloud_account_id <> OLD.cloud_account_id
   OR EXISTS (SELECT 1 FROM cloud_accounts WHERE cloud_account_pk <> OLD.cloud_account_pk AND (slug = NEW.slug
     OR (provider = NEW.provider AND provider_account_id = NEW.provider_account_id)))
@@ -649,7 +687,7 @@ BEGIN
 END;
 
 CREATE TRIGGER inventories_identity_fixed
-BEFORE UPDATE OF inventory_pk, inventory_id, storage_pk, origin, published_at ON inventories
+BEFORE UPDATE OF inventory_pk, rowid, _rowid_, oid, inventory_id, storage_pk, origin, published_at ON inventories
 WHEN NEW.inventory_pk <> OLD.inventory_pk OR NEW.inventory_id <> OLD.inventory_id OR NEW.storage_pk <> OLD.storage_pk OR NEW.origin <> OLD.origin
   OR (NEW.published_at IS NULL AND OLD.published_at IS NOT NULL)
 BEGIN
@@ -697,10 +735,11 @@ BEGIN
 END;
 
 CREATE TRIGGER machines_never_replaced_update
-BEFORE UPDATE OF slug ON machines
-WHEN EXISTS (SELECT 1 FROM machines WHERE slug = NEW.slug AND machine_pk <> OLD.machine_pk)
+BEFORE UPDATE OF machine_pk, rowid, _rowid_, oid, slug ON machines
+WHEN NEW.machine_pk <> OLD.machine_pk
+  OR EXISTS (SELECT 1 FROM machines WHERE slug = NEW.slug AND machine_pk <> OLD.machine_pk)
 BEGIN
-  SELECT RAISE(ABORT, 'another machine has this slug');
+  SELECT RAISE(ABORT, 'another machine has this slug, or the key changed');
 END;
 
 CREATE TRIGGER machines_shared_names_insert
@@ -767,7 +806,7 @@ BEGIN
 END;
 
 CREATE TRIGGER paths_identity_fixed
-BEFORE UPDATE OF path_pk, storage_pk, path ON paths
+BEFORE UPDATE OF path_pk, rowid, _rowid_, oid, storage_pk, path ON paths
 WHEN NEW.path_pk <> OLD.path_pk
   OR NEW.storage_pk <> OLD.storage_pk
   OR NEW.path <> OLD.path
@@ -856,7 +895,7 @@ BEGIN
 END;
 
 CREATE TRIGGER storages_identity_fixed
-BEFORE UPDATE OF storage_pk, storage_id, kind, protocol, bucket_namespace, bucket_name, filesystem_uri, slug, marker_required ON storages
+BEFORE UPDATE OF storage_pk, rowid, _rowid_, oid, storage_id, kind, protocol, bucket_namespace, bucket_name, filesystem_uri, slug, marker_required ON storages
 WHEN NEW.storage_pk IS NOT OLD.storage_pk OR NEW.storage_id IS NOT OLD.storage_id OR NEW.kind IS NOT OLD.kind
   OR NEW.protocol IS NOT OLD.protocol OR NEW.bucket_namespace IS NOT OLD.bucket_namespace OR NEW.bucket_name IS NOT OLD.bucket_name
   OR (OLD.kind = 'remote_filesystem' AND NEW.filesystem_uri IS NOT OLD.filesystem_uri)

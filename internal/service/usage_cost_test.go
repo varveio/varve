@@ -339,7 +339,7 @@ func pricedBucketClient(t *testing.T, record *listerRecord, request string, obje
 	now := time.Now().UTC()
 	_, _, err = store.InsertExternalInventory(ctx, storage.ExternalInventory{
 		ID: inventory, StorageID: bucket, Location: location, ImportedAt: now,
-		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageTruncated, ListingStartedAt: &now, ListingFinishedAt: now, ManifestSHA256: handle.ManifestSHA256},
+		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageTruncated, ListingStartedAt: &now, FileCount: new(int64(0)), ListingFinishedAt: now, ManifestSHA256: handle.ManifestSHA256},
 	})
 	if err != nil {
 		t.Fatal(err)

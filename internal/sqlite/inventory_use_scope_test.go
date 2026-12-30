@@ -26,6 +26,7 @@ func TestAutomaticScopedUseKeepsWholeListingSelectedBeforePublication(t *testing
 		Result: storage.InventoryResult{
 			Coverage:          storage.InventoryCoverageFull,
 			ListingStartedAt:  &useBegan,
+			FileCount:         new(int64(0)),
 			ListingFinishedAt: ended,
 			ManifestSHA256:    strings.Repeat("a", 64),
 		},

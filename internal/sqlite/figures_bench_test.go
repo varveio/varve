@@ -49,6 +49,7 @@ func BenchmarkVersionCarriesProfiles(b *testing.B) {
 					Expected:       storage.InventoryVersion{InventoryID: inventory, ManifestSHA256: benchManifest(version)},
 					ManifestSHA256: benchManifest(version + 1),
 					PublishedAt:    walked,
+					Totals:         storage.InventoryTotals{ObjectCount: new(int64(0))},
 					Coverage:       storage.InventoryCoverageFull,
 					Read: storage.PathRead{
 						StorageID: id,

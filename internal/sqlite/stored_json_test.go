@@ -131,6 +131,7 @@ WHERE pt.path = 'x/'`).Scan(&profileBytes, &patternsBytes, &rulesBytes)
 		Expected:       storage.InventoryVersion{InventoryID: record.inventory, ManifestSHA256: firstManifest},
 		ManifestSHA256: secondManifest,
 		PublishedAt:    walked,
+		Totals:         storage.InventoryTotals{ObjectCount: new(int64(0))},
 		Coverage:       storage.InventoryCoverageFull,
 		Read: storage.PathRead{
 			StorageID: record.id,

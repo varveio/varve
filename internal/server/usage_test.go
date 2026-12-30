@@ -298,7 +298,7 @@ func memoryBucketBackend(t *testing.T, objects memoryInventory) (Backend, extid.
 	manifest := strings.Repeat("a", 64)
 	_, _, err := record.store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
 		ID: inventory, StorageID: bucket, Location: t.TempDir(), ImportedAt: published,
-		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: finished, ManifestSHA256: manifest},
+		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)), ListingStartedAt: new(finished), ListingFinishedAt: finished, ManifestSHA256: manifest},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -411,7 +411,7 @@ func TestGetUsageObjectWithoutLength(t *testing.T) {
 	inventory, listedAt, manifest := extid.Payload{1, 2, 3}, time.Now().UTC(), strings.Repeat("a", 64)
 	_, _, err := record.store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
 		ID: inventory, StorageID: bucket, Location: t.TempDir(), ImportedAt: listedAt,
-		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: listedAt, ManifestSHA256: manifest},
+		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)), ListingStartedAt: new(listedAt), ListingFinishedAt: listedAt, ManifestSHA256: manifest},
 	})
 	if err != nil {
 		t.Fatal(err)

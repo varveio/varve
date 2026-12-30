@@ -104,6 +104,7 @@ func testExternalManifestDigest(t *testing.T, s *suite) {
 					Coverage:          storage.InventoryCoverageFull,
 					FileCount:         new(int64(3)),
 					SizeBytes:         new(int64(30)),
+					ListingStartedAt:  new(at(1)),
 					ListingFinishedAt: at(1),
 					ManifestSHA256:    test.digest,
 				},

@@ -402,7 +402,9 @@ func attachSummaryFixture(t *testing.T, record *v1Record, disk apiv1.Storage, pa
 	_, _, err = record.store.InsertExternalInventory(ctx, storage.ExternalInventory{
 		ID: inventoryID, StorageID: id, Location: path, Snapshot: handle.Snapshot, ImportedAt: when,
 		Result: storage.InventoryResult{
-			Coverage: storage.InventoryCoverageFull, ListingFinishedAt: when, ManifestSHA256: handle.ManifestSHA256,
+			Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)),
+			ListingStartedAt:  new(when),
+			ListingFinishedAt: when, ManifestSHA256: handle.ManifestSHA256,
 		},
 	})
 	if err != nil {

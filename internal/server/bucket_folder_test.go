@@ -158,7 +158,7 @@ func keysBackend(t *testing.T, usages *readingInventory, keys *keysInventory) (*
 	for inventory, manifest := range map[extid.Payload]string{inv1: v1, inv2: v2} {
 		_, _, err := store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
 			ID: inventory, StorageID: bucket, Location: t.TempDir(), ImportedAt: published,
-			Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: finished, ManifestSHA256: manifest},
+			Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)), ListingStartedAt: new(finished), ListingFinishedAt: finished, ManifestSHA256: manifest},
 		})
 		if err != nil {
 			t.Fatal(err)

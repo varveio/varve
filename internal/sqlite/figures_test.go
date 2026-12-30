@@ -133,7 +133,7 @@ func TestPublishFiguresStoresEveryPath(t *testing.T) {
 		t.Errorf("the inventory's totals = %q, want its own, 10 100", got)
 	}
 
-	execAll(t, record.store.db, "UPDATE inventories SET file_count = NULL, size_bytes = NULL")
+	execAll(t, record.store.db, "UPDATE inventories SET file_count = 5, size_bytes = NULL")
 	record.publish(t)
 	if got := queryLines(t, record.store.db, "SELECT file_count || ' ' || size_bytes || ' ' || unsized_files FROM inventories"); !slices.Equal(got, []string{"5 50 0"}) {
 		t.Errorf("the inventory's totals = %q, want the count's, 5 50 0", got)
@@ -230,6 +230,7 @@ func (record figuresRecord) version(expected, manifest string, keeps bool) stora
 		Expected:       storage.InventoryVersion{InventoryID: record.inventory, ManifestSHA256: expected},
 		ManifestSHA256: manifest,
 		PublishedAt:    walked,
+		Totals:         storage.InventoryTotals{ObjectCount: new(int64(0))},
 		Coverage:       storage.InventoryCoverageFull,
 		Read: storage.PathRead{
 			StorageID: record.id,
@@ -407,11 +408,11 @@ func TestPublishFiguresRefusesAnIncompletePublication(t *testing.T) {
 	wantStored(t, filesystem, nil, nil, nil, false)
 }
 
-// An inventory with no totals takes the count's, with no total length
+// An inventory with no total length takes the count's, which is none
 // when no object has one.
 func TestPublishFiguresFillsTotalsOnlyKnown(t *testing.T) {
 	record := newFiguresRecord(t)
-	execAll(t, record.store.db, "UPDATE inventories SET file_count = NULL, size_bytes = NULL")
+	execAll(t, record.store.db, "UPDATE inventories SET file_count = 4, size_bytes = NULL")
 	publication := record.publication(record.source(t))
 	root := publication.Figures.Paths[""]
 	root.Profile.Total.ProfileCount = usage.ProfileCount{Files: 4, UnsizedFiles: 4}

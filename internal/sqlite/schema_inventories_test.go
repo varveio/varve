@@ -24,8 +24,8 @@ var inventoryRows = []string{
 }
 
 func completedInventory(key, storagePK int, manifest string) string {
-	return attemptedInventory(key, storagePK, "'completed'", "finished_at, coverage, observed_from, observed_at, published_at, manifest_sha256",
-		"2, 'full', 1, 2, 2, X'"+strings.Repeat(manifest, 32)+"'")
+	return attemptedInventory(key, storagePK, "'completed'", "finished_at, coverage, file_count, observed_from, observed_at, published_at, manifest_sha256",
+		"2, 'full', 4, 1, 2, 2, X'"+strings.Repeat(manifest, 32)+"'")
 }
 
 func attemptedInventory(key, storagePK int, status, columns, values string) string {
