@@ -60,6 +60,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
 	"time"
 
@@ -569,7 +570,9 @@ type FileRow struct {
 // CollapseSingleChild descends through levels that hold one child and no direct
 // objects, because such a level has nothing to compare. A filter never changes
 // that choice: it is made on every object in scope, so narrowing a view cannot
-// move it. Result.Scope reports the level actually summarized.
+// move it. A Bucket's keys give every such level in one walk, so those between
+// the first and the last are walked only where FolderLimit could refuse one
+// (scanPlan.descends). Result.Scope reports the level actually summarized.
 type Request struct {
 	// FilesystemMeasures requests lengths and allocations from a Filesystem listing
 	// and a partition by nearest registered path.
@@ -1004,6 +1007,17 @@ type ScopeTree struct {
 // package comment and one query per panel. Parallelism, projection, and
 // cancellation become the engine's job.
 func Compute(ctx context.Context, run Run, request Request) (Result, error) {
+	workers := 0
+	if request.CollapseSingleChild {
+		// Read once: GOMAXPROCS can change, and scanPlan.descends must know the walks' workers.
+		workers = runtime.GOMAXPROCS(0)
+	}
+	return computeWith(ctx, run, request, workers)
+}
+
+// computeWith is Compute with each walk counted by workers tallies, or where
+// workers is 0 by GOMAXPROCS as each scan starts.
+func computeWith(ctx context.Context, run Run, request Request, workers int) (Result, error) {
 	if err := validate(ctx, run, request); err != nil {
 		return Result{}, err
 	}
@@ -1024,8 +1038,9 @@ func Compute(ctx context.Context, run Run, request Request) (Result, error) {
 	var kinds []Group
 	var described Measure
 	var tags []TagBreakdown
-	for level := 0; ; level++ {
-		merged, err := scan(ctx, run.Objects, newScanPlan(run, request, records, scope))
+	for level := 0; ; {
+		plan := newScanPlan(run, request, records, scope)
+		merged, err := scan(ctx, run.Objects, plan, workers)
 		if err != nil {
 			return Result{}, err
 		}
@@ -1041,8 +1056,7 @@ func Compute(ctx context.Context, run Run, request Request) (Result, error) {
 			described, tags = merged.owned()
 		}
 
-		child, single := merged.shape.onlyChild()
-		if request.CollapseSingleChild && level < collapseLimit && single {
+		if folder, levels := merged.shape.descent(min(plan.descends(workers), collapseLimit-level)); levels > 0 {
 			if level == 0 {
 				requestedTree = &ScopeTree{
 					Direct:        merged.direct,
@@ -1057,7 +1071,8 @@ func Compute(ctx context.Context, run Run, request Request) (Result, error) {
 				unregistered = merged.unregistered()
 				kinds = kindGroups(merged.kinds)
 			}
-			scope += child
+			scope += folder
+			level += levels
 			continue
 		}
 

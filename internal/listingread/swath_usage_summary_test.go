@@ -15,6 +15,7 @@ import (
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/usage"
@@ -29,6 +30,67 @@ type countedSummaries struct {
 func (inventory countedSummaries) Summarize(ctx context.Context, targets []listing.Target, options listing.SummaryOptions) ([]listing.TargetSummary, listing.Evidence, error) {
 	*inventory.calls++
 	return inventory.Inventory.Summarize(ctx, targets, options)
+}
+
+// walkedPrefixes keeps the prefix of each walk of an inventory.
+type walkedPrefixes struct {
+	swathsource.Inventory
+	prefixes *[]string
+}
+
+func (inventory walkedPrefixes) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	*inventory.prefixes = append(*inventory.prefixes, string(request.Prefix))
+	return inventory.Inventory.Walk(ctx, request, emit)
+}
+
+// A report that looks from three folders below the one asked walks the
+// inventory twice, also where a listing of one prefix begins below or at
+// the folder asked.
+func TestCollapsedUsageWalksItsInventoryTwice(t *testing.T) {
+	for name, test := range map[string]struct {
+		listed, scope string
+		want          []string
+	}{
+		"a whole Bucket":         {want: []string{"", "lab/a/b/c/"}},
+		"above a prefix listing": {listed: "lab/a/", want: []string{"lab/a/", "lab/a/b/c/"}},
+		"at a prefix listing":    {listed: "lab/a/", scope: "lab/a/", want: []string{"lab/a/", "lab/a/b/c/"}},
+	} {
+		location := swathtest.KeyListing(t, map[string]int64{"lab/a/b/c/x": 1, "lab/a/b/c/y/z": 2})
+		if test.listed != "" {
+			swathtest.EditManifest(t, location, func(manifest map[string]any) {
+				extension := swathtest.Extension(manifest)
+				extension["scope"] = map[string]any{"kind": "prefix", "prefix": test.listed}
+				extension["source"].(map[string]any)["uri"] = "s3://fixture-bucket/" + test.listed
+			})
+		}
+		listed, err := openDataset(t.Context(), location, nil, nil, DatasetReads{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		metadata := listed.Metadata()
+		_ = listed.Close()
+		handle := storage.InventoryHandleRecord{Location: location, ScopePrefix: test.listed, PublishedAt: *metadata.PublishedAt, ManifestSHA256: ManifestSHA256(metadata)}
+		source := newListingSource(staticHandleReader{handle: handle})
+		t.Cleanup(func() { _ = source.Close() })
+		var prefixes []string
+		source.openInventory = func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+			inventory, err := swathsource.OpenInventory(dataset)
+			return walkedPrefixes{inventory, &prefixes}, err
+		}
+		opened, err := source.openUsageListing(t.Context(), bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket"), testBucketStorageID(), handle, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(opened.close)
+
+		result, err := usage.Compute(t.Context(), opened.run, usage.Request{Scope: test.scope, CollapseSingleChild: true, ChildDepth: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Scope != "lab/a/b/c/" || result.Scoped.Bytes != 3 || !slices.Equal(prefixes, test.want) {
+			t.Errorf("%s: %d bytes from %q after walks of %q, want 3 from lab/a/b/c/ after %q", name, result.Scoped.Bytes, result.Scope, prefixes, test.want)
+		}
+	}
 }
 
 // A Bucket inventory's summary from Summarize is its scan's, field for
