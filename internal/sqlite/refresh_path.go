@@ -125,7 +125,7 @@ func (store *Store) PublishPathRefresh(ctx context.Context, id extid.StorageID, 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	queries := sqlcgen.New(tx)
+	queries := sqlcgen.New(newPreparedTx(tx))
 	if read.ClientRead {
 		if err := requireClientLiveRead(ctx, queries, id); err != nil {
 			return storage.PathRefreshResult{}, err

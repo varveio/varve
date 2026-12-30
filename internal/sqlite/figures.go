@@ -135,7 +135,7 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	queries := sqlcgen.New(tx)
+	queries := sqlcgen.New(newPreparedTx(tx))
 	storagePK, err := getStoragePK(ctx, queries, publication.StorageID)
 	if err != nil {
 		return 0, err

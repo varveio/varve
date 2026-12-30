@@ -207,7 +207,7 @@ func (store *Store) readBatchReceipts(ctx context.Context, id extid.StorageID, w
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	queries := sqlcgen.New(tx)
+	queries := sqlcgen.New(newPreparedTx(tx))
 	for index, write := range writes {
 		result := &results[index]
 		if result.Err != nil {
@@ -262,7 +262,7 @@ func (store *Store) ApplyRegistrationsAtomically(ctx context.Context, id extid.S
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	queries := sqlcgen.New(tx)
+	queries := sqlcgen.New(newPreparedTx(tx))
 	storagePK, err := getStoragePK(ctx, queries, id)
 	if err != nil {
 		return nil, err
