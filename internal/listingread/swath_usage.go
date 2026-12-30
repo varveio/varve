@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/varveio/swath/objfile"
@@ -67,7 +66,7 @@ func (source *listingSource) countInventoryUsage(ctx context.Context, inventory 
 	operationCtx, cancel := context.WithTimeout(ctx, explore.UsageTimeout)
 	defer cancel()
 
-	listing, err := source.openUsageListing(operationCtx, inventory, request.ID, handle, request.Usage)
+	listing, err := source.openUsageListing(operationCtx, inventory, request.ID, handle, request.Usage.FilesystemMeasures)
 	if err != nil {
 		return usage.Result{}, usage.Run{}, usageFailure(ctx, inventoryListingRefusal(request.ID, handle, err))
 	}
@@ -109,10 +108,8 @@ type usageListing struct {
 // openUsageListing leases the inventory handle names and opens it for a
 // usage report read. A lease of a later version than handle's
 // (inventoryBrowser.acquire) is refused with explore.ErrInventoryMoved, so
-// one version's facts are never joined to another's rows. The run counts
-// request, by its key prefixes where the listing answers for every one of
-// them.
-func (source *listingSource) openUsageListing(ctx context.Context, inventory inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord, request usage.Request) (usageListing, error) {
+// one version's facts are never joined to another's rows.
+func (source *listingSource) openUsageListing(ctx context.Context, inventory inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord, lengths bool) (usageListing, error) {
 	lease, err := source.inventories.acquire(ctx, inventory, id, handle)
 	if err != nil {
 		return usageListing{}, inventoryListingRefusal(id, handle, err)
@@ -139,7 +136,7 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 		listing.namesOnly = true
 		return listing, nil
 	}
-	objects, err := usageObjects(ctx, lister, metadata, request.FilesystemMeasures)
+	objects, err := usageObjects(ctx, lister, metadata, lengths)
 	if err != nil {
 		listing.close()
 		return usageListing{}, inventoryListingRefusal(id, handle, err)
@@ -167,10 +164,13 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 	if id.Type == extid.Filesystem && len(scope) == 0 && !storage.IsTreeSchema(metadata.SchemaID) {
 		listing.run.RootAllocatedBytes = manifestRootAllocatedBytes(metadata)
 	}
-	// A Bucket's inventory counts a summary by key prefix at or under the
-	// prefix it lists. One of a path above that has no such level to read,
-	// and is scanned through scopedUsageScan.
-	if id.Type == extid.Bucket && strings.HasPrefix(request.Scope, string(scope)) {
+	if id.Type == extid.Bucket {
+		listing.run.Levels = lister
+	}
+	// A whole Bucket's inventory counts a summary by key prefix. One of a
+	// prefix is scanned, which checks every key and time under it, as a
+	// summary does not (usage.summarized).
+	if id.Type == extid.Bucket && len(scope) == 0 {
 		listing.run.Summaries = inventorySummaries{Inventory: lister, rows: datasetPrefixRows(opened.dataset)}
 		listing.run.SummaryTargetRows = usage.SummaryTargetRows
 	}

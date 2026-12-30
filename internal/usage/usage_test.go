@@ -761,17 +761,34 @@ func sortNested(folders []Folder) {
 	}
 }
 
+// The figures of both scopes count toward a report's folder limit when one
+// scan holds them; past it, each scope is scanned apart.
+func TestCollapseByNamesKeepsToTheFolderLimit(t *testing.T) {
+	for limit, wantScans := range map[int]int{4: 1, 2: 3} {
+		run, _ := summarizedRun(writeRun(t, []testRow{row("a/b/x", 1, 0, ""), row("a/c/y", 2, 0, "")}))
+		scans := 0
+		run.Objects = countedScans{Scanner: run.Objects, scans: &scans}
+		result, err := Compute(t.Context(), run, Request{CollapseSingleChild: true, ChildDepth: 1, FolderLimit: limit})
+		if err != nil || result.Scope != "a/" || len(result.Children) != 2 || len(result.RequestedTree.Children) != 1 {
+			t.Fatalf("limit %d: %+v, %v; want a/ with 2 children", limit, result, err)
+		}
+		if scans != wantScans {
+			t.Errorf("limit %d: %d scans, want %d", limit, scans, wantScans)
+		}
+	}
+}
+
 // A level whose names cannot be read is decided by the objects counted.
 func TestCollapseWithoutNamesScans(t *testing.T) {
 	run, _ := summarizedRun(writeRun(t, []testRow{row("a/b/x", 1, 0, ""), row("a/b/y", 2, 0, "")}))
-	run.Summaries = failingPages{run.Summaries}
+	run.Levels = failingPages{}
 	result, err := Compute(t.Context(), run, Request{CollapseSingleChild: true})
 	if err != nil || result.Scope != "a/b/" || result.Scoped.Bytes != 3 {
 		t.Fatalf("scope %q of %+v, %v; want a/b/ of 3 bytes", result.Scope, result.Scoped, err)
 	}
 }
 
-type failingPages struct{ Summarizer }
+type failingPages struct{}
 
 func (failingPages) Page(context.Context, listing.PageRequest) (listing.Page, error) {
 	return listing.Page{}, errors.New("no names")

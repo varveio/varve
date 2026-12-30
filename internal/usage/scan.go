@@ -29,9 +29,9 @@ var errRescan = errors.New("usage: count the scope again")
 // hold exactly the objects of the first's. The batches objects hands over
 // from up to GOMAXPROCS readers go into GOMAXPROCS tallies of each plan at
 // once. Each tally counts the batches serial counting would give it in the
-// order they were handed over (batchPool), so for a walk that hands them over in a fixed order (one reader) the
-// merged figures do not depend on the schedule. A parallel walk hands them
-// over in the order its readers finish them, so where a tally drops data
+// order they were handed over (batchPool), so for a walk that hands them
+// over in a fixed order (one reader) the merged figures do not depend on
+// the schedule. A parallel walk hands them over in the order its readers finish them, so where a tally drops data
 // at a limit, what it drops can vary from one scan to the next. The names
 // of hard-linked files are held back and counted after the merge in key
 // order (linkedNames), so the smallest name of a file is the one each

@@ -18,8 +18,8 @@ import (
 // Run's Objects scan, and Rows, how many objects lie at or under prefix,
 // known from where their keys lie without reading a size, a time or a class.
 type Summarizer interface {
+	Pager
 	Rows(ctx context.Context, prefix []byte) (int64, error)
-	Page(ctx context.Context, request listing.PageRequest) (listing.Page, error)
 	Summarize(ctx context.Context, targets []listing.Target, options listing.SummaryOptions) ([]listing.TargetSummary, listing.Evidence, error)
 }
 

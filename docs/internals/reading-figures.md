@@ -8,10 +8,36 @@ Filling an empty cell from another source can silently combine all three.
 | Reader | Source of the figures | Where to look |
 |---|---|---|
 | `show`, `paths`, ungrouped `find` | The path's stored observation supplies the file count and sizes. It can predate or postdate the selected inventory. Cost on `show` has its own inventory source. | [Show](../../internal/cli/show.go) · [Registered row columns](../../internal/cli/pathcolumns.go) |
-| `ls` | One level of contents. From an inventory, a folder can have a measured subtree. A live page has only the entry facts it read. A Bucket level from its inventory in name order reads its page alone, and sums a key prefix only when neither a registered path's stored totals nor the level's stored profile give them and its rows, counted from where its keys lie, are few enough to sum within the page's time; any other order reads the level's names once, refuses a level too large to sum whole before it sums anything, sums the key prefixes those totals do not give, and holds the level, with its last order by size or time, for the pages that follow. Each of those pages checks the inventory again and reads nothing else of it. | [Contents request and columns](../../internal/cli/ls.go) · [Name page](../../internal/explore/entries_names.go) · [Bounded sums](../../internal/listingread/bucket_prefix_sizes.go) |
-| `du` | A usage report. Live disk usage feeds one walk to the tally. Its listing budget can expire while the tally finishes processing delivered entries. A Bucket inventory's report of the summary alone, with no panel, filter or deeper level, first counts the scope's objects from the key index, reading no sizes. When the scope holds at least 2,048 objects for it and for each child and registered path below it, one Summarize sums them all instead of the walk, and a second counts folder markers only under the children that hold an object of 0 bytes; it does not refuse a key holding a NUL byte below the path's own level, as the walk does, and a time outside the years 1 to 9999 behind a later one leaves its folder dated where the walk does not. An imported listing of one prefix is summed and paged so at or under that prefix, and walked for a path above it. A report whose panels look from the sole child the path leads down to walks a Bucket inventory once for both scopes, without a filter: it finds that child from the names of each level, and walks again for each level that they do not settle. | [LiveUsage](../../internal/listingread/live_read.go) · [TestLiveUsageBudgetKeepsDeliveredRows](../../internal/listingread/live_read_test.go) · [Summarized report](../../internal/usage/summarized.go) |
+| `ls` | One level of contents. From an inventory, a folder can have a measured subtree. A live page has only the entry facts it read. | [Contents request and columns](../../internal/cli/ls.go) · [Name page](../../internal/explore/entries_names.go) · [Bounded sums](../../internal/listingread/bucket_prefix_sizes.go) |
+| `du` | A usage report. Live disk usage feeds one walk to the tally. Its listing budget can expire while the tally finishes processing delivered entries. | [LiveUsage](../../internal/listingread/live_read.go) · [TestLiveUsageBudgetKeepsDeliveredRows](../../internal/listingread/live_read_test.go) · [Summarized report](../../internal/usage/summarized.go) |
 | `patterns` | The file-pattern reader needs two passes over the same names. A live disk read lists the held folder once into a temporary file. It removes the temporary directory before answering. | [Temporary listing](../../internal/listingread/temporary_inventory.go) · [Pattern inference](file-patterns.md) |
 | Grouped `find` | The inventory's exclusive shares or the contributing paths' own observations, per storage. | [Grouped figures](grouped-figures.md) |
+
+What a Bucket level reads from its inventory depends on its order:
+
+- In name order, `ls` reads its page alone. It sums a key prefix only when neither a registered
+  path's stored totals nor the level's stored profile give them, and only when the prefix has
+  few enough rows to sum within the page's time. Its rows are counted from where its keys lie.
+- In any other order, `ls` reads the level's names once and refuses a level too large to sum
+  whole before it sums anything. It then sums the key prefixes those stored totals do not give.
+  It holds the level, with its last order, for the pages that follow. Each of those pages checks
+  the inventory again and reads nothing else of it.
+
+A usage report of a Bucket inventory reads as follows:
+
+- A report of the summary alone, with no panel, filter or deeper level, first counts the scope's
+  objects from the key index, which reads no sizes. The scope must hold at least 2,048 objects
+  for itself and for each child and registered path below it. One Summarize then sums them all
+  instead of the walk, and a second counts folder markers under the children that hold an object
+  of 0 bytes.
+- That summary does not refuse a key that holds a NUL byte below the path's own level, as the
+  walk does. A time outside the years 1 to 9999 behind a later one leaves its folder dated,
+  where the walk does not.
+- An imported listing of one prefix is always walked, so each of its keys and times is checked.
+- A report whose panels look from the sole child the path leads down to finds that child from
+  the names of each level, unless it has a filter. One walk then counts both scopes. It walks
+  again for each level that the names do not settle, or for each scope when the two together
+  hold more folders than the report's limit.
 
 The CLI selects a live read for `ls`, `du` and `patterns` when no inventory is in use
 or the caller requests `--live`. Live listing must be enabled. A disk must be

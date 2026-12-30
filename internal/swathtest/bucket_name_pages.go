@@ -4,10 +4,10 @@
 package swathtest
 
 import (
-	"encoding/xml"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -25,8 +25,9 @@ func KeyListing(t *testing.T, sizes map[string]int64) string {
 }
 
 // PrefixListing is a KeyListing of prefix alone, which begins every key of
-// sizes.
-func PrefixListing(t *testing.T, prefix string, sizes map[string]int64) string {
+// sizes. Those also in undated were modified in the year 0, which no figure
+// can carry.
+func PrefixListing(t *testing.T, prefix string, sizes map[string]int64, undated ...string) string {
 	t.Helper()
 	keys := slices.Sorted(func(yield func(string) bool) {
 		for key := range sizes {
@@ -37,11 +38,13 @@ func PrefixListing(t *testing.T, prefix string, sizes map[string]int64) string {
 	})
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
-		fmt.Fprint(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>fixture-bucket</Name><IsTruncated>false</IsTruncated>`)
+		fmt.Fprint(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>fixture-bucket</Name><EncodingType>url</EncodingType><IsTruncated>false</IsTruncated>`)
 		for _, key := range keys {
-			fmt.Fprint(w, "<Contents><Key>")
-			_ = xml.EscapeText(w, []byte(key))
-			fmt.Fprintf(w, `</Key><Size>%d</Size><LastModified>2026-11-24T03:10:00Z</LastModified><ETag>"e"</ETag><StorageClass>STANDARD</StorageClass></Contents>`, sizes[key])
+			modified := "2026-11-24T03:10:00Z"
+			if slices.Contains(undated, key) {
+				modified = "0000-01-01T00:00:00Z"
+			}
+			fmt.Fprintf(w, `<Contents><Key>%s</Key><Size>%d</Size><LastModified>%s</LastModified><ETag>"e"</ETag><StorageClass>STANDARD</StorageClass></Contents>`, url.QueryEscape(key), sizes[key], modified)
 		}
 		fmt.Fprint(w, "</ListBucketResult>")
 	}))

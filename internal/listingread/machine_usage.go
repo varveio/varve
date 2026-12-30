@@ -112,7 +112,7 @@ func (source *listingSource) openMountListing(ctx context.Context, mount explore
 		return usageListing{}, err
 	}
 
-	return source.openUsageListing(ctx, inventory, mount.ID(), *mount.Handle, usage.Request{FilesystemMeasures: true})
+	return source.openUsageListing(ctx, inventory, mount.ID(), *mount.Handle, true)
 }
 
 // computeMounted counts the scope first relative to the oldest placed

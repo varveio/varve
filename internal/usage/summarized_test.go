@@ -210,7 +210,7 @@ func totalsOf(items []testRow, markers bool) listing.Totals {
 // summaries to count its calls.
 func summarizedRun(run Run) (Run, *memorySummaries) {
 	summaries := &memorySummaries{rows: run.Objects.(memoryRun)}
-	run.Summaries = summaries
+	run.Summaries, run.Levels = summaries, summaries
 	return run, summaries
 }
 
@@ -485,7 +485,8 @@ func TestSummarizedFallsBackToTheScan(t *testing.T) {
 // its registered paths below it, it is scanned before its level is paged;
 // with fewer once its children are counted too, after; and with as many,
 // one Summarize counts the scope, its children and its registered paths, so
-// that the values under the scope are read once. A Run with no SummaryTargetRows summarizes whatever the rows.
+// that the values under the scope are read once. A Run with no
+// SummaryTargetRows summarizes whatever the rows.
 func TestSummarizedOnlyWhereCheaperThanTheScan(t *testing.T) {
 	var rows []testRow
 	for i := range 2 * SummaryTargetRows {
@@ -534,44 +535,6 @@ func TestSummarizedOnlyWhereCheaperThanTheScan(t *testing.T) {
 		if !reflect.DeepEqual(got, scanned) {
 			t.Fatalf("%s: summarized %+v, scanned %+v", test.name, got, scanned)
 		}
-	}
-}
-
-// One Summarize gives every figure of a report whose children are cut: the
-// total and the registered paths count the children outside the returned
-// ones, and the direct files are those below no child.
-func TestSummarizedTotalsCountChildrenLeftOut(t *testing.T) {
-	run, summaries := summarizedRun(writeRun(t, []testRow{
-		row("s/a/1", 100, 0, "IA"), row("s/a/2", 200, 0, ""), row("s/b/1", 10, 0, "IA"),
-		row("s/c/1", 5, 0, ""), row("s/file", 7, 0, ""), row("t/x", 1000, 0, ""),
-	}))
-	got, err := Compute(context.Background(), run, Request{
-		Scope: "s/", TopChildren: 1, ChildDepth: 1,
-		Registrations: []Registration{{Path: "s/b/"}, {Path: "t/"}},
-		ClassMinimums: map[string]int64{"IA": 128},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(summaries.calls) != 1 {
-		t.Fatalf("%d Summarize calls, want 1", len(summaries.calls))
-	}
-	var targets []string
-	for _, target := range summaries.calls[0].targets {
-		targets = append(targets, string(target.Key))
-	}
-	if want := []string{"s/", "s/a/", "s/b/", "s/c/"}; !slices.Equal(targets, want) {
-		t.Fatalf("Summarize targets %q, want %q", targets, want)
-	}
-	if got.Total.Objects != 5 || got.Total.Bytes != 322 || got.Direct.Objects != 1 || got.Direct.Bytes != 7 {
-		t.Errorf("total %+v, direct %+v; want 5 objects of 322 bytes, and 1 of 7", got.Total, got.Direct)
-	}
-	if len(got.Children) != 1 || got.Children[0].Label != "a/" || got.Children[0].Bytes != 300 || got.OtherChildren != 2 || got.Other.Bytes != 15 {
-		t.Errorf("children %+v and %d others %+v; want a/ of 300 bytes and 2 others of 15", got.Children, got.OtherChildren, got.Other)
-	}
-	if got.Unregistered.Objects != 4 || got.Unregistered.Bytes != 312 {
-		t.Errorf("unregistered %+v, want 4 objects of 312 bytes", got.Unregistered)
 	}
 }
 

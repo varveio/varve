@@ -465,15 +465,23 @@ type Run struct {
 	// Summaries, when set, counts the Bucket inventory Objects scans by
 	// key prefix. Compute then answers a request for the summary alone
 	// from the counts of the scope, its children and its registered
-	// paths, without a scan (summarized). It also finds the single child
-	// folders CollapseSingleChild descends by their names
-	// (singleChildScope).
+	// paths, without a scan (summarized).
 	Summaries Summarizer
 
 	// SummaryTargetRows is the least rows under the scope that each
 	// target of a summary must stand for, or the scope is scanned
 	// instead (summarized); 0 summarizes whatever the rows.
 	SummaryTargetRows int64
+
+	// Levels, when set, pages the names of the Bucket inventory Objects
+	// scans, by which Compute finds the single child folders
+	// CollapseSingleChild descends (singleChildScope).
+	Levels Pager
+}
+
+// Pager is one level of a listing in key order: swath's Page.
+type Pager interface {
+	Page(ctx context.Context, request listing.PageRequest) (listing.Page, error)
 }
 
 // FilesystemSpace is a filesystem's space as a listing measured it. Free can
@@ -1021,8 +1029,14 @@ func Compute(ctx context.Context, run Run, request Request) (Result, error) {
 	plans := []*scanPlan{newScanPlan(run, request, records, request.Scope)}
 	if level > 0 {
 		plans = append(plans, newScanPlan(run, request, records, scope))
+		plans[1].folders = plans[0].folders
 	}
 	counted, err := scan(ctx, run.Objects, plans...)
+	if level > 0 && errors.Is(err, ErrFolderLimit) {
+		// Apart, the scopes can each be within the limit.
+		scope, level = request.Scope, 0
+		counted, err = scan(ctx, run.Objects, newScanPlan(run, request, records, scope))
+	}
 	if err != nil {
 		return Result{}, err
 	}
@@ -1031,12 +1045,24 @@ func Compute(ctx context.Context, run Run, request Request) (Result, error) {
 		root := directoryBatch{allocated: run.RootAllocatedBytes}
 		requested.add(object{entry: true, kind: entryKinds[listing.KindDir], identity: root.Identity(0)})
 	}
-	described, tags := requested.owned()
+	above := Result{
+		Scoped:            requested.scoped,
+		NestedMountCount:  requested.nestedMountCount,
+		UncountedEntries:  requested.uncountedEntries,
+		UncertainBoundary: requested.uncertainBoundary,
+	}
+	above.Described, above.Tags = requested.owned()
+	if level > 0 {
+		requested.addAbove(&above, request)
+	}
 
 	for ; request.CollapseSingleChild && level < collapseLimit; level++ {
 		child, single := merged.shape.onlyChild()
 		if !single {
 			break
+		}
+		if level == 0 {
+			merged.addAbove(&above, request)
 		}
 		scope += child
 		if counted, err = scan(ctx, run.Objects, newScanPlan(run, request, records, scope)); err != nil {
@@ -1046,32 +1072,41 @@ func Compute(ctx context.Context, run Run, request Request) (Result, error) {
 	}
 
 	result := merged.result(request, scope)
-	result.Scoped = requested.scoped
-	result.NestedMountCount = requested.nestedMountCount
-	result.UncountedEntries = requested.uncountedEntries
-	result.UncertainBoundary = requested.uncertainBoundary
-	if merged != requested {
-		result.RequestedTree = &ScopeTree{
-			Direct:        requested.direct,
-			DirectClasses: requested.classes.groups(requested.directClasses),
-			Children:      requested.rankedChildren(request).listed,
-		}
-		if requested.heaviest != nil {
-			countEntries(result.RequestedTree.Children)
-			result.RequestedTree.Heaviest = requested.heaviest.result(len(requested.children.folders))
-		}
-		result.Registered = records.registeredPaths(requested.owners, request.Ranking, requested.overlaps, requested.partition, requested.plan.ownerInScope)
-		result.Unregistered = requested.unregistered()
-		result.Kinds = kindGroups(requested.kinds)
+	result.Scoped = above.Scoped
+	result.NestedMountCount = above.NestedMountCount
+	result.UncountedEntries = above.UncountedEntries
+	result.UncertainBoundary = above.UncertainBoundary
+	if level > 0 {
+		result.RequestedTree = above.RequestedTree
+		result.Registered = above.Registered
+		result.Unregistered = above.Unregistered
+		result.Kinds = above.Kinds
 	}
-	result.Described = described
+	result.Described = above.Described
 	if request.Parts.has(PartTags) {
-		result.Tags = tags
+		result.Tags = above.Tags
 	}
 	if request.Parts.has(PartHints) {
-		addHints(result.Children, tags, records, result.Scope)
+		addHints(result.Children, above.Tags, records, result.Scope)
 	}
 	return result, nil
+}
+
+// addAbove adds to above the figures a report that looks from a folder below
+// the requested scope keeps of that scope, which counts holds.
+func (counts *tally) addAbove(above *Result, request Request) {
+	above.RequestedTree = &ScopeTree{
+		Direct:        counts.direct,
+		DirectClasses: counts.classes.groups(counts.directClasses),
+		Children:      counts.rankedChildren(request).listed,
+	}
+	if counts.heaviest != nil {
+		countEntries(above.RequestedTree.Children)
+		above.RequestedTree.Heaviest = counts.heaviest.result(len(counts.children.folders))
+	}
+	above.Registered = counts.plan.records.registeredPaths(counts.owners, request.Ranking, counts.overlaps, counts.partition, counts.plan.ownerInScope)
+	above.Unregistered = counts.unregistered()
+	above.Kinds = kindGroups(counts.kinds)
 }
 
 // singleChildScope follows a Bucket inventory's levels down from the
@@ -1084,11 +1119,11 @@ func Compute(ctx context.Context, run Run, request Request) (Result, error) {
 // keeps the inventory from being read.
 func singleChildScope(ctx context.Context, run Run, request Request) (string, int) {
 	scope, level := request.Scope, 0
-	if run.Summaries == nil || !request.CollapseSingleChild || request.FilesystemMeasures || request.Components || !request.Filter.IsEmpty() {
+	if run.Levels == nil || !request.CollapseSingleChild || request.FilesystemMeasures || request.Components || !request.Filter.IsEmpty() {
 		return scope, level
 	}
 	for ; level < collapseLimit; level++ {
-		page, err := run.Summaries.Page(ctx, listing.PageRequest{Prefix: []byte(scope), Limit: 1})
+		page, err := run.Levels.Page(ctx, listing.PageRequest{Prefix: []byte(scope), Limit: 1})
 		if err != nil || page.Self != nil || page.Next != "" || len(page.Entries) != 1 || page.Entries[0].Kind != listing.KindPrefix {
 			break
 		}
