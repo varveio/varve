@@ -29,12 +29,12 @@ func SignedAddress(address string) bool {
 // scheme, in any case, may be or hold a credential without an @ to end it: an @
 // that is percent-encoded, or a colon that no port follows, as in a secret that
 // has a / of its own. A Bucket's address has no port and no escape, so any colon
-// or % does; a tenant's bucket, s3://TENANT:BUCKET, cannot be told from
+// or escape does; a tenant's bucket, s3://TENANT:BUCKET, cannot be told from
 // s3://NAME:SECRET. The project of a bq address may have a colon.
 func HidesCredential(scheme, authority string) bool {
 	scheme = strings.ToLower(scheme)
 	if _, _, bucket := ProtocolOrAlias(scheme); bucket {
-		return !accessPointARN.MatchString(authority) && strings.ContainsAny(authority, ":%")
+		return !accessPointARN.MatchString(authority) && (strings.Contains(authority, ":") || percentEscape.MatchString(authority))
 	}
 	if scheme == "bq" || scheme == "file" || strings.Contains(authority, "@") {
 		return false
