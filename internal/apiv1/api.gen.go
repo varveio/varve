@@ -8609,7 +8609,7 @@ type ClientInterface interface {
 
 	// GetPublicBucketPathPatterns Read live patterns by public Bucket URI
 	//
-	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service. It takes neither `exact` nor `read_large` of `getPathPatterns`: both are of a read of an inventory, and this read is live.
 	//
 	// Corresponds with GET /public-bucket/path-patterns (the `GetPublicBucketPathPatterns` operationId).
 	GetPublicBucketPathPatterns(ctx context.Context, params *GetPublicBucketPathPatternsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -9884,7 +9884,7 @@ func (c *Client) ListPublicBucketEntries(ctx context.Context, params *ListPublic
 
 // GetPublicBucketPathPatterns Read live patterns by public Bucket URI
 //
-// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service. It takes neither `exact` nor `read_large` of `getPathPatterns`: both are of a read of an inventory, and this read is live.
 //
 // Corresponds with GET /public-bucket/path-patterns (the `GetPublicBucketPathPatterns` operationId).
 func (c *Client) GetPublicBucketPathPatterns(ctx context.Context, params *GetPublicBucketPathPatternsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -15268,7 +15268,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetPublicBucketPathPatternsWithResponse Read live patterns by public Bucket URI
 	//
-	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service. It takes neither `exact` nor `read_large` of `getPathPatterns`: both are of a read of an inventory, and this read is live.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -19185,7 +19185,7 @@ func (c *ClientWithResponses) ListPublicBucketEntriesWithResponse(ctx context.Co
 
 // GetPublicBucketPathPatternsWithResponse Read live patterns by public Bucket URI
 //
-// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service. It takes neither `exact` nor `read_large` of `getPathPatterns`: both are of a read of an inventory, and this read is live.
 //
 // Returns a wrapper object for the known response body format(s).
 //
