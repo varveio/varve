@@ -89,7 +89,6 @@ func (s *session) refreshBeforeRead(ctx context.Context, at resolved, word strin
 			}
 		}
 		result, _, err = s.refreshOnClient(ctx, at, reader, clientLimits{requireFull: true})
-		s.noteClientRead(reader, err)
 	} else {
 		result, err = s.refreshOnServer(ctx, at)
 	}
