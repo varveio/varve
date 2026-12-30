@@ -64,15 +64,8 @@ func (store *Store) SetListingHome(home string) {
 
 // writeInventoryHandle replaces the handle of the resource storagePK
 // names, inside the caller's transaction, clearing the stored totals
-// counted from the one it replaces, and stores with it the refresh
-// preference storage.PublishedRefreshFrom decides for the resource.
+// counted from the one it replaces.
 func writeInventoryHandle(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, handle storage.InventoryHandleRecord) error {
-	owner, err := inventoryHandleOwner(ctx, queries, storagePK)
-	if err != nil {
-		return err
-	}
-	refreshFrom := storage.PublishedRefreshFrom(owner)
-
 	params := sqlcgen.UpsertInventoryHandleParams{
 		StoragePk:      storagePK,
 		InventoryID:    inventoryIDBytes(handle.InventoryID),
@@ -97,29 +90,7 @@ func writeInventoryHandle(ctx context.Context, queries *sqlcgen.Queries, storage
 	if err := clearStorageFigures(ctx, queries, storagePK); err != nil {
 		return err
 	}
-	if refreshFrom != nil {
-		if err := queries.SetInventoryRefreshFrom(ctx, sqlcgen.SetInventoryRefreshFromParams{RefreshFrom: string(*refreshFrom), StoragePk: storagePK}); err != nil {
-			return classify(err)
-		}
-	}
 	return nil
-}
-
-// inventoryHandleOwner reads what decides the refresh preference a
-// publication of the resource's handle stores.
-func inventoryHandleOwner(ctx context.Context, queries *sqlcgen.Queries, storagePK int64) (storage.InventoryHandleOwner, error) {
-	row, err := queries.GetInventoryHandleOwner(ctx, storagePK)
-	if err != nil {
-		return storage.InventoryHandleOwner{}, classify(err)
-	}
-
-	owner := storage.InventoryHandleOwner{Filesystem: row.ResourceKind == "filesystem", Attached: row.Attached}
-	if machine, ok := nullableString(row.Machine); ok {
-		owner.Machine = &machine
-	} else if row.Machine != nil {
-		return storage.InventoryHandleOwner{}, errors.New("database contains invalid filesystem machine")
-	}
-	return owner, nil
 }
 
 // GetInventoryHandle returns the resource's inventory handle and whether one

@@ -946,6 +946,12 @@ func TestAttributeAtomicRangeAndNegation(t *testing.T) {
 		{`-@n:>5`, []string{"", "inside", "no-k", "scalar-in", "scalar-out"}},
 		// Negated glob matching "m" in ["a","m","z"] and "c" in scalar-in.
 		{`-@k:m*,c*`, []string{"", "no-k", "scalar-out", "straddle"}},
+		// Impossible attribute globs containing U+0000 match nothing positively
+		// and every path negatively (SQLite GLOB must not truncate at NUL).
+		{"@k:*\x00suffix", []string{}},
+		{"-@k:*\x00suffix", []string{"", "inside", "no-k", "scalar-in", "scalar-out", "straddle"}},
+		{"@k:m*\x00suffix", []string{}},
+		{"-@k:m*\x00suffix", []string{"", "inside", "no-k", "scalar-in", "scalar-out", "straddle"}},
 	} {
 		got := runQuery(tc.query)
 		if !slices.Equal(got, tc.want) {

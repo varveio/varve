@@ -20,7 +20,7 @@ import (
 // stored trimmed.
 func TestMachineUpdateRefusals(t *testing.T) {
 	ctx := context.Background()
-	description, empty, blank := "half an edit", "", "  "
+	description, empty, blank, withNUL := "half an edit", "", "  ", "a\x00b"
 	for _, test := range []struct {
 		name    string
 		update  storage.MachineUpdate
@@ -31,6 +31,7 @@ func TestMachineUpdateRefusals(t *testing.T) {
 		{"AKeyOfVarves", storage.MachineUpdate{SetDescription: true, Description: &description, Tags: map[string]*string{"varve.machine_slug": stringPointer("x")}}, apierr.CodeInvalidKey, map[string]any{"key": "varve.machine_slug", "reason": "reserved"}},
 		{"ABlankTagValue", storage.MachineUpdate{SetDescription: true, Description: &description, Tags: map[string]*string{"owner": &blank}}, apierr.CodeInvalidRequest, map[string]any{"field": "tags.owner"}},
 		{"AnEmptyDescription", storage.MachineUpdate{SetDescription: true, Description: &empty}, apierr.CodeInvalidRequest, map[string]any{"field": "description"}},
+		{"ADescriptionWithNUL", storage.MachineUpdate{SetDescription: true, Description: &withNUL}, apierr.CodeInvalidRequest, map[string]any{"field": "description"}},
 		{"AReservedSlug", storage.MachineUpdate{Slug: stringPointer("file")}, apierr.CodeInvalidRequest, map[string]any{"field": "slug"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -64,4 +65,15 @@ func wantRefusal(t *testing.T, what string, err error, code apierr.Code, details
 	if !errors.As(err, &failure) || failure.Code() != code || !reflect.DeepEqual(failure.Details(), details) {
 		t.Fatalf("%s = %v, want %s with %v", what, err, code, details)
 	}
+}
+
+func TestAddMachineRefusesNULDescription(t *testing.T) {
+	ctx := context.Background()
+	service := machineService(t, "lab-box")
+	desc := "bad\x00desc"
+	_, _, err := service.AddMachine(ctx, storage.NewMachine{
+		Slug:        "remote-box",
+		Description: &desc,
+	})
+	wantRefusal(t, "add machine with NUL description", err, apierr.CodeInvalidRequest, map[string]any{"field": "description"})
 }

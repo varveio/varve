@@ -94,7 +94,6 @@ type InventoryHandle struct {
 	ManifestSha256                string         `db:"manifest_sha256"`
 	AttachedAt                    string         `db:"attached_at"`
 	Snapshot                      []byte         `db:"snapshot"`
-	RefreshFrom                   string         `db:"refresh_from"`
 	FilesystemTotalBytes          sql.NullInt64  `db:"filesystem_total_bytes"`
 	FilesystemFreeBytes           sql.NullInt64  `db:"filesystem_free_bytes"`
 	FilesystemAvailableBytes      sql.NullInt64  `db:"filesystem_available_bytes"`
