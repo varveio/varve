@@ -172,10 +172,24 @@ function useMachineRead(machine: string | undefined, filters: OverviewFilters, f
     combined: enabled && read.isSuccess ? read.data : undefined,
     plain: enabled && plain.isSuccess ? plain.data : undefined,
     panels: enabled && parts.isSuccess ? parts.data : undefined,
+    partsError: enabled && read.isSuccess ? parts.error : null,
     failure: enabled && read.isError && !refused ? read.error : undefined,
     pending: enabled && read.isLoading,
     storage: !enabled || refused,
   };
+}
+
+/**
+ * PartsFailure says, where the panels would stand, that the page's parts could not be read: the
+ * panels they fill are left out. A server that has no such read, an inventory that went out of use
+ * between the page's two reads and a refused filter are not failures of the page.
+ */
+function PartsFailure({ error }: { error: unknown }) {
+  if (!error || queryRefused(error) || inventoryRequired(error) || (error instanceof APIFailure && error.code === "NOT_IMPLEMENTED")) return null;
+  const limited = usageLimited(error);
+  if (limited) return <Notice kind="info">{limited.message}</Notice>;
+
+  return <AppError action="The ages, sizes and types of the files could not be read" error={error} retry />;
 }
 
 /** machineRelativePath puts an absolute machine path in the page's terms. */
@@ -1195,6 +1209,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
     {diskNote && <p className="overview-note">{diskNote}</p>}
     <CoverageNote overview={result} />
     <StoredFiguresNote overview={result} panels={pagePanels} />
+    <PartsFailure error={machineRead.partsError ?? parts.error} />
     {placed.pinned.map((volume) => {
       const unread = volumeUnread[volume.boundary.filesystem.id];
       return unread === undefined ? null : <p className="overview-note" key={volume.key}>

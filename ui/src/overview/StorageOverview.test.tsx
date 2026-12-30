@@ -309,8 +309,8 @@ function byInclude(plain: unknown, parts: unknown) {
   return (url: URL) => url.searchParams.has("include") ? parts : plain;
 }
 
-it("shows no disk cell and no error where the parts read has no measured volume, is not built, or fails", async () => {
-  for (const answer of [analysisOf(workUsage), new Failure(501, "NOT_IMPLEMENTED"), new Failure(500, "INTERNAL")]) {
+it("shows no disk cell and no error where the parts read has no measured volume or is not built", async () => {
+  for (const answer of [analysisOf(workUsage), new Failure(501, "NOT_IMPLEMENTED")]) {
     cleanup();
     const { client } = renderOverview({
       [`/api/v1/storage/${work.id}/usage`]: byInclude(workUsage, answer),
@@ -320,9 +320,27 @@ it("shows no disk cell and no error where the parts read has no measured volume,
     await waitFor(() => expect(client.getQueryCache().find({ queryKey: key, exact: false, type: "active" })?.state.status).toBe(answer instanceof Failure ? "error" : "success"));
     expect(await totalsCells()).toEqual(["—on disk", "40files"]);
     expect(screen.getByRole("region", { name: "Totals" }).getAttribute("data-cells")).toBeNull();
-    expect(screen.queryByText(/NOT_IMPLEMENTED|INTERNAL/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("region", { name: "Folders" })).toBeTruthy();
   }
+});
+
+it("says in place that the panels' read failed, keeps the figures it has, and reads again on request", async () => {
+  let failing = true;
+  renderOverview({
+    [`/api/v1/storage/${work.id}/usage`]: (url: URL) => !url.searchParams.has("include") ? workUsage : failing ? new Failure(500, "INTERNAL") : analysisOf(workUsage, { size_bands: [band("<4 KiB", 40, 0)] }),
+  }, { kind: "filesystem", resource: workResource });
+
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("The ages, sizes and types of the files could not be read: ");
+  expect(await totalsCells()).toEqual(["—on disk", "40files"]);
+  expect(screen.getByRole("region", { name: "Folders" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "File size" })).toBeNull();
+
+  failing = false;
+  await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("region", { name: "File size" })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("drops the disk cell when a refresh of the parts read fails after a read that measured the volume", async () => {
