@@ -27,6 +27,7 @@ var figureOperations = map[string][]string{
 		"listInventories", "cancelInventory", "deleteInventory", "resumeInventory", "refreshMachine"},
 	"queryPaths with its query in the URL, answered alike":                     {"queryPathsGet"},
 	"a read made on the machine of a disk, published as refreshPath publishes": {"completePathRefresh"},
+	"what one analysis counted, which no other operation answers":              {"analyzeInventory"},
 	"a live read of an unrecorded Bucket, with no inventory": {"getPublicBucketUsage", "getPublicBucketPathPatterns",
 		"listPublicBucketEntries"},
 }

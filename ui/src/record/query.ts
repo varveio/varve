@@ -1,5 +1,6 @@
 import type { components } from "../api/v1.gen";
 import { KEY } from "./fields";
+import { DATE, comparedSpan, isDurationForm, isSizeForm, parseSize, type QuantitySpan } from "./quantities";
 
 /**
  * A query is a filter in Varve's search syntax, the text of the search bar, sent as
@@ -92,7 +93,7 @@ function lex(text: string): Lexeme[] | QueryProblem {
 }
 
 /** literal reads quotes and escapes: `"exit code"` is `exit code`, `a\*b` is `a*b`. */
-function literal(raw: string) {
+export function literal(raw: string) {
   let text = "";
   for (let at = 0; at < raw.length;) {
     if (raw[at] === "\\") {
@@ -124,6 +125,77 @@ function item(text: string, { start, end }: Lexeme): QueryToken {
   };
 }
 
+/** SIZE_FIELDS and TIME_FIELDS are the built-in fields whose values are sizes and times. */
+export const SIZE_FIELDS = ["size", "file_size", "on_disk"];
+const TIME_FIELDS = ["modified", "registered", "refreshed"];
+
+/** SpacedValue is a size or a time that goes on after a space, from its start to its end in the query, and the forms that say it, the last with no space. */
+type SpacedValue = Span & { forms: string[] };
+
+const CLOCK = /^((?:[01][0-9]|2[0-3]):[0-5][0-9])(:[0-5][0-9](?:\.[0-9]{1,9})?)?(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?$/;
+const isUTC = (word: string | undefined) => word === "UTC" || word === "Z";
+
+/**
+ * clockedForms reads on from a date through a time of day and its zone, UTC where it has none, as in
+ * `2026-11-25 16:48 UTC`: the forms that say the time, and how many of the words are of it. A date
+ * is in UTC already, so one with a zone alone is the date.
+ */
+function clockedForms(date: string, words: string[]): { forms: string[]; count: number } | undefined {
+  if (!DATE.test(date) || !words.length) return undefined;
+  if (isUTC(words[0])) return { forms: [date], count: 1 };
+  const clock = CLOCK.exec(words[0]);
+  if (!clock) return undefined;
+  const [, minute, second, zone = "Z"] = clock;
+  const instant = `${date}T${minute}${second ?? ":00"}${zone}`;
+  return {
+    forms: second === undefined && zone === "Z" ? [`"${date} ${minute} UTC"`, instant] : [instant],
+    count: zone === "Z" && isUTC(words[1]) ? 2 : 1,
+  };
+}
+
+/**
+ * spacedValue finds the value of a size or time term that goes on in the words after it, as
+ * `size:>1.2 TiB` copied from a table does: read apart, it is 1.2 bytes and a word to look for. So
+ * does a date and the time of day after it, which would be a condition on a tag. The server refuses
+ * the same (`parser.spaced`, internal/pathquery/parse.go).
+ */
+function spacedValue(text: string, lexemes: Lexeme[], index: number): SpacedValue | undefined {
+  const token = item(text, lexemes[index]);
+  if (token.kind !== "term" || token.on !== "builtin") return undefined;
+  const size = SIZE_FIELDS.includes(token.key);
+  if (!size && !TIME_FIELDS.includes(token.key)) return undefined;
+  const operator = /^[<>]=?/.exec(token.match)?.[0].length ?? 0;
+  const from = operator || token.match.lastIndexOf("..") < 0 ? operator : token.match.lastIndexOf("..") + 2;
+
+  const words: string[] = [];
+  for (const lexeme of lexemes.slice(index + 1)) {
+    if (lexeme.kind !== "item") break;
+    const word = text.slice(lexeme.start, lexeme.end);
+    // The low end of a range ends at its two dots.
+    const low = word.split("..", 1)[0];
+    words.push(low);
+    if (low !== word) break;
+  }
+  const upTo = (count: number, forms: string[]): SpacedValue => ({
+    start: token.end - token.match.length + from, end: lexemes[index + count].start + words[count - 1].length, forms,
+  });
+
+  let joined = literal(token.match.slice(from));
+  const clocked = size ? undefined : clockedForms(joined, words);
+  if (clocked) return upTo(clocked.count, clocked.forms);
+  let found: SpacedValue | undefined;
+  let count = 0;
+  // The parts of a duration are at most two words apart.
+  for (let at = 0; at < words.length && at < count + 2; at++) {
+    joined += ` ${words[at]}`;
+    if (!(size ? isSizeForm(joined) : isDurationForm(joined))) continue;
+    count = at + 1;
+    const whole = size || joined.startsWith("now-") ? joined : `now-${joined}`;
+    found = upTo(count, [`"${whole}"`, whole.replaceAll(" ", "")]);
+  }
+  return found;
+}
+
 /** topLevel splits a query into its top-level items, those joined by `OR` apart, and says whether any `OR` joins them. */
 function topLevel(text: string): { tokens: QueryToken[]; or: boolean; problem?: QueryProblem } {
   const lexemes = lex(text);
@@ -132,7 +204,9 @@ function topLevel(text: string): { tokens: QueryToken[]; or: boolean; problem?: 
   const tokens: QueryToken[] = [];
   const open: Lexeme[] = [];
   let or = false;
-  for (const lexeme of lexemes) {
+  for (const [index, lexeme] of lexemes.entries()) {
+    const spaced = lexeme.kind === "item" ? spacedValue(text, lexemes, index) : undefined;
+    if (spaced) return { tokens: [], or: false, problem: { start: spaced.start, end: spaced.end, message: `a value ends at a space: write ${spaced.forms.join(" or ")}` } };
     if (lexeme.kind === "open") open.push(lexeme);
     else if (lexeme.kind === "close") {
       const from = open.pop();
@@ -149,8 +223,8 @@ function topLevel(text: string): { tokens: QueryToken[]; or: boolean; problem?: 
 
 /**
  * tokenizeQuery splits a query into its top-level items. A top level joined by `OR` is one group
- * from its first item to its last, and `or` is set; `AND` joins and is no item. Everything but an unclosed quote or
- * parenthesis is left for the server to judge.
+ * from its first item to its last, and `or` is set; `AND` joins and is no item. Everything but an
+ * unclosed quote or parenthesis, and a size or time cut at a space, is left for the server to judge.
  */
 export function tokenizeQuery(text: string): { tokens: QueryToken[]; or?: true; problem?: QueryProblem } {
   const { tokens, or, problem } = topLevel(text);
@@ -275,24 +349,26 @@ export function valuesTerm(field: string, values: string[]) {
   return `${field}:${values.map(quoteValue).join(",")}`;
 }
 
-/**
- * sizeBytes reads a size term's value as the server does: a number and K, M, G, T (and KiB…) in
- * powers of 1024, KB… in powers of 1000, or bytes. A size that is not whole bytes is undefined.
- */
+/** sizeBytes reads a typed size as the least whole bytes not below it, or nothing: a bound by either is the same. */
 export function sizeBytes(text: string) {
-  const match = /^([0-9]+(?:\.[0-9]+)?) ?(B|[KMGT]|[KMGT]iB|[KMGT]B)?$/.exec(text);
-  if (!match) return undefined;
-  const unit = match[2] && match[2] !== "B" ? (match[2].length === 2 ? 1000 : 1024) ** ("KMGT".indexOf(match[2][0]) + 1) : 1;
-  const bytes = Number(match[1]) * unit;
-  return Number.isSafeInteger(bytes) ? bytes : undefined;
+  return parseSize(text)?.low;
 }
 
-/** sizeText writes bytes as a size term's value: in the largest binary unit that keeps them whole, as `10GiB`, else in bytes. */
-export function sizeText(bytes: number) {
-  for (const [unit, size] of [["TiB", 1024 ** 4], ["GiB", 1024 ** 3], ["MiB", 1024 ** 2], ["KiB", 1024]] as const) {
-    if (bytes >= size && bytes % size === 0) return `${bytes / size}${unit}`;
+/** sizeProblem says why a typed text is no size; undefined for a size. */
+export function sizeProblem(text: string) {
+  if (parseSize(text)) return undefined;
+  return isSizeForm(text) ? "Too large: a size is under 8 EiB" : "Use a size such as 500MiB or 10GiB";
+}
+
+/**
+ * sizeText writes bytes as a size term's value: in the largest binary unit that keeps them whole, as
+ * `10GiB`, else in bytes, as `1500B`. It always has a unit, so that no word after it is read as one.
+ */
+export function sizeText(bytes: bigint) {
+  for (const [unit, size] of [["EiB", 1024n ** 6n], ["PiB", 1024n ** 5n], ["TiB", 1024n ** 4n], ["GiB", 1024n ** 3n], ["MiB", 1024n ** 2n], ["KiB", 1024n]] as const) {
+    if (bytes >= size && bytes % size === 0n) return `${bytes / size}${unit}`;
   }
-  return String(bytes);
+  return `${bytes}B`;
 }
 
 /** SizeBand is a band of file sizes, `UsageSizeBand`. */
@@ -396,42 +472,35 @@ export function withFieldTerms(text: string, field: string, terms: string[]) {
   return withTerms(text, fieldTerms(tokenizeQuery(text).tokens, field, (token) => !token.negated || token.match === "*"), terms);
 }
 
-/** Bound is one end of a range of a field's values, read by a field's own reader; `open` leaves the end out. */
-type Bound = { at: bigint; open: boolean };
+/** ReadSpan reads one value of a field as the span it stands for, or nothing. */
+type ReadSpan = (value: string) => QuantitySpan | undefined;
 
 /**
- * rangeOf is the range a positive term on a field allows: `>`, `>=`, `<` and `<=` one end, a bare
- * value read by `exact` both, `*` all. It is undefined for a match it cannot read, as `now-90d`.
+ * rangeOf is the range a positive term on a field allows, all of it for `*`. It is undefined for a
+ * match it cannot read, as `now-90d`, or that nothing meets.
  */
-function rangeOf(match: string, read: (value: string) => bigint | undefined, exact: boolean): { low?: Bound; high?: Bound } | undefined {
-  if (match === "*") return {};
-  const [, op = "", value] = /^([<>]=?)?(.*)$/.exec(match)!;
-  const at = read(value);
-  if (at === undefined || (op === "" && !exact)) return undefined;
-  const low = op.startsWith(">") ? { at, open: op === ">" } : op === "" ? { at, open: false } : undefined;
-  const high = op.startsWith("<") ? { at, open: op === "<" } : op === "" ? { at, open: false } : undefined;
-  return { low, high };
+function rangeOf(match: string, read: ReadSpan) {
+  const range = match === "*" ? {} : comparedSpan(match, (value) => read(literal(value)));
+  return range === "none" ? undefined : range;
 }
 
 /**
  * withRange narrows the text to a range of a field, as a click on a bar or a band does: its
  * `terms` go beside the field's own, so the result is never wider than the query was, and the
  * field's positive terms the range lies inside go, an earlier click's range among them. A term
- * whose value `read` cannot read stays. A bare value is one value when `exact`, else a span the
- * reader does not know, as a day.
+ * whose value `read` cannot read stays.
  */
-export function withRange(text: string, field: string, terms: string[], read: (value: string) => bigint | undefined, exact = false) {
-  // One end is within another when it leaves out at least as much: past it, or at it and open, or both closed.
-  const within = (one: Bound, two: Bound, sign: 1 | -1) => (sign === 1 ? one.at > two.at : one.at < two.at) || (one.at === two.at && (one.open || !two.open));
-  const tighter = (sign: 1 | -1) => (one?: Bound, two?: Bound) => !one || !two ? one ?? two : within(one, two, sign) ? one : two;
-  const ranges = tokenizeQuery(terms.join(" ")).tokens.map((token) => token.kind === "term" && !token.negated ? rangeOf(token.match, read, exact) : undefined);
-  const range = ranges.every((each) => each !== undefined) ? ranges.reduce((all, each) => ({ low: tighter(1)(all.low, each.low), high: tighter(-1)(all.high, each.high) }), {}) : undefined;
+export function withRange(text: string, field: string, terms: string[], read: ReadSpan) {
+  const greater = (one?: bigint, two?: bigint) => one === undefined || (two !== undefined && two > one) ? two : one;
+  const lesser = (one?: bigint, two?: bigint) => one === undefined || (two !== undefined && two < one) ? two : one;
+  const ranges = tokenizeQuery(terms.join(" ")).tokens.map((token) => token.kind === "term" && !token.negated ? rangeOf(token.match, read) : undefined);
+  const range = ranges.every((each) => each !== undefined) ? ranges.reduce((all, each) => ({ low: greater(all.low, each.low), high: lesser(all.high, each.high) }), {}) : undefined;
   // A term the range lies inside: the range's ends are each within the term's.
   const inside = (token: TermToken) => {
-    const term = range && !token.negated ? rangeOf(token.match, read, exact) : undefined;
+    const term = range && !token.negated ? rangeOf(token.match, read) : undefined;
     return term !== undefined && range !== undefined
-      && (!term.low || (range.low !== undefined && within(range.low, term.low, 1)))
-      && (!term.high || (range.high !== undefined && within(range.high, term.high, -1)));
+      && (term.low === undefined || (range.low !== undefined && range.low >= term.low))
+      && (term.high === undefined || (range.high !== undefined && range.high <= term.high));
   };
   return withTerms(text, fieldTerms(tokenizeQuery(text).tokens, field, inside), terms);
 }
@@ -456,6 +525,15 @@ export function utf16Offset(text: string, codePoint: number) {
   return Math.min(at, text.length);
 }
 
+/** joinSpaced writes each size or time that goes on after a space with no space, `size:>50 GiB` as `size:>50GiB`. */
+function joinSpaced(text: string): string {
+  const lexemes = lex(text);
+  if (!Array.isArray(lexemes)) return text;
+  const index = lexemes.findIndex((lexeme, at) => lexeme.kind === "item" && spacedValue(text, lexemes, at));
+  if (index < 0) return text;
+  const { start, end, forms } = spacedValue(text, lexemes, index)!;
+  return joinSpaced(text.slice(0, start) + forms.at(-1) + text.slice(end));
+}
 
 /**
  * syntaxHint rewrites a query that compares as other languages do, `key=value`, `key == value` or
@@ -467,5 +545,5 @@ export function syntaxHint(query: string): string | undefined {
   const rewritten = query
     .replace(/(^|\s)([A-Za-z@][\w.@-]*)\s*={1,2}\s*("[^"]*"|[^\s"]+)/g, "$1$2:$3")
     .replace(/(^|\s)([A-Za-z@][\w.@-]*)\s*(>=|<=|>|<)\s*([^\s"]+)/g, "$1$2:$3$4");
-  return rewritten === query ? undefined : rewritten;
+  return rewritten === query ? undefined : joinSpaced(rewritten);
 }

@@ -7,7 +7,7 @@ import { createInventory, type CreateInventoryRequest, importListing } from "../
 import { listMachineMounts, machineKeys, machineListQuery, type Mount, recordQuery } from "../api/v1/machines";
 import { type ReportFormat, reportFormatsQuery } from "../api/v1/reportFormats";
 import { APIFailure } from "../api/v1/request";
-import { protocolsQuery, type Protocol } from "../api/v1/protocols";
+import { bucketProtocolsQuery, type Protocol } from "../api/v1/protocols";
 import { addStorage, checkNewStorage, type NewStorage, storageKeys, storageListQuery } from "../api/v1/storage";
 import { invalidateAfterUse } from "../inventories/InventoryPanel";
 import { ReportFormatsUnavailable, ReportImportError, ReportImportFields } from "../inventories/ReportImport";
@@ -145,7 +145,7 @@ function AddStorageForm() {
   const router = useRouter();
   const offline = useOffline();
   const bucket = draft.kind === "bucket";
-  const protocols = useQuery({ ...protocolsQuery, enabled: bucket });
+  const protocols = useQuery({ ...bucketProtocolsQuery, enabled: bucket });
   const reportFormats = useQuery({ ...reportFormatsQuery, enabled: bucket, retry: false });
   const protocol = protocols.data?.find(({ name }) => name === draft.bucket.protocol) ?? protocols.data?.[0];
   const cliSetup = bucket && protocol !== undefined && needsCommandLine(protocol, draft.bucket);
@@ -154,7 +154,7 @@ function AddStorageForm() {
   const defaults = useQuery({ ...recordQuery, enabled: clientsRead() });
   const check = useMutation({ mutationFn: checkNewStorage });
   const clientsBucket = protocol !== undefined && leftToClients(check, bucketRequest(protocol, draft.bucket).uri);
-  const serverReads = !clientsBucket && (!clientsRead() || (defaults.isSuccess && defaults.data.server?.default_bucket_reader !== "client"));
+  const serverReads = !clientsBucket && (!clientsRead() || (defaults.isSuccess && defaults.data.server?.default_reader !== "client"));
   const lists = !bucket || cliSetup || serverReads;
   const compatibleReports = bucket && protocol ? formatsForStorage(reportFormats.data, { kind: "bucket", protocol: protocol.name }) : [];
   const hasReports = compatibleReports.length > 0;

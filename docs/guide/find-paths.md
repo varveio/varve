@@ -46,7 +46,10 @@ record. For why `--tag` can match a value set on a parent, see
 | A missing tag key | `--missing-tag owner` |
 | The size shown in the row | `--min-size 1KiB` or `--max-size 1KiB` |
 | The size of the files | `--min-file-size 1KiB` or `--max-file-size 1KiB` |
-| Registration, measurement or modification time | `--registered-since 1d`, `--refreshed-before 30d` or `--modified-since 1d` |
+| Registration, measurement or modification time | `--registered-since 1d`, `--refreshed-before 30d` or `--modified-since 2026-12-01` |
+
+A date is that day in UTC, and `30d` is 30 days ago.
+Sizes take `10G`, `10gb` or `1.5TiB` ([all the forms](../../api/v1/spec/quantities.md)).
 
 - [Size and space on disk](../concepts/sizes.md)
 - [Find filters, times and sort options](../reference/cli/find.md)
@@ -72,7 +75,7 @@ names a field and what to match:
 | `direct:project:atlas` | a tag set on the path itself, the same as `--direct-tag project=atlas` |
 | `@seed:>5` | an attribute |
 | `size:>1GiB`, `file_size:<=1MiB`, `files:>100` | a figure of the last refresh |
-| `modified:<now-90d`, `registered:>=2026-01-01T00:00:00Z` | a time |
+| `modified:<now-90d`, `registered:>=2026-01-01` | a time |
 | `-owner:*` | the paths without an owner, the same as `--missing-tag owner` |
 | `env:prod,dev` | any of the values |
 | `stage:raw OR stage:tmp` | either condition; group them with parentheses |

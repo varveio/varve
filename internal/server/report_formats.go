@@ -15,27 +15,26 @@ import (
 // ListReportFormats answers the native provider report formats this binary
 // supports and whether this server can run conversions of each format.
 func (ops *operations) ListReportFormats(context.Context, apiv1.ListReportFormatsRequestObject) (apiv1.ListReportFormatsResponseObject, error) {
-	return apiv1.ListReportFormats200JSONResponse(ReportFormatPage(ops.backend.ToolAvailable)), nil
+	return apiv1.ListReportFormats200JSONResponse(ReportFormatList(ops.backend.ToolAvailable)), nil
 }
 
-// StaticReportFormatPage is the deterministic static catalog of report formats
+// StaticReportFormatList is the deterministic static catalog of report formats
 // committed as api/v1/report-formats.json: formats requiring an external tool
 // report server_available as false until a running server probes its PATH.
-func StaticReportFormatPage() apiv1.ReportFormatPage {
-	return ReportFormatPage(nil)
+func StaticReportFormatList() apiv1.ReportFormatList {
+	return ReportFormatList(nil)
 }
 
-// ReportFormatPage builds the answer of listReportFormats, evaluating
+// ReportFormatList builds the answer of listReportFormats, evaluating
 // server_available for required external tools via toolAvailable.
-func ReportFormatPage(toolAvailable func(string) bool) apiv1.ReportFormatPage {
-	page := apiv1.ReportFormatPage{Items: []apiv1.ReportFormat{}}
+func ReportFormatList(toolAvailable func(string) bool) apiv1.ReportFormatList {
+	list := apiv1.ReportFormatList{Items: []apiv1.ReportFormat{}}
 	for _, format := range storage.ReportFormats() {
 		schemes := append([]string{}, format.Location.Schemes...)
 		options := make([]apiv1.ReportFormatOption, 0, len(format.Options))
 		for _, opt := range format.Options {
 			item := apiv1.ReportFormatOption{
 				Name:               opt.Name,
-				Flag:               opt.Flag,
 				Type:               apiv1.ReportFormatOptionType(opt.Type),
 				Default:            stated(opt.Default),
 				Label:              opt.Label,
@@ -54,7 +53,7 @@ func ReportFormatPage(toolAvailable func(string) bool) apiv1.ReportFormatPage {
 			}
 			options = append(options, item)
 		}
-		page.Items = append(page.Items, apiv1.ReportFormat{
+		list.Items = append(list.Items, apiv1.ReportFormat{
 			Name:           format.Name,
 			Label:          format.Label,
 			Summary:        format.Summary,
@@ -78,5 +77,5 @@ func ReportFormatPage(toolAvailable func(string) bool) apiv1.ReportFormatPage {
 			ServerAvailable: format.ServerAvailable(toolAvailable),
 		})
 	}
-	return page
+	return list
 }

@@ -1,13 +1,15 @@
 type: object
 description: |
   What `analyzeInventory` counted from a Bucket's inventory in use and stored.
-required: [storage_id, inventory_id, manifest_digest, path_count, automatic_path_count, object_count, total_bytes, unsized_files, coverage, capped_path_count, automatic, patterns, read_count, elapsed_seconds]
+required: [storage_id, inventory_id, manifest_digest, path_count, automatic_path_count, file_count, size_bytes, unsized_files, coverage, capped_path_count, automatic, patterns, read_count, elapsed_seconds]
 properties:
   storage_id:
-    type: string
+    allOf:
+      - $ref: 'StorageID.yaml'
     description: The Bucket's ID.
   inventory_id:
-    type: string
+    allOf:
+      - $ref: 'InventoryID.yaml'
     description: The inventory in use that was analyzed.
   manifest_digest:
     $ref: 'ManifestDigest.yaml'
@@ -25,12 +27,12 @@ properties:
       (`Path.registration_method`); the rest are the manual
       registrations and the root, as `getRecord`'s status counts
       registered paths.
-  object_count:
+  file_count:
     type: integer
     format: int64
     minimum: 0
     description: Every object of the listing.
-  total_bytes:
+  size_bytes:
     type: integer
     format: int64
     minimum: 0
@@ -39,7 +41,7 @@ properties:
     type: integer
     format: int64
     minimum: 0
-    description: The objects whose length the listing does not record, which add nothing to `total_bytes`.
+    description: The objects whose length the listing does not record, which add nothing to `size_bytes`.
   coverage:
     allOf:
       - $ref: 'Coverage.yaml'

@@ -24,7 +24,7 @@ produced the observation: `observed_from` is the earliest read start,
 and `observed_at` is the latest read end.
 
 - For a live read, `observed_from` is when the walk or first provider
-  request began (the plan's `began_at` for a client's read), and
+  request began (the plan's `started_at` for a client's read), and
   `observed_at` is when the read ended.
 - For an observation read from an inventory, `observed_from` is the
   earliest start time among the surviving listing ranges covering the

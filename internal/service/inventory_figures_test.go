@@ -37,12 +37,12 @@ func TestAnalyzeInventoryStoresEveryPath(t *testing.T) {
 	}
 
 	// deep/, above deep/one/, stays unregistered: the paths are those registered.
-	status, build := record.Call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/analysis", `{"register_parents": false}`)
+	status, build := record.Call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/inventories/analyze", `{"register_parents": false}`)
 	if status != http.StatusOK {
 		t.Fatalf("analyzeInventory = %d %v", status, build)
 	}
 	expected := swathtest.LoadExpectation(t, swathtest.GCSObjects)
-	if build["path_count"] != float64(7) || build["object_count"] != float64(expected.Rows) || build["total_bytes"] != float64(expected.Bytes) ||
+	if build["path_count"] != float64(7) || build["file_count"] != float64(expected.Rows) || build["size_bytes"] != float64(expected.Bytes) ||
 		build["coverage"] != "full" || build["capped_path_count"] != float64(0) || build["manifest_digest"] != manifestDigest(t, location) {
 		t.Fatalf("analyzeInventory = %v", build)
 	}
@@ -130,16 +130,16 @@ func TestAnalyzeInventoryStoresEveryPath(t *testing.T) {
 func TestAnalyzeInventoryRefusals(t *testing.T) {
 	record := newWiredRecord(t)
 	bucket := record.AddGCSBucket(t, "fixture-gcs")
-	status, answer := record.Call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/analysis", "")
+	status, answer := record.Call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/inventories/analyze", "")
 	swathtest.WantError(t, "analyzeInventory with no inventory", status, answer, http.StatusConflict, "INVENTORY_REQUIRED", map[string]any{"storage_id": bucket, "reason": "no_inventory"})
 
-	status, answer = record.Call(t, http.MethodPost, "/api/v1/storage/no-such-storage/analysis", "")
+	status, answer = record.Call(t, http.MethodPost, "/api/v1/storage/no-such-storage/inventories/analyze", "")
 	swathtest.WantError(t, "analyzeInventory of nothing", status, answer, http.StatusNotFound, "STORAGE_NOT_FOUND", nil)
 
 	opened := openV1Record(t)
 	filesystem, _ := opened.InventoryFilesystemID(t)
 	serve := wiredServer(t, opened.backend)
-	status, answer = serve(http.MethodPost, "/api/v1/storage/"+filesystem.String()+"/analysis", "")
+	status, answer = serve(http.MethodPost, "/api/v1/storage/"+filesystem.String()+"/inventories/analyze", "")
 	swathtest.WantError(t, "analyzeInventory of a Filesystem", status, answer, http.StatusNotImplemented, "NOT_IMPLEMENTED", map[string]any{"storage_id": filesystem.String(), "kind": "filesystem"})
 
 	readOnly, err := OpenReadOnlyServer(t.Context(), record.home, server.BuildStamp{Version: "test"}, nil)
@@ -147,6 +147,6 @@ func TestAnalyzeInventoryRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = readOnly.Close() })
-	status, answer = wiredServer(t, readOnly.backend)(http.MethodPost, "/api/v1/storage/"+bucket+"/analysis", "")
+	status, answer = wiredServer(t, readOnly.backend)(http.MethodPost, "/api/v1/storage/"+bucket+"/inventories/analyze", "")
 	swathtest.WantError(t, "analyzeInventory on a read-only server", status, answer, http.StatusForbidden, "READ_ONLY", map[string]any{"reason": "operation"})
 }

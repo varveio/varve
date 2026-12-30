@@ -10,10 +10,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
 )
 
 func (a *app) newProtocolGroup() *cobra.Command {
-	return groupCommand("protocol COMMAND", "See what kinds of bucket can be added",
+	return groupCommand("protocol COMMAND", "See what kinds of storage are added by address",
 		a.newProtocolList(),
 	)
 }
@@ -22,6 +23,7 @@ func (a *app) newProtocolGroup() *cobra.Command {
 // the words to type to storage add, in every format of rows.
 var protocolColumns = []column[apiv1.Protocol]{
 	valueColumn("NAME", "name", func(v apiv1.Protocol) any { return v.Name }),
+	valueColumn("KIND", "kind", func(v apiv1.Protocol) any { return v.Kind }),
 	valueColumn("ADDRESS", "address", func(v apiv1.Protocol) any { return protocolAddress(v) }),
 	valueColumn("ALIASES", "aliases", func(v apiv1.Protocol) any { return protocolAliases(v) }),
 	valueColumn("LABEL", "label", func(v apiv1.Protocol) any { return v.Label }),
@@ -52,7 +54,7 @@ func protocolAliases(protocol apiv1.Protocol) string {
 func protocolFlags(protocol apiv1.Protocol) string {
 	flags := make([]string, len(protocol.Options))
 	for i, option := range protocol.Options {
-		flags[i] = "--" + option.Flag
+		flags[i] = "--" + storage.OptionFlagOf(protocol.Name, option.Name)
 	}
 	return strings.Join(flags, " ")
 }
@@ -60,7 +62,7 @@ func protocolFlags(protocol apiv1.Protocol) string {
 func (a *app) newProtocolList() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "list",
-		Short: "List the kinds of bucket that can be added",
+		Short: "List the kinds of storage that are added by address",
 		Args:  operands(nil, 0, false),
 	}
 	operationCommand(command)

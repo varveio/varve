@@ -110,7 +110,7 @@ The observation's `coverage` says so. Where sizes are added up, `truncated_count
 ## Report the observation time and counts
 
 Use the end of the storage read for `observed_at` and its beginning for `observed_from`. Writing its figures later does not change those times.
-For a live read, use the beginning and end of the walk (or the plan's `began_at` and completion arrival for a client's read), one window for every path the read serves.
+For a live read, use the beginning and end of the walk (or the plan's `started_at` and completion arrival for a client's read), one window for every path the read serves.
 For an inventory, use the earliest start time and latest end time among the surviving listing ranges covering the path (for an unpatched listing, `result.listing_started_at` and `result.listing_finished_at`), however long ago that was; leave `observed_from` null or absent when a covering range has no recorded start time. For a store's own report, use `result.current_through` for `observed_from` and `result.report.reported_at` for `observed_at`.
 
 The answer counts paths that got a new observation and paths that kept theirs.

@@ -107,7 +107,7 @@ A read is anonymous when the Bucket setting or `--anonymous` requests it.
 For `access_denied` from `storage add --lookup-location`, use the returned Bucket ID for SLUG.
 S3 and GCS location lookups follow the request's `--anonymous` flag.
 
-For an unrecorded Bucket, print the URI operation’s message. Failed S3 region discovery prints `S3 region discovery failed for URI. Retry with --s3-region REGION.`
+For an unrecorded Bucket, print the URI operation’s message. Failed S3 region discovery (`region_redirect`) prints `S3 region discovery failed for URI` and the step `to name its region: repeat the command with --s3-region REGION`.
 
 For `host_not_found`, substitute `details.host` for HOST. Use `the host HOST was not found; ` followed by the explanation in this table.
 

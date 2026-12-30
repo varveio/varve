@@ -11,11 +11,13 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/quantity"
 )
 
 // Exit statuses (cli.yaml, *Errors*, *Exit codes*).
@@ -58,13 +60,37 @@ func mistakef(format string, args ...any) error {
 	return mistake(fmt.Sprintf(format, args...))
 }
 
-// durationMistake is the mistake of a value of --NAME that is no DURATION:
-// the sentence of a value of the wrong form, and the rule of the form
-// (api/v1/cli/values.yaml) as a step.
-func durationMistake(name, value string) error {
+// formTakes says what a flag's form takes, with values it reads
+// (api/v1/spec/quantities.md).
+var formTakes = map[string]string{
+	formSize:     quantity.SizeTakes,
+	formDuration: quantity.DurationTakes + "; at least 1s",
+	formTime:     quantity.TimeTakes + "; 90d alone is now-90d",
+}
+
+// quantityMistake is the mistake of a value of --NAME that is no SIZE,
+// DURATION or TIME: the sentence of a value of the wrong form and, as a step,
+// what the form takes, or why a value of the form is none.
+func quantityMistake(name, form, value string) error {
+	var err error
+	switch form {
+	case formSize:
+		_, _, err = quantity.ParseSize(value)
+	case formDuration, formTime:
+		if _, err = quantity.ParseDuration(value); err != nil && form == formTime {
+			if _, ok := errors.AsType[quantity.RangeError](err); !ok {
+				_, err = quantity.ParseTime(time.Time{}, value)
+			}
+		}
+	}
+	takes := formTakes[form]
+	if reason, ok := errors.AsType[quantity.RangeError](err); ok {
+		takes = reason.Error()
+	}
+
 	return &usageError{
-		sentence: fmt.Sprintf("--%s needs %s, got %q", name, formDuration, displayWord(value)),
-		steps:    []step{{formDuration, "one or more parts written together, each a whole number and s, m, h or d, at least one second in all (90s, 5m, 1h30m)"}},
+		sentence: fmt.Sprintf("--%s needs %s, got %q", name, form, displayWord(value)),
+		steps:    []step{{form, takes}},
 	}
 }
 

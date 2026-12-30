@@ -166,7 +166,7 @@ func canConvertOnServer(endpoint string, st apiv1.Storage, format storage.Report
 	if endpoint == "" || !remote || !format.ServerSupported {
 		return false
 	}
-	if st.Reader != nil && *st.Reader != apiv1.BucketReaderServer {
+	if st.Reader != nil && *st.Reader != apiv1.StorageReaderServer {
 		return false
 	}
 	for key := range options {

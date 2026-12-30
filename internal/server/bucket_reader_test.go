@@ -16,7 +16,7 @@ import (
 )
 
 // addBucket adds body, a Bucket, and answers its reader.
-func (record pushRecord) addBucket(t *testing.T, body string) apiv1.BucketReader {
+func (record pushRecord) addBucket(t *testing.T, body string) apiv1.StorageReader {
 	t.Helper()
 	added, err := record.client.AddStorageWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(body))
 	if err != nil || added.JSON201 == nil || added.JSON201.Storage.Reader == nil {
@@ -35,22 +35,22 @@ func TestBucketReaderIsSetAndChanged(t *testing.T) {
 	record.backend.Service.SetPlacement(storage.Placement{DefaultBucketReader: storage.ReaderServer})
 
 	got, err := record.client.GetRecordWithResponse(t.Context(), nil)
-	if err != nil || got.JSON200.Server.DefaultBucketReader != apiv1.BucketReaderServer {
-		t.Fatalf("getRecord = %v %s, want default_bucket_reader server", err, got.Body)
+	if err != nil || got.JSON200.Server.DefaultReader != apiv1.StorageReaderServer {
+		t.Fatalf("getRecord = %v %s, want default_reader server", err, got.Body)
 	}
-	if reader := record.addBucket(t, `{"slug": "archive", "uri": "s3://example-archive", "options": {"region": "eu-west-1"}}`); reader != apiv1.BucketReaderServer {
+	if reader := record.addBucket(t, `{"slug": "archive", "uri": "s3://example-archive", "options": {"region": "eu-west-1"}}`); reader != apiv1.StorageReaderServer {
 		t.Errorf("a Bucket added without a reader is read by %s, want the server's default", reader)
 	}
 	record.backend.Service.SetPlacement(storage.Placement{DefaultBucketReader: storage.ReaderClient})
-	if reader := record.addBucket(t, `{"slug": "results", "uri": "gs://results"}`); reader != apiv1.BucketReaderClient {
+	if reader := record.addBucket(t, `{"slug": "results", "uri": "gs://results"}`); reader != apiv1.StorageReaderClient {
 		t.Errorf("a Bucket added under the default client is read by %s", reader)
 	}
-	if reader := record.addBucket(t, `{"slug": "images", "uri": "gs://images", "reader": "server"}`); reader != apiv1.BucketReaderServer {
+	if reader := record.addBucket(t, `{"slug": "images", "uri": "gs://images", "reader": "server"}`); reader != apiv1.StorageReaderServer {
 		t.Errorf("a Bucket added with the reader server is read by %s", reader)
 	}
 
-	patched, err := record.client.UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse(t.Context(), "archive", nil, apiv1.StoragePatch{Reader: wire.Of(apiv1.BucketReaderClient)})
-	if err != nil || patched.JSON200 == nil || *patched.JSON200.Reader != apiv1.BucketReaderClient {
+	patched, err := record.client.UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse(t.Context(), "archive", nil, apiv1.StoragePatch{Reader: wire.Of(apiv1.StorageReaderClient)})
+	if err != nil || patched.JSON200 == nil || *patched.JSON200.Reader != apiv1.StorageReaderClient {
 		t.Fatalf("updateStorage reader client = %v %s", err, patched.Body)
 	}
 
@@ -92,7 +92,7 @@ func TestBucketReaderGovernsClientReads(t *testing.T) {
 		record.register(t, slug, "logs/")
 	}
 	served := record.begin(t, "served", "logs/")
-	patched, err := record.client.UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse(t.Context(), "served", nil, apiv1.StoragePatch{Reader: wire.Of(apiv1.BucketReaderServer)})
+	patched, err := record.client.UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse(t.Context(), "served", nil, apiv1.StoragePatch{Reader: wire.Of(apiv1.StorageReaderServer)})
 	if err != nil || patched.JSON200 == nil {
 		t.Fatalf("updateStorage reader server = %v %s", err, patched.Body)
 	}
@@ -221,7 +221,7 @@ func TestServedBucketReadByTheClientIsNotReadOnRequest(t *testing.T) {
 		t.Errorf("listInventories after the refused listings = %v %s, want none", err, listed.Body)
 	}
 
-	patched, err := record.client.UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse(t.Context(), "lake", nil, apiv1.StoragePatch{Reader: wire.Of(apiv1.BucketReaderServer)})
+	patched, err := record.client.UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse(t.Context(), "lake", nil, apiv1.StoragePatch{Reader: wire.Of(apiv1.StorageReaderServer)})
 	if err != nil || patched.JSON200 == nil {
 		t.Fatalf("updateStorage reader server = %v %s", err, patched.Body)
 	}

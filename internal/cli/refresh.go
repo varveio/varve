@@ -222,7 +222,7 @@ func (f refreshFlags) request(command *cobra.Command) (apiv1.RefreshRequest, err
 	if command.Flags().Changed("max-duration") {
 		limit, err := parseDuration(f.maxDuration)
 		if err != nil {
-			return body, durationMistake("max-duration", f.maxDuration)
+			return body, quantityMistake("max-duration", formDuration, f.maxDuration)
 		}
 		seconds := int(limit.Seconds())
 		body.MaxDurationSeconds = &seconds

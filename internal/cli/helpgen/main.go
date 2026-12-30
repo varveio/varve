@@ -35,8 +35,10 @@ func main() {
 		err = runReference(os.Args[2], os.Args[3], os.Args[4])
 	case len(os.Args) == 4 && os.Args[1] == "-vocabulary":
 		err = runVocabulary(os.Args[2], os.Args[3])
+	case len(os.Args) == 4 && os.Args[1] == "-option-flags":
+		err = runOptionFlags(os.Args[2], os.Args[3])
 	default:
-		fmt.Fprintln(os.Stderr, "usage: helpgen CLI.YAML OUTPUT.go\n       helpgen -reference CLI.YAML OPENAPI.YAML DIR\n       helpgen -vocabulary CLI.YAML OUTPUT.ts")
+		fmt.Fprintln(os.Stderr, "usage: helpgen CLI.YAML OUTPUT.go\n       helpgen -reference CLI.YAML OPENAPI.YAML DIR\n       helpgen -vocabulary CLI.YAML OUTPUT.ts\n       helpgen -option-flags CLI.YAML OUTPUT.ts")
 		os.Exit(2)
 	}
 	if err != nil {

@@ -7,7 +7,8 @@ Search registered paths and their metadata for text.
 Varve looks for every term in the path, its description, directly
 assigned tag values, or attribute names and text values. It reads
 the record and accepts the same filters as find. Use --in to
-search at or below a path.
+search at or below a path, and --facet @KEY to count the matches
+by the values of an attribute instead of listing them.
 
 ## Usage
 
@@ -27,7 +28,7 @@ varve search TERM...
 |---|---|
 | `--all` | Print every row. |
 | `--direct-tag KEY=VALUE` | Only paths the tag is set on directly. Repeatable. |
-| `--facet KEY` | Count matching paths by attribute value (counts can overlap for string-set attributes). Repeatable. |
+| `--facet @KEY` | Count matching paths by the values of an attribute (counts can overlap for string-set attributes). Repeatable. |
 | `--facet-limit N` | Print at most N values of each facet key (default 50, up to 500). Needs `--facet`. |
 | `--in TARGET` | Only paths at or under TARGET. |
 | `--include-automatic` | Also the folders an inventory analysis registered automatically. |
@@ -77,11 +78,14 @@ Formats: `table`, `wide`, `tsv` and `json` ([output formats](../output-formats.m
 
 Columns of `paths`: The same path columns as find, plus the matching fields in wide output.
 
+Columns of `facets`: With --facet, the columns that find --facet prints.
+
 ## Examples
 
 ```text
 varve search benchmark march
 varve search dana --in work:atlas
+varve search sigma --facet @format
 ```
 
 See also: [`varve help targets`](../topics/targets.md).

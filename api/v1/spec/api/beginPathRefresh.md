@@ -22,13 +22,13 @@ A read-only server refuses the operation with `READ_ONLY` before any of these ch
 
 ## The refresh plan
 
-The server takes `began_at` by its own clock, then reads from the record the path named and every registered path under it, in byte order: `paths`.
+The server takes `started_at` by its own clock, then reads from the record the path named and every registered path under it, in byte order: `paths`.
 `registered` is true when the path named is registered manually, and false for an unregistered folder or prefix.
 It writes nothing.
-`plan_token` is opaque and binds the storage, the path, `began_at`, `expires_at`, `paths`, `registered`, and any `inventory_base` version together.
+`plan_token` is opaque and binds the storage, the path, `started_at`, `expires_at`, `paths`, `registered`, and any `inventory_base` version together.
 Each server handler generates its own signing key in memory and keeps its table of used plans in memory.
 Only the handler that issued a plan accepts it; another handler, or the server after a restart, refuses `plan_token` with `PATH_REFRESH_CONFLICT` and the reason `plan_unknown` in both `reserveDropOff` and `completePathRefresh`.
-A plan expires 24 hours after `began_at` (`expired`).
+A plan expires 24 hours after `started_at` (`expired`).
 A plan completes once: a completion or reservation for a plan that a completion holds or already used is refused with the reason `plan_used`.
 When the handler's bounded table of used plans reaches capacity, it retires the earliest-expiring plans before their `expires_at`, and a request with a retired plan is refused with the reason `expired`.
 

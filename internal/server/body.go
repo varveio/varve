@@ -83,8 +83,8 @@ var requestBodies = map[string]func([]byte) error{
 	"PATCH /api/v1/record/machine":                         decodesAs[apiv1.UpdateRecordMachineApplicationMergePatchPlusJSONRequestBody],
 	"POST /api/v1/storage":                                 decodesAs[apiv1.AddStorageJSONRequestBody],
 	"PATCH /api/v1/storage/{storage}":                      decodesAs[apiv1.UpdateStorageApplicationMergePatchPlusJSONRequestBody],
-	"POST /api/v1/storage-check":                           decodesAs[apiv1.CheckNewStorageJSONRequestBody],
-	"POST /api/v1/storage/{storage}/analysis":              decodesAs[apiv1.AnalyzeInventoryJSONRequestBody],
+	"POST /api/v1/storage/check":                           decodesAs[apiv1.CheckNewStorageJSONRequestBody],
+	"POST /api/v1/storage/{storage}/inventories/analyze":   decodesAs[apiv1.AnalyzeInventoryJSONRequestBody],
 	"POST /api/v1/storage/{storage}/drop-offs":             decodesAs[apiv1.ReserveDropOffJSONRequestBody],
 	"POST /api/v1/storage/{storage}/inventories":           decodesAs[apiv1.CreateInventoryJSONRequestBody],
 	"POST /api/v1/storage/{storage}/inventories/commit":    decodesAs[apiv1.CommitInventoryJSONRequestBody],
@@ -100,10 +100,10 @@ var requestBodies = map[string]func([]byte) error{
 // optionalBodies holds each operation of requestBodies whose body may be
 // absent. Zero bytes sent chunked are absent, as with Content-Length: 0.
 var optionalBodies = map[string]bool{
-	"POST /api/v1/storage/{storage}/analysis":     true,
-	"POST /api/v1/storage/{storage}/inventories":  true,
-	"POST /api/v1/storage/{storage}/marker":       true,
-	"POST /api/v1/storage/{storage}/path/refresh": true,
+	"POST /api/v1/storage/{storage}/inventories/analyze": true,
+	"POST /api/v1/storage/{storage}/inventories":         true,
+	"POST /api/v1/storage/{storage}/marker":              true,
+	"POST /api/v1/storage/{storage}/path/refresh":        true,
 }
 
 // decodesAs reports the fault the generated handler would find decoding

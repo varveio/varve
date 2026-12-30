@@ -158,7 +158,7 @@ func retryPublicRead[T any](r *PublicBucketRead, read func(storage.BucketRecord)
 	message := failure.Message()
 	switch details["reason"] {
 	case "region_redirect":
-		message = "S3 region discovery failed for " + uri + ". Retry with --s3-region REGION."
+		message = "S3 region discovery failed for " + uri + ": the option \"region\" names it."
 	case "not_found":
 		message = uri + " was not found. Check the bucket name."
 		if bucket.Provider == storage.BucketProviderAzure {

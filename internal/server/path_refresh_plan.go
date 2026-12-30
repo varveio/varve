@@ -53,7 +53,7 @@ func (ops *operations) BeginPathRefresh(ctx context.Context, request apiv1.Begin
 		}
 		wireBase = &apiv1.PathRefreshInventoryBase{
 			InventoryID:     invID,
-			ManifestSha256:  base.ManifestSHA256,
+			ManifestDigest:  storage.ManifestDigest(base.ManifestSHA256),
 			Manifest:        base.Manifest,
 			BaseListsFolder: base.BaseListsFolder,
 		}
@@ -64,7 +64,7 @@ func (ops *operations) BeginPathRefresh(ctx context.Context, request apiv1.Begin
 	}
 	return apiv1.BeginPathRefresh200JSONResponse{
 		Target:        apiv1.StoragePath{StorageID: id.String(), Path: path},
-		BeganAt:       timestamp(claim.BeganAt),
+		StartedAt:     timestamp(claim.BeganAt),
 		ExpiresAt:     timestamp(claim.ExpiresAt),
 		Paths:         plan.Paths,
 		Registered:    plan.Registered,

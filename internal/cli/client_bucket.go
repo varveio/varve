@@ -18,7 +18,7 @@ import (
 // readsBucketOnClient reports whether named is a Bucket this command must read
 // itself, through a server that refuses to.
 func (s *session) readsBucketOnClient(named apiv1.Storage) bool {
-	return s.endpoint != "" && named.Kind == apiv1.StorageKindBucket && named.Reader != nil && *named.Reader == apiv1.BucketReaderClient
+	return s.endpoint != "" && named.Kind == apiv1.StorageKindBucket && named.Reader != nil && *named.Reader == apiv1.StorageReaderClient
 }
 
 // clientBucket is a Bucket this command reads with the credentials of its own

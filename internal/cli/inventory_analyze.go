@@ -130,12 +130,12 @@ func writeInventoryAnalysis(writer io.Writer, storage string, build apiv1.Invent
 		paths += " and " + plural(build.AutomaticPathCount, "automatic registration")
 	}
 	_, err := fmt.Fprintf(writer, "Analyzed %s into %s of %s from %s in %.1f s\n",
-		plural(build.ObjectCount, "object"), paths, printable(storage), build.InventoryID, build.ElapsedSeconds)
+		plural(build.FileCount, "object"), paths, printable(storage), build.InventoryID, build.ElapsedSeconds)
 	if err != nil {
 		return err
 	}
 
-	size := "Bytes: " + formatBytes(build.TotalBytes)
+	size := "Bytes: " + formatBytes(build.SizeBytes)
 	if build.UnsizedFiles > 0 {
 		size += ", " + FormatCount(build.UnsizedFiles) + " without a length"
 	}

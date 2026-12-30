@@ -54,7 +54,7 @@ func TestReadOnClientWritesTheDisksInventory(t *testing.T) {
 			seq = append(seq, "begin")
 		case strings.HasPrefix(q, "POST /api/v1/storage/"+scratch+"/drop-offs?"), q == "POST /api/v1/storage/"+scratch+"/drop-offs":
 			seq = append(seq, "reserve")
-		case strings.HasPrefix(q, "PUT /api/v1/storage/"+scratch+"/drop-offs/files"):
+		case strings.HasPrefix(q, "PUT /api/v1/storage/"+scratch+"/drop-offs/"):
 			if len(seq) == 0 || seq[len(seq)-1] != "upload" {
 				seq = append(seq, "upload")
 			}

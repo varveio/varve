@@ -25,7 +25,8 @@ properties:
       What completing the alias needs beyond its static defaults: `static`
       completes offline, `reader_env` may read the reader's environment or
       shared configuration, and `reader_lookup` may contact the service on
-      the reading machine.
+      the reading machine. A client takes a value it does not know as it
+      takes `reader_lookup`.
   supports_anonymous:
     type: boolean
     description: >-

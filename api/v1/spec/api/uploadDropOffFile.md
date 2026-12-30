@@ -7,7 +7,7 @@ The client sends each file in a request of its own, in any order, and then calls
 
 The first check that fails decides the answer.
 
-1. Check the request: the media type `application/octet-stream`, the query and [the name](#the-name) (`INVALID_REQUEST`).
+1. Check the request: the media type `application/octet-stream`, the form of the handle, the query and [the name](#the-name) (`INVALID_REQUEST`).
 2. Look up the storage (`STORAGE_NOT_FOUND`).
 3. Check the handle ([`handle_not_valid`](reserveDropOff.md#the-handle)). A handle of another kind, or one already committed, is refused in the same way.
 4. The server must be able to take the file now. It is `UNAVAILABLE` (503) at once, and its body is not read, when the server is at its concurrent upload limit, while the drop-off is being committed, or while a file of the same name is being sent to it. Send it again later.

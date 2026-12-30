@@ -100,7 +100,7 @@ It calls [`analyzeInventory`](../api.md#analyzeinventory).
 Formats: `table` and `json` ([output formats](../output-formats.md)).
 
 - `Analyzed N objects into P registered paths and A automatic registrations of STORAGE from INVENTORY in S s`, A being `automatic_path_count` and P the rest of `path_count`, the manual registrations and the root, as status counts them; `object`, `registered path` and `automatic registration` for one, and nothing after P for no automatic registration; STORAGE as it was typed, N, P and A with thousands separators, S with one decimal
-- then `Bytes: ` and `total_bytes` as a size, with `, U without a length` when `unsized_files` is above 0
+- then `Bytes: ` and `size_bytes` as a size, with `, U without a length` when `unsized_files` is above 0
 - then `Coverage: truncated` when `coverage` is `truncated`
 - then `Extension lists cut short: N paths` when `capped_path_count` is above 0, `1 path` for one
 - then `Patterns: S paths from a whole sample, C from a full read, E estimated from samples of up to L names plus the largest files`, S `whole_sample_path_count`, `path` for one, C `full_read_path_count` and E `estimated_path_count`, each number with thousands separators; then `; U had no known patterns yet, which the next analysis with --pattern-counts known counts` when `no_known_patterns_path_count` U is above 0; and `; the inventory was read twice` when `read_count` is 2

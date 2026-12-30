@@ -79,7 +79,7 @@ func TestWhoMayNameAListingsAddress(t *testing.T) {
 			output, done := newListenOutput(), make(chan error, 1)
 			socket := localEndpoint(t)
 			go func() {
-				done <- serve(ctx, cli.ServeOptions{Socket: socket, Listen: "127.0.0.1:0", DefaultBucketReader: "server", AllowImportFrom: test.from, Stderr: output})
+				done <- serve(ctx, cli.ServeOptions{Socket: socket, Listen: "127.0.0.1:0", DefaultReader: "server", AllowImportFrom: test.from, Stderr: output})
 			}()
 			address, tokenPath := waitForListener(t, ctx, output, done)
 			token, err := os.ReadFile(tokenPath)

@@ -28,7 +28,7 @@ function renderAdd(answers: Record<string, Answer[]> = {}, reader = "server", li
       return Response.json(body, { status });
     }
     if (path === "/protocols") return Response.json({ items: listed });
-    if (path === "/record") return Response.json({ ...record, server: { ...record.server, default_bucket_reader: reader } });
+    if (path === "/record") return Response.json({ ...record, server: { ...record.server, default_reader: reader } });
     return Response.json({ items: [], total: 0, next_cursor: null });
   }));
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
@@ -154,6 +154,13 @@ describe("adding a Bucket at a named store", () => {
     expect((screen.getByRole("radio", { name: "Google Cloud Storage" }) as HTMLInputElement).checked).toBe(true);
     expect(isPublic()).toBe(false);
     expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
+  });
+
+  it("offers no protocol of a Filesystem, which is added from the command line", async () => {
+    expect(protocols.map(({ name }) => name)).toContain("hdfs");
+    renderAdd();
+    expect(await screen.findByRole("radio", { name: "Vercel Blob" })).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: "HDFS" })).toBeNull();
   });
 
   it("offers the protocols of a server that names no other stores", async () => {
@@ -297,18 +304,18 @@ describe("checking access", () => {
   const readable = (region?: string) => ({ body: { reachable: true, reason: null, suggested_options: region ? { region } : {} } });
 
   it("offers the region it read the Bucket in, and forgets the answer once a field changes", async () => {
-    const { posts } = renderAdd({ "/storage-check": [readable("us-east-1")] });
+    const { posts } = renderAdd({ "/storage/check": [readable("us-east-1")] });
     await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
     await press("Check access");
     expect((await screen.findByRole("status")).textContent).toBe("The bucket can be read. Use region us-east-1");
-    expect(posts).toEqual([{ path: "/storage-check", body: { uri: "s3://logs" } }]);
+    expect(posts).toEqual([{ path: "/storage/check", body: { uri: "s3://logs" } }]);
 
     await userEvent.type(text("Bucket"), "2");
     expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("offers another region, and checks again with it", async () => {
-    const { posts } = renderAdd({ "/storage-check": [redirect, readable()] });
+    const { posts } = renderAdd({ "/storage/check": [redirect, readable()] });
     await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
     await userEvent.type(text("Region"), "us-east-1");
     await press("Check access");
@@ -317,11 +324,11 @@ describe("checking access", () => {
 
     await press("Use region us-west-2");
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("The bucket can be read."));
-    expect(posts.at(-1)).toEqual({ path: "/storage-check", body: { uri: "s3://logs", options: { region: "us-west-2" } } });
+    expect(posts.at(-1)).toEqual({ path: "/storage/check", body: { uri: "s3://logs", options: { region: "us-west-2" } } });
   });
 
   it("gives the command for a recorded Bucket that only clients read", async () => {
-    renderAdd({ "/storage-check": [{ status: 400, body: { error: { code: "INVALID_REQUEST", message: "", details: { field: "uri", reason: "client_reader" }, request_id: null } } }] });
+    renderAdd({ "/storage/check": [{ status: 400, body: { error: { code: "INVALID_REQUEST", message: "", details: { field: "uri", reason: "client_reader" }, request_id: null } } }] });
     await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
     await userEvent.click(screen.getByLabelText(/List it now/));
     await press("Check access");
@@ -332,7 +339,7 @@ describe("checking access", () => {
   });
 
   it("does not call a read with credentials an anonymous one, for a store that has no anonymous read", async () => {
-    renderAdd({ "/storage-check": [{ body: { reachable: false, reason: "access_denied", suggested_options: {} } }] });
+    renderAdd({ "/storage/check": [{ body: { reachable: false, reason: "access_denied", suggested_options: {} } }] });
     await userEvent.click(await screen.findByLabelText("Read without credentials (public bucket)"));
     await userEvent.type(text("Bucket"), "vercel://store_a1B2");
     await press("Check access");

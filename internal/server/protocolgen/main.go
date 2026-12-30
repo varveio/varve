@@ -25,7 +25,7 @@ func main() {
 	}
 	var value any = server.ProtocolList()
 	if *reportFormats {
-		value = server.StaticReportFormatPage()
+		value = server.StaticReportFormatList()
 	}
 	if err := write(flag.Arg(0), value); err != nil {
 		fmt.Fprintln(os.Stderr, "protocolgen:", err)
