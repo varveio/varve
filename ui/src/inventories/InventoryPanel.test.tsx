@@ -51,6 +51,9 @@ function serve(items: Inventory[], writes: Record<string, Reply> = {}, listed: P
       if (answered) current.set(answered.id, answered);
       return reply(write.status ?? 200, write.body);
     }
+    if (method === "GET" && path === "/api/v1/report-formats") {
+      return reply(200, { items: [] });
+    }
     if (method === "GET" && path === `/api/v1/storage/${archive.id}`) {
       const status = await storageRead;
       if (status !== 200) return reply(status, { error: { code: "UNAVAILABLE", message: "storage read failed", details: {}, request_id: null } });
@@ -854,6 +857,7 @@ describe("a Filesystem whose machine page was read before another inventory came
     const hdfsClientResource: StorageResource = { canCreateInventory: false, clientOnly: true, id: "fs_ck000000041061050o40", inventorySource: "client", protocol: "hdfs", sizeBasis: "logical", slug: "analytics" };
     fakeAPI({
       ...storyAnswers(),
+      "/api/v1/report-formats": { items: [] },
       [collection]: { items: [], next_cursor: null, total: 0 },
       [`/api/v1/storage/${extResource.id}`]: { ...work, filesystem: null, id: extResource.id, inventory_id: null, protocol: "external", reader: null, slug: "dwd", uri: "https://opendata.dwd.de/" },
       [`/api/v1/storage/${hdfsClientResource.id}`]: { ...work, filesystem: null, id: hdfsClientResource.id, inventory_id: null, protocol: "hdfs", reader: "client", slug: "analytics", uri: "hdfs://analytics" },

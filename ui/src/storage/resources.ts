@@ -13,6 +13,44 @@ export type FilesystemPlacement = {
 };
 
 const legacyProviders: Record<string, BucketProvider> = { azure_blob: "azblob", gcs: "gcs", s3: "s3" };
+const canonicalProtocols: Record<BucketProvider, string> = { azblob: "azure_blob", gcs: "gcs", s3: "s3" };
+
+/**
+ * StorageReportCapabilities holds the canonical protocol, effective reader, and inventory
+ * creation capability of a StorageResource for report format compatibility and mode gating.
+ */
+export type StorageReportCapabilities = {
+  protocol: string | null;
+  reader: "server" | "client" | null;
+  canCreateInventory: boolean;
+};
+
+/**
+ * resourceCapabilities derives a resource's canonical protocol and effective reader in one place,
+ * reusing the same `clientsRead` and `inventorySource` rules as `toStorageResource`.
+ */
+export function resourceCapabilities(
+  kind: "bucket" | "filesystem",
+  resource: Pick<StorageResource, "canCreateInventory" | "clientOnly" | "inventorySource" | "protocol" | "provider">,
+  storage?: Pick<Storage, "filesystem" | "protocol" | "reader">,
+): StorageReportCapabilities {
+  const protocol = storage?.protocol
+    ?? resource.protocol
+    ?? (resource.provider ? canonicalProtocols[resource.provider] : null);
+  const isLocalDisk = kind === "filesystem" && protocol === null;
+  const isImportOnly = resource.inventorySource === "import_only"
+    || (kind === "filesystem" && storage?.filesystem === null && storage?.reader === null);
+  const isClientOnly = resource.clientOnly === true
+    || resource.inventorySource === "client"
+    || (storage?.reader === "client" && clientsRead());
+  const reader: StorageReportCapabilities["reader"] = isLocalDisk || isImportOnly
+    ? null
+    : isClientOnly
+    ? "client"
+    : "server";
+  const canCreateInventory = resource.canCreateInventory ?? (!isLocalDisk && !isImportOnly && !isClientOnly);
+  return { protocol, reader, canCreateInventory };
+}
 
 /**
  * toStorageResource converts a wire Storage into a StorageResource with explicit,

@@ -98,7 +98,8 @@ export function shellWord(path: string, system: ShellSystem) {
   const windows = system === "windows";
   if (untypable.test(path) || (windows && (hostile.test(path) || powerShellActive.test(path)))) return undefined;
   if (hostile.test(path)) return dollarWord(path);
-  if (path !== "" && (windows ? /^[\w@%+=:,./\\-]+$/ : /^[\w@%+=:,./-]+$/).test(path)) return path;
+  // PowerShell treats a bare token starting with `@` as splatting, so quote leading `@` on Windows.
+  if (path !== "" && (windows ? /^(?!@)[\w@%+=:,./\\-]+$/ : /^[\w@%+=:,./-]+$/).test(path)) return path;
 
   return windows ? `"${path}"` : `'${path.replaceAll("'", "'\\''")}'`;
 }
