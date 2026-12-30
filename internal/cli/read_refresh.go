@@ -188,10 +188,6 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 		return newFailure(apierr.CodeInventoryRequired, map[string]any{"storage_id": st.ID, "reason": storage.ReasonLiveListingOff}, at.label()+" is not read live",
 			step{"to allow live reads", s.app.commandLine(programName+" storage edit", at.label()) + " --live-listing"})
 	}
-	given := typedFlags(s.command.Flags())
-	if given("max-duration") || given("live") {
-		return newFailure(apierr.CodeInvalidRequest, nil, "--refresh needs a full read without --live or --max-duration", s.liveReadStep(ctx, at, word))
-	}
 	if st.InventoryID == nil {
 		return newFailure(apierr.CodeInventoryRequired, map[string]any{"storage_id": st.ID, "reason": storage.ReasonNoInventory}, at.label()+" has no inventory in use", s.liveReadStep(ctx, at, word))
 	}
@@ -339,9 +335,13 @@ func (s *session) diskHere(ctx context.Context, at resolved) bool {
 }
 
 // readAgain keeps the options of the original read and replaces its
-// source selection. Connection flags are added by the diagnostic writer.
+// source selection, which is the inventory in use when source is empty.
+// Connection flags are added by the diagnostic writer.
 func (s *session) readAgain(word, source string) string {
-	words := []string{source}
+	var words []string
+	if source != "" {
+		words = append(words, source)
+	}
 	s.command.Flags().Visit(func(flag *pflag.Flag) {
 		switch flag.Name {
 		case "live", "refresh", "endpoint", "token-file", "allow-http-host":
@@ -351,9 +351,13 @@ func (s *session) readAgain(word, source string) string {
 				return
 			}
 		case "max-duration", "anonymous":
-			if source == "--refresh" {
+			if source != "--live" {
 				return
 			}
+		}
+		if flag.Value.Type() == "bool" && flag.Value.String() == "true" {
+			words = append(words, "--"+flag.Name)
+			return
 		}
 		for _, value := range flagValues(flag) {
 			words = append(words, "--"+flag.Name+"="+value)

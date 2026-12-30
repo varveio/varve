@@ -30,6 +30,7 @@ With `source=live`, list the folder of a reachable Filesystem on the server's ow
 For a live request, apply the rules for a Filesystem to that temporary inventory and remove it on every exit.
 For a Bucket with live listing enabled, list the requested prefix once and reuse its rows for both passes.
 A live answer has a null `inventory_id`.
+A live request for a path of a Filesystem that is no folder, or that is at or below a folder on another filesystem, is refused with `INVALID_PATH`, whose `reason` is `not_a_folder` or `nested_mount`.
 
 ## The checks
 
@@ -92,7 +93,11 @@ The read remembers at most 1,000,000 distinct files with several names, the limi
 | A verified folder on another device | The folder and everything under it are outside the Filesystem and contribute nothing. |
 | A file the listing records with one name | Counting this file requires neither a device nor an inode. |
 
-`coverage` is the coverage the inventory records, as in `getUsage`, and is `truncated` besides whenever the read leaves out a file or a folder on this Filesystem or of unknown device for one of these reasons, though the inventory records `full`.
+`coverage` and `unread_entries_only` are of the files under the path, as in `getUsage`.
+An inventory that left out nothing but unread entries, and records the place of each, is `full` for a path that none of them bears on: none lies at or under it, and it lies under none.
+It is `truncated` for any other path, and `unread_entries_only` counts those that bear on it.
+Where the places are not recorded, or the inventory left out something else, the coverage is the inventory's for every path.
+Besides, it is `truncated` whenever the read leaves out a file or a folder on this Filesystem or of unknown device for one of the reasons above, though the inventory records `full`.
 
 A file's size is its space on disk, which the listing records as it does for `getUsage`.
 Every figure gives `allocated_bytes` beside the lengths in `size_bytes`.
@@ -100,7 +105,7 @@ Every step that compares, ranks or shares bytes uses space on disk and never len
 A file with several names takes its space once, under the name that counts it.
 
 A listing of names alone records no length and does not identify which names are one file.
-It cannot serve the read. The request returns `NOT_IMPLEMENTED` with a message saying that a summary is not supported for a listing of names alone.
+It cannot serve the read. The request returns `NOT_IMPLEMENTED` with a message saying that patterns are not supported for a listing of names alone.
 Its `details` has `storage_id` and `kind`, which is `filesystem`.
 
 ## How the rows are made
@@ -228,7 +233,8 @@ For `pattern_confirmed`, a repeated-folder row whose members are directly under 
 ## What a pattern describes
 
 A row says that the files counted in it have names of that form.
-It does not say that every combination of its field values exists.
+It does not say that every combination of its field values exists: `combination_count` says how many do, of the `possible_combination_count`.
+Compare those two, and not the files, as a listing may have a name twice.
 An inferred pattern is no glob for a shell and no filter: no operation takes one.
 
 ## What a field says
@@ -239,13 +245,14 @@ For that varying part, the field details (`PathPatternField`) give
 - the kind of text the values are,
 - how many different values there are,
 - the smallest and the largest,
-- whether every whole number between the two was seen, and how many were not,
+- where the values form a sequence, whether every number or date between the two was seen, how many were not, and the first five of those,
 - the values that the most files have, each with its files,
 - whether the part is spelled as an earlier part of the same name in every file.
 
 Every answer has the whole field details of every field of every row: no parameter asks for it, and none leaves it out.
 The smallest and the largest alone never say that the values between them were seen.
 `range_status` says whether they were, and `missing_count` how many were not.
+Neither is given of values that are no sequence, which fill less than four fifths of their range: the numbers of a few runs, weekly dates and working days lack no file.
 
 ## A folder the rows say little of
 
@@ -254,6 +261,12 @@ It names at most five such folders, those with the most uncovered bytes.
 For each, the answer gives what it holds, how much the rows hold and how much they do not (`uncovered_branches`).
 The rows are no account of those uncovered bytes. Summarize the folder itself to see its patterns.
 Where `abstained` is true, a client shows the folders themselves (`immediate_folders`), and one row at most is counted here.
+
+## The folder to look at next
+
+`next_folder` is the folder whose own summary would show patterns that this one does not, the one with the most bytes left out.
+Where nearly all that is left out is in one folder, it may be a folder further down.
+It is null where no folder has enough of them: they hold at least half of what this answer leaves out of the folder and, where `abstained` is false, that is at least a twentieth of the path.
 
 ## No patterns
 

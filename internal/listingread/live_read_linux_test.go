@@ -8,8 +8,10 @@ package listingread
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
@@ -56,5 +58,23 @@ func TestLiveUsageDoesNotWalkANestedMount(t *testing.T) {
 	}
 	if result.Scoped.Objects != 0 || result.Scoped.Bytes != 0 || result.Total.Objects != 0 || len(result.Children) != 0 {
 		t.Errorf("counted %d files of %d bytes, %d in all, %d children below the mount; want none", result.Scoped.Objects, result.Scoped.Bytes, result.Total.Objects, len(result.Children))
+	}
+
+	// A folder below the mount, and the patterns of the mount itself, are
+	// refused with the reason, and are no fault of the read.
+	inside, err := os.MkdirTemp("/dev/shm", "varve-live-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(inside) })
+	path := "shm/" + filepath.Base(inside)
+	input.Scope = path + "/"
+	_, _, usageErr := newLiveReads(t.TempDir()).LiveUsage(t.Context(), root, id, path, input, 0)
+	_, _, patternsErr := newLiveReads(t.TempDir()).LivePatterns(t.Context(), root, storage.FilesystemRecord{}, id, "shm", 0)
+	for name, err := range map[string]error{"usage below the mount": usageErr, "patterns of the mount": patternsErr} {
+		var failure *apierr.Error
+		if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidPath || failure.Details()["reason"] != storage.ReasonNestedMount {
+			t.Errorf("%s = %v, want INVALID_PATH with the reason %s", name, err, storage.ReasonNestedMount)
+		}
 	}
 }

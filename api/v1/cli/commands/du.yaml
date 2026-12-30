@@ -85,6 +85,8 @@
         help: 'Count only the files that meet a query: ext:bam modified:<now-90d'
     excludes:
       - [anonymous, refresh]
+      - [live, refresh]
+      - [max-duration, refresh]
       - [by, depth]
     columns:
       folders:

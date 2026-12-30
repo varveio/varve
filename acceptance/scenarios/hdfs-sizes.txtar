@@ -52,7 +52,6 @@ lake:  3 files · 4.0 MiB
           2     4.0 MiB  raw/
           1       512 B  tmp/
   Largest files: raw/a.parquet (3.0 MiB), raw/b.parquet (1.0 MiB)
-  Next: varve patterns lake:raw/
 -- want/du.txt --
 Inventory as of @STAMP@ · @AGE@
 PATH   FILES     SIZE

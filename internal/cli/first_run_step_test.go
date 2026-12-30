@@ -62,13 +62,13 @@ func TestNotInAFilesystemStepRunsAsPrinted(t *testing.T) {
 	}
 
 	const disks = "  to see this machine's disks: varve machine mounts\n"
-	const retry = "  to read it live: retry your command\n  optional, for faster repeat or offline reads: varve inventory create SLUG\n"
+	const retry = "  then, to read it live: retry your command\n  optional, for faster repeat or offline reads: varve inventory create SLUG\n"
 	notIn := func(path string) string { return "error: " + path + " is not in a Filesystem of this record\n" }
 	addIt := notIn(folder) + "  to add its disk: varve storage add " + folder + "\n"
 	noBucket := func(command string) string {
 		return "error: s3://1000genomes names no Bucket of this record\n" +
-			"  to add it: varve storage add s3://1000genomes --s3-region REGION\n" + retry +
-			"  to read a public Bucket once: varve " + command + " --anonymous s3://1000genomes\n"
+			"  to read a public Bucket once: varve " + command + " --anonymous s3://1000genomes\n" +
+			"  to add it: varve storage add s3://1000genomes --s3-region REGION\n" + retry
 	}
 
 	run := recordSessionOn(t, h, service.Home(filepath.Join(t.TempDir(), "home")))
@@ -99,8 +99,8 @@ func TestNotInAFilesystemStepRunsAsPrinted(t *testing.T) {
 			"  to add it: varve storage add s3://data--use1-az4--x-s3 --s3-region REGION\n" +
 			"  to use a listing made elsewhere: varve inventory import --help\n"},
 		// A session keeps a flag once typed: ls --refresh comes last.
-		{"ls --refresh of an existing folder", disk, []string{"ls", folder, "--refresh", "--max-duration", "1s"}, addIt +
-			"  to read it live: retry your command with --live in place of --refresh\n  optional, for faster repeat or offline reads: varve inventory create SLUG\n"},
+		{"ls --refresh of an existing folder", disk, []string{"ls", folder, "--refresh"}, addIt +
+			"  then, to read it live: retry your command with --live in place of --refresh\n  optional, for faster repeat or offline reads: varve inventory create SLUG\n"},
 	} {
 		point = c.point
 		stdout, stderr, status := run(c.args...)

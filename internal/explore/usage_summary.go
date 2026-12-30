@@ -314,6 +314,7 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		}
 		input.CollapseSingleChild = false
 		result, facts, err = s.usages.LiveUsage(ctx, root, id, path, input, budget)
+		err = liveFolderError(path, err)
 		handle.ListingFinishedAt = &facts.Finished
 	} else if filesystem {
 		result, run, err = s.usages.FilesystemUsage(ctx, fsRecord, request)

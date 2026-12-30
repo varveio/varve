@@ -240,7 +240,7 @@ func childrenError(ctx context.Context, err error) error {
 	case errors.Is(err, listing.ErrNotDirectory):
 		return apierr.New(apierr.CodeNotAContainer, "selected path is not a container", nil)
 	case errors.Is(err, listing.ErrOtherDevice):
-		return apierr.New(apierr.CodeNoMeaningfulResult, "selected path crosses a nested mount", nil)
+		return storage.OnAnotherFilesystem()
 	case errors.Is(err, listing.ErrAuth):
 		return apierr.New(apierr.CodeInvalidPath, "selected path is inaccessible", nil)
 	}

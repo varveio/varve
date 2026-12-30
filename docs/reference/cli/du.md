@@ -59,6 +59,8 @@ varve du TARGET
 | `-t, --tag KEY=VALUE` | Count only the files the tag applies to. Repeatable. |
 
 - `--anonymous` and `--refresh` cannot be used together.
+- `--live` and `--refresh` cannot be used together.
+- `--max-duration` and `--refresh` cannot be used together.
 - `--by` and `--depth` cannot be used together.
 
 ## Global flags
