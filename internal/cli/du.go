@@ -343,7 +343,7 @@ func (s *session) duRefusal(ctx context.Context, at resolved, usage apiv1.PathUs
 		return s.nestedMountRefusal(ctx, at, usage.Path, target)
 	}
 
-	source := publicReadFlags(s.command)
+	source := folderListFlags(s.command)
 	if usage.Kind == nil {
 		if usage.Coverage == apiv1.CoverageTruncated {
 			return nil

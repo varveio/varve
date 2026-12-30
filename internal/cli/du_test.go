@@ -449,7 +449,7 @@ func TestLiveReadOfAMissingKey(t *testing.T) {
 	for _, tc := range []struct{ line, stderr string }{
 		{"du archive:runs/42 --live", "error: no such path in this Bucket: archive:runs/42\n" +
 			"  to read it as a key prefix: varve du --live archive:runs/42/\n" +
-			"  to see what is there: varve ls archive:runs/\n"},
+			"  to see what is there: varve ls --live archive:runs/\n"},
 		{"ls archive:runs/42 --live", "error: the server's own words\n" +
 			"  to read it as a key prefix: varve ls --live archive:runs/42/\n"},
 		{"du s3://pub/runs/42 --anonymous", "error: no such path in this Bucket: s3://pub/runs/42\n" +

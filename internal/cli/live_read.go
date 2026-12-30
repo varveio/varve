@@ -170,6 +170,15 @@ func publicReadFlags(command *cobra.Command) []string {
 	return source
 }
 
+// folderListFlags are the flags with which ls lists a folder from where
+// command, whose read failed, read: --live or publicReadFlags, where given.
+func folderListFlags(command *cobra.Command) []string {
+	if live, _ := command.Flags().GetBool("live"); live && publicReadFlags(command) == nil {
+		return []string{"--live"}
+	}
+	return publicReadFlags(command)
+}
+
 // keyPrefixSteps is the step that reads path as a key prefix, where a live
 // read of a Bucket took it as a key for want of its final slash
 // (api/v1/spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).
@@ -191,7 +200,7 @@ func (s *session) liveReadRefusal(at resolved, word string, err error) error {
 		if s.app.format == formatTSV {
 			spell = at.at
 		}
-		text := missingPathText(s.app.host, "on disk", printableTarget(spell(at.path)), spell(duParent(at.storage.Kind, at.path)))
+		text := missingPathText(s.app.host, "on disk", printableTarget(spell(at.path)), spell(duParent(at.storage.Kind, at.path)), folderListFlags(s.command)...)
 		return explained(failure, text)
 	}
 	if failure.Code() == apierr.CodeInvalidPath && failure.Details()["reason"] == nil && s.readingLive() {
