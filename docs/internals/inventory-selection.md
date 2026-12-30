@@ -26,6 +26,10 @@ row. [Import checks](../../api/v1/spec/api/commitInventory.md#check-the-listing)
 A reader uses the recorded location and manifest SHA-256. Even a cached open listing
 rechecks the manifest for the version it is about to serve.
 
+Reads that ask at once for a listing that is not open wait for one opening of it, and each
+that joined rechecks the manifest too. The opening ends when the last of them leaves, when
+the listings close, or after ten minutes.
+
 Changing one byte can invalidate that handle while leaving every object row unchanged.
 This check covers the manifest bytes. It does not require hashing every Parquet part on
 every read.
