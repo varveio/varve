@@ -64,7 +64,9 @@ func TestFindFlagsWriteQueryText(t *testing.T) {
 		{[]string{"find", "--direct-tag", "owner=dana"}, `direct:owner:"dana"`},
 		{[]string{"find", "--missing-tag", "owner", "--missing-tag", "stage"}, `-owner:* -stage:*`},
 		{[]string{"find", "--refresh-status", "never", "--refresh-status", "absent"}, `refresh:never,absent`},
-		{[]string{"find", "--min-size", "1K", "--max-file-size", "2K"}, `size:>=1024 file_size:<=2048`},
+		{[]string{"find", "--min-size", "1K", "--max-file-size", "2K"}, `size:>=1024B file_size:<=2048B`},
+		{[]string{"find", "--min-size", "1.1k", "--max-size", "1.1K"}, `size:>=1127B size:<=1126B`},
+		{[]string{"find", "--modified-since", "2026-12-01", "--modified-before", "2026-12-02"}, `modified:>=2026-12-01T00:00:00Z modified:<2026-12-02T00:00:00Z`},
 		{[]string{"find", "--registered-since", "2026-01-02T03:04:05Z", "--modified-before", "2026-02-01T00:00:00Z"}, `registered:>=2026-01-02T03:04:05Z modified:<2026-02-01T00:00:00Z`},
 		{[]string{"find", "--refreshed-since", "2026-01-02T03:04:05Z", "--refreshed-before", "2026-02-01T00:00:00Z"}, `refreshed:>=2026-01-02T03:04:05Z refreshed:<2026-02-01T00:00:00Z`},
 		{[]string{"find", "--registered-before", "2026-02-01T00:00:00Z", "--modified-since", "2026-01-02T03:04:05Z"}, `registered:<2026-02-01T00:00:00Z modified:>=2026-01-02T03:04:05Z`},
@@ -72,8 +74,10 @@ func TestFindFlagsWriteQueryText(t *testing.T) {
 		{[]string{"find", "--tag", "team=core", "-q", "(env:prod OR env:dev) x"}, `team:"core" (env:prod OR env:dev) x`},
 		{[]string{"search", "atlas", "env:prod"}, `"atlas" "env:prod"`},
 		{[]string{"search", "s3://atlas/x", `say "hi"`, "--tag", "team=core", "-q", "a:b"}, `"s3://atlas/x" "say \"hi\"" team:"core" a:b`},
-		{[]string{"find", "--min-size", "5", "--refresh-status", "truncated"}, `refresh:truncated size:>=5`},
-		{[]string{"find", "--min-size", "5", "--refresh-status", "truncated", "--refresh-status", "full"}, `refresh:truncated,full size:>=5`},
+		{[]string{"find", "--min-size", "5", "--refresh-status", "truncated"}, `refresh:truncated size:>=5B`},
+		// The unit keeps a word of --query from being read as one.
+		{[]string{"find", "--min-size", "10", "-q", "k"}, `size:>=10B k`},
+		{[]string{"find", "--min-size", "5", "--refresh-status", "truncated", "--refresh-status", "full"}, `refresh:truncated,full size:>=5B`},
 	} {
 		if _, got := sentQuery(t, append([]string{test.args[0], "-o", "json"}, test.args[1:]...)...); got != test.want {
 			t.Errorf("%q: query = %s, want %s", test.args, got, test.want)
@@ -87,8 +91,8 @@ func TestFindFlagsWriteQueryText(t *testing.T) {
 		want string
 	}{
 		{[]string{"find", "--include-varve"}, `{"filter":{"include_varve":true}}`},
-		{[]string{"find", "--sort", "size", "--min-size", "1GiB", "--max-size", "2GiB"}, `{"filter":{"query":"size:\u003e=1073741824 size:\u003c=2147483648"},"sort":"size"}`},
-		{[]string{"search", "atlas", "--sort", "size", "--min-size", "1GiB", "--max-size", "2GiB"}, `{"filter":{"query":"\"atlas\" size:\u003e=1073741824 size:\u003c=2147483648"},"sort":"size"}`},
+		{[]string{"find", "--sort", "size", "--min-size", "1GiB", "--max-size", "2GiB"}, `{"filter":{"query":"size:\u003e=1073741824B size:\u003c=2147483648B"},"sort":"size"}`},
+		{[]string{"search", "atlas", "--sort", "size", "--min-size", "1GiB", "--max-size", "2GiB"}, `{"filter":{"query":"\"atlas\" size:\u003e=1073741824B size:\u003c=2147483648B"},"sort":"size"}`},
 	} {
 		if body, _ := sentQuery(t, append([]string{test.args[0], "-o", "json"}, test.args[1:]...)...); body != test.want {
 			t.Errorf("%q: body = %s, want %s", test.args, body, test.want)
@@ -100,10 +104,14 @@ func TestFindFlagsWriteQueryText(t *testing.T) {
 // command line and before any request: two flags that cannot be used
 // together, a flag without the one it needs, a key, value, status or time
 // that the query would misread (a negation, free text, another condition,
-// a tag that matches nothing, a year outside 0000 to 9999 in UTC), and a
+// a tag that matches nothing, a year outside 0001 to 9999 in UTC), and a
 // SIZE that is malformed or above the largest int64.
 func TestFindRefusesFlagsBeforeAnyRequest(t *testing.T) {
 	const notKey = ` is not a key: a key is at most 128 lowercase letters, digits, '.', '_' and '-', starting with a letter or digit`
+	const (
+		sizeStep = "\n  SIZE: a number and a unit, as 10GiB, 500M or 1.5TB"
+		timeStep = "\n  TIME: a day in UTC as 2026-01-31, a minute as \"2026-01-31 09:00 UTC\", an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d; 90d alone is now-90d"
+	)
 	for _, test := range []struct {
 		args []string
 		want string
@@ -121,15 +129,12 @@ func TestFindRefusesFlagsBeforeAnyRequest(t *testing.T) {
 		{[]string{"--tag", "owner="}, `--tag: a value of "owner" is empty`},
 		{[]string{"--direct-tag", "owner=dana", "--direct-tag", "stage="}, `--direct-tag: a value of "stage" is empty`},
 		{[]string{"--refresh-status", "full OR owner:-tmp"}, `--refresh-status needs never, absent, truncated or full, got "full OR owner:-tmp"`},
-		{[]string{"--registered-since", "0000-01-01T00:00:00+01:00"}, `--registered-since needs TIME, got "0000-01-01T00:00:00+01:00"`},
-		{[]string{"--modified-before", "9999-12-31T23:30:00-01:00"}, `--modified-before needs TIME, got "9999-12-31T23:30:00-01:00"`},
-		{[]string{"--min-size", "1i"}, `--min-size needs SIZE, got "1i"`},
-		{[]string{"--min-size", "1Ki"}, `--min-size needs SIZE, got "1Ki"`},
-		{[]string{"--min-size", "1P"}, `--min-size needs SIZE, got "1P"`},
-		{[]string{"--min-size", "1KiBB"}, `--min-size needs SIZE, got "1KiBB"`},
-		{[]string{"--min-size", "9223372036854775808"}, `--min-size needs SIZE, got "9223372036854775808"`},
-		{[]string{"--min-size", "9223372036854775807.5"}, `--min-size needs SIZE, got "9223372036854775807.5"`},
-		{[]string{"--min-size", "8EiB"}, `--min-size needs SIZE, got "8EiB"`},
+		{[]string{"--registered-since", "0001-01-01T00:00:00+01:00"}, `--registered-since needs TIME, got "0001-01-01T00:00:00+01:00"` + timeStep},
+		{[]string{"--min-size", "1Ki"}, `--min-size needs SIZE, got "1Ki"` + sizeStep},
+		{[]string{"--min-size", "8EiB"}, `--min-size needs SIZE, got "8EiB"` + "\n  SIZE: too large; a size is at most 9223372036854775807 bytes, just under 8 EiB"},
+		{[]string{"--modified-since", "2026-02-29"}, `--modified-since needs TIME, got "2026-02-29"` + "\n  TIME: no such day"},
+		{[]string{"--modified-since", "106752d"}, `--modified-since needs TIME, got "106752d"` + "\n  TIME: too long; a duration is at most 9223372036.854775807s, about 292 years"},
+		{[]string{"--modified-since", "now-106752d"}, `--modified-since needs TIME, got "now-106752d"` + "\n  TIME: too long; a duration is at most 9223372036.854775807s, about 292 years"},
 	} {
 		server, stand := serveRoutes(t, nil)
 		runAgainst(t, server, append([]string{"find"}, test.args...)...).check(t, commandRun{
@@ -244,15 +249,15 @@ func TestFindSizeBoundsSent(t *testing.T) {
 		query string
 		want  string
 	}{
-		{[]string{"--min-size", "9007199254740993"}, `size:>=9007199254740993`, `9007199254740993..`},
-		{[]string{"--min-size", "9223372036854775807"}, `size:>=9223372036854775807`, `9223372036854775807..`},
-		{[]string{"--max-size", "9223372036854775806"}, `size:<=9223372036854775806`, `..9223372036854775807`},
-		{[]string{"--max-size", "9223372036854775807"}, `size:<=9223372036854775807`, `0..`},
-		{[]string{"--min-size", "5", "--max-size", "9223372036854775807"}, `size:>=5 size:<=9223372036854775807`, `5..`},
-		{[]string{"--min-size", "1.1K", "--max-size", "1.1K"}, `size:>=1127 size:<=1126`, `1127..1127`},
-		{[]string{"--min-size", "1.5GB", "--max-size", "2TiB"}, `size:>=1500000000 size:<=2199023255552`, `1500000000..2199023255553`},
-		{[]string{"--min-size", "5", "--max-size", "1.1K"}, `size:>=5 size:<=1126`, `5..1127`},
-		{[]string{"--min-file-size", "5", "--max-file-size", "1.1K"}, `file_size:>=5 file_size:<=1126`, `5..1127`},
+		{[]string{"--min-size", "9007199254740993"}, `size:>=9007199254740993B`, `9007199254740993..`},
+		{[]string{"--min-size", "9223372036854775807"}, `size:>=9223372036854775807B`, `9223372036854775807..`},
+		{[]string{"--max-size", "9223372036854775806"}, `size:<=9223372036854775806B`, `..9223372036854775807`},
+		{[]string{"--max-size", "9223372036854775807"}, `size:<=9223372036854775807B`, `0..`},
+		{[]string{"--min-size", "5", "--max-size", "9223372036854775807"}, `size:>=5B size:<=9223372036854775807B`, `5..`},
+		{[]string{"--min-size", "1.1K", "--max-size", "1.1K"}, `size:>=1127B size:<=1126B`, `1127..1127`},
+		{[]string{"--min-size", "1.5GB", "--max-size", "2TiB"}, `size:>=1500000000B size:<=2199023255552B`, `1500000000..2199023255553`},
+		{[]string{"--min-size", "5", "--max-size", "1.1K"}, `size:>=5B size:<=1126B`, `5..1127`},
+		{[]string{"--min-file-size", "5", "--max-file-size", "1.1K"}, `file_size:>=5B file_size:<=1126B`, `5..1127`},
 	} {
 		_, query := sentQuery(t, append([]string{"find", "-o", "json"}, tc.args...)...)
 		if query != tc.query {

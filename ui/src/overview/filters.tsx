@@ -5,7 +5,8 @@ import { useMediaQuery } from "../lib/use-mobile";
 import { overviewState, pathsState, recordHref, type RecordSearch, type Resolution, tagsToPaths, uncarriedTerms, withOverviewQuery, withQuery } from "../navigation";
 import { utcDate, utcMonth } from "../paths/RelativeTime";
 import { QueryBar, type QueryBarHandle, type QueryFault } from "../record/QueryBar";
-import { sizeBytes, tokenizeQuery, withFieldTerms, withoutToken, withRange, withTerm } from "../record/query";
+import { parseSize, parseTime } from "../record/quantities";
+import { tokenizeQuery, withFieldTerms, withoutToken, withRange, withTerm } from "../record/query";
 
 export const NO_VALUE = "No value";
 export const NO_EXTENSION = "No extension";
@@ -31,7 +32,7 @@ export function filterLinks(search: RecordSearch, base: string): FilterLinks {
   const href = (text: string) => recordHref(overviewState(withOverviewQuery(search, text)), base);
   return {
     filter: (field, terms) => href(withFieldTerms(query, field, terms)),
-    range: (field, terms) => href(field === "modified" ? withRange(query, field, terms, instantAt) : withRange(query, field, terms, bytesAt, true)),
+    range: (field, terms) => href(withRange(query, field, terms, field === "modified" ? instantAt : parseSize)),
     resolution: (unit) => recordHref(overviewState({ ...search, "o.res": unit }), base),
   };
 }
@@ -59,17 +60,10 @@ function readInstant(value: string): Instant {
   return { fraction, second };
 }
 
-/** instantAt reads a date or an RFC 3339 instant as nanoseconds since 1970, a date as its first; anything else, as `now-90d`, is undefined. */
+/** instantAt reads a date or an RFC 3339 instant; a time from now, as `now-90d`, moves and is undefined. */
 function instantAt(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value)) return undefined;
-  const { second, fraction } = readInstant(value);
-  return Number.isNaN(second.getTime()) ? undefined : BigInt(second.getTime()) * 1_000_000n + BigInt(fraction.padEnd(9, "0").slice(0, 9));
-}
-
-/** bytesAt reads a size as the server does. */
-function bytesAt(value: string) {
-  const bytes = sizeBytes(value);
-  return bytes === undefined ? undefined : BigInt(bytes);
+  const time = parseTime(value, 0n);
+  return time?.relative ? undefined : time;
 }
 
 /** timeValue writes an instant as a query's time: a UTC midnight as its date, which means the same in a bound, else as given. */

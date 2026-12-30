@@ -301,7 +301,7 @@ func TestCompletePathRefreshPatchDropOff(t *testing.T) {
 	// complete BEFORE uploading parts -> C17 part_missing; drop-off stays open!
 	put := func(name string, data []byte) {
 		t.Helper()
-		resp, err := record.client.UploadDropOffFileWithBodyWithResponse(t.Context(), "remote", &apiv1.UploadDropOffFileParams{Handle: handle, Name: name}, "application/octet-stream", bytes.NewReader(data))
+		resp, err := record.client.UploadDropOffFileWithBodyWithResponse(t.Context(), "remote", handle, &apiv1.UploadDropOffFileParams{Name: name}, "application/octet-stream", bytes.NewReader(data))
 		if err != nil || resp.JSON200 == nil {
 			t.Fatalf("upload %s = %v %v", name, err, resp)
 		}

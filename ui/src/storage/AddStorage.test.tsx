@@ -7,7 +7,7 @@ import { StorageGroups } from "../test/StorageGroups";
 import { AddStoragePage, filesystemRequest, typedPathMarker } from "./AddStorage";
 import { MarkerNotice } from "./marker";
 import { type Mount, recordQuery } from "../api/v1/machines";
-import { protocolsQuery } from "../api/v1/protocols";
+import { bucketProtocolsQuery } from "../api/v1/protocols";
 import { pathKeys } from "../api/v1/paths";
 import { get, route } from "../api/v1/request";
 import { recordKeys } from "../record/reads";
@@ -66,7 +66,7 @@ function renderPage(component = AddStoragePage, client = new QueryClient({ defau
 function readClient() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(recordQuery.queryKey, record);
-  client.setQueryData(protocolsQuery.queryKey, protocols);
+  client.setQueryData(bucketProtocolsQuery.queryKey, protocols);
   return client;
 }
 

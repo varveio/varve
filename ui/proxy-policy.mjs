@@ -122,7 +122,7 @@ export const v1Routes = [
   { method: "PATCH", pattern: "/storage/{storage}/path", required: ["path"], body: "v1PathPatchBody" },
   { method: "POST", pattern: "/storage/{storage}/path/refresh", required: ["path"], body: "v1RefreshBody" },
   { method: "POST", pattern: "/storage", body: "v1StorageCreateBody" },
-  { method: "POST", pattern: "/storage-check", body: "v1StorageCheckBody" },
+  { method: "POST", pattern: "/storage/check", body: "v1StorageCheckBody" },
   { method: "PATCH", pattern: "/storage/{storage}", body: "v1StoragePatchBody" },
   { method: "PATCH", pattern: "/record/machine", body: "v1MachinePatchBody" },
   { method: "PATCH", pattern: "/machines/{machine}", body: "v1NamedMachinePatchBody" },

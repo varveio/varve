@@ -165,7 +165,7 @@ func TestHowAListingTravels(t *testing.T) {
 				if run.exit != 0 || !slices.Equal(kinds, []string{test.want}) {
 					t.Fatalf("inventory create = %+v, by %q, want it by %s", run, kinds, test.want)
 				}
-				if uploads := strings.Contains(strings.Join(log.take(), "\n"), "/drop-offs/files"); uploads != (test.want == "upload") {
+				if uploads := strings.Contains(strings.Join(log.take(), "\n"), "PUT /api/v1/storage/"); uploads != (test.want == "upload") {
 					t.Errorf("files were uploaded: %t, by %s", uploads, test.want)
 				}
 				return
@@ -234,7 +234,7 @@ func TestASendIsMadeAgain(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		}
 		switch {
-		case strings.HasSuffix(r.URL.Path, "/drop-offs/files"):
+		case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/files"):
 			switch uploads.Add(1) {
 			case 1:
 				refuseWith(w, http.StatusServiceUnavailable, "UNAVAILABLE", "busy", `{}`)
@@ -396,7 +396,7 @@ func TestPersistently(t *testing.T) {
 func TestGivingUpOnACommit(t *testing.T) {
 	const (
 		commit = "POST /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0/inventories/commit"
-		file   = "PUT /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0/drop-offs/files"
+		file   = "PUT /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0/drop-offs/h/files"
 		look   = "; the listing may have been recorded, so look before you send it again\n" +
 			"  to see what is recorded: varve inventory list work\n"
 		fault = "  this is a fault in varve; --verbose shows the request\n" +
@@ -584,13 +584,13 @@ func TestTheTraceShowsNoHandle(t *testing.T) {
 	_, served, _ := bucketHereRecord(t)
 	var handle string
 	front, _ := proxied(t, served, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
-		if given := r.URL.Query().Get("handle"); given != "" {
-			handle = given
+		if _, given, found := strings.Cut(r.URL.Path, "/drop-offs/"); found {
+			handle, _, _ = strings.Cut(given, "/")
 		}
 		forward.ServeHTTP(w, r)
 	})
 	run := runAgainst(t, front, "--verbose", "inventory", "create", "lake")
-	if run.exit != 0 || handle == "" || strings.Contains(run.stderr, handle) || !strings.Contains(run.stderr, "/drop-offs/files?handle=[redacted]&name=manifest.json\n") {
+	if run.exit != 0 || handle == "" || strings.Contains(run.stderr, handle) || !strings.Contains(run.stderr, "/drop-offs/[redacted]/files?name=manifest.json\n") {
 		t.Errorf("inventory create --verbose = %+v, want each upload traced without the handle", run)
 	}
 }

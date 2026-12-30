@@ -811,7 +811,7 @@ func TestCommitsAreLogged(t *testing.T) {
 	want := []map[string]any{
 		{"level": "INFO", "msg": "commit refused", "storage_id": fixture.id, "use": true, "code": "INVALID_INVENTORY"},
 		{"level": "INFO", "msg": "inventory committed", "storage_id": fixture.id, "inventory_id": inventory["id"], "origin": "client",
-			"created": true, "use": true, "in_use": true, "manifest_sha256": strings.TrimPrefix(at.digest, "sha256:")},
+			"created": true, "use": true, "in_use": true, "manifest_digest": at.digest},
 	}
 	if !reflect.DeepEqual(lines, want) {
 		t.Fatalf("log = %v, want %v", lines, want)

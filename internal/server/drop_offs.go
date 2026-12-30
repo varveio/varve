@@ -179,7 +179,7 @@ func (ops *operations) UploadDropOffFile(ctx context.Context, request apiv1.Uplo
 	if !ops.servesStorage() || ops.backend.DropOffs == nil {
 		return nil, errNotImplemented
 	}
-	handle, name := request.Params.Handle, request.Params.Name
+	handle, name := request.Handle, request.Params.Name
 	if err := checkHandle(handle); err != nil {
 		return nil, err
 	}
@@ -311,7 +311,7 @@ func (ops *operations) CommitInventory(ctx context.Context, request apiv1.Commit
 		logger.WarnContext(ctx, "a committed inventory was not put in use", "storage_id", id.String(), "inventory_id", inventoryID, "error", committed.NotUsed.Error())
 	}
 	logger.InfoContext(ctx, "inventory committed", "storage_id", id.String(), "inventory_id", inventoryID, "origin", string(recorded.Origin),
-		"created", committed.Created, "use", committing.Use, "in_use", recorded.InUse, "manifest_sha256", recorded.CommittedManifestSHA256)
+		"created", committed.Created, "use", committing.Use, "in_use", recorded.InUse, "manifest_digest", storage.ManifestDigest(recorded.CommittedManifestSHA256))
 
 	// The listing is recorded whatever comes of the request.
 	inventory, err := ops.backend.showInventory(ops.withInventoryDetails(context.WithoutCancel(ctx), recorded))

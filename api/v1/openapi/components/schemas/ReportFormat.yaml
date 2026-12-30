@@ -22,7 +22,7 @@ properties:
       or null for an external listing (`listing`).
   schema:
     type: string
-    description: Swath dataset schema written by this format (for example `s3-objects/v1`).
+    description: Swath dataset schema written by this format (for example `swath/s3-objects/v1`).
   location:
     $ref: 'ReportFormatLocation.yaml'
   options:
@@ -48,7 +48,7 @@ example:
   label: Amazon S3 Inventory
   summary: an AWS S3 Inventory report (CSV, Parquet or ORC)
   target_protocol: s3
-  schema: s3-objects/v1
+  schema: swath/s3-objects/v1
   location:
     schemes: [s3]
     accepts_local_path: true

@@ -79,7 +79,7 @@ func largeLake(t *testing.T, objects map[string]testobjectstore.Object, register
 // build runs analyzeInventory of lake with body and answers its answer.
 func (record bucketRecord) build(t *testing.T, body string) map[string]any {
 	t.Helper()
-	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", body)
+	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", body)
 	if status != http.StatusOK {
 		t.Fatalf("analyzeInventory %s = %d %v", body, status, answer)
 	}
@@ -462,17 +462,17 @@ func TestPathQueriesLeaveAutomaticRegistrationsOut(t *testing.T) {
 // stores nothing, and registers nothing.
 func TestAnalyzeInventoryRefusesPastTheRegistrationLimit(t *testing.T) {
 	record := automaticLake(t)
-	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 2500, "register_limit": 2}`)
+	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", `{"register_min_objects": 2500, "register_limit": 2}`)
 	swathtest.WantError(t, "analyzeInventory past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
 		map[string]any{"storage_id": record.ID.String(), "register_min_objects": float64(2500), "register_limit": float64(2), "automatic_path_count": float64(3)})
 
 	// The count it refuses with is a limit that the same build passes.
 	enough := automaticLake(t)
-	if status, answer := enough.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 2500, "register_limit": 3}`); status != http.StatusOK {
+	if status, answer := enough.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", `{"register_min_objects": 2500, "register_limit": 3}`); status != http.StatusOK {
 		t.Errorf("analyzeInventory at the limit = %d %v, want it accepted", status, answer)
 	}
 
-	status, answer = record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_parents": false, "register_min_objects": null, "register_limit": 2}`)
+	status, answer = record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", `{"register_parents": false, "register_min_objects": null, "register_limit": 2}`)
 	swathtest.WantError(t, "analyzeInventory with a limit and no rule", status, answer, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "register_limit"})
 
 	status, listed := record.Lister.Serve(http.MethodPost, "/api/v1/paths/query", `{"filter": {"query": "automatic:true"}}`)
@@ -489,7 +489,7 @@ func TestAnalyzeInventoryCountsEveryFolderPastTheLimit(t *testing.T) {
 		objects[fmt.Sprintf("f%04d/x", folder)] = testobjectstore.Object{Size: 1}
 	}
 	record := largeLake(t, objects, "f0003/")
-	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 1, "register_limit": 5}`)
+	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", `{"register_min_objects": 1, "register_limit": 5}`)
 	swathtest.WantError(t, "analyzeInventory past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
 		map[string]any{"storage_id": record.ID.String(), "register_min_objects": float64(1), "register_limit": float64(5), "automatic_path_count": float64(1499)})
 }
@@ -942,7 +942,7 @@ func TestAnalyzeInventoryRegistersByObjectCountByDefault(t *testing.T) {
 	if answer = record.build(t, `{"register_min_objects": null, "register_parents": false}`); answer["automatic"] != nil {
 		t.Errorf("a build with neither rule = %v", answer["automatic"])
 	}
-	status, refused := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 0}`)
+	status, refused := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", `{"register_min_objects": 0}`)
 	if status != http.StatusBadRequest || swathtest.At(refused, "error.details.field") != "register_min_objects" {
 		t.Errorf("register_min_objects 0 = %d %v", status, refused)
 	}

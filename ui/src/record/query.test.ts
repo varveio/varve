@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import golden from "../../../api/v1/spec/api/filter-query.golden.json";
 import fileGolden from "../../../api/v1/spec/api/usage-query.golden.json";
-import { BUILTINS, fieldValues, hasMissing, orItems, quoteValue, queryReady, queryWords, sizeBytes, sizeText, syntaxHint, tagField, termValues, tokenizeQuery, utf16Offset, valuesTerm, withFieldTerms, withFieldValues, withMissing, withoutField, withoutToken, withTerms } from "./query";
+import { BUILTINS, fieldValues, hasMissing, orItems, quoteValue, queryReady, queryWords, sizeBytes, sizeProblem, sizeText, syntaxHint, tagField, termValues, tokenizeQuery, utf16Offset, valuesTerm, withFieldTerms, withFieldValues, withMissing, withoutField, withoutToken, withTerms } from "./query";
 
 type GoldenRow = { query: string; tokens?: Array<{ start: number; end: number; kind: string; field?: string; negated?: boolean }>; error?: { start: number; end: number } };
 
@@ -10,8 +10,13 @@ function codePointOffset(text: string, offset: number) {
   return [...text.slice(0, offset)].length;
 }
 
-/** BROWSER_REFUSALS are the golden table's refused queries that the browser refuses too, as it cannot split them. */
-const BROWSER_REFUSALS = ["(a:b", "a:b)", "\"unclosed"];
+/** BROWSER_REFUSALS are the golden tables' refused queries that the browser refuses too: those it cannot split, and those whose size or time ends at a space. */
+const BROWSER_REFUSALS = [
+  "(a:b", "a:b)", "\"unclosed",
+  "file_size:>=1.2 TiB env:prod", "sigma size:1 GiB..2 GiB", "-size:>10 k", "(size:>9 EiB)", "é modified:>now-1d 4h 30m", "registered:<1d 4h", "refreshed:now-42 s..now",
+  "é modified:>2026-11-25 16:48 UTC env:prod", "modified:2026-11-25 16:48:05..now", "refreshed:<2026-11-25 UTC", "(registered:2026-11-25..2026-11-26 10:00Z)",
+  "ext:bam file_size:>=1.2 TiB", "modified:>now-1d 4h", "modified:<=2026-11-25 16:48",
+];
 
 /** goldenRows are the rows of both golden tables, of paths queries and of a usage report's, which split alike. */
 const goldenRows = [...golden.rows, ...fileGolden.rows] as GoldenRow[];
@@ -29,9 +34,9 @@ describe("tokenizeQuery", () => {
     expect(tokens.map((token) => ({ start: codePointOffset(query, token.start), end: codePointOffset(query, token.end), kind: token.kind, ...(token.kind === "term" ? { field: token.field } : {}), ...(token.kind !== "word" && token.negated ? { negated: true } : {}) }))).toEqual(row.tokens);
   });
 
-  // Only an unclosed quote or parenthesis, or a lone \, stops the browser; where it does, it points where the server does.
+  // Only an unclosed quote or parenthesis, a lone \, or a size or time cut at a space stops the browser; where it does, it points where the server does.
   const refused = goldenRows.filter((row) => row.error);
-  it("refuses the golden table's queries it can tell are unsplit, and only those", () => {
+  it("refuses the golden table's queries it can tell are mistakes, and only those", () => {
     expect(refused.filter((row) => tokenizeQuery(row.query).problem).map((row) => row.query)).toEqual(BROWSER_REFUSALS);
   });
   it.each(refused.filter((row) => BROWSER_REFUSALS.includes(row.query)).map((row) => [row.query, row] as const))("refuses %j where the server does", (query, row) => {
@@ -52,6 +57,21 @@ describe("tokenizeQuery", () => {
       for (const { start, end } of problem ? [problem, ...tokens] : tokens) {
         expect(between(text, start) && between(text, end) && start <= end, `${JSON.stringify(text)} at ${start}..${end}`).toBe(true);
       }
+    }
+  });
+
+  // The server's words are the same (TestSpacedQuantity, internal/pathquery/quantities_test.go).
+  it("refuses a size or a time that goes on after a space, with the forms that say it", () => {
+    for (const [query, form] of [
+      ["file_size:>=1.2 TiB", "\"1.2 TiB\" or 1.2TiB"], ["on_disk:\"10\" GiB", "\"10 GiB\" or 10GiB"], ["size:1GiB..2 GiB", "\"2 GiB\" or 2GiB"], ["size:1 GiB..2 GiB", "\"1 GiB\" or 1GiB"],
+      ["modified:>now-1d 4h 30 m x", "\"now-1d 4h 30 m\" or now-1d4h30m"], ["registered:<1d 4h", "\"now-1d 4h\" or now-1d4h"],
+      ["modified:>2026-11-25 16:48", "\"2026-11-25 16:48 UTC\" or 2026-11-25T16:48:00Z"], ["modified:>2026-11-25 16:48Z UTC", "\"2026-11-25 16:48 UTC\" or 2026-11-25T16:48:00Z"],
+      ["modified:2026-11-25..2026-11-26 10:00 UTC", "\"2026-11-26 10:00 UTC\" or 2026-11-26T10:00:00Z"], ["modified:>2026-11-25 16:48:05.25 UTC", "2026-11-25T16:48:05.25Z"],
+      ["modified:>2026-11-25 16:48+02:00", "2026-11-25T16:48:00+02:00"], ["modified:>2026-11-25 UTC", "2026-11-25"],
+    ]) expect(tokenizeQuery(query).problem?.message).toBe(`a value ends at a space: write ${form}`);
+    for (const query of ["size:>10 \"GiB\"", "size:>10GiB B", "size:>10 Ti", "size:>10 5", "files:>10 k", "env:10 GiB", "@n:>10 GiB", "\"size\":10 GiB", "modified:>now-1d 4", "modified:>2026-12-01 4h", "modified:>now-1d AND 4h", "size:>\"1.2 TiB\"",
+      "modified:>\"2026-11-25 16:48 UTC\"", "modified:>2026-11-25 \"16:48\"", "modified:>2026-11-25 AND 16:48", "modified:>2026-11-25 25:00", "modified:>2026-11-25 utc", "modified:>now UTC", "env:2026-11-25 16:48"]) {
+      expect(tokenizeQuery(query).problem, query).toBeUndefined();
     }
   });
 
@@ -187,17 +207,23 @@ describe("splices", () => {
     expect(fieldValues("env:prod,dev", "env")).toEqual(["prod", "dev"]);
   });
 
-  it("reads sizes as the server does", () => {
-    expect(sizeBytes("10GiB")).toBe(10 * 1024 ** 3);
-    expect(sizeBytes("1.5K")).toBe(1536);
-    expect(sizeBytes("2 KB")).toBe(2000);
-    for (const text of ["10gb", "1P", "1.1K", "x"]) expect(sizeBytes(text)).toBeUndefined();
+  it("reads a size between two bytes as a bound on whole ones", () => {
+    expect(sizeBytes("1.1k")).toBe(1127n);
+    expect(sizeBytes("x")).toBeUndefined();
   });
 
   it("writes sizes it reads back, in the largest whole binary unit", () => {
-    for (const bytes of [0, 1500, 1024 ** 2, 10 * 1024 ** 3, 3 * 1024 ** 4]) expect(sizeBytes(sizeText(bytes))).toBe(bytes);
-    expect(sizeText(10 * 1024 ** 3)).toBe("10GiB");
-    expect(sizeText(1500)).toBe("1500");
+    for (const bytes of [0n, 1500n, 1024n ** 2n, 10n * 1024n ** 3n, 3n * 1024n ** 4n, 9n * 1024n ** 5n, 7n * 1024n ** 6n, 2n ** 63n - 1n]) expect(sizeBytes(sizeText(bytes))).toBe(bytes);
+    expect(sizeText(10n * 1024n ** 3n)).toBe("10GiB");
+    expect(sizeText(9n * 1024n ** 5n)).toBe("9PiB");
+    expect(sizeText(7n * 1024n ** 6n)).toBe("7EiB");
+    expect(sizeText(1500n)).toBe("1500B");
+  });
+
+  it("says why a text is no size: it is too large, or not of the form", () => {
+    expect(sizeProblem("8PiB")).toBeUndefined();
+    expect(sizeProblem("8EiB")).toBe("Too large: a size is under 8 EiB");
+    expect(sizeProblem("8 gigs")).toBe("Use a size such as 500MiB or 10GiB");
   });
 });
 
@@ -214,6 +240,9 @@ it("rewrites a comparison written as other languages write it, and leaves this l
   expect(syntaxHint("pipeline=sigma")).toBe("pipeline:sigma");
   expect(syntaxHint("status == failed sigma")).toBe("status:failed sigma");
   expect(syntaxHint("cost > 50")).toBe("cost:>50");
+  // The rewrite is a query the server takes: a value with a space is joined.
+  expect(syntaxHint("size > 50 GiB sigma")).toBe("size:>50GiB sigma");
+  expect(syntaxHint("modified > 2026-11-25 16:48 UTC sigma")).toBe("modified:>2026-11-25T16:48:00Z sigma");
   expect(syntaxHint('owner = "Ana Diaz" size>=1GiB')).toBe('owner:"Ana Diaz" size:>=1GiB');
   for (const query of ["env:prod size:>10GiB", "@task.exit-code:137", "sigma", 'note:"a = b"', ""]) expect(syntaxHint(query)).toBeUndefined();
 });

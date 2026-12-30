@@ -177,7 +177,7 @@ func TestFindFacetsCLI(t *testing.T) {
 			"GET /api/v1/storage/work": {ok(standInWork)},
 			"POST /api/v1/paths/query": {ok(answer)},
 		})
-		got := runAgainst(t, server, "find", "work:", "--facet", "@format", "--facet", "code", "--facet", "flag", "--facet-limit", "2")
+		got := runAgainst(t, server, "find", "work:", "--facet", "@format", "--facet", "@code", "--facet", "@flag", "--facet-limit", "2")
 		if got.exit != exitDone {
 			t.Fatalf("exit %d, stderr %q", got.exit, got.stderr)
 		}
@@ -206,7 +206,7 @@ func TestFindFacetsCLI(t *testing.T) {
 			"GET /api/v1/storage/work": {ok(standInWork)},
 			"POST /api/v1/paths/query": {ok(answer)},
 		})
-		got := runAgainst(t, server, "find", "work:", "--facet", "@format", "--facet", "code", "--facet", "flag", "-o", "tsv")
+		got := runAgainst(t, server, "find", "work:", "--facet", "@format", "--facet", "@code", "--facet", "@flag", "-o", "tsv")
 		if got.exit != exitDone {
 			t.Fatalf("exit %d, stderr %q", got.exit, got.stderr)
 		}
@@ -247,7 +247,7 @@ func TestFindFacetsCLI(t *testing.T) {
 	} {
 		t.Run("without a value/"+tc.name, func(t *testing.T) {
 			server, stand := serveRoutes(t, map[string][]standInAnswer{"POST /api/v1/paths/query": tc.answers})
-			got := runAgainst(t, server, append([]string{"find", "--facet", "env"}, tc.args...)...)
+			got := runAgainst(t, server, append([]string{"find", "--facet", "@env"}, tc.args...)...)
 			if want := (commandRun{stdout: tc.stdout, stderr: tc.stderr}); got != want {
 				t.Errorf("got %+v, want %+v", got, want)
 			}
@@ -262,11 +262,11 @@ func TestFindFacetsCLI(t *testing.T) {
 		command []string
 		args    []string
 	}{
-		{"a target", []string{"work:", "--group-by", "env"}, []string{"find", "work:", "--facet", "env"}},
+		{"a target", []string{"work:", "--group-by", "env"}, []string{"find", "work:", "--facet", "@env"}},
 		{"the flags that match paths, and no other", []string{"work:", "--include-automatic", "--min-size", "1KiB", "--tag", "a=b", "--tag", "c=d e", "--query", "size:>1", "--group-by", "env"},
-			[]string{"find", "work:", "--facet", "env", "--facet-limit", "5", "--tag", "a=b", "--tag", "c=d e", "--min-size", "1KiB", "--include-automatic", "-q", "size:>1", "--no-header"}},
-		{"a search of plain words", []string{"work:", "--query", "lab runs", "--group-by", "env"}, []string{"search", "lab", "runs", "--in", "work:", "--facet", "env"}},
-		{"a search", []string{"work:", "--query", `lab "OR" runs7 size:>1`, "--group-by", "env"}, []string{"search", "lab", "OR", "runs7", "--in", "work:", "-q", "size:>1", "--facet", "env"}},
+			[]string{"find", "work:", "--facet", "@env", "--facet-limit", "5", "--tag", "a=b", "--tag", "c=d e", "--min-size", "1KiB", "--include-automatic", "-q", "size:>1", "--no-header"}},
+		{"a search of plain words", []string{"work:", "--query", "lab runs", "--group-by", "env"}, []string{"search", "lab", "runs", "--in", "work:", "--facet", "@env"}},
+		{"a search", []string{"work:", "--query", `lab "OR" runs7 size:>1`, "--group-by", "env"}, []string{"search", "lab", "OR", "runs7", "--in", "work:", "-q", "size:>1", "--facet", "@env"}},
 	} {
 		t.Run("a tag key counted over the same paths/"+tc.name, func(t *testing.T) {
 			server, _ := serveRoutes(t, map[string][]standInAnswer{
@@ -280,12 +280,36 @@ func TestFindFacetsCLI(t *testing.T) {
 		})
 	}
 
+	t.Run("a bare key names a tag", func(t *testing.T) {
+		for _, tc := range []struct {
+			args   []string
+			stderr string
+		}{
+			{[]string{"find", "work:", "--facet", "env", "--facet", "@format", "--tag", "a=b"}, "error: --facet needs @KEY, got \"env\"\n" +
+				"  to count the values of an attribute: " + thisHost().commandLine("--facet", "@env") + "\n" +
+				"  to count the values of a tag: varve find work: --tag a=b --group-by env\n" +
+				"  see: varve find --help\n"},
+			{[]string{"search", "lab", "--in", "work:", "--facet", "env"}, "error: --facet needs @KEY, got \"env\"\n" +
+				"  to count the values of an attribute: " + thisHost().commandLine("--facet", "@env") + "\n" +
+				"  to count the values of a tag: varve find work: --query lab --group-by env\n" +
+				"  see: varve search --help\n"},
+			{[]string{"find", "--facet", "@"}, "error: --facet needs @KEY, got \"@\"\n  see: varve find --help\n"},
+			{[]string{"find", "--facet", "Env"}, "error: --facet needs @KEY, got \"Env\"\n  see: varve find --help\n"},
+		} {
+			server, stand := serveRoutes(t, nil)
+			got := runAgainst(t, server, tc.args...)
+			if want := (commandRun{stderr: tc.stderr, exit: exitUsage}); got != want || len(stand.sent) != 0 {
+				t.Errorf("%v: got %+v and %d requests, want %+v and none", tc.args, got, len(stand.sent), want)
+			}
+		}
+	})
+
 	t.Run("flag exclusions", func(t *testing.T) {
 		for _, args := range [][]string{
-			{"find", "--facet", "format", "--group-by", "team"},
-			{"find", "--facet", "format", "--limit", "5"},
-			{"find", "--facet", "format", "--all"},
-			{"find", "--facet", "format", "--sort", "size"},
+			{"find", "--facet", "@format", "--group-by", "team"},
+			{"find", "--facet", "@format", "--limit", "5"},
+			{"find", "--facet", "@format", "--all"},
+			{"find", "--facet", "@format", "--sort", "size"},
 			{"find", "--facet-limit", "5"},
 		} {
 			server, stand := serveRoutes(t, nil)

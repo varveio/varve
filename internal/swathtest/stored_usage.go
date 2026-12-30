@@ -142,7 +142,7 @@ func NewStoredRecord(t *testing.T, open OpenBackend, check CheckInventoryFunc) (
 // CountFigures triggers inventory analysis on the Bucket priced of record.
 func CountFigures(t *testing.T, record *ListerRecord) {
 	t.Helper()
-	if status, answer := record.Serve(http.MethodPost, "/api/v1/storage/priced/analysis", ""); status != http.StatusOK {
+	if status, answer := record.Serve(http.MethodPost, "/api/v1/storage/priced/inventories/analyze", ""); status != http.StatusOK {
 		t.Fatalf("inventory analyze: %d %v", status, answer)
 	}
 }

@@ -3156,6 +3156,220 @@
      "matches": false
     }
    ]
+  },
+  {
+   "query": "file_size:\u003e=1.2 TiB env:prod",
+   "error": {
+    "start": 12,
+    "end": 19
+   }
+  },
+  {
+   "query": "sigma size:1 GiB..2 GiB",
+   "error": {
+    "start": 11,
+    "end": 16
+   }
+  },
+  {
+   "query": "-size:\u003e10 k",
+   "error": {
+    "start": 7,
+    "end": 11
+   }
+  },
+  {
+   "query": "(size:\u003e9 EiB)",
+   "error": {
+    "start": 7,
+    "end": 12
+   }
+  },
+  {
+   "query": "é modified:\u003enow-1d 4h 30m",
+   "error": {
+    "start": 12,
+    "end": 25
+   }
+  },
+  {
+   "query": "registered:\u003c1d 4h",
+   "error": {
+    "start": 12,
+    "end": 17
+   }
+  },
+  {
+   "query": "refreshed:now-42 s..now",
+   "error": {
+    "start": 10,
+    "end": 18
+   }
+  },
+  {
+   "query": "é modified:\u003e2026-11-25 16:48 UTC env:prod",
+   "error": {
+    "start": 12,
+    "end": 32
+   }
+  },
+  {
+   "query": "modified:2026-11-25 16:48:05..now",
+   "error": {
+    "start": 9,
+    "end": 28
+   }
+  },
+  {
+   "query": "refreshed:\u003c2026-11-25 UTC",
+   "error": {
+    "start": 11,
+    "end": 25
+   }
+  },
+  {
+   "query": "(registered:2026-11-25..2026-11-26 10:00Z)",
+   "error": {
+    "start": 24,
+    "end": 41
+   }
+  },
+  {
+   "query": "modified:\u003e\"2026-11-25 16:48 UTC\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 32,
+     "kind": "term",
+     "field": "modified"
+    }
+   ],
+   "filter": {
+    "last_modified_at": {
+     "gte": "2026-11-25T16:49:00Z"
+    }
+   }
+  },
+  {
+   "query": "modified:\u003c=2026-11-25 \"16:48\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 21,
+     "kind": "term",
+     "field": "modified"
+    },
+    {
+     "start": 22,
+     "end": 29,
+     "kind": "word"
+    }
+   ],
+   "filter": {
+    "terms": [
+     "16:48"
+    ],
+    "last_modified_at": {
+     "lt": "2026-11-26T00:00:00Z"
+    }
+   }
+  },
+  {
+   "query": "size:\u003e10 \"GiB\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 8,
+     "kind": "term",
+     "field": "size"
+    },
+    {
+     "start": 9,
+     "end": 14,
+     "kind": "word"
+    }
+   ],
+   "filter": {
+    "terms": [
+     "GiB"
+    ],
+    "shown_bytes": {
+     "gte": 11
+    }
+   }
+  },
+  {
+   "query": "size:\u003e10 bam",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 8,
+     "kind": "term",
+     "field": "size"
+    },
+    {
+     "start": 9,
+     "end": 12,
+     "kind": "word"
+    }
+   ],
+   "filter": {
+    "terms": [
+     "bam"
+    ],
+    "shown_bytes": {
+     "gte": 11
+    }
+   }
+  },
+  {
+   "query": "modified:\u003enow-1d AND \"4h\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 16,
+     "kind": "term",
+     "field": "modified"
+    },
+    {
+     "start": 21,
+     "end": 25,
+     "kind": "word"
+    }
+   ],
+   "filter": {
+    "terms": [
+     "4h"
+    ],
+    "last_modified_at": {
+     "gte": "2026-12-06T12:00:00.000000001Z"
+    }
+   }
+  },
+  {
+   "query": "size:\u003e=1.2TiB modified:\u003e\"now-1d 4h\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 13,
+     "kind": "term",
+     "field": "size"
+    },
+    {
+     "start": 14,
+     "end": 35,
+     "kind": "term",
+     "field": "modified"
+    }
+   ],
+   "filter": {
+    "shown_bytes": {
+     "gte": 1319413953332
+    },
+    "last_modified_at": {
+     "gte": "2026-12-06T08:00:00.000000001Z"
+    }
+   }
   }
  ]
 }

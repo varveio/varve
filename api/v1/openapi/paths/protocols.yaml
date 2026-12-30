@@ -1,10 +1,10 @@
 get:
   operationId: listProtocols
   tags: [storage]
-  summary: List the protocols Buckets can be read by
+  summary: List the protocols storage can be added by
   description: >-
-    Answers what this server can add a Bucket of, and the options each
-    kind takes, so that a client can offer them without knowing them. It
+    Answers the kinds of Bucket and of listed Filesystem this server can
+    add by address, and the options each takes, so that a client can offer them without knowing them. It
     reads nothing, and the answer changes only with the server's version.
   responses:
     '200':

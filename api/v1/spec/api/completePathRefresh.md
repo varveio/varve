@@ -57,9 +57,9 @@ What the repeat's answer proves about the earlier attempt:
 
 ## When the read began and ended
 
-The read began at the plan's `began_at` and ended when the server received the completion (before waiting for the patch turn), both by the server's clock, clamped to at least `began_at`.
+The read began at the plan's `started_at` and ended when the server received the completion (before waiting for the patch turn), both by the server's clock, clamped to at least `started_at`.
 No clock of the client's is trusted.
-The read's `observed_from` is `began_at`, and freshness compares observation windows by the unified rule ([*Publication rules*](refreshPath-publication.md#publication-rules)).
+The read's `observed_from` is `started_at`, and freshness compares observation windows by the unified rule ([*Publication rules*](refreshPath-publication.md#publication-rules)).
 
 ## The results
 

@@ -1,13 +1,21 @@
 type: object
 description: |
-  One protocol this server reads Buckets by, with everything a client
-  needs to add one: the parts of its address, its options, and what
-  pricing settings it takes. A server of another version can have others.
-required: [name, label, scheme, aliases, address, options, presets, anonymous, credentials, cloud_account_provider, pricing_settings]
+  One protocol this server lists storage by, with everything a client
+  needs to add a storage of it: the parts of its address, its options,
+  and what pricing settings it takes. A server of another version can
+  have others.
+required: [name, kind, label, scheme, aliases, address, options, presets, anonymous, credentials, cloud_account_provider, pricing_settings]
 properties:
   name:
     type: string
-    description: What `Storage.protocol` says for a Bucket read by it.
+    description: What `Storage.protocol` says for a storage read by it.
+  kind:
+    allOf:
+      - $ref: 'StorageKind.yaml'
+    description: >-
+      What its storage is: `bucket`, or `filesystem` for one that an
+      inventory lists and nothing reads live, such as HDFS. A Filesystem's
+      has no options, aliases, presets or pricing settings.
   label:
     type: string
     description: Its name for people.
@@ -24,7 +32,7 @@ properties:
   address:
     type: array
     description: >-
-      The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER`
+      The parts of a storage's address, in order: `az://ACCOUNT/CONTAINER`
       has two. They follow the scheme, joined by `/`.
     items:
       $ref: 'ProtocolAddressPart.yaml'
@@ -60,6 +68,7 @@ properties:
       type: string
 example:
   name: vercel_blob
+  kind: bucket
   label: Vercel Blob
   scheme: vercel
   aliases: []
@@ -75,7 +84,6 @@ example:
       required: false
       identity: false
       costs: false
-      flag: vercel-token-env
   presets: []
   anonymous: false
   credentials: The BLOB_READ_WRITE_TOKEN environment variable

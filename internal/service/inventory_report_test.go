@@ -49,7 +49,7 @@ func TestReportImportEndToEndThroughBackend(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/report-formats = %d %s", rec.Code, rec.Body)
 	}
-	var formats apiv1.ReportFormatPage
+	var formats apiv1.ReportFormatList
 	if err := json.Unmarshal(rec.Body.Bytes(), &formats); err != nil {
 		t.Fatal(err)
 	}

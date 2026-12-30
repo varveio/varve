@@ -20,7 +20,7 @@ import (
 
 // versionsRefusal is the attachment error of a versions or generations
 // listing, whose keys repeat: varve reads current entries only.
-const versionsRefusal = "This inventory contains versions or generations; varve supports current entries only. Generate a listing without --all-versions."
+const versionsRefusal = "This inventory contains versions or generations; varve supports current entries only. Import a listing of current entries only."
 
 // errRefusedInventory reports a dataset varve does not accept as an
 // inventory of a resource: a listing of another source, of part of it, or

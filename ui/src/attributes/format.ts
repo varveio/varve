@@ -4,7 +4,8 @@ import { resourceHref } from "../navigation";
 import { formatBytes } from "../paths/metrics";
 import { utcDate, utcTime } from "../paths/RelativeTime";
 import { keyLeaf, keySuffix, numberText } from "../record/fields";
-import { sizeBytes, sizeText } from "../record/query";
+import { parseDuration } from "../record/quantities";
+import { sizeBytes, sizeProblem, sizeText } from "../record/query";
 
 /**
  * Attributes are shown by one rule everywhere: list cells, totals, the header facts and Details.
@@ -66,26 +67,15 @@ export function formatDuration(seconds: number): string {
   return pair(minutes, "m", rest, "s");
 }
 
-/** DURATION_UNITS are the seconds in each unit a typed duration may use. */
-const DURATION_UNITS: Record<string, number> = { ms: 0.001, s: 1, m: 60, h: 3600, d: 86400, w: 604800 };
-
-/** parseDuration reads `90s`, `30m`, `2h`, `1h30m` or `1d 4h` as seconds, or nothing. */
-export function parseDuration(text: string): number | undefined {
-  const parts = text.trim().toLowerCase().match(/\d+(?:\.\d+)?\s*(?:ms|[smhdw])/g);
-  if (!parts || parts.join("").replace(/\s/g, "") !== text.trim().toLowerCase().replace(/\s/g, "")) return undefined;
-  return parts.reduce((total, part) => {
-    const [, amount, unit] = /^(\d+(?:\.\d+)?)\s*(ms|[smhdw])$/.exec(part)!;
-    return total + Number(amount) * DURATION_UNITS[unit];
-  }, 0);
-}
+/** DURATION_UNITS are the seconds in each unit durationInput writes. */
+const DURATION_UNITS: Record<string, number> = { d: 86400, h: 3600, m: 60, s: 1 };
 
 /** durationInput writes seconds as a typed duration, such as `2h` or `1h30m`, or a plain number when not whole. */
 function durationInput(seconds: number) {
   if (!Number.isInteger(seconds) || seconds <= 0) return String(seconds);
   const parts: string[] = [];
   let rest = seconds;
-  for (const unit of ["d", "h", "m", "s"]) {
-    const size = DURATION_UNITS[unit];
+  for (const [unit, size] of Object.entries(DURATION_UNITS)) {
     if (rest >= size) {
       parts.push(`${Math.floor(rest / size)}${unit}`);
       rest %= size;
@@ -109,7 +99,7 @@ export function parseAttributeBound(key: string, text: string, numbersOnly: bool
   const unit = keyUnit(key);
   if (unit === "bytes") {
     const bytes = plain ?? sizeBytes(trimmed);
-    return bytes === undefined ? { problem: "Use a size such as 500MiB or 10GiB" } : { value: bytes };
+    return bytes === undefined ? { problem: sizeProblem(trimmed) ?? "" } : { value: Number(bytes) };
   }
   if (unit === "seconds" || unit === "milliseconds" || unit === "hours") {
     const seconds = parseDuration(trimmed);
@@ -125,7 +115,7 @@ export function parseAttributeBound(key: string, text: string, numbersOnly: bool
 export function formatAttributeBound(key: string, value: number | string): string {
   if (typeof value === "string") return value;
   const unit = keyUnit(key);
-  if (unit === "bytes") return sizeText(value);
+  if (unit === "bytes") return Number.isSafeInteger(value) ? sizeText(BigInt(value)) : String(value);
   if (unit === "seconds") return durationInput(value);
   if (unit === "milliseconds") return Number.isInteger(value / 1000) ? durationInput(value / 1000) : String(value);
   return String(value);

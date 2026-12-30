@@ -23,7 +23,7 @@ import { formatAttribute, formatAttributeBound, parseAttributeBound, type BoundI
 import { numberText } from "./fields";
 import { utcTime } from "../paths/RelativeTime";
 import { pathFilter } from "./model";
-import { sizeBytes, fieldTerms, fieldValues, hasMissing, plainTerm, presenceTerm, quoteValue, sizeText, tagField, termValues, tokenizeQuery, withFieldValues, withMissing, withoutField, withTerm, withTerms, type TermToken } from "./query";
+import { fieldTerms, fieldValues, hasMissing, literal, plainTerm, presenceTerm, quoteValue, sizeBytes, sizeProblem, sizeText, tagField, termValues, tokenizeQuery, withFieldValues, withMissing, withoutField, withTerm, withTerms, type TermToken } from "./query";
 
 /** FilterStep is the picker's page: the key list, one tag key's values, or one path filter. */
 export type FilterStep = { kind: "keys" } | { kind: "tag"; key: string; direct?: boolean } | { kind: "attribute"; key: string } | { kind: PathFilterKind };
@@ -408,7 +408,7 @@ function SizeStep({ onNavigate, search }: { onNavigate(next: RecordSearch): void
   const groupName = useId();
   const query = search.q ?? "";
   const terms = fieldTerms(tokenizeQuery(query).tokens, "size", (token) => !token.negated);
-  const bytes = (token: TermToken | undefined, operator: string) => token ? sizeBytes(token.match.slice(operator.length)) : undefined;
+  const bytes = (token: TermToken | undefined, operator: string) => token ? sizeBytes(literal(token.match.slice(operator.length))) : undefined;
   const lows = terms.filter((token) => /^>=/.test(token.match));
   const highs = terms.filter((token) => /^<[^=]/.test(token.match));
   // Bounds the step cannot show, as `size:>1G`, leave it on Custom with its fields empty.
@@ -420,8 +420,8 @@ function SizeStep({ onNavigate, search }: { onNavigate(next: RecordSearch): void
   const custom = customOpen || Boolean(terms.length && !preset);
   const gte = atLeast.trim() ? sizeBytes(atLeast.trim()) : undefined;
   const lt = under.trim() ? sizeBytes(under.trim()) : undefined;
-  const invalidAtLeast = Boolean(atLeast.trim()) && gte === undefined;
-  const invalidUnder = Boolean(under.trim()) && lt === undefined;
+  const invalidAtLeast = atLeast.trim() ? sizeProblem(atLeast.trim()) : undefined;
+  const invalidUnder = under.trim() ? sizeProblem(under.trim()) : undefined;
   const outOfOrder = gte !== undefined && lt !== undefined && gte >= lt;
 
   const write = (next: SizeRange | undefined) => onNavigate(withQuery(search, withTerms(query, terms, [
@@ -448,7 +448,7 @@ function SizeStep({ onNavigate, search }: { onNavigate(next: RecordSearch): void
     write({ gte, lt });
   }
 
-  const sizeField = (fieldLabel: string, value: string, setValue: (next: string) => void, invalid: boolean, placeholder: string) => <LabeledInput label={fieldLabel} error={invalid ? "Use a size such as 500MiB or 10GiB" : fieldLabel === "Under" && outOfOrder ? "Must be above At least" : undefined} onBlur={applyCustom} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyCustom(); }} placeholder={placeholder} value={value} />;
+  const sizeField = (fieldLabel: string, value: string, setValue: (next: string) => void, invalid: string | undefined, placeholder: string) => <LabeledInput label={fieldLabel} error={invalid ?? (fieldLabel === "Under" && outOfOrder ? "Must be above At least" : undefined)} onBlur={applyCustom} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyCustom(); }} placeholder={placeholder} value={value} />;
 
   return <div aria-label="Size" role="radiogroup" className="filter-options">
     <ChoiceRadio name={groupName} checked={!terms.length && !custom} label="Any size" onClick={() => choose(undefined)} />
@@ -464,7 +464,7 @@ function SizeStep({ onNavigate, search }: { onNavigate(next: RecordSearch): void
         {sizeField("At least", atLeast, setAtLeast, invalidAtLeast, "e.g. 10GiB")}
         {sizeField("Under", under, setUnder, invalidUnder, "e.g. 1TiB")}
       </div>
-      <p className="filter-note">K, M, G, T and KiB… are powers of 1024; KB, MB, GB, TB of 1000.</p>
+      <p className="filter-note">K, M, G… and KiB… are powers of 1024; KB, MB… of 1000. Either letter case.</p>
     </>}
   </div>;
 }

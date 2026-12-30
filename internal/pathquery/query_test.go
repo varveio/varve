@@ -385,7 +385,7 @@ func holds(query Query, path goldenPathOf) bool {
 
 // TestQueryInstantIsARequestTimestamp reads an instant in a query as a
 // request's timestamp is read: every RFC 3339 date-time with at most nine
-// fractional digits and a UTC year from 0000 to 9999, quoted or not, and
+// fractional digits and a UTC year from 0001 to 9999, quoted or not, and
 // nothing else, so that no instant is rounded or lost on the way in.
 func TestQueryInstantIsARequestTimestamp(t *testing.T) {
 	for at, valid := range map[string]bool{

@@ -91,3 +91,24 @@ it("offers text sampling when an attribute holds only string arrays, and keeps n
   expect(within(picker).getByLabelText("At least")).toBeTruthy();
   anchor.remove();
 });
+
+it("takes a size of 8 PiB and more, and says when one is too large", async () => {
+  const onNavigate = vi.fn();
+  const anchor = document.createElement("button");
+  document.body.append(anchor);
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => undefined)));
+  const user = userEvent.setup();
+  render(<QueryClientProvider client={new QueryClient()}>
+    <FilterPicker anchorEl={anchor} filters={{ storageIDs: [archive.id], pathPrefix: "" }} onClose={vi.fn()} onClosed={vi.fn()} onNavigate={onNavigate} onStepChange={vi.fn()} search={{ q: 'size:>="1 GiB" size:<9PiB' }} step={{ kind: "size" }} />
+  </QueryClientProvider>);
+  const picker = await screen.findByRole("dialog", { name: "Filter registered paths" });
+  const [least, under] = [within(picker).getByLabelText<HTMLInputElement>("At least"), within(picker).getByLabelText<HTMLInputElement>("Under")];
+  expect([least.value, under.value]).toEqual(["1GiB", "9PiB"]);
+  await user.clear(least);
+  await user.type(least, "8 PiB{Enter}");
+  expect(onNavigate).toHaveBeenCalledWith({ q: "size:>=8PiB size:<9PiB" });
+  await user.clear(under);
+  await user.type(under, "8EiB{Enter}");
+  expect(within(picker).getByText("Too large: a size is under 8 EiB")).toBeTruthy();
+  anchor.remove();
+});

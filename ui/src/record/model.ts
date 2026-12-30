@@ -180,18 +180,18 @@ export const refreshedPresetChoices = windows(">=now-24h", ">=now-7d", "<now-7d"
 /** modifiedPresetChoices are the relative newest-modification windows: recent, then stale. */
 export const modifiedPresetChoices = windows(">=now-7d", ">=now-30d", "<now-30d", "<now-90d", "<now-180d", "<now-365d");
 
-const kibibyte = 1024;
-const gibibyte = kibibyte ** 3;
+const kibibyte = 1024n;
+const gibibyte = kibibyte ** 3n;
 
 /** SizeRange is an inclusive lower and an exclusive upper byte bound. */
-export type SizeRange = { gte?: number; lt?: number };
+export type SizeRange = { gte?: bigint; lt?: bigint };
 
 /** sizePresetChoices are the common observed-size bounds. */
 export const sizePresetChoices: Array<{ label: string; range: SizeRange }> = [
   { label: "At least 1 GiB", range: { gte: gibibyte } },
-  { label: "At least 10 GiB", range: { gte: 10 * gibibyte } },
-  { label: "At least 100 GiB", range: { gte: 100 * gibibyte } },
-  { label: "Under 1 MiB", range: { lt: kibibyte ** 2 } },
+  { label: "At least 10 GiB", range: { gte: 10n * gibibyte } },
+  { label: "At least 100 GiB", range: { gte: 100n * gibibyte } },
+  { label: "Under 1 MiB", range: { lt: kibibyte ** 2n } },
 ];
 
 /** activeRecordFilterCount counts the filters a URL holds: each item of its query, each storage, its path and its machine. */

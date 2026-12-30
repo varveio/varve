@@ -138,7 +138,7 @@ func TestPathRefreshPublishesAsALiveRead(t *testing.T) {
 	record.register(t, "scratch", "a", "a/b")
 
 	plan := record.begin(t, "scratch", "a")
-	if strings.Join(plan.Paths, ",") != "a,a/b" || plan.Target.Path != "a" || !plan.ExpiresAt.Equal(plan.BeganAt.Add(24*time.Hour)) {
+	if strings.Join(plan.Paths, ",") != "a,a/b" || plan.Target.Path != "a" || !plan.ExpiresAt.Equal(plan.StartedAt.Add(24*time.Hour)) {
 		t.Fatalf("plan = %+v, want a and a/b, expiring a day after it began", plan)
 	}
 	before := time.Now().Truncate(time.Microsecond) // an answered time holds microseconds
