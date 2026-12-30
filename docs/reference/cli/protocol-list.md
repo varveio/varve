@@ -5,8 +5,13 @@
 List the kinds of Bucket Varve can add.
 
 Varve shows how to write the address of each kind of Bucket and the
-flags of storage add that give its options. Through a server, these
-are the kinds that server can add. Varve contacts no provider.
+flags of storage add that give its options. An alias is a short
+address for one service: t3://BUCKET is a Tigris bucket, read by
+the s3 protocol at Tigris's endpoint. Through a server, these are
+the kinds that server can add. Varve contacts no provider.
+
+An HDFS Filesystem is no Bucket and is not in the list. Its address
+is hdfs://NAMESERVICE.
 
 ## Usage
 
@@ -42,6 +47,7 @@ Columns of `items`:
 |---|---|---|
 | NAME | `name` |  |
 | ADDRESS | `address` | `scheme`, then the name of each part of `address` in capitals: `az://ACCOUNT/CONTAINER`, in TSV too |
+| ALIASES | `aliases` | the `scheme` of each of `aliases` with its `://`, separated by a space, in TSV too; empty for none |
 | LABEL | `label` |  |
 | OPTIONS | `options` | the `flag` of each option, with its dashes, separated by a space, in TSV too; empty for none |
 

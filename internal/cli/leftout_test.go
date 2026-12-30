@@ -49,21 +49,15 @@ func TestGroupRowsLeftOutNote(t *testing.T) {
 // entries alone where the measurement has no space on disk, whose On disk
 // is then unknown.
 func TestShowLeftOutNote(t *testing.T) {
-	path := `{"storage_id":"` + tsvPathID + `","path":"atlas","registered_at":"` + tsvPathTime + `","registration_source":"user","tags":{},"attributes":{},
-		"observation":{"observed_at":"` + tsvPathTime + `","source":"live","inventory_id":null,"kind":"directory","coverage":"full","entry":null,
-		"subtree":{"file_count":1204,"size_bytes":52143817216,"allocated_bytes":52144021504,"unsized_files":3,"unmeasured_entries":1,"last_modified_at":null},
-		"exclusions":{"permission_denied":0,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":0}}}`
-	both := map[string][]standInAnswer{
-		"GET /api/v1/storage/archive":  {ok(standInArchive)},
-		"GET " + tsvPathBase + "/path": {ok(path)},
-	}
-
 	work := filesystemFixture("/mnt/work", new("work"))
-	unallocated := filesystemRoutes(t, work)
-	unallocated["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, work)}
-	unallocated["GET /api/v1/storage/"+work.ID+"/path"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, observedWorkFolder("atlas", apiv1.SubtreeFacts{
-		FileCount: 1, SizeBytes: new(int64(12)), UnmeasuredEntries: 2,
-	}))}
+	answering := func(atlas apiv1.SubtreeFacts) map[string][]standInAnswer {
+		routes := filesystemRoutes(t, work)
+		routes["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, work)}
+		routes["GET /api/v1/storage/"+work.ID+"/path"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, observedWorkFolder("atlas", atlas))}
+		return routes
+	}
+	both := answering(apiv1.SubtreeFacts{FileCount: 1204, SizeBytes: new(int64(52143817216)), AllocatedBytes: new(int64(52144021504)), UnsizedFiles: 3, UnmeasuredEntries: 1})
+	unallocated := answering(apiv1.SubtreeFacts{FileCount: 1, SizeBytes: new(int64(12)), UnmeasuredEntries: 2})
 
 	for _, tc := range []struct {
 		name   string
@@ -72,8 +66,8 @@ func TestShowLeftOutNote(t *testing.T) {
 		note   string
 		onDisk string
 	}{
-		{"size and on disk", both, "archive:atlas",
-			"note: 3 files under archive:atlas have no recorded length and are not in Size, and 1 entry has no recorded space on disk and is not in On disk\n", ""},
+		{"size and on disk", both, "work:atlas",
+			"note: 3 files under work:atlas have no recorded length and are not in Size, and 1 entry has no recorded space on disk and is not in On disk\n", ""},
 		{"no space on disk", unallocated, "work:atlas",
 			"note: 2 entries under work:atlas have no recorded space on disk and are not in On disk\n", "—"},
 	} {

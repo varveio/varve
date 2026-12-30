@@ -236,8 +236,8 @@ type GroupSort string
 
 const (
 	// GroupSortShownBytes orders values by the figures their paths are
-	// shown by, added up: space on disk for a Filesystem's path and length
-	// for a Bucket's, the known part of each.
+	// shown by, added up: space on disk for the path of a machine's
+	// Filesystem and length for any other, the known part of each.
 	GroupSortShownBytes GroupSort = "shown_bytes"
 	// GroupSortAllocatedBytes orders values by their space on disk added
 	// up, null for a value with a path whose space on disk is not known.
@@ -803,7 +803,7 @@ func (total *PathGroupValue) addFigure(member storage.GroupMember, figure subtre
 	if figure.size != nil {
 		shown = *figure.size
 	}
-	if storageID.Type == extid.Filesystem && (figure.allocated != nil || figure.knownAllocated > 0 || figure.leftOut.UnmeasuredEntries > 0) {
+	if storageID.Type == extid.Filesystem && !member.Remote && (figure.allocated != nil || figure.knownAllocated > 0 || figure.leftOut.UnmeasuredEntries > 0) {
 		shown = figure.knownAllocated
 		if figure.allocated != nil {
 			shown = *figure.allocated

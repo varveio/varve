@@ -466,6 +466,12 @@ func TestAnalyzeInventoryRefusesPastTheRegistrationLimit(t *testing.T) {
 	swathtest.WantError(t, "analyzeInventory past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
 		map[string]any{"storage_id": record.ID.String(), "register_min_objects": float64(2500), "register_limit": float64(2), "automatic_path_count": float64(3)})
 
+	// The count it refuses with is a limit that the same build passes.
+	enough := automaticLake(t)
+	if status, answer := enough.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 2500, "register_limit": 3}`); status != http.StatusOK {
+		t.Errorf("analyzeInventory at the limit = %d %v, want it accepted", status, answer)
+	}
+
 	status, answer = record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_parents": false, "register_min_objects": null, "register_limit": 2}`)
 	swathtest.WantError(t, "analyzeInventory with a limit and no rule", status, answer, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "register_limit"})
 

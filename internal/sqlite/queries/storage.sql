@@ -2,7 +2,12 @@
 SELECT
   storage_pk,
   resource_kind,
-  storage_id
+  storage_id,
+  EXISTS (
+    SELECT 1
+    FROM remote_filesystem_bindings AS remote
+    WHERE remote.storage_pk = storage_resources.storage_pk
+  ) AS remote
 FROM storage_resources;
 
 -- name: ListFilesystemLocators :many

@@ -77,8 +77,10 @@ registers the folder and normally takes a first measurement.
 Use s3://BUCKET, gs://BUCKET, az://ACCOUNT/CONTAINER or
 vercel://STORE for a Bucket, hdfs://NAMESERVICE for an HDFS
 Filesystem, or --import-only URI for an import-only external
-Filesystem. `varve protocol list` lists the Bucket forms this
-version takes, with the options of each.
+Filesystem. b2://BUCKET (Backblaze B2), r2://BUCKET (Cloudflare
+R2) and t3://BUCKET or tigris://BUCKET (Tigris) are s3:// at that
+service's endpoint. `varve protocol list` lists the Bucket forms
+this version takes, with the options of each.
 With --anonymous, omit --cloud-account and any option that names a
 credential, such as --s3-profile.
 Only --lookup-location contacts the provider. With --anonymous the

@@ -3,8 +3,8 @@
 ## group_sort
 
 `size` adds up the figure each path that adds is shown by, the known
-part of each: a Filesystem path's space on disk and a Bucket path's
-length, so it orders a value with paths of both kinds too, whose
+part of each: the space on disk of a path of a machine's Filesystem and
+the length of a path of any other storage, so it orders a value with paths of both kinds too, whose
 `allocated_bytes` is null. `file_size` is the length of the files
 (`size_bytes`), `on_disk` the value's `allocated_bytes`, the space on
 disk alone, `files` its `file_count` and `paths` its `path_count`. A

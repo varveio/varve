@@ -482,7 +482,7 @@ func TestUsageAllocationSortPlacesZeroBeforeUnknown(t *testing.T) {
 
 // TestUsageSizeOrdersByTheShownFigure orders rows by size as each storage
 // shows them, when sort=size is asked and when no sort is named: by space
-// on disk in a Filesystem and by length in a Bucket.
+// on disk where the summary says it is shown by that, and by length elsewhere.
 func TestUsageSizeOrdersByTheShownFigure(t *testing.T) {
 	size := apiv1.UsageSortSize
 	for _, test := range []struct {

@@ -269,7 +269,7 @@ func (s *session) writeRefreshed(writer io.Writer, at resolved, result apiv1.Ref
 		line = "Kept " + named + " as it was: " + printable(words)
 		under--
 	} else {
-		line = "Refreshed " + named + observationBrackets(*result.Registration)
+		line = "Refreshed " + named + observationBrackets(at, *result.Registration)
 	}
 	if _, err := fmt.Fprintln(writer, line); err != nil {
 		return err
@@ -303,7 +303,7 @@ func (s *session) writeRefreshedSubtree(writer io.Writer, at resolved, result ap
 	if result.UpdatedCount == 0 && result.UnchangedCount == 0 {
 		updated = "no registered path under it"
 	}
-	brackets := observationBrackets(apiv1.Path{StorageID: at.storage.ID, Observation: observation})
+	brackets := observationBrackets(at, apiv1.Path{StorageID: at.storage.ID, Observation: observation})
 	if _, err := fmt.Fprintln(writer, "Refreshed "+printableTarget(at.at(at.path))+brackets); err != nil {
 		return err
 	}

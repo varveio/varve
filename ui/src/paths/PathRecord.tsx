@@ -26,7 +26,7 @@ import { AttributesField } from "./AttributesField";
 import { DescriptionField, useClamp } from "./DescriptionField";
 import { kindLabels } from "./kindLabels";
 import { useEditSwitch } from "./MetadataForm";
-import { lengthLabel, ON_DISK } from "./metrics";
+import { lengthLabel, ON_DISK, type SizeBasis, sizeBasisFor } from "./metrics";
 import { Detail, observationFacts, RefreshDetails } from "./Observation";
 import { useOfferAddTag } from "./addTag";
 import { bylineKeys, foldLayout, isCategorical, isLong, keyPrefix, recordLayout, shortKey, tagLayout } from "./recordRows";
@@ -41,6 +41,8 @@ export type PathStorage = {
   /** name is how the storage is shown: its slug, or a Filesystem's path when it has none. */
   name: string;
   provider?: BucketProvider;
+  /** sizeBasis is the size the storage shows; without it, its kind says. */
+  sizeBasis?: SizeBasis;
   /** machine names the machine a Filesystem lives on, where it is not this one. */
   machine?: string;
   /** href addresses a path of this storage, with a search. */
@@ -109,7 +111,7 @@ export function PathRecord({ canEdit, detailsID, extras, filesystems, layout, of
     {layout === "card" && <FactsLine attributes={attributes} storageID={storage.id} />}
     {layout === "card" && (row.description || canEdit) && <DescriptionField byline={<DescriptionByline attributes={attributes} />} canEdit={canEdit} description={row.description} heading path={path} storageID={storage.id} />}
     {/* A page's Registered card says when the path was registered in its head. */}
-    {layout === "card" && <RecordFacts figures kind={storage.kind} row={row} />}
+    {layout === "card" && <RecordFacts basis={sizeBasisFor(storage.kind, storage)} figures row={row} />}
     {!recorded && !canEdit
       ? <p className="secondary">Nothing is recorded about this path beyond its figures.</p>
       : <>
@@ -148,9 +150,9 @@ export function DescriptionByline({ attributes }: { attributes?: Record<string, 
  * was registered: a folder an inventory analysis registered on its own reads as registered
  * automatically, as its location page says.
  */
-function RecordFacts({ figures, kind, row }: { figures: boolean; kind: PathStorage["kind"]; row: PathRow }) {
-  const facts = new Map(observationFacts(row).map((fact) => [fact.label, fact]));
-  const size = facts.get(lengthLabel(kind));
+function RecordFacts({ basis, figures, row }: { basis: SizeBasis; figures: boolean; row: PathRow }) {
+  const facts = new Map(observationFacts(row, basis).map((fact) => [fact.label, fact]));
+  const size = facts.get(lengthLabel(basis));
   const onDisk = facts.get(ON_DISK);
   const files = facts.get("Files")?.value;
   const filesText = typeof files === "string" && `${files} ${files === "1" ? "file" : "files"}`;

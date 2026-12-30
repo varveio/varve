@@ -51,20 +51,20 @@ const folders = summary({
 const registeredBelow = page([{ ...archiveRoot, path: "atlas/2026/", description: "Atlas results kept for the 2026 paper" }]);
 
 /** Card is the tab with what the page reads for it: the usage and, where the server looks for patterns, the summary. */
-function Card({ inventoryID = atlasUsage.inventory_id, kind = "bucket", offered, path = "atlas/", selfRegistered, stored = false }: { inventoryID?: string; kind?: "filesystem" | "bucket"; offered: boolean; path?: string; selfRegistered: boolean; stored?: boolean }) {
+function Card({ inventoryID = atlasUsage.inventory_id, kind = "bucket", offered, path = "atlas/", selfRegistered, sizeBasis, stored = false }: { inventoryID?: string; kind?: "filesystem" | "bucket"; offered: boolean; path?: string; selfRegistered: boolean; sizeBasis?: "logical"; stored?: boolean }) {
   const usage = useQuery(pageQuery(archive.id, path));
   // The page asks a registered path for its stored patterns at any size.
   const patterns = useQuery({ ...pathPatternsQuery(archive.id, path, inventoryID), enabled: offered && (stored || !isBigOverview(usage.data)) });
-  return <PatternsLens inventoryID={inventoryID} kind={kind} offered={offered} patterns={patterns} relativePath={path} resource={{ id: archive.id, slug: archive.slug }} selfRegistered={selfRegistered} usage={usage} />;
+  return <PatternsLens inventoryID={inventoryID} kind={kind} offered={offered} patterns={patterns} relativePath={path} resource={{ id: archive.id, slug: archive.slug, sizeBasis }} selfRegistered={selfRegistered} usage={usage} />;
 }
 
-function renderInside(answers: Record<string, unknown>, { features = ["path-patterns"], kind, path, readOnly = false, selfRegistered = false, stored = false }: { features?: string[]; kind?: "filesystem" | "bucket"; path?: string; readOnly?: boolean; selfRegistered?: boolean; stored?: boolean } = {}) {
+function renderInside(answers: Record<string, unknown>, { features = ["path-patterns"], kind, path, readOnly = false, selfRegistered = false, sizeBasis, stored = false }: { features?: string[]; kind?: "filesystem" | "bucket"; path?: string; readOnly?: boolean; selfRegistered?: boolean; sizeBasis?: "logical"; stored?: boolean } = {}) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const api = fakeAPI({ [usageURL]: atlasUsage, [pathsURL]: registeredBelow, ...answers });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(machineKeys.record, { ...record, server: { features, read_only: readOnly } });
   const root = createRootRoute({ component: () => <QueryClientProvider client={client}>
-    <Card kind={kind} offered={features.includes("path-patterns")} path={path} selfRegistered={selfRegistered} stored={stored} />
+    <Card kind={kind} offered={features.includes("path-patterns")} path={path} selfRegistered={selfRegistered} sizeBasis={sizeBasis} stored={stored} />
   </QueryClientProvider> });
   render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
   return { asked: (url: string) => api.fetcher.mock.calls.filter(([request]) => String(request).startsWith(url)).length };
@@ -105,6 +105,18 @@ it("counts a Filesystem's folders apart from its unmatched files, as the command
   expect(screen.getByText(/^Folders and other entries/).textContent).toBe("Folders and other entries 832.0 KiB on disk");
   // The two of them in 2026/ are not named, so their size is not taken from what is left of the folder.
   expect(screen.getByRole("link", { name: "Unmatched files" }).parentElement?.textContent).toBe("Unmatched filesunknown2 files");
+});
+
+it("says nothing of folders on disk for a Filesystem that records no space on disk", async () => {
+  const files = (count: number, bytes: number) => ({ ...measure(count, bytes), allocated_bytes: null });
+  renderInside({ [patternsURL]: summary({
+    subtree: files(60, 6000), other_entries: { ...files(0, 0), unmeasured_entries: 4 }, covered: files(50, 5000), outside: files(10, 1000),
+    immediate_folders: [{ name: "2026", subtree: files(50, 5000), pattern_confirmed: null }],
+    rows: [{ pattern: "2026/run-{1}.csv", group: 1, matched: files(50, 5000), fields: [counter], examples: [] }],
+  }) }, { kind: "filesystem", sizeBasis: "logical" });
+
+  expect((await screen.findByText(/^Unmatched$/)).textContent).toBe("Unmatched 1000 B · 10 files");
+  expect(screen.queryByText(/^Folders and other entries/)).toBeNull();
 });
 
 it("keeps the known bytes when a suffix has no sizes and says which files the sum leaves out", async () => {

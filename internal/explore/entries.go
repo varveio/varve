@@ -371,7 +371,17 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 		}
 	}
 
-	ordered := sortEntries(read.entries, id, request.Sort, request.Descending, sortTags)
+	order := request.Sort
+	if order == EntrySortSize && source == storage.EntrySourceInventory && id.Type == extid.Filesystem {
+		filesystem, err := s.entriesFilesystem(ctx, id)
+		if err != nil {
+			return EntryPage{}, err
+		}
+		if filesystem.IsRemote() {
+			order = EntrySortFileSize
+		}
+	}
+	ordered := sortEntries(read.entries, id, order, request.Descending, sortTags)
 	items, next, err := cutPage(ordered, position, request, id, path, source, handle)
 	if err != nil {
 		return EntryPage{}, err

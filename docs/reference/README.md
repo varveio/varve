@@ -55,7 +55,7 @@ These pages list the commands, flags and output of the CLI and the operations of
 | [`varve cloud-account remove`](cli/cloud-account-remove.md) | Remove a cloud account from the record |
 | [`varve inventory`](cli/inventory.md) | Create, import and manage inventories |
 | [`varve inventory create`](cli/inventory-create.md) | Save a new listing of a whole Filesystem or Bucket |
-| [`varve inventory import`](cli/inventory-import.md) | Import a Swath listing into the record |
+| [`varve inventory import`](cli/inventory-import.md) | Import a listing or a provider's report into the record |
 | [`varve inventory list`](cli/inventory-list.md) | List inventories in the record |
 | [`varve inventory show`](cli/inventory-show.md) | Show an inventory by ID |
 | [`varve inventory use`](cli/inventory-use.md) | Put a saved listing in use for its storage |

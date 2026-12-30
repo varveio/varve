@@ -36,7 +36,7 @@
         - [ORIGIN, origin, '']
         - [IN-USE, in_use, '`yes`, or empty']
         - [FILES, result.file_count, 'With a result, show the number of files in the listing. Otherwise show `—` in the table. [Rules](spec/cli/commands/inventory-list.md#the-files-column).']
-        - [SIZE, result.size_bytes, 'Space on disk for a Filesystem or size for a Bucket. Wide output shows both figures. [Rules](spec/cli/commands/inventory-list.md#the-size-columns).']
+        - [SIZE, result.size_bytes, 'Space on disk for a machine''s Filesystem, or size for any other storage. Wide output shows both figures. [Rules](spec/cli/commands/inventory-list.md#the-size-columns).']
         - [ENDED, finished_at, 'When the listing has ended, show how long ago. Leave the table cell empty while active. [Rules](spec/cli/commands/inventory-list.md#the-ended-column).']
         - [COVERAGE, result.coverage, wide]
         - [CREATED, created_at, wide]

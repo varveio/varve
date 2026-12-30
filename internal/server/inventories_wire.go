@@ -307,6 +307,10 @@ func (slot inventoryErrorSlot) body(record storage.InventoryRecord, recorded sto
 		details["region"] = region
 		message = storage.RegionRedirectMessage(region)
 	}
+	if setting, ok := recorded.Details["setting"].(string); ok && reason == "configuration" {
+		details["setting"] = setting
+		message = storage.ListingSettingMessage(setting)
+	}
 	if cause := recorded.Details["cause"]; cause == storage.ReasonClientReader && reason == storage.UseRefusedUnreadable {
 		details["cause"], details["bucket_storage_id"] = cause, recorded.Details["bucket_storage_id"]
 	}

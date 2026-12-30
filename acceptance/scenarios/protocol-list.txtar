@@ -1,0 +1,20 @@
+# protocol list gives the address of each kind of Bucket and the short
+# addresses of services that speak it, and one of those names the Bucket
+# storage add recorded with it.
+
+varve protocol list
+cmp stdout want/list.txt
+
+varve storage add t3://example-archive --slug archive
+varve storage show archive
+stdout '^URI: +s3://example-archive$'
+stdout '^Endpoint URL: +https://t3\.storage\.dev$'
+varve show t3://example-archive
+stdout '^Path: +archive:$'
+
+-- want/list.txt --
+NAME         ADDRESS                 ALIASES                      LABEL                    OPTIONS
+s3           s3://BUCKET             b2:// r2:// t3:// tigris://  Amazon S3 or compatible  --s3-compat --s3-dualstack --endpoint-url --s3-fips --s3-path-style --s3-profile --s3-region --s3-requester-pays
+gcs          gs://BUCKET                                          Google Cloud Storage     --gcs-billing-project
+azure_blob   az://ACCOUNT/CONTAINER                               Azure Blob Storage       --azure-assume-flat
+vercel_blob  vercel://STORE                                       Vercel Blob              --vercel-token-env

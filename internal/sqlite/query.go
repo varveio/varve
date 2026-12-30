@@ -184,10 +184,12 @@ func countOmittedAutomatic(ctx context.Context, tx *sql.Tx, resources []selected
 // selectedStorage is one storage resource a query reads. Scope, when set,
 // is the subtrees of its rows a machine scope covers and replaces the
 // filter's path for this resource. Own are the folders whose subtrees the
-// query leaves out as Varve's own paths.
+// query leaves out as Varve's own paths. Remote is a remote or imported
+// Filesystem.
 type selectedStorage struct {
 	StoragePK int64
 	ID        extid.StorageID
+	Remote    bool
 	Scope     []storagepath.Subtree
 	Own       []string
 	// spans, when set, are the runs of the path order whose rows meet
@@ -273,7 +275,7 @@ func requestedStorages(ctx context.Context, tx *sql.Tx, ids []extid.StorageID) (
 
 	result := []selectedStorage{}
 	for _, row := range rows {
-		resource := selectedStorage{StoragePK: row.StoragePk}
+		resource := selectedStorage{StoragePK: row.StoragePk, Remote: row.Remote}
 		resource.ID, err = storage.StorageIDOfKind(row.ResourceKind, row.StorageID)
 		if err != nil {
 			return nil, err

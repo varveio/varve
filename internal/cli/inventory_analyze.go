@@ -178,10 +178,10 @@ func writeInventoryAnalysis(writer io.Writer, storage string, build apiv1.Invent
 }
 
 // registrationLimitSteps are the steps of a refusal at the limit of
-// automatic registrations, each the command again with the flags given:
-// with the rule by object count on, the same with twice its number of
-// objects, so that it registers fewer folders; and the same with twice the
-// limit. --pattern-counts, where given, ends each.
+// automatic registrations: the command again with the flags given and, as its
+// limit, the registrations the analysis would leave; and, with the rule by
+// object count on, the flag that has it register fewer folders, whose value no
+// answer gives. --pattern-counts, where given, ends the command.
 func registrationLimitSteps(h host, storage string, details failureDetails, noParents, noMinObjects bool, minObjects, patternCounts string) []step {
 	var given []string
 	if noParents {
@@ -191,17 +191,16 @@ func registrationLimitSteps(h host, storage string, details failureDetails, noPa
 	if patternCounts != "" {
 		counts = []string{"--pattern-counts", patternCounts}
 	}
-	var steps []step
-	if !details.isNull("register_min_objects") {
-		fewer := strconv.FormatInt(2*details.count("register_min_objects"), 10)
-		steps = append(steps, step{"to register fewer folders", h.commandLine(programName+" inventory analyze", slices.Concat([]string{storage}, given, []string{"--register-min-objects", fewer}, counts)...)})
-	}
 	switch {
 	case minObjects != "":
 		given = append(given, "--register-min-objects", minObjects)
 	case noMinObjects:
 		given = append(given, "--no-register-min-objects")
 	}
-	more := strconv.FormatInt(2*details.count("register_limit"), 10)
-	return append(steps, step{"to allow more automatic registrations", h.commandLine(programName+" inventory analyze", slices.Concat([]string{storage}, given, []string{"--register-limit", more}, counts)...)})
+	needed := strconv.FormatInt(details.count("automatic_path_count"), 10)
+	steps := []step{{"to allow that many", h.commandLine(programName+" inventory analyze", slices.Concat([]string{storage}, given, []string{"--register-limit", needed}, counts)...)}}
+	if !details.isNull("register_min_objects") {
+		steps = append(steps, step{"to register fewer folders", "give --register-min-objects more than " + strconv.FormatInt(details.count("register_min_objects"), 10)})
+	}
+	return steps
 }

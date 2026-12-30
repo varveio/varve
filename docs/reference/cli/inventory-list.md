@@ -68,7 +68,7 @@ Columns of `inventories`:
 | ORIGIN | `origin` |  |
 | IN-USE | `in_use` | `yes`, or empty |
 | FILES | `result.file_count` | With a result, show the number of files in the listing. Otherwise show `—` in the table. |
-| SIZE | `result.size_bytes` | Space on disk for a Filesystem or size for a Bucket. Wide output shows both figures. |
+| SIZE | `result.size_bytes` | Space on disk for a machine's Filesystem, or size for any other storage. Wide output shows both figures. |
 | ENDED | `finished_at` | When the listing has ended, show how long ago. Leave the table cell empty while active. |
 | COVERAGE | `result.coverage` | wide |
 | CREATED | `created_at` | wide |

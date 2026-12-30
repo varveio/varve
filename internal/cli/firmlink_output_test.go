@@ -37,7 +37,7 @@ func TestFirmlinkFolderSpelling(t *testing.T) {
 			"mac:/Users      2  8.0 KiB  3.0 KiB  full      \n" +
 			"dana            2  8.0 KiB  3.0 KiB  full      \n"},
 		{path: "Users", args: []string{"patterns", "mac:/Users"}, want: "Inventory as of 2026-11-29 09:00 UTC · @AGE@\n" +
-			"mac:/Users  2 files · 3.0 KiB\n" +
+			"mac:/Users  2 files · 8.0 KiB on disk\n" +
 			"  No pattern repeats here.\n" +
 			"  All 2 files are directly in this folder, in no folder under it.\n"},
 		{path: "Users", args: []string{"du", "mac:/Users", "--depth", "1", "-o", "tsv"}, want: tsvHeader +

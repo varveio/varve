@@ -1,0 +1,44 @@
+# A live read of a Bucket takes a path as typed, so a key prefix typed
+# without its final slash is a key with nothing at it. du and ls say how to
+# read the key prefix, and the command they give works.
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+exec python3 lake.py base
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+
+! varve du lake:reg/mid --live
+cmp stderr want/du.txt
+varve du --live lake:reg/mid/ -o tsv
+stdout '\treg/mid/\t1056\t'
+
+! varve ls lake:reg/mid --live
+cmp stderr want/ls.txt
+varve ls --live lake:reg/mid/
+stdout '^f/ +prefix '
+
+# A prefix newer than the inventory in use is only in the live read, so the
+# command that lists it reads live too.
+varve inventory create lake
+exec python3 lake.py put brandnew/a.txt 7 STANDARD
+! varve du --live lake:brandnew/typo
+cmp stderr want/new.txt
+varve ls --live lake:brandnew/
+stdout '^a\.txt +object '
+
+-- want/du.txt --
+error: no such path in this Bucket: lake:reg/mid
+  to read it as a key prefix: varve du --live lake:reg/mid/
+  to see what is there: varve ls --live lake:reg/
+-- want/new.txt --
+error: no such path in this Bucket: lake:brandnew/typo
+  to read it as a key prefix: varve du --live lake:brandnew/typo/
+  to see what is there: varve ls --live lake:brandnew/
+-- want/ls.txt --
+error: the path is not a folder or key prefix that can be listed
+  to read it as a key prefix: varve ls --live lake:reg/mid/

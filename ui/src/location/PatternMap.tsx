@@ -270,7 +270,7 @@ export function Coverage({ branch, children, count, covered, onDisk, others, out
     <p className="pattern-legend">
       <span data-tone="held">Matched <b>{figures(covered)}</b></span>
       {none.files > 0 && <span data-tone="none">Unmatched <b>{figures(none)}</b>{branch && <span>{share(branch.bytes, none.bytes)} of it in <LocationLink href={branch.href} title="See this folder's own patterns">{printablePath(branch.name)}/</LocationLink></span>}</span>}
-      {others && ((others.allocated_bytes ?? 0) > 0 || others.unmeasured_entries > 0) && <span data-tone="others">Folders and other entries <b>{sizeText(others.allocated_bytes)} on disk</b></span>}
+      {onDisk && others && ((others.allocated_bytes ?? 0) > 0 || others.unmeasured_entries > 0) && <span data-tone="others">Folders and other entries <b>{sizeText(others.allocated_bytes)} on disk</b></span>}
     </p>
     {children}
   </div>;

@@ -61,7 +61,7 @@ func TestDuViewKeepsAnObjectAndPrefixApart(t *testing.T) {
 		largestItem("", apiv1.EntryKindPrefix, 20, 2, 1, "", 0),
 		other,
 		largestItem("other/x", apiv1.EntryKindObject, 15, 1, 0, "", 0),
-	}, false)
+	}, false, false)
 
 	rows, keys, _ := view.rows(duViewRows)
 	want := []duViewFigures{
@@ -89,7 +89,7 @@ func TestDuViewFoldsOnlyTheHiddenChildrenOfAnObjectAndPrefix(t *testing.T) {
 		largestItem("other/a", apiv1.EntryKindObject, 800, 1, 0, "8.000000", 0),
 		largestItem("other/b", apiv1.EntryKindObject, 10, 1, 0, "1.000000", 0),
 		largestItem("other/c", apiv1.EntryKindObject, 10, 1, 0, "1.000000", 0),
-	}, false)
+	}, false, false)
 
 	rows, keys, held := view.rows(duViewRows)
 	want := []duViewFigures{
@@ -129,7 +129,7 @@ func TestDuViewMarksAnAssumedCost(t *testing.T) {
 			item.EstimatedStorageCost.PriceBasis = new(apiv1.PriceBasisAssumed)
 		}
 	}
-	view := newDuView(items, false)
+	view := newDuView(items, false, false)
 
 	rows, keys, held := view.rows(duViewRows)
 	want := []string{"≥$11*", "$12*", "$8*", "$4*", unknownCell}
@@ -151,7 +151,7 @@ func TestDuViewOrdersByDiskSpace(t *testing.T) {
 	items[2].Subtree.AllocatedBytes = new(int64(0))
 	items[3].Subtree.AllocatedBytes = new(int64(8192))
 
-	rows, _, _ := newDuView(items, true).rows(duViewRows)
+	rows, _, _ := newDuView(items, true, true).rows(duViewRows)
 	want := []duViewFigures{
 		{bytes: 16384, objects: 3},
 		{name: "dense", level: 1, bytes: 8192, objects: 1},
@@ -196,14 +196,14 @@ func TestDuViewUnknownMeasures(t *testing.T) {
 	items[1].Subtree.AllocatedBytes = new(int64(0))
 	items[2].Subtree.FileCount = nil
 
-	rows, _, _ := newDuView(items, true).rows(duViewRows)
+	rows, _, _ := newDuView(items, true, true).rows(duViewRows)
 	if len(rows) != 3 || rows[1].Name != "small" || !rows[1].BytesUnknown || !rows[1].ObjectsUnknown ||
 		!rows[2].Fold || rows[2].More != 1 || rows[2].BytesUnknown || rows[2].Bytes != 0 {
 		t.Fatalf("want a row with unknown figures and a known-zero singleton fold, got %+v", rows)
 	}
 	items[2].Subtree.AllocatedBytes = new(int64(4096))
 	items[2].Subtree.FileCount = new(int64(1))
-	rows, _, _ = newDuView(items, true).rows(duViewRows)
+	rows, _, _ = newDuView(items, true, true).rows(duViewRows)
 	if len(rows) != 3 || rows[1].BytesUnknown || rows[1].ObjectsUnknown || rows[1].Bytes != 4096 || rows[1].Objects != 1 {
 		t.Fatalf("want the row measured from its entry, got %+v", rows)
 	}
@@ -217,7 +217,7 @@ func TestDuViewFoldWithNoPrice(t *testing.T) {
 		largestItem("", apiv1.EntryKindPrefix, 910, 2, 2, "1.000000", 1),
 		largestItem("a", apiv1.EntryKindObject, 900, 1, 0, "1.000000", 0),
 		largestItem("b", apiv1.EntryKindObject, 10, 1, 0, "", 1),
-	}, false)
+	}, false, false)
 
 	rows, keys, held := view.rows(duViewRows)
 	if got := figuresOf(rows); len(got) != 3 || !rows[2].Fold || got[2].objects != 1 {
@@ -236,7 +236,7 @@ func TestDuViewFoldWithNoPriceBelowARoundedParent(t *testing.T) {
 		largestItem("a", apiv1.EntryKindObject, 24576, 1, 0, "0.000001", 0),
 		largestItem("b", apiv1.EntryKindObject, 24576, 1, 0, "0.000001", 0),
 		largestItem("c", apiv1.EntryKindObject, 1, 1, 0, "", 1),
-	}, false)
+	}, false, false)
 
 	rows, keys, held := view.rows(duViewRows)
 	if len(rows) != 4 || !rows[3].Fold || rows[3].Objects != 1 {

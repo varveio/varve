@@ -72,7 +72,7 @@ func (ops *operations) GetUsage(ctx context.Context, request apiv1.GetUsageReque
 	}
 
 	body.TotalsOnly = summary.Undivided
-	sortUsage(&body, asked.sort, id.Type == extid.Filesystem)
+	sortUsage(&body, asked.sort, summary.ShownOnDisk)
 	answered, unavailable := asked.parts.available(summary)
 	if len(unavailable) > 0 {
 		body.UnavailableParts = &unavailable
@@ -297,12 +297,12 @@ func lowerBoundMeasure(value apiv1.Measure) apiv1.Measure {
 }
 
 // usageOrder is the order sort names: size is the figure a row is shown
-// by, space on disk in a Filesystem and length in a Bucket.
-func usageOrder(sort apiv1.UsageSort, filesystem bool) apiv1.UsageSort {
+// by, space on disk where shownOnDisk says so and length elsewhere.
+func usageOrder(sort apiv1.UsageSort, shownOnDisk bool) apiv1.UsageSort {
 	if sort != apiv1.UsageSortSize {
 		return sort
 	}
-	if filesystem {
+	if shownOnDisk {
 		return apiv1.UsageSortOnDisk
 	}
 	return apiv1.UsageSortFileSize
@@ -310,8 +310,8 @@ func usageOrder(sort apiv1.UsageSort, filesystem bool) apiv1.UsageSort {
 
 // sortUsage orders a usage report's children and classes by sort
 // (usageOrder).
-func sortUsage(body *apiv1.PathUsage, sort apiv1.UsageSort, filesystem bool) {
-	order := usageOrder(sort, filesystem)
+func sortUsage(body *apiv1.PathUsage, sort apiv1.UsageSort, shownOnDisk bool) {
+	order := usageOrder(sort, shownOnDisk)
 	sortUsageChildren(body.Children, order)
 	slices.SortFunc(body.Classes, func(left, right apiv1.UsageClass) int {
 		return cmp.Or(compareUsageMeasures(order, left.Subtree, right.Subtree, &left.EstimatedStorageCost, &right.EstimatedStorageCost),

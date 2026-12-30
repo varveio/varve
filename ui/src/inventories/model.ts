@@ -165,6 +165,11 @@ function failedState(error: ErrorBody | null, anonymous: boolean): Pick<Inventor
     return { shown: `The host ${host} was not found, so the listing did not start.`, detail: null };
   }
 
+  const setting = error.details.setting;
+  if (reason === "configuration" && typeof setting === "string") {
+    return { shown: `${setting} is not set for the Varve server, or does not give the listing what it needs.`, detail: null };
+  }
+
   const { sentence, code } = reasonOf(error, "LISTING_FAILED", failureReasons);
   return sentence ? { shown: sentence, detail: null } : { shown: "The listing failed.", detail: code };
 }
@@ -184,12 +189,12 @@ const reportReasons: Record<string, string> = {
 
 /**
  * importState is a report import that ended without a result: it names the report, says why the
- * import failed, and offers the same import again, never a listing of the storage in its place.
+ * import failed or was interrupted, and offers the same import again, never a listing of the storage in its place.
  */
 function importState(state: InventoryState, inventory: Inventory, report: ReportRequest): InventoryState {
   const again = { ...state, actions: ["import" as const] };
   if (inventory.status !== "failed") {
-    return { ...again, shown: `The import of the report at ${report.location} stopped before it finished.`, detail: null };
+    return { ...again, shown: `The import of the report at ${report.location} stopped before it finished.`, detail: state.detail };
   }
 
   const reason = inventory.error?.code === "LISTING_FAILED" ? inventory.error.details.reason : undefined;
@@ -330,13 +335,24 @@ function pendingState(stage: InventoryStage | null): InventoryState {
   }
 }
 
+/** interruptionReasons say why a listing was interrupted; a reason that says nothing more has no words. */
+const interruptionReasons: Partial<Record<string, string>> = {
+  stopped: "It was stopped.",
+  folder_in_use: "Another listing held its folder.",
+  network: "It could not reach the storage over the network.",
+  timeout: "It timed out.",
+  disk: "The disk ran out of space.",
+  configuration: "Its configuration did not work.",
+  process_lost: "The process that made it ended.",
+};
+
 /**
  * interruptedState says what Resume would do with an interrupted inventory, by its `resume_reason`
  * where the server sets one, and offers Resume only while the inventory is `resumable`.
  */
 function interruptedState(inventory: Inventory): InventoryState {
   const reason = inventory.resume_reason ?? null;
-  const interrupted = { ...settled, status: "Interrupted", tone: "warning" as const, detail: inventory.interruption_reason ?? null };
+  const interrupted = { ...settled, status: "Interrupted", tone: "warning" as const, detail: interruptionReasons[inventory.interruption_reason ?? "unknown"] ?? null };
   if (reason) return { ...interrupted, shown: resumeReasons[reason], actions: inventory.resumable ? ["resume", "start"] : ["start"] };
 
   return inventory.resumable

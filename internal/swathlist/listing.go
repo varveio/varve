@@ -24,6 +24,17 @@ import (
 // one URL string or an array of URL strings.
 const HDFSNameNodesVariable = "VARVE_HDFS_NAMENODES"
 
+// SettingError is a listing that cannot be started because an environment
+// variable of the listing host is unset or cannot be read.
+type SettingError struct {
+	Variable string
+	Err      error
+}
+
+func (e *SettingError) Error() string { return e.Err.Error() }
+
+func (e *SettingError) Unwrap() error { return e.Err }
+
 // ReportConversion describes a server-side provider report conversion run by
 // the listing child via swath.Import.
 type ReportConversion struct {
@@ -195,6 +206,7 @@ func parseHDFSNameNodeMap(nameservice, raw string) ([]string, error) {
 // binding, validating that its URI matches its declared protocol and that
 // persisted options stay within request-settable protocol options (never
 // ClassLocal options) before injecting reader-local configuration from lookup.
+// NameNodes that lookup does not give, or that Swath refuses, are a SettingError.
 func RemoteFilesystemListing(remote storage.RemoteFilesystemBinding, lookup func(string) (string, bool)) (Listing, error) {
 	protocol, known := storage.TreeProtocolNamed(remote.Protocol)
 	if !known || !protocol.Capabilities.List {
@@ -217,14 +229,18 @@ func RemoteFilesystemListing(remote storage.RemoteFilesystemBinding, lookup func
 		nameservice := strings.TrimPrefix(parsed.URI, protocol.Scheme+"://")
 		nameNodes, err := resolveHDFSNameNodes(nameservice, lookup)
 		if err != nil {
-			return Listing{}, err
+			return Listing{}, &SettingError{Variable: HDFSNameNodesVariable, Err: err}
 		}
 		values["namenode"] = nameNodes
 	}
 
 	options, err := source.DecodeOptionValues(protocol.Scheme, values)
 	if err != nil {
-		return Listing{}, fmt.Errorf("invalid %s configuration: %w", protocol.Label, err)
+		err = fmt.Errorf("invalid %s configuration: %w", protocol.Label, err)
+		if remote.Protocol == "hdfs" {
+			err = &SettingError{Variable: HDFSNameNodesVariable, Err: err}
+		}
+		return Listing{}, err
 	}
 	return Listing{Source: parsed.URI, Connection: &options}, nil
 }

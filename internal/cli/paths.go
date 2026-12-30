@@ -106,7 +106,7 @@ func (s *session) listNearest(ctx context.Context, at resolved, typed typedTarge
 		params.Direction = &direction
 	}
 
-	list := storageFigures(string(at.storage.ID))
+	list := storageFigures(at.storage)
 	columns := s.registeredPathColumns(ctx, list)
 	target := s.rowTarget(ctx)
 	columns = append(columns, typeAsColumn(s.app.host, target))
@@ -148,7 +148,7 @@ func (s *session) listNearest(ctx context.Context, at resolved, typed typedTarge
 	}); err != nil {
 		return err
 	}
-	s.notePathRows(list, columns, rows)
+	s.notePathRows(ctx, list, columns, rows)
 
 	if len(rows) == 0 && s.app.format != formatJSON && s.app.format != formatTSV {
 		s.noteNoneUnder(ctx, typed, &at, "no registered paths under ")

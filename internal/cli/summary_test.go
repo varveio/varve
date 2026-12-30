@@ -558,12 +558,12 @@ func TestWriteSummary(t *testing.T) {
 		report        apiv1.PathPatterns
 		label, target string
 		count         string
-		live          bool
+		disk, live    bool
 		flags         []string
 		width         int
 		want          commandRun
 	}{
-		{"an incomplete listing", truncated("", false, nil), "archive:", "archive:", "", false, []string{"patterns"}, 0, commandRun{
+		{"an incomplete listing", truncated("", false, nil), "archive:", "archive:", "", false, false, []string{"patterns"}, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:  at least 129 files · at least 402.9 MiB\n" +
 				"  1 pattern holds at least 60 files (47%) · at least 114.8 MiB (28%) · from 100 sampled names\n" +
@@ -573,7 +573,7 @@ func TestWriteSummary(t *testing.T) {
 				"  Outside the pattern: at least 69 files · at least 288.1 MiB\n",
 			stderr: "warning: the listing is not complete\n",
 		}},
-		{"an incomplete listing that no pattern sums up", truncated("", true, nil), "archive:", "archive:", "", false, nil, 0, commandRun{
+		{"an incomplete listing that no pattern sums up", truncated("", true, nil), "archive:", "archive:", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:  at least 129 files · at least 402.9 MiB\n" +
 				"  1 pattern holds 47% of the files · 28% of the bytes, too few to sum it up\n" +
@@ -587,7 +587,7 @@ func TestWriteSummary(t *testing.T) {
 				"  Next: varve patterns archive:ts/\n",
 			stderr: "warning: the listing is not complete\n",
 		}},
-		{"unread entries only", truncated("", false, new(int64(3))), "archive:", "archive:", "", false, []string{"patterns"}, 0, commandRun{
+		{"unread entries only", truncated("", false, new(int64(3))), "archive:", "archive:", "", false, false, []string{"patterns"}, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:  129 files · 402.9 MiB\n" +
 				"  1 pattern holds 60 files (47%) · 114.8 MiB (28%) · from 100 sampled names\n" +
@@ -597,7 +597,7 @@ func TestWriteSummary(t *testing.T) {
 				"  Outside the pattern: 69 files · 288.1 MiB\n",
 			stderr: "note: 3 entries could not be read\n",
 		}},
-		{"unread entries only below the inventory's root", truncated("nested/", false, new(int64(3))), "archive:nested/", "archive:nested/", "", false, []string{"patterns"}, 0, commandRun{
+		{"unread entries only below the inventory's root", truncated("nested/", false, new(int64(3))), "archive:nested/", "archive:nested/", "", false, false, []string{"patterns"}, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:nested/  129 files · 402.9 MiB\n" +
 				"  1 pattern holds 60 files (47%) · 114.8 MiB (28%) · from 100 sampled names\n" +
@@ -607,7 +607,7 @@ func TestWriteSummary(t *testing.T) {
 				"  Outside the pattern: 69 files · 288.1 MiB\n",
 			stderr: "note: 3 entries could not be read in this inventory\n",
 		}},
-		{"a read stopped early", stopped(new(int64(2345678))), "archive:lake/", "archive:lake/", "", false, nil, 0, commandRun{
+		{"a read stopped early", stopped(new(int64(2345678))), "archive:lake/", "archive:lake/", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:lake/  at least 812,000 files · at least 793.0 KiB\n" +
 				"  1 pattern holds at least 812,000 files (100%) · at least 793.0 KiB (100%) · from 65,536 sampled names\n" +
@@ -617,7 +617,7 @@ func TestWriteSummary(t *testing.T) {
 				"  Outside the pattern: at least 0 files · at least 0 B\n",
 			stderr: "warning: the read stopped early to answer within 30 seconds: these are the first 812,000 of 2,345,678 objects by name\n",
 		}},
-		{"a read stopped early of a count not known", stopped(nil), "archive:lake/", "archive:lake/", "", false, nil, 0, commandRun{
+		{"a read stopped early of a count not known", stopped(nil), "archive:lake/", "archive:lake/", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:lake/  at least 812,000 files · at least 793.0 KiB\n" +
 				"  1 pattern holds at least 812,000 files (100%) · at least 793.0 KiB (100%) · from 65,536 sampled names\n" +
@@ -627,7 +627,7 @@ func TestWriteSummary(t *testing.T) {
 				"  Outside the pattern: at least 0 files · at least 0 B\n",
 			stderr: "warning: the read stopped early to answer within 30 seconds: these are the first 812,000 objects by name\n",
 		}},
-		{"a counter's endpoints", counter, "archive:", "archive:", "", false, nil, 0, commandRun{
+		{"a counter's endpoints", counter, "archive:", "archive:", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:  2 files · 20 B\n" +
 				"  1 pattern holds 2 files (100%) · 20 B (100%) · from 2 sampled names\n" +
@@ -635,7 +635,7 @@ func TestWriteSummary(t *testing.T) {
 				"          2        20 B  chrom{11..20 · endpoints}\n" +
 				"  Outside the pattern: 0 files · 0 B\n",
 		}},
-		{"rows of one group", grouped(1), "archive:", "archive:", "", false, nil, 0, commandRun{
+		{"rows of one group", grouped(1), "archive:", "archive:", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:  12 files · 5.8 KiB\n" +
 				"  1 pattern holds 12 files (100%) · 5.8 KiB (100%) · from 12 sampled names\n" +
@@ -645,7 +645,7 @@ func TestWriteSummary(t *testing.T) {
 				"                         e.g. reads/sample.bam\n" +
 				"  Outside the pattern: 0 files · 0 B\n",
 		}},
-		{"rows of two groups", grouped(2), "archive:", "archive:", "", false, nil, 0, commandRun{
+		{"rows of two groups", grouped(2), "archive:", "archive:", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:  12 files · 5.8 KiB\n" +
 				"  2 patterns hold 12 files (100%) · 5.8 KiB (100%) · from 12 sampled names\n" +
@@ -655,7 +655,7 @@ func TestWriteSummary(t *testing.T) {
 				"          6       540 B  reads/sample.bam.bai\n" +
 				"  Outside all 2 patterns: 0 files · 0 B\n",
 		}},
-		{"known sizes", known, "archive:", "archive:", "", false, nil, 0, commandRun{
+		{"known sizes", known, "archive:", "archive:", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:  2 files · 5.3 KiB\n" +
 				"  1 pattern holds 2 files (100%) · 5.3 KiB (100%) · from 2 sampled names\n" +
@@ -666,7 +666,7 @@ func TestWriteSummary(t *testing.T) {
 				"  Outside the pattern: 0 files · 0 B\n",
 			stderr: "note: 1 file under archive: has no recorded length and is not in the sizes\n",
 		}},
-		{"space on disk", onDisk, "work:", "work:", "", true, nil, 0, commandRun{
+		{"space on disk", onDisk, "work:", "work:", "", true, true, nil, 0, commandRun{
 			// The coverage line's "of known space on disk (1 unsized
 			// file)" is what the build prints today, from pathshape. The
 			// contract (api/v1/spec/cli/commands/patterns-rows.md, Print
@@ -683,7 +683,7 @@ func TestWriteSummary(t *testing.T) {
 				"  Folders and other entries: 8.0 KiB on disk\n",
 			stderr: "note: 1 entry under work: has no recorded space on disk and is not in the sizes\n",
 		}},
-		{"space on disk not known, with --all", noSpace, "work:", "work:", "", true, []string{"all"}, 0, commandRun{
+		{"space on disk not known, with --all", noSpace, "work:", "work:", "", true, true, []string{"all"}, 0, commandRun{
 			stdout: "Listed live at 00:00 UTC\n" +
 				"work:  3 files · unknown on disk\n" +
 				"  1 pattern holds 3 files (100%) · unknown (an unknown share of space on disk) · from 3 sampled names\n" +
@@ -694,7 +694,16 @@ func TestWriteSummary(t *testing.T) {
 				"  Outside the pattern: 0 files · 0 B\n",
 			stderr: "note: 3 entries under work: have no recorded space on disk and are not in the sizes\n",
 		}},
-		{"fields of relative paths", relative, "archive:", "archive:", "", false, nil, 0, commandRun{
+		{"sizes of a Filesystem that records no space on disk", noSpace, "hd:", "hd:", "", false, false, nil, 0, commandRun{
+			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
+				"hd:  3 files · 30 B\n" +
+				"  1 pattern holds 3 files (100%) · 30 B (100%) · from 3 sampled names\n" +
+				"      FILES        SIZE  PATTERN\n" +
+				"          3        30 B  run-{01,02,03}.bin\n" +
+				"                         e.g. run-01.bin\n" +
+				"  Outside the pattern: 0 files · 0 B\n",
+		}},
+		{"fields of relative paths", relative, "archive:", "archive:", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:  290 files · 2.8 KiB\n" +
 				"  2 patterns hold 290 files (100%) · 2.8 KiB (100%) · from 290 sampled names\n" +
@@ -704,7 +713,7 @@ func TestWriteSummary(t *testing.T) {
 				"         32       320 B  days/day={2026-11-24,2026-11-25}/{16 paths}\n" +
 				"  Outside all 2 patterns: 0 files · 0 B\n",
 		}},
-		{"folders the rows leave unexplained", unexplained("a//", "it's here"), "archive:a//", "s3://bucket/a//", "", false, nil, 0, commandRun{
+		{"folders the rows leave unexplained", unexplained("a//", "it's here"), "archive:a//", "s3://bucket/a//", "", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:a//  10 files · 1000 B\n" +
 				"  No pattern repeats here.\n" +
@@ -714,7 +723,7 @@ func TestWriteSummary(t *testing.T) {
 				"  More than 32 folders here. To list them by size: varve du s3://bucket/a//\n" +
 				"  Next: varve patterns 's3://bucket/a//it'\\''s here/'\n",
 		}},
-		{"folders with a typed --endpoint", unexplained("", "raw"), "archive:", "archive:", "", false, []string{"endpoint"}, 0, commandRun{
+		{"folders with a typed --endpoint", unexplained("", "raw"), "archive:", "archive:", "", false, false, []string{"endpoint"}, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:  10 files · 1000 B\n" +
 				"  No pattern repeats here.\n" +
@@ -724,7 +733,7 @@ func TestWriteSummary(t *testing.T) {
 				"  More than 32 folders here. To list them by size: varve --endpoint 'unix:/run/my varve' du archive:\n" +
 				"  Next: varve --endpoint 'unix:/run/my varve' patterns archive:raw/\n",
 		}},
-		{"a narrow terminal", long, "archive:", "archive:", "", false, nil, 60, commandRun{
+		{"a narrow terminal", long, "archive:", "archive:", "", false, false, nil, 60, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"archive:  100 files · 100.0 KiB\n" +
 				"  1 pattern holds 100 files (100%) · 100.0 KiB (100%)\n" +
@@ -735,7 +744,7 @@ func TestWriteSummary(t *testing.T) {
 				"  {#} a number · {*} a name\n" +
 				"    --fields shows ranges and counts\n",
 		}},
-		{"an estimate of a complete listing", complete, "lake:logs/", "lake:logs/", "varve inventory analyze lake --pattern-counts fresh", false, nil, 0, commandRun{
+		{"an estimate of a complete listing", complete, "lake:logs/", "lake:logs/", "varve inventory analyze lake --pattern-counts fresh", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"lake:logs/: 5,000 files, 488.3 KiB. Patterns estimated from a sample of 4,096 names; no file of a pattern was counted.\n" +
 				"\n" +
@@ -745,7 +754,7 @@ func TestWriteSummary(t *testing.T) {
 				"Together about 75% of the files. No share of the bytes is estimated, so whether these patterns describe lake:logs/ is not decided.\n" +
 				"To count them exactly: varve inventory analyze lake --pattern-counts fresh\n",
 		}},
-		{"an estimate", estimate, "lake:logs/", "lake:logs/", "varve inventory analyze lake --pattern-counts fresh", false, nil, 0, commandRun{
+		{"an estimate", estimate, "lake:logs/", "lake:logs/", "varve inventory analyze lake --pattern-counts fresh", false, false, nil, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
 				"lake:logs/: at least 5,000 files, at least 488.3 KiB. Patterns estimated from a sample of 4,096 names; no file of a pattern was counted.\n" +
 				"\n" +
@@ -775,7 +784,7 @@ func TestWriteSummary(t *testing.T) {
 				}
 			}
 			response := &apiv1.GetPathPatternsResponse{JSON200: &tc.report, Body: []byte(`{}`)}
-			if err := a.writeSummary(command, time.Time{}, tc.label, tc.target, tc.count, response, tc.live); err != nil {
+			if err := a.writeSummary(command, time.Time{}, tc.label, tc.target, tc.count, response, tc.disk, tc.live); err != nil {
 				t.Fatal(err)
 			}
 			if runtime.GOOS == "windows" {
@@ -1118,7 +1127,7 @@ func TestSummaryOutside(t *testing.T) {
 		cmd.SetErr(&stderr)
 		a := &app{host: thisHost()}
 		a.screen.width = o.width
-		if err := a.writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetPathPatternsResponse{JSON200: &r, Body: []byte(`{}`)}, o.live); err != nil {
+		if err := a.writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetPathPatternsResponse{JSON200: &r, Body: []byte(`{}`)}, strings.HasPrefix(string(r.StorageID), "fs_"), o.live); err != nil {
 			t.Fatal(err)
 		}
 		return stdout.String(), stderr.String()
@@ -1331,7 +1340,7 @@ func TestSummaryOutsideHostileEscaping(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.Flags().Bool("outside", true, "")
 	cmd.SetOut(&stdout)
-	if err := (&app{host: thisHost()}).writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetPathPatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+	if err := (&app{host: thisHost()}).writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetPathPatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false, false); err != nil {
 		t.Fatal(err)
 	}
 	got := stdout.String()

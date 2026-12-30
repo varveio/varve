@@ -16,7 +16,7 @@ project:atlas ext:bam file_size:>=1GiB modified:<now-90d
 | `key`, `"key"` | the tag's effective value at the file: from the nearest registered path at or above it that has the key, paths above the request's `path` included | text | the effective value at the path, by the same rule |
 | `file_size` | its length | size | the sum of its files' lengths |
 | `on_disk` | its space on disk; an object of a Bucket has none | size | its space on disk |
-| `size` | the figure it is shown by: `on_disk` in a Filesystem, `file_size` in a Bucket | size | the same |
+| `size` | the figure it is shown by: `on_disk` in a machine's Filesystem, `file_size` in any other storage | size | the same |
 | `modified` | its modification time | time | the newest modification under the path |
 | `ext` | its extension, as `UsageParts.types` labels it | text | refused |
 

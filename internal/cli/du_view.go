@@ -90,9 +90,9 @@ type duViewDrawing struct {
 
 // drawDuView draws the view of largest with at most limit rows.
 func (s *session) drawDuView(at resolved, usage apiv1.PathUsage, largest []apiv1.UsageLargestEntry, limit int) (duViewDrawing, error) {
-	disk := at.storage.Kind == apiv1.StorageKindFilesystem
+	filesystem, disk := at.storage.Kind == apiv1.StorageKindFilesystem, at.storage.ShownOnDisk()
 	bounded := usage.Coverage == apiv1.CoverageTruncated && usage.UnreadEntriesOnly == nil
-	view := newDuView(largest, disk)
+	view := newDuView(largest, filesystem, disk)
 	rows, keys, held := view.rows(limit)
 	hasCost := slices.ContainsFunc(largest, func(item apiv1.UsageLargestEntry) bool { return hasAmount(item.EstimatedStorageCost) })
 
@@ -215,7 +215,10 @@ type duView struct {
 	children map[string][]string
 }
 
-func newDuView(largest []apiv1.UsageLargestEntry, disk bool) duView {
+// newDuView is the view of largest. filesystem says that a folder's path has
+// no trailing "/", and disk that the figure of an item is its space on disk,
+// in which the items of a level can overlap.
+func newDuView(largest []apiv1.UsageLargestEntry, filesystem, disk bool) duView {
 	view := duView{
 		tree:     &tree.Tree{Overlap: disk},
 		items:    make(map[string]apiv1.UsageLargestEntry, len(largest)),
@@ -226,7 +229,7 @@ func newDuView(largest []apiv1.UsageLargestEntry, disk bool) duView {
 			Key:      item.Path,
 			Children: item.EntryCount,
 		}
-		if disk && node.Key != "" && item.Kind == apiv1.EntryKindDirectory {
+		if filesystem && node.Key != "" && item.Kind == apiv1.EntryKindDirectory {
 			node.Key += "/"
 		}
 		if item.Subtree.FileCount != nil {

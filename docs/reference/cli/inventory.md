@@ -19,7 +19,7 @@ varve inventory COMMAND
 | Command | What it does |
 |---|---|
 | [`varve inventory create`](inventory-create.md) | Save a new listing of a whole Filesystem or Bucket |
-| [`varve inventory import`](inventory-import.md) | Import a Swath listing into the record |
+| [`varve inventory import`](inventory-import.md) | Import a listing or a provider's report into the record |
 | [`varve inventory list`](inventory-list.md) | List inventories in the record |
 | [`varve inventory show`](inventory-show.md) | Show an inventory by ID |
 | [`varve inventory use`](inventory-use.md) | Put a saved listing in use for its storage |

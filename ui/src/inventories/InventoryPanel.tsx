@@ -19,7 +19,7 @@ import { recordHref, type RecordSearch, resourceHref } from "../navigation";
 import { printablePath } from "../lib/printable";
 import { cn } from "../lib/utils";
 import { sizeLabel } from "../overview/cost";
-import { apparentSizeFact, formatBytes, savedSizeBound, sizeFacts } from "../paths/metrics";
+import { apparentSizeFact, formatBytes, savedSizeBound, type SizeBasis, sizeBasisFor, sizeFacts } from "../paths/metrics";
 import { RelativeTime } from "../paths/RelativeTime";
 import { recordKeys } from "../record/reads";
 import { defaultInventoryID, inventoryState, isActive, listsFromHere, type InventoryAction, type InventoryState, type StorageKind } from "./model";
@@ -278,8 +278,8 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
     {inventory && typeof inventory.scope_prefix === "string" && <p>
       This inventory covers only <LocationLink href={resourceHref(kind, linkAddress(resource, inventory.scope_prefix), inventory.scope_prefix)}><code className="inventory-id">{printablePath(scopeAddress(kind, resource, inventory.scope_prefix))}</code></LocationLink>, not the whole {kind === "filesystem" ? "filesystem" : resource.provider === "azblob" ? "container" : "bucket"}.
     </p>}
-    {inventory && state.showProgress && <ProgressLine inventory={inventory} kind={kind} />}
-    {inventory?.status === "completed" && <ResultLine inventory={inventory} kind={kind} />}
+    {inventory && state.showProgress && <ProgressLine basis={sizeBasisFor(kind, resource)} inventory={inventory} kind={kind} />}
+    {inventory?.status === "completed" && <ResultLine basis={sizeBasisFor(kind, resource)} inventory={inventory} kind={kind} />}
     {state.detail && <p className="secondary inventory-detail">{state.detail}</p>}
     {state.stopNote && offered.includes("stop") && <p className="meta" id="inventory-stop-note">Stop {state.stopNote}</p>}
     {inventory && <InventoryFacts inventory={inventory} location={canWrite} />}
@@ -386,16 +386,16 @@ export function useInventoryActions(storageID: string, onStarted?: (inventory: I
 
 /**
  * ProgressLine is an active listing's latest report: a Bucket's objects and their size, or a
- * Filesystem's entries, which include its folders, and their allocated size.
+ * Filesystem's entries, which include its folders, and the size it shows (`basis`).
  */
-export function ProgressLine({ inventory, kind }: { inventory: Inventory; kind: StorageKind }) {
+export function ProgressLine({ basis, inventory, kind }: { basis: SizeBasis; inventory: Inventory; kind: StorageKind }) {
   const progress = inventory.progress;
   if (!progress) return <p className="secondary">No progress reported yet.</p>;
 
   return <div className="inventory-progress">
     <span className="inventory-number">{progress.entry_count.toLocaleString()}</span> {entryWord(kind, progress.entry_count)} listed
-    <> · <span className="inventory-number" title={kind === "filesystem" ? sizeFacts(kind, formatBytes(progress.size_bytes), formatBytes(progress.allocated_bytes ?? null)) : undefined}>{kind === "bucket" ? formatBytes(progress.size_bytes) : formatBytes(progress.allocated_bytes ?? null)}</span></>
-    {kind === "filesystem" && <span className="phone-facts"> · {apparentSizeFact(formatBytes(progress.size_bytes))}</span>}
+    <> · <span className="inventory-number" title={basis === "allocated" ? sizeFacts(basis, formatBytes(progress.size_bytes), formatBytes(progress.allocated_bytes ?? null)) : undefined}>{basis === "logical" ? formatBytes(progress.size_bytes) : formatBytes(progress.allocated_bytes ?? null)}</span></>
+    {basis === "allocated" && <span className="phone-facts"> · {apparentSizeFact(formatBytes(progress.size_bytes))}</span>}
     <span className="meta"> · sampled <RelativeTime value={progress.updated_at} /></span>
   </div>;
 }
@@ -405,8 +405,8 @@ function entryWord(kind: StorageKind, count: number) {
   return count === 1 ? "entry" : "entries";
 }
 
-/** ResultLine is a completed listing's totals: its files and their allocated size, or a Bucket's objects and their size. */
-function ResultLine({ inventory, kind }: { inventory: Inventory; kind: StorageKind }) {
+/** ResultLine is a completed listing's totals: its files, or a Bucket's objects, and the size the storage shows (`basis`). */
+function ResultLine({ basis, inventory, kind }: { basis: SizeBasis; inventory: Inventory; kind: StorageKind }) {
   const result = inventory.result;
   if (!result) return null;
 
@@ -416,8 +416,8 @@ function ResultLine({ inventory, kind }: { inventory: Inventory; kind: StorageKi
   const noun = kind === "bucket" ? ["object", "objects"] : ["file", "files"];
   return <div className="inventory-progress">
     <span className="inventory-number">{result.file_count.toLocaleString()}</span> {noun[result.file_count === 1 ? 0 : 1]}
-    <> · <span className="inventory-number" title={sizeFacts(kind, size, onDisk)}>{kind === "bucket" ? size : onDisk}</span></>
-    {kind === "filesystem" && <span className="phone-facts"> · {apparentSizeFact(size)}</span>}
+    <> · <span className="inventory-number" title={sizeFacts(basis, size, onDisk)}>{basis === "logical" ? size : onDisk}</span></>
+    {basis === "allocated" && <span className="phone-facts"> · {apparentSizeFact(size)}</span>}
     {result.coverage === "truncated" && " · partial listing"}
     <span className="meta"> · {result.report ? "current" : "observed"} through <RelativeTime value={result.current_through} /></span>
   </div>;

@@ -101,6 +101,9 @@ func (remote *clientRemoteFilesystem) list(ctx context.Context, s *session, temp
 		return listed, nil
 	case ctx.Err() != nil:
 		return "", ctx.Err()
+	case remote.binding.Protocol == "hdfs" && swathlist.ListFailureReason(err) == "network":
+		return "", newFailure(apierr.CodeUnavailable, map[string]any{"storage_id": string(remote.storage.ID)},
+			remote.label+" could not be listed on the client: it could not reach a NameNode that "+swathlist.HDFSNameNodesVariable+" names")
 	default:
 		return "", newFailure(apierr.CodeUnavailable, map[string]any{"storage_id": string(remote.storage.ID)},
 			remote.label+" could not be listed on the client")

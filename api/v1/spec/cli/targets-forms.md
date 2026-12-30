@@ -6,7 +6,7 @@ The CLI chooses the first form that fits the typed word. The contents of the rec
 
 The CLI refuses an empty TARGET as a [command-line mistake](errors.md#command-line-mistakes).
 
-1. A word that begins with a scheme (`WORD://`) is a URI. Varve reads `s3`, `gs`, `az`, `vercel`, `file`, and the protocol aliases in `Protocol.aliases` (`b2`, `r2`, `t3` and `tigris`). Any other scheme is a [command-line mistake](targets-uris.md#recognize-a-scheme). On Windows a drive letter does not introduce a scheme.
+1. A word that begins with a scheme (`WORD://`) is a URI. Varve reads `s3`, `gs`, `az`, `vercel`, `hdfs`, `file`, and the protocol aliases in `Protocol.aliases` (`b2`, `r2`, `t3` and `tigris`). Any other scheme is a [command-line mistake](targets-uris.md#recognize-a-scheme). On Windows a drive letter does not introduce a scheme.
 2. A word with no `:` or with `/` before its first `:` is a path on this machine. On Windows, a backslash (`\`) before the first colon also qualifies.
 3. On Windows, one letter followed by `:` introduces a path on this machine with its drive.
 4. Otherwise, split `HEAD:REST` at the first `:`. `HEAD` names a Filesystem, a Bucket or a machine.
@@ -76,6 +76,7 @@ A command that names `PATH/` names it in its output, its steps and its failures,
 | `unregister`, `untag`, and `edit` with removals alone | The command sends the key as typed: a write that removes never acts on `PATH/` when `PATH` was typed. Where `unregister` is refused with `details.folder_path`, it prints the step `to name the folder: ` and the command retyped with the slash. Where `untag` or `edit` finds the key not registered, one read learns whether a read names `PATH/`, and the note says the same step. |
 
 A live read is as typed, as the rule says, and so are the paths of `register -f` and the SRC and DST of `relink`.
+Where a live `ls` or `du` finds nothing at such a path, give the step `to read it as a key prefix: ` and the command with the slash and the flags of the read (`varve du --live lake:warehouse/events/`).
 A scope of `find`, `paths`, `search --in` and `status --under` is sent as typed: without its slash it already covers `PATH/` and what is under it ([`PathFilter`](../api/schemas/PathFilter.md#under_path)).
 
 When `register`, `edit` or `tag` registers such a key as typed, without `--exact`, and the object is not there, it prints a note after its other lines: `a folder of a Bucket ends in /: ` and `slug:PATH/` as a TARGET (`note: a folder of a Bucket ends in /: lake:warehouse/events/`).

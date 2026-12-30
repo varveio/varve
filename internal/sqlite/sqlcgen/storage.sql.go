@@ -1508,7 +1508,12 @@ const listStorageResources = `-- name: ListStorageResources :many
 SELECT
   storage_pk,
   resource_kind,
-  storage_id
+  storage_id,
+  EXISTS (
+    SELECT 1
+    FROM remote_filesystem_bindings AS remote
+    WHERE remote.storage_pk = storage_resources.storage_pk
+  ) AS remote
 FROM storage_resources
 `
 
@@ -1516,6 +1521,7 @@ type ListStorageResourcesRow struct {
 	StoragePk    int64  `db:"storage_pk"`
 	ResourceKind string `db:"resource_kind"`
 	StorageID    []byte `db:"storage_id"`
+	Remote       bool   `db:"remote"`
 }
 
 func (q *Queries) ListStorageResources(ctx context.Context) ([]ListStorageResourcesRow, error) {
@@ -1527,7 +1533,12 @@ func (q *Queries) ListStorageResources(ctx context.Context) ([]ListStorageResour
 	items := []ListStorageResourcesRow{}
 	for rows.Next() {
 		var i ListStorageResourcesRow
-		if err := rows.Scan(&i.StoragePk, &i.ResourceKind, &i.StorageID); err != nil {
+		if err := rows.Scan(
+			&i.StoragePk,
+			&i.ResourceKind,
+			&i.StorageID,
+			&i.Remote,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -6,6 +6,7 @@ import { inventoryQuery } from "../api/v1/inventories";
 import { APIFailure } from "../api/v1/request";
 import { useInUse } from "../inventories/InventoryPanel";
 import { storageListQuery, storageQuery } from "../api/v1/storage";
+import { sizeBasisFor } from "../paths/metrics";
 import { useCanEdit, useCanWrite } from "../app/access";
 import { useTitleLead } from "../app/pageTitle";
 import { buttonVariants } from "../components/ui/button";
@@ -304,7 +305,7 @@ export function LocationPage({ location, now, search }: {
           ? <LoadingRegion label="Loading storage">Loading…</LoadingRegion>
           : bareKey && !usage.isError ? (usage.isPending || current.isPending) && <LoadingRegion label="Looking for this path">Loading…</LoadingRegion> : <>
             {location.relativePath === "" && <SavedViews base={base} kind={location.kind} resource={location.resource} views={display.views} />}
-            <FilesView hasRun={hasRun} inside lead={summarized && <PatternsLine href={recordHref({ ...search, ask: undefined, view: "patterns" }, base)} large={largeRefusal(patterns.error) !== undefined} onDisk={location.kind === "filesystem"} pending={patterns.isLoading} summary={patterns.data && (!usage.data || usage.data.inventory_id === patterns.data.inventory_id) ? patterns.data : undefined} />} kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
+            <FilesView hasRun={hasRun} inside lead={summarized && <PatternsLine href={recordHref({ ...search, ask: undefined, view: "patterns" }, base)} large={largeRefusal(patterns.error) !== undefined} onDisk={sizeBasisFor(location.kind, location.resource) === "allocated"} pending={patterns.isLoading} summary={patterns.data && (!usage.data || usage.data.inventory_id === patterns.data.inventory_id) ? patterns.data : undefined} />} kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
           </>
         : paths}
     </div>
@@ -362,7 +363,7 @@ export function LocationPage({ location, now, search }: {
           below={showsInventory ? <>
             {inventoryDetails && <InventoryChipDetails kind={location.kind} resource={location.resource} />}
             <InventoryStrip kind={location.kind} resource={location.resource} />
-          </> : current.data === null && hasRun && !absent && <div className="header-line-room"><InventoryFigures error={usage.error} kind={location.kind} usage={usage.data} /></div>}
+          </> : current.data === null && hasRun && !absent && <div className="header-line-room"><InventoryFigures basis={sizeBasisFor(location.kind, location.resource)} error={usage.error} usage={usage.data} /></div>}
           absent={absent}
           kind={location.kind}
           inventoriesHref={showsInventory ? inventoriesHref(storageRef(location.resource)) : undefined}
