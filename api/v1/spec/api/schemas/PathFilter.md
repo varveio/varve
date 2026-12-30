@@ -148,7 +148,7 @@ Values:
   `now-12h`), a date as `2026-01-31`, which stands for its whole day in
   UTC, or an RFC 3339 time, spelled as any timestamp of a request
   (`TimestampInput`): at most nine fractional digits, no leap second,
-  and a year from 0000 to 9999 in UTC. `modified:<now-90d` keeps the paths with no
+  and a year from 0001 to 9999 in UTC. `modified:<now-90d` keeps the paths with no
   file modified in the last 90 days. A bare `90d` is refused, since it
   reads both ways. Every page of a request reads the same `now`, the
   first page's.

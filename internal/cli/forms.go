@@ -204,8 +204,8 @@ func parseTime(now time.Time, text string) (time.Time, error) {
 	}
 
 	at, err := time.Parse(time.RFC3339Nano, text)
-	// The time is sent in UTC, as RFC 3339 writes years 0000 to 9999 only.
-	if err != nil || at.UTC().Year() < 0 || at.UTC().Year() > 9999 {
+	// The time is sent in UTC, and the server takes no other than a writable one.
+	if err != nil || at.UTC().Year() < 1 || at.UTC().Year() > 9999 {
 		return time.Time{}, errForm
 	}
 

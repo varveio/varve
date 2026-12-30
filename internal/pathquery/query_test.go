@@ -396,7 +396,9 @@ func TestQueryInstantIsARequestTimestamp(t *testing.T) {
 		"2026-01-01T00:00:00.123-05:30":       true,
 		"2026-01-01T00:00:00Z":                true,
 		"2026-01-01t00:00:00.5z":              true,
-		"0000-01-01T00:00:00Z":                true,
+		"0001-01-01T00:00:00Z":                true,
+		"0000-12-31T23:59:59Z":                false,
+		"0000-12-31":                          false,
 		"9999-12-31T23:59:59.999999999Z":      true,
 		"2026-01-01T00:00:00.1234567899Z":     false,
 		"2026-01-01T00:00:00,5Z":              false,
@@ -406,7 +408,7 @@ func TestQueryInstantIsARequestTimestamp(t *testing.T) {
 		"2026-01-01T00:00:00+24:60":           false,
 		"2016-12-31T23:59:60Z":                false,
 		"9999-12-31T23:59:59-01:00":           false,
-		"0000-01-01T00:00:00+01:00":           false,
+		"0001-01-01T00:00:00+01:00":           false,
 	} {
 		_, err := Parse("registered:>="+QuoteValue(at), time.Now())
 		var invalid *Error

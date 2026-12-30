@@ -7,6 +7,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -14,14 +15,11 @@ import (
 const childrenSortPageSize = 200
 
 // listingTime is a stored modification time as a response carries it: nil
-// when it is outside the years 1 to 9999, which RFC 3339 cannot carry. It
+// when it is not observation.Recordable, which reads as no time. It
 // keeps the digits the record holds, an earlier release's nanoseconds
 // among them.
 func listingTime(modified *time.Time) *time.Time {
-	if modified == nil {
-		return nil
-	}
-	if year := modified.UTC().Year(); year < 1 || year > 9999 {
+	if modified == nil || !observation.Recordable(*modified) {
 		return nil
 	}
 	return modified

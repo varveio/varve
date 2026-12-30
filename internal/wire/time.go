@@ -22,7 +22,7 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z"
 // On decoding, Time accepts an RFC 3339 date-time with Z or a numeric
 // offset, T and Z in either case, and up to nine fractional digits, and
 // holds it in UTC. It refuses null, anything that is not a JSON string, a
-// leap second, an instant whose UTC year is outside 0000 to 9999, and more
+// leap second, an instant whose UTC year is outside 0001 to 9999, and more
 // than nine fractional digits, so that no instant is rounded on the way
 // in. The JSON and text forms are the same. A caller that takes a looser
 // spelling, as the CLI does, parses it itself.
@@ -36,11 +36,11 @@ type Time struct {
 var rfc3339 = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
 
 // MarshalText writes the fixed-width UTC form. It refuses a year outside
-// 0000 to 9999, which RFC 3339 cannot write.
+// 0001 to 9999.
 func (t Time) MarshalText() ([]byte, error) {
 	utc := t.UTC()
 	if !writableYear(utc) {
-		return nil, errors.New("timestamp year outside 0000 to 9999")
+		return nil, errors.New("timestamp year outside 0001 to 9999")
 	}
 
 	return []byte(utc.Format(timeLayout)), nil
@@ -66,9 +66,9 @@ func (t *Time) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// writableYear says the year of utc has the four digits RFC 3339 writes.
+// writableYear says a Time takes the year of utc.
 func writableYear(utc time.Time) bool {
-	return utc.Year() >= 0 && utc.Year() <= 9999
+	return utc.Year() >= 1 && utc.Year() <= 9999
 }
 
 // MarshalJSON writes the fixed-width UTC form as a JSON string.

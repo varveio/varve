@@ -14,7 +14,7 @@ import (
 
 // storedTime is at as the record holds an instant: the microseconds since
 // the Unix epoch, which is all of a storage.Instant. The schema refuses one
-// outside the years 1 to 9999, which RFC 3339 cannot write.
+// that is not observation.Recordable.
 func storedTime(at time.Time) int64 {
 	return at.UnixMicro()
 }
@@ -37,7 +37,7 @@ func timeOf(stored int64) time.Time {
 // storedNullTime is at as storedTime, and NULL when at is nil, zero or
 // outside the years the record holds: it keeps such a time as unknown.
 func storedNullTime(at *time.Time) sql.NullInt64 {
-	if at == nil || at.IsZero() || !storage.WritableYear(at) {
+	if at == nil || !storage.WritableYear(at) {
 		return sql.NullInt64{}
 	}
 	return sql.NullInt64{Int64: storedTime(*at), Valid: true}

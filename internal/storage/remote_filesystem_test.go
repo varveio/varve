@@ -72,9 +72,9 @@ func TestParseRemoteFilesystemURI(t *testing.T) {
 // one: the same from an address already in it, and from either way to add.
 func TestCanonicalRemoteURI(t *testing.T) {
 	for _, test := range []struct {
-		want   string
-		spelled  []string
-		remote bool
+		want    string
+		spelled []string
+		remote  bool
 	}{
 		{"hdfs://analytics", []string{"hdfs://analytics/", "HDFS://Analytics", "hdfs://analytics:8020/", "hdfs://ANALYTICS:/"}, true},
 		{"hdfs://analytics:9000", []string{"hdfs://Analytics:9000/"}, true},

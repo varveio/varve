@@ -286,7 +286,7 @@ func timeInterval(now time.Time, v value) (low, high *time.Time, readsNow bool, 
 		return low, high, true, nil
 	case datePattern.MatchString(text):
 		day, err := time.Parse(time.DateOnly, text)
-		if err != nil {
+		if err != nil || day.Year() < 1 {
 			break
 		}
 		low, high = interval(day, day.AddDate(0, 0, 1))

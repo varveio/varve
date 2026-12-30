@@ -3011,7 +3011,7 @@ components:
         `2026-11-01T02:00:00+02:00` is `2026-11-01T00:00:00.000000000Z`.
         Anything else is refused with `INVALID_REQUEST`: more than nine
         fractional digits, so that no instant is rounded; a leap second
-        (`:60`); and an instant whose year in UTC is outside 0000 to 9999.
+        (`:60`); and an instant whose year in UTC is outside 0001 to 9999.
       example: '2026-11-01T00:00:00Z'
       x-go-type: wire.Time
       x-go-type-import:

@@ -188,14 +188,10 @@ func negative(value *int64) bool {
 	return value != nil && *value < 0
 }
 
-// WritableYear reports whether at is nil, or in a year that RFC 3339 writes and
-// the record reads back (years 1 to 9999 in UTC).
+// WritableYear reports whether at is nil, or an instant that the record and an
+// answer can hold (observation.Recordable).
 func WritableYear(at *time.Time) bool {
-	if at == nil {
-		return true
-	}
-	year := at.UTC().Year()
-	return year >= 1 && year <= 9999
+	return at == nil || observation.Recordable(*at)
 }
 
 // record is the observation record of client, without when or where from, which

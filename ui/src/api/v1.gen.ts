@@ -1487,7 +1487,7 @@ export interface components {
         Timestamp: string;
         /**
          * Format: date-time
-         * @description An instant in a request: an RFC 3339 date-time with `Z` or a numeric offset, `T` and `Z` in either case, and up to nine fractional digits or none, read as the instant it names in UTC; `2026-11-01T02:00:00+02:00` is `2026-11-01T00:00:00.000000000Z`. Anything else is refused with `INVALID_REQUEST`: more than nine fractional digits, so that no instant is rounded; a leap second (`:60`); and an instant whose year in UTC is outside 0000 to 9999.
+         * @description An instant in a request: an RFC 3339 date-time with `Z` or a numeric offset, `T` and `Z` in either case, and up to nine fractional digits or none, read as the instant it names in UTC; `2026-11-01T02:00:00+02:00` is `2026-11-01T00:00:00.000000000Z`. Anything else is refused with `INVALID_REQUEST`: more than nine fractional digits, so that no instant is rounded; a leap second (`:60`); and an instant whose year in UTC is outside 0001 to 9999.
          * @example 2026-11-01T00:00:00Z
          */
         TimestampInput: string;
