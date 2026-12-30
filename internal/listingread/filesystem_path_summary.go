@@ -22,50 +22,51 @@ import (
 
 // FilesystemPatterns reads file names, space on disk and lengths from the
 // pinned inventory, in one read admitted (Options.Admit).
-// The coverage facts report the unread count and whether anything else was omitted.
+// The gaps report what the read left out, and which of the entries the
+// listing could not read bear on path.
 // recorded is as BucketPatterns has it.
-func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, int64, bool, error) {
+func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, explore.FilesystemPatternsGaps, error) {
 	readCtx, release, err := source.limits.admit(ctx)
 	if err != nil {
-		return pathshape.Summary{}, 0, false, err
+		return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, err
 	}
 	defer release()
-	summary, unread, omitted, err := source.filesystemPatterns(readCtx, filesystem, id, handle, path, recorded)
-	return summary, unread, omitted, admittedCause(ctx, readCtx, err)
+	summary, gaps, err := source.filesystemPatterns(readCtx, filesystem, id, handle, path, recorded)
+	return summary, gaps, admittedCause(ctx, readCtx, err)
 }
 
 // filesystemPatterns is FilesystemPatterns, admitted.
-func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, int64, bool, error) {
+func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, explore.FilesystemPatternsGaps, error) {
 	inventory, err := filesystemRecordInventorySource(filesystem)
 	if err != nil {
-		return pathshape.Summary{}, 0, false, usageCause(err)
+		return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, usageCause(err)
 	}
 	if recorded > source.limits.summaryRowLimit() {
-		return pathshape.Summary{}, 0, false, recordedRowsExceeded(recorded, source.limits.summaryRowLimit())
+		return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, recordedRowsExceeded(recorded, source.limits.summaryRowLimit())
 	}
 	lease, err := source.inventories.acquire(ctx, inventory, id, handle)
 	if err != nil {
-		return pathshape.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
+		return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, usageCause(inventoryListingRefusal(id, handle, err))
 	}
 	defer lease.release()
 	if lease.handle.ManifestSHA256 != handle.ManifestSHA256 {
-		return pathshape.Summary{}, 0, false, explore.ErrInventoryMoved
+		return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, explore.ErrInventoryMoved
 	}
 
 	opened := lease.openInventory.listing
 	metadata := opened.dataset.Metadata()
 	if collectedTier(metadata) == namesTier {
-		return pathshape.Summary{}, 0, false, apierr.New(apierr.CodeNotImplemented,
-			"a summary is not supported for a listing of names alone", map[string]any{"storage_id": id.String(), "kind": "filesystem"})
+		return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, apierr.New(apierr.CodeNotImplemented,
+			"patterns are not supported for a listing of names alone", map[string]any{"storage_id": id.String(), "kind": "filesystem"})
 	}
 
 	if err := storage.CheckInventoryScope(id, handle, path); err != nil {
-		return pathshape.Summary{}, 0, false, err
+		return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, err
 	}
 
 	lister, err := source.listingInventory(opened)
 	if err != nil {
-		return pathshape.Summary{}, 0, false, usageCause(err)
+		return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, usageCause(err)
 	}
 	defer func() { _ = lister.Close() }()
 
@@ -77,7 +78,7 @@ func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem 
 		if !imported.folderRelative {
 			scoped, err := newScopedLister(ctx, lister, scopeKey(metadata))
 			if err != nil {
-				return pathshape.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
+				return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, usageCause(inventoryListingRefusal(id, handle, err))
 			}
 			rows = scoped
 			readByKey = true
@@ -91,9 +92,9 @@ func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem 
 	if storage.IsTreeSchema(metadata.SchemaID) {
 		result, unread, err := treePatterns(readCtx, rows, scope, source.limits.summaryRowLimit())
 		if err != nil {
-			return pathshape.Summary{}, 0, false, source.filesystemPatternsError(ctx, id, handle, opened, result.EntriesRead, true, err)
+			return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, source.filesystemPatternsError(ctx, id, handle, opened, result.EntriesRead, true, err)
 		}
-		return result, unread, false, nil
+		return result, explore.FilesystemPatternsGaps{Unread: unread, ScopeUnread: folderUnread(lister, metadata, scope)}, nil
 	}
 	discovery := patternDiscovery{Lister: rows, scope: scope, rows: source.limits.summaryRowLimit()}
 	read := filesystemPatternRead{limit: source.limits.linkedFileLimit()}
@@ -111,14 +112,14 @@ func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem 
 			read.root, err = lease.entry.root.get(readCtx, handle.InventoryID, &discovery)
 		}
 		if err != nil {
-			return pathshape.Summary{}, 0, false, source.filesystemPatternsError(ctx, id, handle, opened, discovery.entries, false, err)
+			return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, source.filesystemPatternsError(ctx, id, handle, opened, discovery.entries, false, err)
 		}
 	}
 	result, err := read.compute(readCtx, &discovery, discovery.Lister, id, handle.InventoryID)
 	if err != nil {
-		return pathshape.Summary{}, 0, false, source.filesystemPatternsError(ctx, id, handle, opened, result.EntriesRead, true, err)
+		return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, source.filesystemPatternsError(ctx, id, handle, opened, result.EntriesRead, true, err)
 	}
-	return result, read.unread, read.omitted, nil
+	return result, explore.FilesystemPatternsGaps{Unread: read.unread, Omitted: read.omitted, ScopeUnread: folderUnread(lister, metadata, scope)}, nil
 }
 
 func (source *listingSource) filesystemPatternsError(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord, opened *swathListing, entriesRead int64, evict bool, err error) error {

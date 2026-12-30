@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/varveio/pathshape"
@@ -217,9 +216,11 @@ func liveReadError(ctx context.Context, err error) error {
 	}
 	switch {
 	case errors.Is(err, listing.ErrOtherDevice):
-		return apierr.New(apierr.CodeNoMeaningfulResult, "selected path crosses a nested mount", nil)
-	case errors.Is(err, listing.ErrNotDirectory), errors.Is(err, listing.ErrNotFound), errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENOTDIR), errors.Is(err, syscall.ELOOP):
+		return storage.OnAnotherFilesystem()
+	case errors.Is(err, listing.ErrNotFound), errors.Is(err, os.ErrNotExist):
 		return apierr.New(apierr.CodeInvalidPath, "selected path is not a folder", nil)
+	case errors.Is(err, listing.ErrNotDirectory), localfs.IsNotFolder(err):
+		return apierr.New(apierr.CodeInvalidPath, "selected path is not a folder", map[string]any{"reason": storage.ReasonNotAFolder})
 	case errors.Is(err, listing.ErrAuth), errors.Is(err, os.ErrPermission):
 		return apierr.New(apierr.CodeInvalidPath, "selected path is inaccessible", nil)
 	default:

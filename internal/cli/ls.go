@@ -56,7 +56,7 @@ func (a *app) newLs() *cobra.Command {
 	flags.paging.add(command)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		check := rules{needs: [][2]string{{"s3-region", "anonymous"}}, excludes: [][2]string{{"limit", "all"}, {"anonymous", "refresh"}}}
+		check := rules{needs: [][2]string{{"s3-region", "anonymous"}}, excludes: append([][2]string{{"limit", "all"}}, refreshExcludes...)}
 		if !flags.refresh && !flags.anonymous {
 			check.needs = append([][2]string{{"max-duration", "live"}}, check.needs...)
 		}
@@ -378,6 +378,9 @@ func (s *session) explainNotInInventory(ctx context.Context, at resolved, err er
 	if s.app.format == formatJSON || !errors.As(err, &failure) ||
 		failure.Code() != apierr.CodeInvalidPath || failure.Details()["reason"] != "not_in_inventory" {
 		return err
+	}
+	if top, below := s.mountAbove(ctx, at, at.path, nil); below {
+		return s.nestedMountRefusal(ctx, at, top, at.path, printableTarget(at.address()))
 	}
 
 	shown, kept := redacted(word)

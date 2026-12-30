@@ -140,6 +140,49 @@ func TestInventoryTips(t *testing.T) {
 	}
 }
 
+// TestInventoryTipOfADiskWithAnInventory offers the inventory in use after a
+// slow --live read of a disk that has one, and no inventory create.
+func TestInventoryTipOfADiskWithAnInventory(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_OUTPUT", "")
+	t.Setenv("VARVE_PATH_MAP", "")
+	t.Setenv("NO_COLOR", "1")
+
+	const id = "fs_d6jc2s8fctc5g3p2m7g0"
+	const observed = `"observed_at":"2999-01-01T00:00:00.000000000Z"`
+	const measure = `{"file_count":0,"size_bytes":0,"allocated_bytes":0}`
+	work := strings.TrimSuffix(standInWorkAt("/mnt/work"), "}") + `,"live_listing":true,"inventory_id":"` + standInInventoryID + `"}`
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/record":                           {ok(`{"own_machine":` + standInMachine + `}`)},
+		"GET /api/v1/storage/work":                     {ok(work)},
+		"GET /api/v1/storage/" + id:                    {ok(work)},
+		"POST /api/v1/paths/query":                     {ok(`{"items":[]}`)},
+		"GET /api/v1/storage/" + id + "/usage":         {ok(`{"kind":"directory",` + observed + `,"path":"data","coverage":"full","subtree":` + measure + `,"children":[]}`)},
+		"GET /api/v1/storage/" + id + "/entries":       {ok(`{"items":[],"listing":{"source":"live","coverage":"full"},"warnings":[]}`)},
+		"GET /api/v1/storage/" + id + "/path-patterns": {ok(`{"path":"data",` + observed + `,"coverage":"full","algorithm_version":"sample-frozen-22","abstained":true,"rows":[],"subtree":` + measure + `,"direct":` + measure + `,"covered":` + measure + `,"outside":` + measure + `,"descriptors":` + measure + `}`)},
+	})
+	for _, tc := range []struct{ typed, step string }{
+		{"du work:data --live --depth 0", "varve du --depth=0 work:data"},
+		{"ls work:data --live --max-duration 9s", "varve ls work:data"},
+		{"patterns work:data --live --values", "varve patterns --values work:data"},
+	} {
+		terminal, written := openDrainedTerminal(t, 120)
+		synctest.Test(t, func(t *testing.T) {
+			connect := connectHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, "/api/v1/storage/"+id+"/") {
+					time.Sleep(2 * time.Second) // the bubble's clock: no time passes
+				}
+				server.Config.Handler.ServeHTTP(w, r)
+			}))
+			Run(t.Context(), New(connect, connect, terminal, terminal, BuildInfo{}, Runners{}), strings.Fields(tc.typed))
+		})
+		want := "note: the inventory in use of work answers faster\n  to read it from that inventory: " + tc.step + "\n"
+		if got := written(); !strings.HasSuffix(got, want) || strings.Contains(got, "inventory create") {
+			t.Errorf("%s: the terminal has %q, want it to end %q", tc.typed, got, want)
+		}
+	}
+}
+
 // inventoryTipStandIn serves the Bucket archive, with an inventory in use
 // when inUse and read live when live, and the public Bucket
 // s3://example-public, whose live listings hold items, a JSON array, and
@@ -164,9 +207,9 @@ func inventoryTipStandIn(t *testing.T, inUse, live bool, items string, truncated
 		"POST /api/v1/paths/query":                {ok(`{"items":[]}`)},
 		"GET /api/v1/public-bucket/usage":         {ok(`{` + common + `,"kind":"prefix","path":"private/","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"children":[]}`)},
 		"GET /api/v1/public-bucket/entries":       {ok(`{` + common + `,"items":[],"listing":{"source":"live","coverage":"full"},"warnings":[]}`)},
-		"GET /api/v1/public-bucket/path-patterns": {ok(`{` + common + `,"path":"private/","coverage":"full","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0}}`)},
+		"GET /api/v1/public-bucket/path-patterns": {ok(`{` + common + `,"path":"private/","coverage":"full","algorithm_version":"sample-frozen-22","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0}}`)},
 		"GET " + archive + "/usage":               {ok(`{"kind":"prefix",` + observed + `,"path":"private/","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"children":[]}`)},
-		"GET " + archive + "/path-patterns":       {ok(`{"path":"private/",` + observed + `,"coverage":"full","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0}}`)},
+		"GET " + archive + "/path-patterns":       {ok(`{"path":"private/",` + observed + `,"coverage":"full","algorithm_version":"sample-frozen-22","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0}}`)},
 		"GET " + archive + "/entries":             {ok(`{"items":[{"display_name":"a","kind":"object"}],"listing":{"source":"inventory",` + observed + `,"coverage":"full","inventory_id":"` + inv + `"},"warnings":[]}`)},
 	}
 	switch {

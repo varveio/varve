@@ -64,7 +64,7 @@ func TestTemporaryInventoryCleanup(t *testing.T) {
 			held, release, finished := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 			defer close(release)
 			ctx = storage.WithLiveProgress(ctx, func(update storage.LiveProgress) {
-				if update.Phase == "summarizing" {
+				if update.Phase == "finding patterns" {
 					close(held)
 					<-release
 				}
@@ -359,6 +359,28 @@ func TestLiveTargetStopsAtANestedMountAndOnCancellation(t *testing.T) {
 		}
 		if kind != explore.EntryKindDirectory || issue != test.issue {
 			t.Errorf("%s: kind %q, issue %q; want a folder with issue %q", test.name, kind, issue, test.issue)
+		}
+	}
+}
+
+// TestLiveTargetThatIsAFile opens a file, and a path below it, as the folder
+// of a live read: each is refused as not a folder, on every system.
+func TestLiveTargetThatIsAFile(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "a.txt"), []byte("sample"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := localfs.OpenDirectory(t.Context(), folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	for _, path := range []string{"a.txt", "a.txt/sub"} {
+		_, err := openLiveFolder(t.Context(), root, nil, path)
+		failure, ok := errors.AsType[*apierr.Error](liveReadError(t.Context(), err))
+		if !ok || failure.Code() != apierr.CodeInvalidPath || failure.Details()["reason"] != storage.ReasonNotAFolder {
+			t.Errorf("%s: %v from %v, want %s with the reason %s", path, failure, err, apierr.CodeInvalidPath, storage.ReasonNotAFolder)
 		}
 	}
 }

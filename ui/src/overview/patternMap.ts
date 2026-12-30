@@ -1,5 +1,6 @@
 import type { components } from "../api/v1.gen";
 import { amount, type Amount, type PatternGroup, patternGroups } from "./patternNotation";
+import { templateParts } from "./patternTemplate";
 
 /**
  * The patterns of a path as the Patterns tab lays them out: by the folder that holds them, each
@@ -59,22 +60,20 @@ export type PatternMap = {
 
 const isText = (piece: Piece): piece is { text: string } => "text" in piece;
 
-/** pathComponents splits a row's pattern into the components of its path. */
+/** pathComponents splits a row's pattern into the components of its path, their text as the names have it. */
 export function pathComponents(row: Row): Component[] {
   const path: Component[] = [[]];
-  let at = 0;
-  const text = (run: string) => run.split("/").forEach((part, index) => {
-    if (index > 0) path.push([]);
-    if (part) path.at(-1)!.push({ text: part });
-  });
-  for (const match of row.pattern.matchAll(/\{(\d+)\}/g)) {
-    const field = row.fields[Number(match[1]) - 1];
-    if (!field) continue;
-    text(row.pattern.slice(at, match.index));
-    path.at(-1)!.push({ field, same: field.same_as_field !== null });
-    at = match.index + match[0].length;
+  for (const part of templateParts(row.pattern)) {
+    if ("placeholder" in part) {
+      const field = row.fields[part.placeholder - 1];
+      path.at(-1)!.push(field ? { field, same: field.same_as_field !== null } : { text: `{${part.placeholder}}` });
+      continue;
+    }
+    part.text.split("/").forEach((run, index) => {
+      if (index > 0) path.push([]);
+      if (run) path.at(-1)!.push({ text: run });
+    });
   }
-  text(row.pattern.slice(at));
   return path;
 }
 

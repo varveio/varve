@@ -27,7 +27,7 @@ varve patterns kept:runs/
 empty stderr
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/runs.txt STAMP AGE
-varve patterns kept:runs/ --all
+varve patterns kept:runs/ --full
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/runs-full.txt STAMP AGE
 
@@ -65,3 +65,4 @@ kept:cohort/  24 files · 165.1 KiB
          24   165.1 KiB  sample-{A=0003..0052 · 8 values}/sample-{=A}.chrom{11,20,22}.vcf.gz
                          e.g. sample-0003/sample-0003.chrom11.vcf.gz
   Outside the pattern: 0 files · 0 B
+  Key: {A=…} and {=A} = the same text in both places

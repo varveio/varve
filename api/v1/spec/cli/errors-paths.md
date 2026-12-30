@@ -62,7 +62,7 @@ For a path on the record’s own machine, choose the first step from the table.
 
 Only after the add step, `ls`, `du` and `patterns` print two more lines in order.
 
-1. Print `to read it live: retry your command`. Append ` with --live in place of --refresh` if the command requested a refresh.
+1. Print `then, to read it live: retry your command`. Append ` with --live in place of --refresh` if the command requested a refresh.
 2. Print `optional, for faster repeat or offline reads: varve inventory create SLUG`.
 
 Through a server with `VARVE_MACHINE` naming another machine than the server's own, the disk added is one of that machine, which no server reads live ([*A disk of the machine VARVE_MACHINE names*](#a-disk-of-the-machine-varve_machine-names)). Print instead:
@@ -72,9 +72,9 @@ Through a server with `VARVE_MACHINE` naming another machine than the server's o
 
 ## Steps for a missing Bucket URI
 
-1. For a URI, print `to add it: varve storage add ` followed by its URI without the key. Only for `s3://`, append ` --s3-region REGION`: only the user knows the required region.
-2. After the add step, `ls`, `du` and `patterns` print the same [retry and optional inventory steps](#steps-for-a-disk-outside-the-record).
-3. For an address that can be printed in full and supports live listing, those three commands also print `to read a public Bucket once: varve COMMAND --anonymous URI`, retaining the requested prefix.
+1. For an address that can be printed in full and supports live listing without credentials, `ls`, `du` and `patterns` first print `to read a public Bucket once: varve COMMAND --anonymous URI`, retaining the requested prefix.
+2. For a URI, print `to add it: varve storage add ` followed by its URI without the key. Only for `s3://`, append ` --s3-region REGION`: only the user knows the required region.
+3. After the add step, those three commands print the same [retry and optional inventory steps](#steps-for-a-disk-outside-the-record).
 4. For those commands on an S3 directory bucket, replace the retry and optional inventory steps with `to use a listing made elsewhere: varve inventory import --help`.
 
 ## The bare storage name step
@@ -114,6 +114,7 @@ Give the same parent folder step as [du](commands/du.md).
 For `ls` with `not_in_inventory`, apply the [live-listing step](errors-inventories.md#the-live-listing-step) of `INVENTORY_REQUIRED`.
 Only where that storage qualifies for `to list this folder live`, print `to read it live: varve ls TARGET --live`.
 Use the TARGET of the sentence.
+Where the path is below a folder on another disk, refuse it as [other disks](output-coverage.md#other-disks) has it instead: a live read of this storage does not reach it.
 
 ## The missing machine sentence
 

@@ -174,6 +174,8 @@ check that the refresh can write into the inventory in use
 (`Inventory.refreshable`) and to choose a recovery step. These reads also choose the rerun in an
 inventory age note.
 
+`--refresh` excludes `--live`, `--max-duration` and `--anonymous`.
+
 Send the same target as `refresh TARGET` with `require_full: true`.
 Continue only when the receipt is from a live read and names the inventory
 it updated. The answer must come from that inventory. Refuse any follow-up response

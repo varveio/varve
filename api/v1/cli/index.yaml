@@ -171,12 +171,6 @@ hidden: {$ref: hidden.yaml}
 # twelve are.
 reserved: {$ref: reserved.yaml}
 
-# The words that name a command beside its own name. `summary` is `patterns`,
-# under the name it had first. Only the help of `patterns` names it, and
-# no list of commands or completion does. In text output the command prints
-# one note that names `varve patterns`.
-aliases: {$ref: aliases.yaml}
-
 # ── The root page ──────────────────────────────────────────────────────────
 #
 # The root page is `root_help` with its line `{{commands}}` replaced by the
