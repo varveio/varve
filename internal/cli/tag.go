@@ -77,16 +77,14 @@ func (a *app) newTag() *cobra.Command {
 			return mistake(programName + " tag needs KEY=VALUE")
 		}
 
-		tags := map[string]*string{}
 		for _, pair := range args[1:] {
-			key, value, err := parseKeyValue(pair)
-			if err != nil {
+			if _, _, err := parseKeyValue(pair); err != nil {
 				return mistakef(programName+" tag needs KEY=VALUE, got %q", displayWord(pair))
 			}
-			if err := checkTagValue(key, value); err != nil {
-				return err
-			}
-			tags[key] = &value
+		}
+		tags, err := parseTagEdit(args[1:], nil)
+		if err != nil {
+			return err
 		}
 		typed, err := a.readWriteTarget(args[0])
 		if err != nil {
@@ -178,11 +176,4 @@ func (a *app) listTags(command *cobra.Command, args []string, includeVarve bool,
 
 		return stream.print(result)
 	})
-}
-
-func checkTagValue(key, value string) error {
-	if value == "" {
-		return mistakef("tag %q needs a value", displayWord(key))
-	}
-	return nil
 }

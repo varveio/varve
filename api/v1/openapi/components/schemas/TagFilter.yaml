@@ -1,12 +1,14 @@
 type: object
 description: >-
   Tag values to match, by key. A path matches when, for every key
-  given, it has one of the values listed.
+  given, it has one of the values listed, as given or as a write stores
+  it (*A filter by a tag's value* in spec/api/tags-and-descriptions.md).
+  A value is any text, so that it can name one no request may give now.
 additionalProperties:
   type: array
   minItems: 1
   items:
-    $ref: 'TagValue.yaml'
+    type: string
 example:
   project: [atlas]
   retention: [keep, archive]

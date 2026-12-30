@@ -31,6 +31,11 @@ slug is given:
 a resource keeps the slug it has, and is still found by it (including
 through `SLUG:PATH` targets in the CLI and by ID).
 
+A resource added without a slug may take one from its name, by the same
+rules. When it cannot, `SLUG_REQUIRED` gives the reason: `invalid` for a
+name outside the form or with the shape of an ID, `reserved` for a
+reserved word, and `in_use` for a slug another has.
+
 ## Related rules
 
 - [Placing a machine's path](FilesystemSettings.md)

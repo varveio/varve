@@ -37,21 +37,22 @@ properties:
     x-go-type-skip-optional-pointer: true
     x-omitzero: true
   description:
-    type: string
+    oneOf:
+      - $ref: 'Description.yaml'
+      - $ref: 'NullValue.yaml'
     nullable: true
-    minLength: 1
+    description: Null removes the description.
     x-go-type: wire.Field[string]
     x-go-type-import:
       path: github.com/varveio/varve/internal/wire
     x-go-type-skip-optional-pointer: true
     x-omitzero: true
   tags:
-    type: object
+    oneOf:
+      - $ref: 'TagsPatch.yaml'
+      - $ref: 'NullValue.yaml'
     nullable: true
-    additionalProperties:
-      type: string
-      nullable: true
-      minLength: 1
+    description: Null for the whole member removes every tag a request may remove.
     x-go-type: wire.Field[map[string]*string]
     x-go-type-import:
       path: github.com/varveio/varve/internal/wire

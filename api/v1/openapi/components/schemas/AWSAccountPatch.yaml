@@ -3,11 +3,11 @@ description: The part of a cloud account's patch that only an AWS one takes.
 additionalProperties: false
 properties:
   profile:
-    type: string
+    oneOf:
+      - $ref: 'AWSProfile.yaml'
+      - $ref: 'NullValue.yaml'
     nullable: true
-    minLength: 1
-    maxLength: 128
-    description: An `AWSProfile`. Null removes it.
+    description: Null removes it.
     x-go-type: wire.Field[string]
     x-go-type-import:
       path: github.com/varveio/varve/internal/wire

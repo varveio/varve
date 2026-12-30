@@ -145,6 +145,65 @@ func TestConvertRefusesAnEarlierRecord(t *testing.T) {
 	}
 }
 
+// TestConvertRefusesMetadataTheReleaseRefuses gives the script a record with
+// one description, tag or credential name in each place that the rules of this
+// release refuse. It names each place and field, and writes nothing.
+func TestConvertRefusesMetadataTheReleaseRefuses(t *testing.T) {
+	python := pythonForScripts(t)
+	dump, err := os.ReadFile("testdata/record-v0.4.0-rc.2.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "varve.db")
+	db := rollbackDatabase(t, source)
+	execAll(t, db, string(dump))
+	execAll(t, db, `
+		UPDATE machines SET description = printf('%.4097c', 'x'), tags = json_object('owner', printf('%.2049c', 'x'));
+		UPDATE cloud_accounts SET description = char(0xa0), tags = json_object('Owner', 'dana'), settings = json_object('aws_profile', 'a' || char(0x85) || 'b');
+		UPDATE bucket_bindings SET settings = json_set(settings, '$.aws_profile', 'a' || char(0xfeff) || 'b') WHERE storage_pk = 3;
+		UPDATE paths SET description = ' ' WHERE storage_pk = 1 AND path = 'lab';
+		UPDATE paths SET description = ' a' || char(13, 10, 9) || 'b' || char(13) WHERE storage_pk = 1 AND path = 'lab/runs/42';
+		UPDATE paths SET description = 'a' || char(13) || 'b' WHERE storage_pk = 3 AND path = '';
+		UPDATE path_tags SET value = 'a' || char(0x9b) || 'b';
+		INSERT INTO path_tags (storage_pk, path, key, value) VALUES
+			(1, 'lab/runs/42', 'padded', printf('%.2048c', 'x') || ' '),
+			(1, 'lab/runs/42', 'long', printf('%.2049c', 'x'));`)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	folder := filepath.Join(t.TempDir(), "db.new")
+	output, err := exec.CommandContext(t.Context(), python, convertScript, source, filepath.Join(folder, "varve.db")).CombinedOutput()
+	if err == nil {
+		t.Errorf("convert succeeded:\n%s", output)
+	}
+	const credential = " is not 1 to 128 characters without white space or a control character"
+	var got []string
+	for line := range strings.Lines(strings.ReplaceAll(string(output), "\r\n", "\n")) {
+		if problem, found := strings.CutPrefix(line, "  - "); found {
+			got = append(got, strings.TrimSuffix(problem, "\n"))
+		}
+	}
+	want := []string{
+		"machines: sandbox: description is over 4096 UTF-8 bytes",
+		"machines: sandbox key='owner': value is over 2048 UTF-8 bytes",
+		"cloud_accounts: lab-aws: description is empty or only white space",
+		"cloud_accounts: lab-aws key='Owner': not a tag key of Varve 0.5",
+		"cloud_accounts: lab-aws: aws_profile" + credential,
+		"bucket_bindings: storage=prod: aws_profile" + credential,
+		"paths: storage=work path='lab': description is empty or only white space",
+		"paths: storage=prod path='': description holds U+000D",
+		"path_tags: storage=work path='lab/runs/42' key='owner': value holds U+009B",
+		"path_tags: storage=work path='lab/runs/42' key='long': value is over 2048 UTF-8 bytes",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("problems =\n%s\nwant\n%s\noutput:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), output)
+	}
+	if _, err := os.Lstat(folder); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("destination folder: %v, want none", err)
+	}
+}
+
 // convertedRows names what a converted record holds, one line a row. It
 // leaves out the root of storage 1, whose figures are of the machine that
 // made the fixture.

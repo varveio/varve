@@ -5,7 +5,6 @@ package cli
 
 import (
 	"context"
-	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -45,31 +44,16 @@ func (a *app) newEdit() *cobra.Command {
 		if err := editRules.check(command); err != nil {
 			return err
 		}
-		if err := flags.checkSetAndRemoved(); err != nil {
+		patch := apiv1.PathPatch{}
+		var err error
+		if patch.Description, patch.Tags, err = flags.metadataPatch(command); err != nil {
 			return err
 		}
-		if err := flags.checkTagValues(); err != nil {
-			return err
-		}
+		patch.Attributes, patch.AddAttributes, patch.RemoveAttributeValues = flags.attributePatch()
 		typed, err := a.readWriteTarget(args[0])
 		if err != nil {
 			return err
 		}
-
-		patch := apiv1.PathPatch{}
-		switch {
-		case command.Flags().Changed("description"):
-			patch.Description = wire.Of(flags.description)
-		case flags.removeDescription:
-			patch.Description = wire.Null[string]()
-		}
-		if tags := flags.tagValues(); len(tags)+len(flags.removeTags) > 0 {
-			for _, key := range flags.removeTags {
-				tags[key] = nil
-			}
-			patch.Tags = wire.Of(tags)
-		}
-		patch.Attributes, patch.AddAttributes, patch.RemoveAttributeValues = flags.attributePatch()
 
 		return a.updatePath(command, typed, patch, flags.metadataFlags)
 	}
@@ -131,13 +115,9 @@ func (f *editFlags) addDescriptionAndTags(command *cobra.Command) {
 	arrayFlag(command, &f.removeTags, "remove-tag", "", "KEY", "Remove a tag")
 }
 
-// checkSetAndRemoved refuses conflicting mutations of one key in one call.
-func (f *editFlags) checkSetAndRemoved() error {
-	for _, tag := range f.tags {
-		if key, _, _ := parseKeyValue(tag); slices.Contains(f.removeTags, key) {
-			return mistake("--tag and --remove-tag cannot be used together")
-		}
-	}
+// checkAttributeEdits refuses conflicting mutations of one attribute in one
+// call.
+func (f *editFlags) checkAttributeEdits() error {
 	if err := checkAttributeSetters(f.attributes, f.attrJSON); err != nil {
 		return err
 	}
@@ -297,14 +277,13 @@ func (a *app) newUntag() *cobra.Command {
 	setSingleRecordTSV(command)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		typed, err := a.readWriteTarget(args[0])
+		tags, err := parseTagEdit(nil, args[1:])
 		if err != nil {
 			return err
 		}
-
-		tags := map[string]*string{}
-		for _, key := range args[1:] {
-			tags[key] = nil
+		typed, err := a.readWriteTarget(args[0])
+		if err != nil {
+			return err
 		}
 
 		return a.updatePath(command, typed, apiv1.PathPatch{Tags: wire.Of(tags)}, metadataFlags{})

@@ -76,28 +76,6 @@ func (m *metadataFlags) addExact(command *cobra.Command) {
 
 const exactHelp = "Take a Bucket path without its final slash as typed, even where only its folder exists"
 
-// checkTagValues checks path tag assignments before resolving the target.
-func (m *metadataFlags) checkTagValues() error {
-	for _, pair := range m.tags {
-		key, value, _ := parseKeyValue(pair) // checkForms already checked the pair.
-		if err := checkTagValue(key, value); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// tagValues are the --tag pairs as the wire's tags.
-func (m *metadataFlags) tagValues() map[string]*string {
-	values := map[string]*string{}
-	for _, tag := range m.tags {
-		key, value, _ := parseKeyValue(tag)
-		values[key] = &value
-	}
-
-	return values
-}
-
 // attributeValues are --attr and --attr-json as the wire's attributes.
 // Repeating --attr for the same key builds a sorted, deduplicated string
 // array; a single --attr writes a literal scalar string.
@@ -176,7 +154,8 @@ func (a *app) newRegister() *cobra.Command {
 		if err := registerRules.check(command); err != nil {
 			return err
 		}
-		if err := metadata.checkTagValues(); err != nil {
+		tags, err := parseTagEdit(metadata.tags, nil)
+		if err != nil {
 			return err
 		}
 		if err := checkAttributeSetters(metadata.attributes, metadata.attrJSON); err != nil {
@@ -215,8 +194,8 @@ func (a *app) newRegister() *cobra.Command {
 			if command.Flags().Changed("description") {
 				body.Description = wire.Of(metadata.description)
 			}
-			if len(metadata.tags) > 0 {
-				body.Tags = wire.Of(metadata.tagValues())
+			if len(tags) > 0 {
+				body.Tags = wire.Of(tags)
 			}
 			if len(metadata.attributes)+len(metadata.attrJSON) > 0 {
 				body.Attributes = wire.Of(metadata.attributeValues())

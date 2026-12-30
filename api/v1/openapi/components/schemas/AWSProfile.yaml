@@ -4,8 +4,9 @@ description: >-
   that reads a Bucket (`Storage.reader`): the server's, or the client's
   for a Bucket read by the client, where a read fails when it has no such
   profile. It is a name and never a credential: keys, SSO and assumed
-  roles stay in that configuration.
+  roles stay in that configuration. It has no white space, U+FEFF
+  included, and no control character.
 minLength: 1
 maxLength: 128
-pattern: '^[^\s\x00-\x1f\x7f]+$'
+pattern: '^[^\s\x00-\x1f\x7f-\x9f]+$'
 example: lab-readonly

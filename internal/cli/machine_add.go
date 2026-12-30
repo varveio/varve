@@ -28,7 +28,11 @@ func (a *app) newMachineAdd() *cobra.Command {
 	arrayFlag(command, &tags, "tag", "t", formKeyValue, "Set a tag")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		body := apiv1.CreateMachineRequest{Slug: args[0], Tags: tagSet(tags)}
+		set, err := newTags(tags)
+		if err != nil {
+			return err
+		}
+		body := apiv1.CreateMachineRequest{Slug: args[0], Tags: set}
 		if command.Flags().Changed("description") {
 			body.Description = &description
 		}

@@ -30,12 +30,17 @@ type BucketLocation struct {
 
 // credentialName reports whether value can name a credential of the machine
 // that reads: a profile in the AWS shared configuration, or an environment
-// variable. It is a name only; no credential is read or stored.
+// variable. It is the contract's AWSProfile, whose pattern counts U+FEFF as
+// white space. It is a name only; no credential is read or stored.
 func credentialName(value string) bool {
 	return utf8.ValidString(value) && value != "" && utf8.RuneCountInString(value) <= 128 && !strings.ContainsFunc(value, func(character rune) bool {
-		return unicode.IsSpace(character) || unicode.IsControl(character)
+		return unicode.IsSpace(character) || unicode.IsControl(character) || character == '\uFEFF'
 	})
 }
+
+// notCredentialName is how a refusal of a value that is no credentialName is
+// worded after the member.
+const notCredentialName = "is not the name of a credential: 1 to 128 characters, without white space or a control character"
 
 // ValidateBucketCloudAccount refuses, with ErrCloudAccountMismatch, a cloud
 // account a Bucket cannot belong to: one of another cloud than its

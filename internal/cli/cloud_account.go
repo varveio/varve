@@ -135,7 +135,12 @@ func (a *app) newCloudAccountAdd() *cobra.Command {
 			return mistake(programName + " cloud-account add needs --provider")
 		}
 
-		body := apiv1.CreateCloudAccountRequest{Name: args[0], Provider: apiv1.CloudProvider(provider)}
+		set, err := newTags(tags)
+		if err != nil {
+			return err
+		}
+
+		body := apiv1.CreateCloudAccountRequest{Name: args[0], Provider: apiv1.CloudProvider(provider), Tags: set}
 		if flags.Changed("slug") {
 			body.Slug = &slug
 		}
@@ -145,7 +150,6 @@ func (a *app) newCloudAccountAdd() *cobra.Command {
 		if flags.Changed("description") {
 			body.Description = &description
 		}
-		body.Tags = tagSet(tags)
 		if flags.Changed("s3-profile") {
 			body.Aws = &apiv1.NewAWSAccount{Profile: &profile}
 		}
@@ -368,10 +372,6 @@ func (a *app) newCloudAccountEdit() *cobra.Command {
 	flags.Bool("remove-s3-profile", false, "Forget the AWS profile")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		account, err := cloudAccountOperand(a.host, args[0])
-		if err != nil {
-			return err
-		}
 		edit := rules{
 			excludes: [][2]string{
 				{"description", "remove-description"},
@@ -386,7 +386,12 @@ func (a *app) newCloudAccountEdit() *cobra.Command {
 
 		typed := typedFlags(flags)
 		patch := apiv1.CloudAccountPatch{}
-		if patch.Description, patch.Tags, err = thingMetadataPatch(command, &metadata); err != nil {
+		var err error
+		if patch.Description, patch.Tags, err = metadata.metadataPatch(command); err != nil {
+			return err
+		}
+		account, err := cloudAccountOperand(a.host, args[0])
+		if err != nil {
 			return err
 		}
 		if typed("slug") {

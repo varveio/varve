@@ -2933,6 +2933,229 @@
     },
     "matches_nothing": true
    }
+  },
+  {
+   "query": "note:\"a\r\nb\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "note"
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "note": [
+      "a\r\nb",
+      "a\nb"
+     ]
+    }
+   }
+  },
+  {
+   "query": "direct:note:\" a b \"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 19,
+     "kind": "term",
+     "field": "direct:note"
+    }
+   ],
+   "filter": {
+    "direct_tags": {
+     "note": [
+      " a b ",
+      "a b"
+     ]
+    }
+   }
+  },
+  {
+   "query": "note:\" \"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 8,
+     "kind": "term",
+     "field": "note"
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "note": [
+      " "
+     ]
+    }
+   }
+  },
+  {
+   "query": "path:\" a \"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 10,
+     "kind": "term",
+     "field": "path"
+    }
+   ],
+   "filter": {
+    "condition": "path = \" a \""
+   }
+  },
+  {
+   "query": "-note:\"a\r\nb \"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 13,
+     "kind": "term",
+     "field": "note",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT note in [\"a\\r\\nb \", \"a\\nb\"]"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "note": "a\nb"
+     },
+     "attributes": {},
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {
+      "note": "a\r\nb "
+     },
+     "attributes": {},
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {
+      "note": "a\r\nb"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "matches": true
+    }
+   ]
+  },
+  {
+   "query": "note:\" a\r\nb\"*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 13,
+     "kind": "term",
+     "field": "note"
+    }
+   ],
+   "filter": {
+    "condition": "note in [glob \" a\\r\\nb*\", glob \"a\\nb*\"]"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "note": "a\nbc"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {
+      "note": " a\r\nbc"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {
+      "note": "xa\nb"
+     },
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "note:\" \"*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 9,
+     "kind": "term",
+     "field": "note"
+    }
+   ],
+   "filter": {
+    "condition": "note = glob \" *\""
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "note": "a"
+     },
+     "attributes": {},
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {
+      "note": " a"
+     },
+     "attributes": {},
+     "matches": true
+    }
+   ]
+  },
+  {
+   "query": "direct:note:\u003e=\"a\r\nb\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 20,
+     "kind": "term",
+     "field": "direct:note"
+    }
+   ],
+   "filter": {
+    "condition": "direct:note \u003e= \"a\\nb\""
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "direct": {
+      "note": "a\nb"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "direct": {
+      "note": "a\na"
+     },
+     "attributes": {},
+     "matches": false
+    }
+   ]
   }
  ]
 }

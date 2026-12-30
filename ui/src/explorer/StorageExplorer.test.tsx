@@ -629,7 +629,7 @@ it("edits tags in place: overrides an inherited tag, removes a direct one, and k
     if (url.includes("/tags") && init?.method === "PATCH") {
       if (failPatch) {
         failPatch = false;
-        return new Response(JSON.stringify({ error: { code: "internal", message: "save failed" } }), { status: 500 });
+        return new Response(JSON.stringify({ error: { code: "INVALID_REQUEST", details: { field: "tags.owner" }, message: "\"tags.owner\" holds U+001B: the only control characters it may hold are a line break and a tab" } }), { status: 400 });
       }
       return new Response(JSON.stringify({ ...pathRow({ tags: { ...tags, owner: { value: "storage", inherited_from: null } } }), changed: true }), { status: 200 });
     }
@@ -652,7 +652,7 @@ it("edits tags in place: overrides an inherited tag, removes a direct one, and k
 
   await user.type(value, "storage");
   await user.click(within(region).getByRole("button", { name: "Save tag" }));
-  expect(await within(region).findByRole("alert")).toBeTruthy();
+  expect((await within(region).findByRole("alert")).textContent).toBe("\"tags.owner\" holds U+001B: the only control characters it may hold are a line break and a tab");
   expect(key.value).toBe("owner");
   expect(value.value).toBe("storage");
 

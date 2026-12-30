@@ -7,11 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
-	"unicode/utf8"
 
-	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 )
 
@@ -27,23 +24,6 @@ type MachineUpdate struct {
 	ClearTags      bool
 	Tags           map[string]*string
 }
-
-// The reasons a slug the host name gives cannot be the record's own
-// machine's (SLUG_REQUIRED).
-const (
-	slugInvalid  = "invalid"
-	slugReserved = "reserved"
-	slugInUse    = "in_use"
-)
-
-// machineKeyGrammar is the contract's rule for a tag key (Key in
-// api/v1/openapi.yaml). The record's machines.tags column has no CHECK of
-// its own, so the domain keeps it.
-var machineKeyGrammar = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
-
-// maxMachineKeyLength is the contract's longest key, in characters; a key
-// in the grammar is ASCII.
-const maxMachineKeyLength = 128
 
 // UpdateMachine applies update to the machine id in one transaction. A new
 // slug rewrites the varve.machine_slug tag of Varve's own folders in the
@@ -84,7 +64,7 @@ func (s *Service) UpdateRecordMachine(ctx context.Context, update MachineUpdate)
 			return MachineRecord{}, err
 		}
 		if reason != "" {
-			return MachineRecord{}, machineSlugRequired(candidate, reason)
+			return MachineRecord{}, SlugRequired("machine", candidate, reason)
 		}
 		own.Name = candidate
 	}
@@ -92,7 +72,7 @@ func (s *Service) UpdateRecordMachine(ctx context.Context, update MachineUpdate)
 	record, err := s.repository.UpdateRecordMachine(ctx, own, update, now)
 	var conflict *SlugConflictError
 	if update.Slug == nil && errors.As(err, &conflict) {
-		return MachineRecord{}, machineSlugRequired(own.Name, slugInUse)
+		return MachineRecord{}, SlugRequired("machine", own.Name, slugInUse)
 	}
 
 	return record, err
@@ -120,7 +100,7 @@ func (s *Service) recordMachineSlug(ctx context.Context) (candidate, reason stri
 	}
 
 	candidate = s.hostSlugCandidate()
-	if reason = machineSlugProblem(candidate); reason != "" {
+	if reason = slugRefusal(candidate); reason != "" {
 		return candidate, reason, nil
 	}
 
@@ -143,101 +123,22 @@ func (s *Service) hostSlugCandidate() string {
 	return strings.Trim(nonName.ReplaceAllString(strings.ToLower(host), "-"), "._-")
 }
 
-func machineSlugProblem(candidate string) string {
-	switch {
-	case !ValidSlug(candidate):
-		return slugInvalid
-	case ReservedSlug(candidate):
-		return slugReserved
-	default:
-		return ""
-	}
-}
-
 // checkMachineUpdate refuses an update outside the contract's rules and
-// returns it with its tag values trimmed, as they are stored.
+// returns it with its description and tag values as they are stored.
 func checkMachineUpdate(update MachineUpdate) (MachineUpdate, error) {
 	if update.Slug != nil {
-		if err := CheckMachineSlug(*update.Slug); err != nil {
+		if err := CheckSlug(*update.Slug); err != nil {
 			return MachineUpdate{}, err
-		}
-	}
-	if update.SetDescription && update.Description != nil {
-		if *update.Description == "" {
-			return MachineUpdate{}, machineInvalidMember("description", "is empty; null removes a description")
-		}
-		if !utf8.ValidString(*update.Description) || strings.ContainsRune(*update.Description, '\x00') {
-			return MachineUpdate{}, machineInvalidMember("description", "holds U+0000 or is not valid UTF-8")
 		}
 	}
 
-	tags := make(map[string]*string, len(update.Tags))
-	for key, value := range update.Tags {
-		if err := CheckMachineTagKey(key); err != nil {
-			return MachineUpdate{}, err
-		}
-		if value == nil {
-			tags[key] = nil
-			continue
-		}
-		trimmed := strings.TrimSpace(*value)
-		if trimmed == "" || strings.ContainsRune(trimmed, '\x00') {
-			return MachineUpdate{}, machineInvalidMember("tags."+key, "is empty or holds U+0000")
-		}
-		tags[key] = &trimmed
+	var err error
+	if update.Description, err = cleanOptionalDescription(update.Description); err != nil {
+		return MachineUpdate{}, err
 	}
-	update.Tags = tags
+	if update.Tags, err = checkTagPatch(update.Tags); err != nil {
+		return MachineUpdate{}, err
+	}
 
 	return update, nil
-}
-
-// CheckMachineSlug refuses a slug a machine cannot take: outside the
-// grammar, the shape of an ID, or reserved.
-func CheckMachineSlug(slug string) error {
-	if !ValidSlug(slug) {
-		return machineInvalidMember("slug", "is not a slug: lowercase letters, digits, '.', '_' and '-', starting and ending with a letter or digit, and not the shape of an ID")
-	}
-	if ReservedSlug(slug) {
-		return machineInvalidMember("slug", reservedSlugProblem(slug))
-	}
-
-	return nil
-}
-
-// CheckMachineTagKey refuses a machine tag key outside the grammar (reason grammar)
-// and one in Varve's namespace (reason reserved).
-func CheckMachineTagKey(key string) error {
-	if !machineKeyGrammar.MatchString(key) || len(key) > maxMachineKeyLength {
-		return apierr.New(apierr.CodeInvalidKey, fmt.Sprintf(`"%s" is not a key: a key is at most %d lowercase letters, digits, '.', '_' and '-', starting with a letter or digit`, key, maxMachineKeyLength), map[string]any{
-			"key":    key,
-			"reason": "grammar",
-		})
-	}
-	if strings.HasPrefix(key, reservedKeyPrefix) {
-		return apierr.New(apierr.CodeInvalidKey, fmt.Sprintf(`"%s" is written by Varve itself; a request may not set or remove it`, key), map[string]any{
-			"key":    key,
-			"reason": "reserved",
-		})
-	}
-
-	return nil
-}
-
-func machineInvalidMember(field, problem string) error {
-	return apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf(`"%s" %s`, field, problem), map[string]any{"field": field})
-}
-
-// machineSlugRequired is SLUG_REQUIRED for the record's own machine; an
-// empty candidate is reported as null.
-func machineSlugRequired(candidate, reason string) error {
-	var tried any
-	if candidate != "" {
-		tried = candidate
-	}
-
-	return apierr.New(apierr.CodeSlugRequired, "the record's machine has no slug yet and the host name gives none; give it one with a slug", map[string]any{
-		"resource":  "machine",
-		"candidate": tried,
-		"reason":    reason,
-	})
 }

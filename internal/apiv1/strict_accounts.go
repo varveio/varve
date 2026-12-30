@@ -27,7 +27,7 @@ func (request *CreateCloudAccountRequest) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := checkStorageTags(members, tagsMember{}); err != nil {
+	if err := checkTags(members, "", tagsMember{}); err != nil {
 		return err
 	}
 
@@ -57,7 +57,7 @@ func (patch *CloudAccountPatch) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := checkStorageTags(members, tagsMember{nullValues: true}); err != nil {
+	if err := checkTags(members, "", tagsMember{nullValues: true}); err != nil {
 		return err
 	}
 

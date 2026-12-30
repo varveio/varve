@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -87,10 +86,6 @@ func (s *Service) AddCloudAccount(ctx context.Context, request NewCloudAccount) 
 		if err != nil {
 			return CloudAccountRecord{}, false, err
 		}
-		tags := request.Tags
-		if tags == nil {
-			tags = map[string]string{}
-		}
 
 		return CloudAccountRecord{
 			ID:                id,
@@ -100,7 +95,7 @@ func (s *Service) AddCloudAccount(ctx context.Context, request NewCloudAccount) 
 			ProviderAccountID: request.ProviderAccountID,
 			AWSProfile:        request.AWSProfile,
 			Description:       request.Description,
-			Tags:              tags,
+			Tags:              request.Tags,
 			CreatedAt:         now,
 			UpdatedAt:         now,
 		}, true, nil
@@ -118,7 +113,8 @@ func (s *Service) AddCloudAccount(ctx context.Context, request NewCloudAccount) 
 // nothing keeps its update time. One that is not recorded is
 // ErrCloudAccountNotFound.
 func (s *Service) EditCloudAccount(ctx context.Context, ref CloudAccountRef, edit CloudAccountEdit) (CloudAccountRecord, error) {
-	if err := checkCloudAccountEdit(edit); err != nil {
+	edit, err := checkCloudAccountEdit(edit)
+	if err != nil {
 		return CloudAccountRecord{}, err
 	}
 
@@ -277,19 +273,15 @@ func newCloudAccountSlug(accounts []CloudAccountRecord, request NewCloudAccount)
 	}
 
 	candidate := request.Name
-	reason := cloudAccountSlugProblem(candidate)
+	reason := slugRefusal(candidate)
 	if reason == "" && slices.ContainsFunc(accounts, func(account CloudAccountRecord) bool { return account.Slug == candidate }) {
-		reason = "in_use"
+		reason = slugInUse
 	}
 	if reason == "" {
 		return candidate, nil
 	}
 
-	return "", apierr.New(apierr.CodeSlugRequired, fmt.Sprintf("the name %s gives no slug for the new cloud account; give one", candidate), map[string]any{
-		"resource":  "cloud_account",
-		"candidate": candidate,
-		"reason":    reason,
-	})
+	return "", SlugRequired("cloud_account", candidate, reason)
 }
 
 // applyCloudAccountEdit is current after edit, refusing a patch to an
@@ -304,7 +296,7 @@ func applyCloudAccountEdit(current CloudAccountRecord, accounts []CloudAccountRe
 		return CloudAccountRecord{}, UnreadCloudAccountSettings(current.Provider)
 	}
 	if edit.AWS && current.Provider != CloudProviderAWS {
-		return CloudAccountRecord{}, cloudAccountMember("aws", "is only for an aws cloud account")
+		return CloudAccountRecord{}, invalidStorageMember("aws", "is only for an aws cloud account")
 	}
 
 	changed := current
@@ -350,37 +342,17 @@ func applyCloudAccountEdit(current CloudAccountRecord, accounts []CloudAccountRe
 	return changed, nil
 }
 
-// EditedTags is tags after a tag patch, as a new map: clearAll removes every
-// existing tag before patch applies, and each entry of patch sets its key
-// to its value or removes it when nil.
-func EditedTags(tags map[string]string, clearAll bool, patch map[string]*string) map[string]string {
-	result := map[string]string{}
-	if !clearAll {
-		maps.Copy(result, tags)
-	}
-	for key, value := range patch {
-		if value == nil {
-			delete(result, key)
-		} else {
-			result[key] = *value
-		}
-	}
-
-	return result
-}
-
 // checkNewCloudAccount checks a request to add a cloud account against the
-// contract's rules and returns it with tag values trimmed and the provider
-// account ID in its stored form.
+// contract's rules and returns it with every member as it is stored.
 func checkNewCloudAccount(request NewCloudAccount) (NewCloudAccount, error) {
 	if !request.Provider.Known() {
-		return NewCloudAccount{}, cloudAccountMember("provider", "is not aws, gcp or azure")
+		return NewCloudAccount{}, invalidStorageMember("provider", "is not aws, gcp or azure")
 	}
 	if err := checkCloudAccountName(request.Name); err != nil {
 		return NewCloudAccount{}, err
 	}
 	if request.Slug != nil {
-		if err := checkCloudAccountSlug(*request.Slug); err != nil {
+		if err := CheckSlug(*request.Slug); err != nil {
 			return NewCloudAccount{}, err
 		}
 	}
@@ -391,126 +363,67 @@ func checkNewCloudAccount(request NewCloudAccount) (NewCloudAccount, error) {
 		}
 		request.ProviderAccountID = &value
 	}
-	if err := checkCloudAccountDescription(request.Description); err != nil {
-		return NewCloudAccount{}, err
-	}
 	if request.AWS && request.Provider != CloudProviderAWS {
-		return NewCloudAccount{}, cloudAccountMember("aws", "is only for an aws cloud account")
+		return NewCloudAccount{}, invalidStorageMember("aws", "is only for an aws cloud account")
 	}
 	if err := checkCloudAccountProfile(request.AWSProfile); err != nil {
 		return NewCloudAccount{}, err
 	}
 
-	if request.Tags != nil {
-		tags := make(map[string]string, len(request.Tags))
-		for key, value := range request.Tags {
-			trimmed, err := checkCloudAccountTag(key, &value)
-			if err != nil {
-				return NewCloudAccount{}, err
-			}
-			tags[key] = *trimmed
-		}
-		request.Tags = tags
+	var err error
+	if request.Description, request.Tags, err = newMetadata(request.Description, request.Tags); err != nil {
+		return NewCloudAccount{}, err
 	}
 
 	return request, nil
 }
 
 // checkCloudAccountEdit checks the members of a patch that do not turn on
-// the cloud account it applies to, and trims its tag values in place.
-func checkCloudAccountEdit(edit CloudAccountEdit) error {
+// the cloud account it applies to, and returns it with its description and
+// tag values as they are stored.
+func checkCloudAccountEdit(edit CloudAccountEdit) (CloudAccountEdit, error) {
 	if edit.Slug != nil {
-		if err := checkCloudAccountSlug(*edit.Slug); err != nil {
-			return err
+		if err := CheckSlug(*edit.Slug); err != nil {
+			return CloudAccountEdit{}, err
 		}
 	}
 	if edit.Name != nil {
 		if err := checkCloudAccountName(*edit.Name); err != nil {
-			return err
+			return CloudAccountEdit{}, err
 		}
 	}
 	if edit.ProviderAccountID.Value != nil && *edit.ProviderAccountID.Value == "" {
-		return cloudAccountMember("provider_account_id", "is empty")
-	}
-	if err := checkCloudAccountDescription(edit.Description.Value); err != nil {
-		return err
+		return CloudAccountEdit{}, invalidStorageMember("provider_account_id", "is empty")
 	}
 	if err := checkCloudAccountProfile(edit.AWSProfile.Value); err != nil {
-		return err
+		return CloudAccountEdit{}, err
 	}
 
-	for key, value := range edit.Tags {
-		trimmed, err := checkCloudAccountTag(key, value)
-		if err != nil {
-			return err
-		}
-		edit.Tags[key] = trimmed
+	var err error
+	if edit.Description.Value, err = cleanOptionalDescription(edit.Description.Value); err != nil {
+		return CloudAccountEdit{}, err
+	}
+	if edit.Tags, err = checkTagPatch(edit.Tags); err != nil {
+		return CloudAccountEdit{}, err
 	}
 
-	return nil
-}
-
-// cloudAccountSlugProblem is why a slug cannot be a cloud account's:
-// "invalid" for one outside the slug form or with the shape of an ID,
-// "reserved" for a reserved one, and "" for none.
-func cloudAccountSlugProblem(slug string) string {
-	switch {
-	case !ValidSlug(slug):
-		return "invalid"
-	case ReservedSlug(slug):
-		return "reserved"
-	default:
-		return ""
-	}
-}
-
-func checkCloudAccountSlug(slug string) error {
-	switch cloudAccountSlugProblem(slug) {
-	case "invalid":
-		return cloudAccountMember("slug", "is not a slug: lowercase letters, digits, '.', '_' and '-', starting and ending with a letter or digit, and not the shape of an ID")
-	case "reserved":
-		return cloudAccountMember("slug", "is reserved")
-	}
-
-	return nil
+	return edit, nil
 }
 
 func checkCloudAccountName(name string) error {
 	if !utf8.ValidString(name) || name == "" || utf8.RuneCountInString(name) > 255 || strings.ContainsRune(name, '\x00') {
-		return cloudAccountMember("name", "is not 1 to 255 characters")
-	}
-
-	return nil
-}
-
-func checkCloudAccountDescription(description *string) error {
-	if description != nil && (*description == "" || !utf8.ValidString(*description) || strings.ContainsRune(*description, '\x00')) {
-		return cloudAccountMember("description", "is empty or holds U+0000")
+		return invalidStorageMember("name", "is not 1 to 255 characters")
 	}
 
 	return nil
 }
 
 func checkCloudAccountProfile(profile *string) error {
-	if profile != nil && !validAWSProfile(*profile) {
-		return cloudAccountMember("aws.profile", "is not the name of an AWS profile: 1 to 128 characters, without white space or a control character")
+	if profile != nil && !credentialName(*profile) {
+		return invalidStorageMember("aws.profile", notCredentialName)
 	}
 
 	return nil
-}
-
-// validAWSProfile reports whether value matches the contract's AWSProfile:
-// 1 to 128 characters, none of them U+0000 to U+001F, U+007F or white
-// space as the contract's pattern language counts it, which is Unicode
-// space separators, U+FEFF, U+2028 and U+2029 beside the ASCII ones.
-func validAWSProfile(value string) bool {
-	if !utf8.ValidString(value) || value == "" || utf8.RuneCountInString(value) > 128 {
-		return false
-	}
-
-	return !strings.ContainsFunc(value, func(character rune) bool {
-		return character <= 0x1f || character == 0x7f || character == 0xfeff || character == 0x2028 || character == 0x2029 || unicode.Is(unicode.Zs, character)
-	})
 }
 
 // checkProviderAccountID checks the provider's own ID for a cloud account
@@ -529,40 +442,10 @@ func checkProviderAccountID(provider CloudProvider, value string) (string, error
 		value = strings.ToLower(value)
 	}
 	if !pattern.MatchString(value) {
-		return "", cloudAccountMember("provider_account_id", "is not this provider's: "+form)
+		return "", invalidStorageMember("provider_account_id", "is not this provider's: "+form)
 	}
 
 	return value, nil
-}
-
-// cloudAccountKeyPattern is the contract's tag key grammar.
-var cloudAccountKeyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
-
-// checkCloudAccountTag checks a tag key and, when it is not nil, its value,
-// and returns the value trimmed as it is stored. A key outside the grammar
-// or in Varve's namespace is INVALID_KEY.
-func checkCloudAccountTag(key string, value *string) (*string, error) {
-	if !cloudAccountKeyPattern.MatchString(key) || len(key) > 128 {
-		return nil, apierr.New(apierr.CodeInvalidKey, fmt.Sprintf("%s is not a key: a key is at most 128 lowercase letters, digits, '.', '_' and '-', starting with a letter or digit", key), map[string]any{"key": key, "reason": "grammar"})
-	}
-	if strings.HasPrefix(key, reservedKeyPrefix) {
-		return nil, apierr.New(apierr.CodeInvalidKey, fmt.Sprintf("tag keys beginning with %s are written by Varve itself", reservedKeyPrefix), map[string]any{"key": key, "reason": "reserved"})
-	}
-	if value == nil {
-		return nil, nil
-	}
-
-	trimmed := strings.TrimSpace(*value)
-	if trimmed == "" || !utf8.ValidString(trimmed) || strings.ContainsRune(trimmed, 0) {
-		return nil, cloudAccountMember("tags."+key, "is not a tag value: free text, not empty, without U+0000")
-	}
-
-	return &trimmed, nil
-}
-
-// cloudAccountMember is INVALID_REQUEST for the one member at fault.
-func cloudAccountMember(field, problem string) error {
-	return apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf("%s %s", field, problem), map[string]any{"field": field})
 }
 
 // equalText reports whether two optional texts are both absent or equal.
