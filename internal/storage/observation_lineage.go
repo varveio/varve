@@ -3,7 +3,12 @@
 
 package storage
 
-import "github.com/varveio/varve/internal/extid"
+import (
+	"errors"
+	"fmt"
+
+	"github.com/varveio/varve/internal/extid"
+)
 
 // ObservationLineage maps between the logical manifest of a storage's
 // inventory in use and the stored observation lineage stamp written on path
@@ -206,4 +211,79 @@ func PlanLineageUpdate(current ObservationLineage, update InventoryVersionUpdate
 		return LineagePinUnupdated, current.lineage
 	}
 	return LineageRebaseOutside, update.ManifestSHA256
+}
+
+// StoredObservationProvenance is the unified (InventoryID, VersionStamp)
+// column pair persisted on a path row for an observation according to its
+// source:
+//   - ObservationSourceInventory: optional InventoryID and required 64-hex Run.
+//   - ObservationSourceLive: either both empty or both populated from WrittenInto.
+type StoredObservationProvenance struct {
+	InventoryID  *extid.Payload
+	VersionStamp string
+}
+
+// EncodeObservationProvenance maps record's source-specific provenance fields
+// to the unified (InventoryID, VersionStamp) column pair stored in SQLite and
+// PostgreSQL.
+func EncodeObservationProvenance(record ObservationRecord) StoredObservationProvenance {
+	if record.Source == ObservationSourceInventory {
+		var id *extid.Payload
+		if record.InventoryID != nil {
+			copied := *record.InventoryID
+			id = &copied
+		}
+		return StoredObservationProvenance{
+			InventoryID:  id,
+			VersionStamp: record.Run,
+		}
+	}
+	if record.WrittenInto == nil {
+		return StoredObservationProvenance{}
+	}
+	copied := record.WrittenInto.InventoryID
+	return StoredObservationProvenance{
+		InventoryID:  &copied,
+		VersionStamp: record.WrittenInto.ManifestSHA256,
+	}
+}
+
+// DecodeObservationProvenance validates the stored (source, inventoryID,
+// versionStamp) tuple and populates obs.Source, obs.InventoryID, obs.Run, and
+// obs.WrittenInto.
+func DecodeObservationProvenance(obs *ObservationRecord, source ObservationSource, inventoryID *extid.Payload, versionStamp string) error {
+	switch source {
+	case ObservationSourceInventory:
+		if len(versionStamp) != 64 {
+			return errors.New("database contains invalid observation run")
+		}
+		var id *extid.Payload
+		if inventoryID != nil {
+			copied := *inventoryID
+			id = &copied
+		}
+		obs.Source = source
+		obs.InventoryID = id
+		obs.Run = versionStamp
+		obs.WrittenInto = nil
+		return nil
+	case ObservationSourceLive:
+		obs.Source = source
+		obs.InventoryID = nil
+		obs.Run = ""
+		if inventoryID == nil && versionStamp == "" {
+			obs.WrittenInto = nil
+			return nil
+		}
+		if inventoryID == nil || len(versionStamp) != 64 {
+			return errors.New("database contains an invalid inventory version of an observation")
+		}
+		obs.WrittenInto = &InventoryVersion{
+			InventoryID:    *inventoryID,
+			ManifestSHA256: versionStamp,
+		}
+		return nil
+	default:
+		return fmt.Errorf("database contains invalid observation source %q", source)
+	}
 }

@@ -45,12 +45,6 @@ ON CONFLICT(storage_pk) DO UPDATE SET
   filesystem_measured_at = excluded.filesystem_measured_at,
   profiles_manifest_sha256 = NULL;
 
--- name: SetInventoryRefreshFrom :exec
-UPDATE inventory_handles
-SET
-  refresh_from = sqlc.arg(refresh_from)
-WHERE inventory_handles.storage_pk = sqlc.arg(storage_pk);
-
 -- name: GetInventoryHandle :one
 SELECT
   i.inventory_id,
@@ -74,24 +68,6 @@ FROM inventory_handles AS h
 JOIN inventories AS i
   ON i.inventory_pk = h.inventory_pk
 WHERE h.storage_pk = ?;
-
--- name: GetInventoryHandleOwner :one
-SELECT
-  s.resource_kind,
-  CASE
-    WHEN s.resource_kind <> 'filesystem' THEN NULL
-    WHEN s.machine_pk IS NULL THEN NULL
-    WHEN s.machine_pk = (SELECT machine_pk FROM record_machine) THEN NULL
-    ELSE COALESCE(machines.name, '')
-  END AS machine,
-  EXISTS (
-    SELECT 1
-    FROM inventory_handles AS h
-    WHERE h.storage_pk = s.storage_pk
-  ) AS attached
-FROM storage_resources AS s
-LEFT JOIN machines ON machines.machine_pk = s.machine_pk
-WHERE s.storage_pk = ?;
 
 -- name: GetObservationLineage :one
 SELECT

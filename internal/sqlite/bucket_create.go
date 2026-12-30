@@ -108,7 +108,7 @@ func insertBucket(ctx context.Context, queries *sqlcgen.Queries, addition storag
 	if attrs == nil {
 		attrs = record.Attributes
 	}
-	encodedAttrs, err := encodeStorageAttributes(attrs)
+	encodedAttrs, err := storage.EncodeAttributesJSON(attrs)
 	if err != nil {
 		return err
 	}

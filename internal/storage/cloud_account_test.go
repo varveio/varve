@@ -109,6 +109,8 @@ func TestAddCloudAccountValidation(t *testing.T) {
 		"Azure ID not a UUID":  {Name: "new", Provider: storage.CloudProviderAzure, ProviderAccountID: stringPointer("subscription")},
 		"profile on GCP":       {Name: "new", Provider: storage.CloudProviderGCP, AWS: true, AWSProfile: stringPointer("default")},
 		"profile with a space": {Name: "new", Provider: storage.CloudProviderAWS, AWS: true, AWSProfile: stringPointer("two words")},
+		"name with NUL":        {Name: "prod\x00x", Slug: stringPointer("prod-nul"), Provider: storage.CloudProviderAWS},
+		"description with NUL": {Name: "new", Provider: storage.CloudProviderAWS, Description: stringPointer("desc\x00x")},
 	}
 	for name, request := range refused {
 		_, _, err := service.AddCloudAccount(ctx, request)

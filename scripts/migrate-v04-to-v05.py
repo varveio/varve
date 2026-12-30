@@ -859,7 +859,6 @@ def copy_all_tables(
           h.manifest_sha256,
           h.attached_at,
           h.snapshot,
-          h.refresh_from,
           h.filesystem_total_bytes,
           h.filesystem_free_bytes,
           h.filesystem_available_bytes,
@@ -878,12 +877,12 @@ def copy_all_tables(
         """
         INSERT INTO inventory_handles (
           storage_pk, inventory_pk, location, published_at, manifest_sha256,
-          attached_at, snapshot, refresh_from, filesystem_total_bytes,
+          attached_at, snapshot, filesystem_total_bytes,
           filesystem_free_bytes, filesystem_available_bytes,
           filesystem_measured_at, figures_manifest_sha256,
           figures_registration_generation, profiles_manifest_sha256,
           observation_lineage_sha256
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         rows,
     )
