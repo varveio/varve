@@ -6522,9 +6522,10 @@ components:
       description: >-
         What `children`, at every level, and `classes` are ordered by.
         `size`, the default, puts the largest shown figure first: the
-        space on disk (`subtree.allocated_bytes`) in a Filesystem and the
-        length (`subtree.size_bytes`) in a Bucket. `file_size` puts the
-        largest length first in either, `on_disk` the largest space on
+        space on disk (`subtree.allocated_bytes`) in a machine's
+        Filesystem and the length (`subtree.size_bytes`) in any other
+        storage. `file_size` puts the
+        largest length first in every storage, `on_disk` the largest space on
         disk, `files` the largest `subtree.file_count`, and `cost` the
         largest amount of `estimated_storage_cost`. A null comes after
         every figure, and a cost without an amount after every amount.

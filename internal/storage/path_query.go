@@ -125,6 +125,9 @@ type GroupMember struct {
 	// Attributes are its values of the query's attribute keys, in their
 	// order: a float64, string or bool, nil for a key it does not carry.
 	Attributes []any
+	// Remote is a path of a remote or imported Filesystem, whose size is its
+	// length: its listings record no space on disk.
+	Remote bool
 
 	// InventoryID is the inventory Own was read from, nil when it was read
 	// from none.
