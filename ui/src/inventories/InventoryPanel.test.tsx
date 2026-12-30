@@ -541,6 +541,21 @@ describe("states and actions", () => {
     expect(calls.find((call) => call.method === "POST")).toMatchObject({ url: create, body: "{}" });
   });
 
+  it("lists a Bucket recorded as public without credentials after an import, and offers no other access", async () => {
+    const { calls } = serve([{ ...archiveInUse, origin: "imported", anonymous: false }], {
+      [`GET /api/v1/storage/${archive.id}`]: { body: { ...archive, anonymous: true, inventory_id: archiveInUse.id } },
+      [`POST ${create}`]: { status: 201, body: { inventory: archivePending, created: true } },
+    });
+    await renderPanel();
+
+    const choice = screen.getByRole("checkbox", { name: "List without credentials (recorded as a public bucket)" }) as HTMLInputElement;
+    expect(choice.checked).toBe(true);
+    expect(choice.disabled).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "List again" }));
+
+    expect(calls.find((call) => call.method === "POST")).toMatchObject({ url: create, body: JSON.stringify({ anonymous: true }) });
+  });
+
   it("offers List again for a stopped inventory", async () => {
     serve([{ ...archiveCanceling, status: "canceled", finished_at: "2026-11-26T09:22:00.000000000Z", progress: null }]);
     await renderPanel();

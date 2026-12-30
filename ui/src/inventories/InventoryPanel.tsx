@@ -238,16 +238,20 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
   const others = recent.filter((item) => item.id !== inventory?.id);
   // Only a Bucket has credentials to list without.
   const offersAnonymous = kind === "bucket" && offered.includes("start");
-  // List again keeps the shown inventory's access until the person changes it.
-  const [anonymous, setAnonymous] = useState(inventory?.anonymous === true);
+  // A Bucket recorded as public is always listed without credentials, whatever a request says, so
+  // the choice shows that and cannot be changed here. Of any other Bucket, List again keeps the
+  // shown inventory's access until the person changes it.
+  const recorded = storage?.anonymous === true;
+  const [chosen, setChosen] = useState(inventory?.anonymous === true);
+  const anonymous = recorded || chosen;
 
   return <>
     <div className="inventory-title-row">
       <InventoryHeading state={state} />
       <div className="inventory-actions">
         {offersAnonymous && <label className="inventory-access window-choice">
-          <input checked={anonymous} disabled={actions.pending !== null} onChange={(event) => setAnonymous(event.target.checked)} type="checkbox" />
-          <span>List without credentials (public {resource.provider === "azblob" ? "container" : "bucket"})</span>
+          <input checked={anonymous} disabled={recorded || actions.pending !== null} onChange={(event) => setChosen(event.target.checked)} type="checkbox" />
+          <span>List without credentials ({recorded && "recorded as a "}public {resource.provider === "azblob" ? "container" : "bucket"})</span>
         </label>}
         {offered.map((action, index) => <ActionButton action={action} actions={actions} anonymous={offersAnonymous && anonymous} browseHref={browseHref} inventory={inventory} key={action} primary={index === 0} state={state} />)}
       </div>
