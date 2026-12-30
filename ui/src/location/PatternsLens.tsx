@@ -143,9 +143,10 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
   const answered = patterns.data ?? (tried ? anyway.data : undefined);
   const summary = answered && (!counted || answered.inventory_id === counted.inventory_id) ? answered : undefined;
   // The command that prints this answer: the folders by size where a summary reads too many files and none was stored.
+  const word = { value: target, missing: "TARGET" };
   const command = varveCommand(large
-    ? ["patterns", target, ...(tried ? ["--read-large"] : [])]
-    : [!summary && (big || limit?.code === "PATH_PATTERNS_READ_LIMIT") ? "du" : "patterns", target]);
+    ? ["patterns", word, ...(tried ? ["--read-large"] : [])]
+    : [!summary && (big || limit?.code === "PATH_PATTERNS_READ_LIMIT") ? "du" : "patterns", word]);
   const failed = patterns.error && !limit && !large ? patterns.error : !summary && !counted ? usage.error : undefined;
 
   let body: ReactNode;
@@ -272,7 +273,7 @@ function LargeFolder({ anyway, large, onTry, resource, root, target, tried }: {
   tried: boolean;
 }) {
   const count = varveCommand(["inventory", "analyze", resource.slug ?? resource.id]).full;
-  const register = varveCommand(["register", target]).full;
+  const register = varveCommand(["register", { value: target, missing: "TARGET" }]).full;
   // An analysis stores the patterns of a folder this large, registering it where it is not: not on a
   // read-only server. An analysis of a truncated inventory registers no folder by its objects, so a
   // folder that is not registered may need registering first.

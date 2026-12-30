@@ -55,7 +55,7 @@ export function SavedViews({ base, kind, resource, views }: { base: string; kind
   const cards = all ? views : few;
   const more = views.length > few.length + (listed ? 1 : 0);
   const target = path !== undefined ? pathSelector(kind, rowAddress(resource, path), path, resource.id) : undefined;
-  const command = target && varveCommand(["show", target]);
+  const command = target && varveCommand(["show", { value: target, missing: "TARGET" }]);
   const size = row && (onDisk ? row.stats?.allocated_bytes ?? row.exact?.allocated_bytes : row.stats?.bytes ?? row.exact?.bytes);
 
   return <section aria-label="Saved views" className="saved-views">
