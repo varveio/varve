@@ -315,6 +315,7 @@ func TestImportOfAPlaceThatCannotBeRead(t *testing.T) {
 		message string
 	}{
 		{"access denied", fails(http.StatusForbidden, "AccessDenied"), apierr.CodeInvalidInventory, "location_unreadable", denied},
+		{"no such bucket", fails(http.StatusNotFound, "NoSuchBucket"), apierr.CodeInvalidInventory, "not_a_listing", "no listing that Varve can read is at s3://datasets/run/"},
 		{"internal error", fails(http.StatusInternalServerError, "InternalError"), apierr.CodeUnavailable, nil, away},
 		{"unavailable", fails(http.StatusServiceUnavailable, "SlowDown"), apierr.CodeUnavailable, nil, away},
 		{"too many requests", fails(http.StatusTooManyRequests, "TooManyRequests"), apierr.CodeUnavailable, nil, away},

@@ -175,7 +175,7 @@ The local server enforces these operational defaults (kept out of the normative 
 | Concurrent turns | 2 uploads and 2 commits | `internal/dropoff` |
 | Received manifest / parts | 16 MiB manifest, 100,000 parts | `internal/swathlist` |
 | Received key-index caps | 128 MiB uncompressed, 256 MiB index, 1 GiB key-index cap; 2 read workers | `internal/listingread/received_limits.go` |
-| Abandoned staging sweep | Every 10 minutes; 1 hour after last write (`.received-` staging and unrecorded `inv_` folders) | `internal/service/server_lifetime.go`, `internal/swathlist/staging.go` |
+| Abandoned staging sweep | Every 10 minutes; 1 hour after last write (`.received-` staging, and `inv_` folders of commits that did not complete) | `internal/service/server_lifetime.go`, `internal/swathlist/staging.go` |
 
 ### The copy
 
@@ -234,7 +234,8 @@ row says that they are whole. The row completes, with its commit key, before the
 whatever opens a drop-off asks the record for that key first (`dropoff.Options.Over`). So no handle
 records twice, and none is spent by a commit that recorded nothing. Nothing at the drop-off tells which it
 was. The cleanup at the server's start ends the drop-off of a completed inventory, so it is over also when
-the inventory is deleted later.
+the inventory is deleted later. One case is left: a server is killed between the two, and a command with no
+server deletes the inventory before a server starts again. The handle then records the listing again.
 
 Neither is promised after a loss of power. On Linux and macOS the steps above ask the
 system to write files and folders to the disk, and the disk decides. On Windows files
@@ -276,19 +277,26 @@ it `interrupted` with `process_lost` (`settleUncarriedCommit`).
 | Drop-offs that expired or are over, and what a stopped upload left in its turn | At the start of `varve serve` and `varve ui`, every 10 minutes, and behind a reservation or a commit |
 | Every drop-off of one storage | By `removeStorage` |
 | Staging folders that nobody holds, an hour after the last write in them | At the start, every 10 minutes, before each commit of a drop-off to that storage, and by `removeStorage` |
-| `inv_` folders that the record does not name, or names as a commit that did not complete, an hour after their owner file was made | At the start, every 10 minutes, before each commit of a drop-off to that storage, and by `removeStorage` |
+| `inv_` folders that the record names as a commit to that storage that did not complete, an hour after their owner file was made | At the start, every 10 minutes, before each commit of a drop-off to that storage, and by `removeStorage` |
+
+The sweeps of staging and of `inv_` folders remove nothing that they cannot tell is over
+(`InventoryReceiver.givenUp`). The record can be a new one, or an older copy, beside the files of another. So
+they leave the whole folder of a storage that the record does not have, and every `inv_` folder that it does
+not name. A server logs one warning with how many it left, and another when they change. So these stay too, until
+`removeStorage` or by hand: a folder whose row was deleted by a process that was killed before it removed the
+files, and one younger than an hour when its storage is removed. `removeStorage` removes whatever is an hour
+old in the storage's folder, named or not.
 
 An upload or a commit that runs keeps its drop-off from every cleanup. `removeStorage` then only
-ends it, and its files go once the holder has finished. An `inv_` folder younger than an hour when
-its storage is removed goes with a later sweep of a server. The files of the server's own listings stay
-when those fail, as nothing here removes them (`InventoryReceiver.recorded`). A command with no server runs
+ends it, and its files go once the holder has finished. The files of the server's own listings stay
+when those fail, as nothing here removes them. A command with no server runs
 no timer: its own reservations and commits clean.
 [clean.go](../../internal/dropoff/clean.go) ·
 [server_lifetime.go](../../internal/service/server_lifetime.go) ·
-[TestAServerRemovesWhatIsOver, TestAServerRemovesInventoriesThatTheRecordDoesNotName](../../internal/service/server_lifetime_test.go) ·
-[TestWhichFilesASweepKeeps](../../internal/storage/inventory_sweep_test.go) ·
+[TestAServerRemovesWhatIsOver, TestAServerRemovesWhatACommitLeft, TestAServerKeepsFilesThatItsRecordDoesNotKnow](../../internal/service/server_lifetime_test.go) ·
+[TestWhichFilesASweepRemoves](../../internal/storage/inventory_sweep_test.go) ·
 [TestRemoveStorageRemovesItsDropOffsAlone](../../internal/dropoff/dropoff_test.go) ·
-[TestACommitSweepsWhatAStoppedOneKept](../../internal/service/inventory_send_test.go) ·
+[TestACommitSweepsWhatAStoppedOneStaged](../../internal/service/inventory_send_test.go) ·
 [TestSweepAbandonedStagingGoesByTheLastWrite](../../internal/swathlist/staging_test.go)
 
 ### What a commit keeps

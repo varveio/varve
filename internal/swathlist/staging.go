@@ -30,7 +30,7 @@ const stagingPrefix = ".received-"
 const stagingLockSuffix = ".lock"
 
 // AbandonedStagingAge is how long a sweep leaves alone what a process that
-// stopped left. See SweepAbandonedStaging and SweepUnrecordedInventories for
+// stopped left. See SweepAbandonedStaging and SweepInventories for
 // what it is counted from.
 const AbandonedStagingAge = time.Hour
 
@@ -226,7 +226,7 @@ func (staged *staging) end() error {
 
 // eachStorageFolder runs sweep for each storage that has a folder in home's
 // folder inventories, and goes on after one that fails, until ctx ends.
-func eachStorageFolder(ctx context.Context, home *localfs.Folder, inventories string, sweep func(storageID string) error) error {
+func eachStorageFolder(ctx context.Context, home *localfs.Folder, inventories string, sweep func(id extid.StorageID) error) error {
 	folder, err := home.Folder(inventories)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -240,8 +240,8 @@ func eachStorageFolder(ctx context.Context, home *localfs.Folder, inventories st
 		if ctx.Err() != nil {
 			return errors.Join(err, context.Cause(ctx))
 		}
-		if _, notStorage := extid.ParseStorageID(entry.Name()); notStorage == nil && entry.IsDir() {
-			err = errors.Join(err, sweep(entry.Name()))
+		if id, notStorage := extid.ParseStorageID(entry.Name()); notStorage == nil && entry.IsDir() {
+			err = errors.Join(err, sweep(id))
 		}
 	}
 	return err
@@ -404,16 +404,12 @@ func walkLastWritten(parent *localfs.Folder, name string, latest *time.Time) err
 	return nil
 }
 
-// SweepUnrecordedInventories removes the files of inventories that the record
-// does not name, as recorded reports, from the folder that
-// SweepAbandonedStaging sweeps. A send left them that stopped between
-// CopiedListing.Keep and the record naming its listing. Each inventory's owner
-// lock has to be made over AbandonedStagingAge before now.
-//
-// That age is enough only because a store settles each write within it of the
-// listing being kept (storage.InventoryReceiveStore). A row not visible by then
-// never will be.
-func SweepUnrecordedInventories(ctx context.Context, home, inventories, storageID string, now time.Time, recorded func(inventoryID string) (bool, error)) error {
+// SweepInventories removes the files of the inventories that given reports as
+// given up from the folder that SweepAbandonedStaging sweeps. A commit left them
+// that stopped, or failed, after CopiedListing.Keep. Each inventory's owner lock
+// has to be made over AbandonedStagingAge before now. A caller whose record does
+// not have an inventory cannot say that it is given up.
+func SweepInventories(ctx context.Context, home, inventories, storageID string, now time.Time, given func(inventoryID string) (bool, error)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -425,12 +421,12 @@ func SweepUnrecordedInventories(ctx context.Context, home, inventories, storageI
 		return fmt.Errorf("open the record's home: %w", err)
 	}
 	defer top.Close()
-	return SweepUnrecordedInventoriesIn(ctx, top, inventories, storageID, now, recorded)
+	return SweepInventoriesIn(ctx, top, inventories, storageID, now, given)
 }
 
-// SweepUnrecordedInventoriesIn is SweepUnrecordedInventories for a caller that
+// SweepInventoriesIn is SweepInventories for a caller that
 // holds home open. It opens nothing by path, and does not close home.
-func SweepUnrecordedInventoriesIn(ctx context.Context, home *localfs.Folder, inventories, storageID string, now time.Time, recorded func(inventoryID string) (bool, error)) error {
+func SweepInventoriesIn(ctx context.Context, home *localfs.Folder, inventories, storageID string, now time.Time, given func(inventoryID string) (bool, error)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -446,12 +442,12 @@ func SweepUnrecordedInventoriesIn(ctx context.Context, home *localfs.Folder, inv
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return errors.Join(err, ctxErr)
 		}
-		known, recordErr := recorded(id)
+		over, givenErr := given(id)
 		switch {
-		case recordErr != nil:
-			err = errors.Join(err, recordErr)
-		case !known:
-			err = errors.Join(err, removeUnrecordedCopy(storageFolder, id))
+		case givenErr != nil:
+			err = errors.Join(err, givenErr)
+		case over:
+			err = errors.Join(err, removeKeptCopy(storageFolder, id))
 		}
 	}
 	return err
@@ -474,7 +470,7 @@ func ownedBefore(storageFolder *localfs.Folder, cutoff time.Time) ([]string, err
 	return owned, err
 }
 
-func removeUnrecordedCopy(storageFolder *localfs.Folder, id string) error {
+func removeKeptCopy(storageFolder *localfs.Folder, id string) error {
 	ownerName := InventoryFiles{id: id}.ownerName()
 	lock, err := storageFolder.OpenPath(ownerName)
 	if err == nil {

@@ -73,46 +73,48 @@ func (inbox listingInbox) Copy(ctx context.Context, id extid.StorageID, drop sto
 	return copied, nil
 }
 
-func (inbox listingInbox) Sweep(ctx context.Context, id extid.StorageID, recorded func(context.Context, extid.Payload) (bool, error)) error {
-	now := time.Now()
-	if inbox.home != nil {
-		staged := SweepAbandonedStagingIn(inbox.home, inbox.inventoriesFolder, id.String(), now)
-		return errors.Join(staged, SweepUnrecordedInventoriesIn(ctx, inbox.home, inbox.inventoriesFolder, id.String(), now, namedBy(ctx, recorded)))
-	}
-	staged := SweepAbandonedStaging(inbox.root, inbox.inventoriesFolder, id.String(), now)
-	return errors.Join(staged, SweepUnrecordedInventories(ctx, inbox.root, inbox.inventoriesFolder, id.String(), now, namedBy(ctx, recorded)))
+func (inbox listingInbox) Sweep(ctx context.Context, id extid.StorageID, given storage.GivenUp) error {
+	return inbox.inHome(func(home *localfs.Folder) error { return inbox.sweep(ctx, home, id, given) })
 }
 
-func (inbox listingInbox) SweepAll(ctx context.Context, recorded func(context.Context, extid.Payload) (bool, error)) error {
-	home := inbox.home
-	if home == nil {
-		opened, err := localfs.OpenFolder(inbox.root)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("open the record's home: %w", err)
-		}
-		defer opened.Close()
-		home = opened
-	}
-	now := time.Now()
-	return eachStorageFolder(ctx, home, inbox.inventoriesFolder, func(storageID string) error {
-		staged := SweepAbandonedStagingIn(home, inbox.inventoriesFolder, storageID, now)
-		return errors.Join(staged, SweepUnrecordedInventoriesIn(ctx, home, inbox.inventoriesFolder, storageID, now, namedBy(ctx, recorded)))
+func (inbox listingInbox) SweepAll(ctx context.Context, known func(context.Context, extid.StorageID) (bool, error), given storage.GivenUp) error {
+	return inbox.inHome(func(home *localfs.Folder) error {
+		return eachStorageFolder(ctx, home, inbox.inventoriesFolder, func(id extid.StorageID) error {
+			if is, err := known(ctx, id); err != nil || !is {
+				return err
+			}
+			return inbox.sweep(ctx, home, id, given)
+		})
 	})
 }
 
-// namedBy is recorded for the name of a folder. One that is no inventory's ID
-// stays.
-func namedBy(ctx context.Context, recorded func(context.Context, extid.Payload) (bool, error)) func(name string) (bool, error) {
-	return func(name string) (bool, error) {
-		inventory, err := extid.ParseInventoryID(name)
-		if err != nil {
-			return true, nil
-		}
-		return recorded(ctx, inventory.Payload)
+// inHome runs use with the home open. A home that is missing holds nothing.
+func (inbox listingInbox) inHome(use func(home *localfs.Folder) error) error {
+	if inbox.home != nil {
+		return use(inbox.home)
 	}
+	home, err := localfs.OpenFolder(inbox.root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("open the record's home: %w", err)
+	}
+	defer home.Close()
+	return use(home)
+}
+
+func (inbox listingInbox) sweep(ctx context.Context, home *localfs.Folder, id extid.StorageID, given storage.GivenUp) error {
+	now := time.Now()
+	return errors.Join(
+		SweepAbandonedStagingIn(home, inbox.inventoriesFolder, id.String(), now),
+		SweepInventoriesIn(ctx, home, inbox.inventoriesFolder, id.String(), now, func(name string) (bool, error) {
+			inventory, err := extid.ParseInventoryID(name)
+			if err != nil {
+				return false, nil
+			}
+			return given(ctx, id, inventory.Payload)
+		}))
 }
 
 // CopiedListing is the copy of a listing at a drop-off, in a staging folder. It

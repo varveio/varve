@@ -22,34 +22,40 @@ func (store oneInventoryStore) GetInventoryRecord(context.Context, extid.Payload
 	return store.record, store.err
 }
 
-// TestWhichFilesASweepKeeps checks which inventories' files a sweep leaves: those
-// of a commit that completed or can complete, and those of every listing the
-// server made, whose files stay when it fails or is canceled.
-func TestWhichFilesASweepKeeps(t *testing.T) {
+// TestWhichFilesASweepRemoves checks which inventories' files a sweep removes:
+// only those of a commit to that storage that the record has as ended without
+// completing. Those of the server's own listings stay when they fail.
+func TestWhichFilesASweepRemoves(t *testing.T) {
 	unread := errors.New("the record could not be read")
 	for _, test := range []struct {
 		name   string
 		origin InventoryOrigin
 		status InventoryStatus
 		err    error
-		keeps  bool
+		want   bool
 	}{
 		{"not in the record", "", "", ErrInventoryNotFound, false},
 		{"not read", "", "", unread, false},
-		{"a commit that completed", OriginClient, InventoryCompleted, nil, true},
-		{"a commit on its way", OriginImported, InventoryRunning, nil, true},
-		{"a commit that is stopping", OriginClient, InventoryCanceling, nil, true},
-		{"a commit that failed", OriginClient, InventoryFailed, nil, false},
-		{"a commit that was canceled", OriginImported, InventoryCanceled, nil, false},
-		{"a commit that was interrupted", OriginClient, InventoryInterrupted, nil, false},
-		{"a listing of the server that failed", OriginServer, InventoryFailed, nil, true},
-		{"a listing of the server that was canceled", OriginServer, InventoryCanceled, nil, true},
+		{"a commit that completed", OriginClient, InventoryCompleted, nil, false},
+		{"a commit on its way", OriginImported, InventoryRunning, nil, false},
+		{"a commit that is stopping", OriginClient, InventoryCanceling, nil, false},
+		{"a commit that failed", OriginClient, InventoryFailed, nil, true},
+		{"a commit that was canceled", OriginImported, InventoryCanceled, nil, true},
+		{"a commit that was interrupted", OriginClient, InventoryInterrupted, nil, true},
+		{"a listing of the server that failed", OriginServer, InventoryFailed, nil, false},
+		{"a listing of the server that was canceled", OriginServer, InventoryCanceled, nil, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			receiver := InventoryReceiver{store: oneInventoryStore{record: InventoryRecord{Origin: test.origin, Status: test.status}, err: test.err}}
-			keeps, err := receiver.recorded(t.Context(), extid.Payload{1})
-			if keeps != test.keeps || (err != nil) != errors.Is(test.err, unread) {
-				t.Errorf("recorded = %v, %v; want %v", keeps, err, test.keeps)
+			storage := extid.StorageID{ID: extid.ID{Type: extid.Bucket}}
+			record := InventoryRecord{StorageID: storage, Origin: test.origin, Status: test.status}
+			receiver := InventoryReceiver{store: oneInventoryStore{record: record, err: test.err}}
+			given, known, err := receiver.givenUp(t.Context(), storage, extid.Payload{1})
+			if given != test.want || known != (test.err == nil) || (err != nil) != errors.Is(test.err, unread) {
+				t.Errorf("givenUp = %v, %v, %v; want %v", given, known, err, test.want)
+			}
+			another := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+			if given, _, _ := receiver.givenUp(t.Context(), another, extid.Payload{1}); given {
+				t.Error("givenUp = true for the folder of another storage")
 			}
 		})
 	}

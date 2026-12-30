@@ -31,9 +31,9 @@ type Server struct {
 	registerOwnFolders func(context.Context)
 
 	// cleanLeft removes the drop-offs that are over
-	// (dropoff.DropOffs.Clean) and what a process left that stopped while it
-	// put a listing into the record or removed one from it
-	// (storage.InventoryReceiver.SweepLeft). Run runs it in the background, again and again. It is nil for a read-only
+	// (dropoff.DropOffs.Clean) and what commits left that stopped, of the
+	// storages and inventories the record has (storage.InventoryReceiver.SweepLeft).
+	// Run runs it in the background, again and again. It is nil for a read-only
 	// server, which has neither.
 	cleanLeft func(context.Context) error
 

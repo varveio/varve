@@ -260,7 +260,11 @@ type droppedCommit struct {
 
 func (source *droppedCommit) read(ctx context.Context) (ImportedListing, error) {
 	receiver := source.receiver
-	receiver.lister.logError(ctx, "files of stopped commits not all removed", InventoryRecord{StorageID: source.storage}, receiver.inbox.Sweep(ctx, source.storage, receiver.recorded))
+	swept := receiver.inbox.Sweep(ctx, source.storage, func(ctx context.Context, id extid.StorageID, inventory extid.Payload) (bool, error) {
+		given, _, err := receiver.givenUp(ctx, id, inventory)
+		return given, err
+	})
+	receiver.lister.logError(ctx, "files of stopped commits not all removed", InventoryRecord{StorageID: source.storage}, swept)
 	var listing ImportedListing
 	var err error
 	source.copied, listing, err = receiver.copy(ctx, source.storage, source.drop, source.binding, source.request)

@@ -34,11 +34,18 @@ const (
 )
 
 // The longest pause between two of those calls while the server gives no answer,
-// and how long the command goes on asking then. The pause doubles from lastPoll.
+// how long one of them may be without its whole answer, and how long the command
+// goes on asking then, from when it sent the first that got none. The pause
+// doubles from lastPoll. longestAnswer is over the time in which apiclient asks a
+// server again that limits requests.
 const (
 	longestRetry   = 5 * time.Second
+	longestAnswer  = 30 * time.Second
 	retryAllowance = time.Minute
 )
+
+// errNoAnswer is a request that got no whole answer in its time.
+var errNoAnswer = apierr.New(apierr.CodeUnavailable, "the server gives no answer", nil)
 
 // waitInventory asks getInventory again until the inventory has ended and
 // returns it as that last answer gave it. When standard error is a
@@ -86,7 +93,7 @@ type polledWork struct {
 
 // waitWork is waitListing for work on inventory.
 //
-// A request that got no answer, or 502, 503 or 504, is no end of the work: it is
+// A request that got no answer in time, or 502, 503 or 504, is no end of the work: it is
 // asked again, until retryAllowance has passed with none.
 func (s *session) waitWork(ctx context.Context, inventory apiv1.Inventory, slug string, waited polledWork) (apiv1.Inventory, []byte, error) {
 	work := waited.of
@@ -98,7 +105,7 @@ func (s *session) waitWork(ctx context.Context, inventory apiv1.Inventory, slug 
 	var body []byte
 	var asking *inventoryPoll
 	pause := firstPoll
-	var silent time.Time // when the server first gave no answer
+	var asked, silent time.Time // when the last request was sent, and the first of those without an answer
 	poll := time.NewTimer(pause)
 	defer poll.Stop()
 	frame := time.NewTimer(firstFrame)
@@ -123,15 +130,20 @@ func (s *session) waitWork(ctx context.Context, inventory apiv1.Inventory, slug 
 			if s.app.verbose() {
 				progress.clear()
 			}
-			asking = s.askInventory(ctx, inventory.ID, waited.analysis)
+			asked = time.Now()
+			allowed := longestAnswer
+			if !silent.IsZero() {
+				allowed = min(allowed, retryAllowance-time.Since(silent))
+			}
+			asking = s.askInventory(ctx, inventory.ID, waited.analysis, allowed)
 		case answer := <-asking.answer():
 			asking = nil
 			if answer.err != nil && ctx.Err() == nil && passingFailure(answer.err) {
 				pause = min(2*pause, longestRetry)
 				if silent.IsZero() {
-					silent, pause = time.Now(), lastPoll
+					silent, pause = asked, lastPoll
 				}
-				if time.Since(silent)+pause > retryAllowance {
+				if time.Since(silent)+pause >= retryAllowance {
 					return inventory, body, s.stoppedAsking(answer.err, waited.look)
 				}
 				poll.Reset(pause)
@@ -156,10 +168,10 @@ func (s *session) waitWork(ctx context.Context, inventory apiv1.Inventory, slug 
 }
 
 // passingFailure reports whether err, of a read, says only that no answer came
-// from the server now: the connection failed, or 502, 503 or 504 came back, from
-// the server or from something in front of it.
+// from the server now: it said nothing in time, the connection failed, or 502, 503
+// or 504 came back, from the server or from something in front of it.
 func passingFailure(err error) bool {
-	if apiclient.Unanswered(err) {
+	if errors.Is(err, errNoAnswer) || apiclient.Unanswered(err) {
 		return true
 	}
 	failure, ok := errors.AsType[*apierr.Error](err)
@@ -201,10 +213,13 @@ type inventoryAnswer struct {
 }
 
 // askInventory starts a getInventory request for the inventory id, which shows
-// analysis when it is not nil.
-func (s *session) askInventory(ctx context.Context, id string, analysis *string) *inventoryPoll {
+// analysis when it is not nil. One without its whole answer within allowed is
+// given up, with errNoAnswer.
+func (s *session) askInventory(ctx context.Context, id string, analysis *string, allowed time.Duration) *inventoryPoll {
 	poll := &inventoryPoll{sent: make(chan struct{}), answered: make(chan inventoryAnswer, 1)}
 	go func() {
+		limited, cancel := context.WithTimeoutCause(ctx, allowed, errNoAnswer)
+		defer cancel()
 		// The request editor runs on this goroutine, before the request
 		// goes out.
 		closed := false
@@ -214,11 +229,15 @@ func (s *session) askInventory(ctx context.Context, id string, analysis *string)
 				close(poll.sent)
 			}
 		}
-		response, err := s.client.GetInventoryWithResponse(ctx, id, &apiv1.GetInventoryParams{Analysis: analysis}, func(context.Context, *http.Request) error {
+		response, err := s.client.GetInventoryWithResponse(limited, id, &apiv1.GetInventoryParams{Analysis: analysis}, func(context.Context, *http.Request) error {
 			sent()
 			return nil
 		})
 		sent()
+		// A server in this process that the deadline ended may answer nothing.
+		if whole := err == nil && response.JSON200 != nil; !whole && errors.Is(context.Cause(limited), errNoAnswer) {
+			err = errNoAnswer
+		}
 		poll.answered <- inventoryAnswer{response, err}
 	}()
 

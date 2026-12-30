@@ -42,16 +42,21 @@ type ListingInbox interface {
 	Copy(ctx context.Context, id extid.StorageID, drop DropOff) (CopiedListing, error)
 
 	// Sweep removes what commits to the storage id that stopped over
-	// swathlist.AbandonedStagingAge ago left. The files of an inventory that
-	// recorded reports stay, so a wrong false from it loses files.
-	Sweep(ctx context.Context, id extid.StorageID, recorded func(context.Context, extid.Payload) (bool, error)) error
+	// swathlist.AbandonedStagingAge ago left: copies that were never whole, and the
+	// files of each inventory that given reports as given up. So a wrong true from
+	// it loses files.
+	Sweep(ctx context.Context, id extid.StorageID, given GivenUp) error
 
-	// SweepAll is Sweep of every storage that has a folder of inventories, also
-	// of one that the record does not have.
-	SweepAll(ctx context.Context, recorded func(context.Context, extid.Payload) (bool, error)) error
+	// SweepAll is Sweep of every storage that has a folder of inventories and that
+	// known reports.
+	SweepAll(ctx context.Context, known func(context.Context, extid.StorageID) (bool, error), given GivenUp) error
 
 	CommitHolds
 }
+
+// GivenUp reports whether the record says that the files of the inventory, in the
+// folder of the storage, are not needed any more.
+type GivenUp func(ctx context.Context, id extid.StorageID, inventory extid.Payload) (bool, error)
 
 // InventoryReceiveStore is the record a received listing is written to.
 type InventoryReceiveStore interface {
@@ -132,6 +137,11 @@ type InventoryReceiver struct {
 	// the first.
 	beginning storageTurns
 
+	// unknown are the storages and inventories that SweepLeft last left as the
+	// record does not have them.
+	unknownMu sync.Mutex
+	unknown   []string
+
 	home       string
 	recordHome string
 }
@@ -169,21 +179,54 @@ func inventoriesOf(dropped []ListingFiles) []extid.Payload {
 	return ids
 }
 
-// SweepLeft removes what the commits to any storage that stopped left
-// (ListingInbox.SweepAll). A server runs it as it starts and while it serves.
+// SweepLeft removes what the commits that stopped left, in every storage of the
+// record (ListingInbox.SweepAll). A server runs it as it starts and while it
+// serves. Files of a storage or an inventory that the record does not have stay,
+// as the record can be a new or an older one beside files that another names.
+// They are logged when they are not those that the call before found.
 func (receiver *InventoryReceiver) SweepLeft(ctx context.Context) error {
-	return receiver.inbox.SweepAll(ctx, receiver.recorded)
+	var storages, inventories []string
+	err := receiver.inbox.SweepAll(ctx, func(ctx context.Context, id extid.StorageID) (bool, error) {
+		_, err := receiver.store.InventoryAttachmentBinding(ctx, id)
+		switch {
+		case errors.Is(err, ErrStorageNotFound):
+			storages = append(storages, id.String())
+			return false, nil
+		case err != nil && !IsProviderNotListable(err):
+			return false, err
+		}
+		return true, nil
+	}, func(ctx context.Context, id extid.StorageID, inventory extid.Payload) (bool, error) {
+		given, known, err := receiver.givenUp(ctx, id, inventory)
+		if err == nil && !known {
+			inventories = append(inventories, extid.NewInventoryID(inventory).String())
+		}
+		return given, err
+	})
+
+	receiver.unknownMu.Lock()
+	defer receiver.unknownMu.Unlock()
+	unknown := slices.Concat(storages, inventories)
+	if logger := receiver.lister.logger; logger != nil && len(unknown) > 0 && !slices.Equal(unknown, receiver.unknown) {
+		logger.WarnContext(ctx, "files of inventories that this record does not have are left as they are",
+			"storage_count", len(storages), "inventory_count", len(inventories), "first", unknown[0])
+	}
+	receiver.unknown = unknown
+	return err
 }
 
-// recorded reports whether the files of the inventory id are to stay: those of
-// one that completed, or that a commit may still complete, and those of any
-// listing of the server's own, which stay when it fails.
-func (receiver *InventoryReceiver) recorded(ctx context.Context, id extid.Payload) (bool, error) {
-	record, err := receiver.store.GetInventoryRecord(ctx, id)
+// givenUp reports whether the files of the inventory are those of a commit to the
+// storage id that ended without completing it, and whether the record has the
+// inventory. The files of the server's own listings stay when those fail.
+func (receiver *InventoryReceiver) givenUp(ctx context.Context, id extid.StorageID, inventory extid.Payload) (given, known bool, err error) {
+	record, err := receiver.store.GetInventoryRecord(ctx, inventory)
 	if errors.Is(err, ErrInventoryNotFound) {
-		return false, nil
+		return false, false, nil
 	}
-	return err == nil && (record.Origin == OriginServer || record.Status == InventoryCompleted || record.Status.Active()), err
+	if err != nil {
+		return false, false, err
+	}
+	return record.StorageID == id && record.Origin != OriginServer && record.Status != InventoryCompleted && !record.Status.Active(), true, nil
 }
 
 func (receiver *InventoryReceiver) removeListings(ctx context.Context, dropped []ListingFiles) error {

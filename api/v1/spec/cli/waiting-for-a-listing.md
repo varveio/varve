@@ -16,12 +16,14 @@ It waits for nothing after that answer.
 ### When the server does not answer
 
 A request that gets no answer, or 502, 503 or 504, does not end the wait: the work goes on at the server.
+No answer is a connection that fails, and also one that stays open with no whole answer 30 seconds after the request.
 The command asks again, after half a second at first and then twice as long each time, up to 5 seconds.
 Its progress line stays as it was.
-After a minute without an answer it gives up, exit 1. This holds for every wait on this page, with an endpoint or without one.
+A minute after it sent the first request without an answer it gives up, exit 1. This holds for every wait on this page, with an endpoint or without one.
 Any other failure ends the wait at once.
 
 With an endpoint, the error is the failure of the last request followed by `; what the command waited for goes on there`.
+For a server that says nothing, that failure is `UNAVAILABLE`: `the server gives no answer`.
 Its step is `to see how it ends: varve inventory show ID --wait`, or for an analysis `to see its analysis: varve inventory show ID -o json`.
 
 The operation [settles a listing in one transaction](../api/createInventory.md#one-transaction-settles-it).

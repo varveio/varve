@@ -55,8 +55,8 @@ For a `location`, it checks each object in place at the first provider version o
 
 Steps in order (the first failure is an `INVALID_INVENTORY` with that `reason`; its details also hold `storage_id` and `location`, null for a drop-off):
 
-1. `location_unreadable` — A place that cannot be read: the store refuses the server's account, or has no such bucket. A store that [does not answer now](#a-store-that-does-not-answer) is no fault of the listing.
-2. `not_a_listing` — Missing or oversized `manifest.json`, or a `location` failing [address rules](#an-address-the-server-takes) (checked before step 1 without contacting the store).
+1. `location_unreadable` — A place that cannot be read: the store refuses the server's account. A store that [does not answer now](#a-store-that-does-not-answer) is no fault of the listing.
+2. `not_a_listing` — Missing or oversized `manifest.json`, a `location` in a bucket that does not exist, or one failing [address rules](#an-address-the-server-takes) (checked before step 1 without contacting the store).
 3. `not_a_regular_file` — `manifest.json` or an ancestor is a link or special file ([*No link is followed*](#no-link-is-followed)).
 4. `digest_mismatch` — `manifest.json` SHA-256 differs from `manifest_digest`.
 5. `not_a_listing` — Manifest fails [manifest rules](#a-manifest-the-server-takes).
@@ -77,6 +77,7 @@ Steps in order (the first failure is an `INVALID_INVENTORY` with that `reason`; 
 
 A connection to the store that fails or ends early, and an answer 429 or 500 and above from it, are `UNAVAILABLE`, never `INVALID_INVENTORY`: they say nothing of the listing, and the same commit can succeed later.
 In check 7 of [the order](#the-order-of-the-checks) that is the answer, and no inventory is recorded. While the listing is read, it is the `error` of the inventory, which ends `failed`.
+Only the store's client bounds the wait for a silent store: it gives each request 2 minutes to begin its answer, and by default makes 3 tries for S3 (6 minutes in all) and 4 for Azure; for GCS it tries again until the caller disconnects, or once the inventory is recorded until it is canceled.
 
 ### An address the server takes
 
@@ -139,6 +140,7 @@ While it runs the inventory is `running`, and `progress` counts the entries read
 An inventory that did not complete is never in use, cannot be resumed (`resumable` is false), and changes nothing of the inventory that is in use.
 Its handle is free again, until it expires: the same request commits the same files as a new inventory.
 That holds at whatever moment the server ended without a word. When it had just completed the inventory, the same request answers that inventory, so no handle records twice.
+One case is left: when the server ended just after it completed the inventory, and a command that opens the record itself deletes that inventory before a server starts again, the handle records the listing again while it is valid.
 
 A commit whose process ended is settled by the first operation that would show it as active, as a listing is ([*Who carries the listing*](createInventory.md#who-carries-the-listing)).
 While it is active the storage cannot be removed and the inventory cannot be deleted (`INVENTORY_ACTIVE`): cancel it first.

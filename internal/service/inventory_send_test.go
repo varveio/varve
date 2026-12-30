@@ -297,31 +297,24 @@ func (fixture sendFixture) keptListing(t *testing.T, listing string, made time.T
 	return id
 }
 
-// TestACommitSweepsWhatAStoppedOneKept has what a commit left that stopped
-// between the publication of its copy and the record's write, once over an
-// hour ago and once just now. A copy also stopped over an hour ago. The
-// next commit removes the two old ones. It keeps the other, which may be under
-// way. removeStorage removes the storage's folder once that one is old too.
-func TestACommitSweepsWhatAStoppedOneKept(t *testing.T) {
+// TestACommitSweepsWhatAStoppedOneStaged has a copy that stopped over an hour ago,
+// and beside it, as old, a whole one that the record does not name. The next
+// commit removes the first alone, and removeStorage the storage's folder.
+func TestACommitSweepsWhatAStoppedOneStaged(t *testing.T) {
 	fixture := newSendFixture(t)
 	listing := fixture.list(t)
 	used := fixture.send(t, listing, true)["id"].(string)
-	fixture.keptListing(t, listing, time.Now().Add(-2*swathlist.AbandonedStagingAge))
-	young := fixture.keptListing(t, listing, time.Now())
+	unknown := fixture.keptListing(t, listing, time.Now().Add(-2*swathlist.AbandonedStagingAge))
 	stale := ".received-" + strconv.FormatInt(time.Now().Add(-2*swathlist.AbandonedStagingAge).Unix(), 16) + "-00"
 	staged := filepath.Join(fixture.record.home.InventoriesDirectory(), fixture.id, stale)
 	writeFile(t, filepath.Join(staged, "manifest.json"), "{}")
 	lastWritten(t, staged, time.Now().Add(-2*swathlist.AbandonedStagingAge))
 
 	again := fixture.send(t, listing, true)["id"].(string)
-	if got, want := sortedFolders(fixture.folders(t)), sortedFolders([]string{used, again, young}); !slices.Equal(got, want) {
+	if got, want := sortedFolders(fixture.folders(t)), sortedFolders([]string{used, again, unknown}); !slices.Equal(got, want) {
 		t.Fatalf("storage folder holds %q, want %q", got, want)
 	}
 
-	old := time.Now().Add(-2 * swathlist.AbandonedStagingAge)
-	if err := os.Chtimes(filepath.Join(fixture.record.home.InventoriesDirectory(), fixture.id, young+".owner"), old, old); err != nil {
-		t.Fatal(err)
-	}
 	force := true
 	if removed, err := fixture.client.RemoveStorageWithResponse(t.Context(), "scratch", &apiv1.RemoveStorageParams{Force: &force}); err != nil || removed.JSON200 == nil {
 		t.Fatalf("removeStorage = %v", err)

@@ -38,8 +38,11 @@ func changedAt(t *testing.T, path string, at time.Time) {
 	}
 }
 
-// allRecorded has every inventory in the record.
-func allRecorded(context.Context, extid.Payload) (bool, error) { return true, nil }
+// everyStorage has every storage in the record.
+func everyStorage(context.Context, extid.StorageID) (bool, error) { return true, nil }
+
+// noneGivenUp has no inventory given up.
+func noneGivenUp(context.Context, extid.StorageID, extid.Payload) (bool, error) { return false, nil }
 
 // TestSweepAbandonedStagingGoesByTheLastWrite leaves folders that no process
 // holds, each made over an hour ago. The one that was written within the hour
@@ -64,7 +67,7 @@ func TestSweepAbandonedStagingGoesByTheLastWrite(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := NewListingInbox(home, "inventories", nil).SweepAll(t.Context(), allRecorded); err != nil {
+	if err := NewListingInbox(home, "inventories", nil).SweepAll(t.Context(), everyStorage, noneGivenUp); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -103,7 +106,7 @@ func TestSweepInSweepsTheFolderHeld(t *testing.T) {
 	}
 	changedAt(t, storage, now.Add(-61*time.Minute))
 
-	if err := NewListingInboxIn(held, "inventories", nil).SweepAll(t.Context(), allRecorded); err != nil {
+	if err := NewListingInboxIn(held, "inventories", nil).SweepAll(t.Context(), everyStorage, noneGivenUp); err != nil {
 		t.Fatal(err)
 	}
 	if tree := testTree(t, filepath.Join(moved, "inventories", receiveStorage)); len(tree) != 0 {
@@ -190,13 +193,13 @@ func TestListingInboxInStaysBoundAfterRename(t *testing.T) {
 
 	// Seed an abandoned staging folder and an unrecorded inventory in both homeDir and decoyDir.
 	oldTime := time.Now().Add(-2 * time.Hour)
-	unrecordedID := extid.NewInventoryID(extid.Payload{5}).String()
+	givenUpID := extid.NewInventoryID(extid.Payload{5}).String()
 	for _, dir := range []string{homeDir, decoyDir} {
 		sdir := filepath.Join(dir, "inventories", receiveStorage)
 		writeTestFile(t, filepath.Join(sdir, ".received-10-aa", "part"), "x")
 		writeTestFile(t, filepath.Join(sdir, ".received-10-aa.lock"), "")
-		writeTestFile(t, filepath.Join(sdir, unrecordedID, manifestName), "old")
-		writeTestFile(t, filepath.Join(sdir, unrecordedID+".owner"), "")
+		writeTestFile(t, filepath.Join(sdir, givenUpID, manifestName), "old")
+		writeTestFile(t, filepath.Join(sdir, givenUpID+".owner"), "")
 		changedAt(t, sdir, oldTime)
 	}
 
@@ -249,8 +252,8 @@ func TestListingInboxInStaysBoundAfterRename(t *testing.T) {
 		t.Fatalf("Keep: %v", err)
 	}
 
-	if err := inbox.Sweep(t.Context(), storageID, func(_ context.Context, id extid.Payload) (bool, error) {
-		return id == keptPayload, nil
+	if err := inbox.Sweep(t.Context(), storageID, func(_ context.Context, _ extid.StorageID, id extid.Payload) (bool, error) {
+		return id != keptPayload, nil
 	}); err != nil {
 		t.Fatalf("Sweep: %v", err)
 	}
@@ -272,9 +275,9 @@ func TestListingInboxInStaysBoundAfterRename(t *testing.T) {
 		".received-10-aa.lock",
 		".received-10-aa/",
 		".received-10-aa/part",
-		unrecordedID + ".owner",
-		unrecordedID + "/",
-		unrecordedID + "/" + manifestName,
+		givenUpID + ".owner",
+		givenUpID + "/",
+		givenUpID + "/" + manifestName,
 	}
 	if got := testTree(t, filepath.Join(decoyDir, "inventories", receiveStorage)); !slices.Equal(got, decoyWant) {
 		t.Fatalf("decoy holds %q, want %q", got, decoyWant)

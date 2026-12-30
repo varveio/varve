@@ -248,7 +248,8 @@ func TestAWaitOutlastsAServerThatDoesNotAnswer(t *testing.T) {
 	const unavailable = `{"error": {"code": "UNAVAILABLE", "message": "the record is busy", "details": {}, "request_id": null}}`
 	const goesOn = "; what the command waited for goes on there"
 	for _, test := range []struct {
-		name   string
+		name string
+		// status is the answer's, 0 for a request held until the command gives it up.
 		status int
 		body   string
 		// away is how long it fails, and noEndpoint whether the command is its own
@@ -265,6 +266,8 @@ func TestAWaitOutlastsAServerThatDoesNotAnswer(t *testing.T) {
 		{"the server's own 503", http.StatusServiceUnavailable, unavailable, 50 * time.Second, false, 50 * time.Second, 55 * time.Second, ""},
 		{"503 for over a minute", http.StatusServiceUnavailable, unavailable, time.Hour, false, 55 * time.Second, 61 * time.Second, "the record is busy" + goesOn},
 		{"503 for over a minute of the command's own server", http.StatusServiceUnavailable, unavailable, time.Hour, true, 55 * time.Second, 61 * time.Second, "the record is busy"},
+		{"no word for a while", 0, "", 20 * time.Second, false, 30 * time.Second, 32 * time.Second, ""},
+		{"no word for over a minute", 0, "", time.Hour, false, 55 * time.Second, 61 * time.Second, "the server gives no answer" + goesOn},
 		{"500", http.StatusInternalServerError, strings.Replace(unavailable, "UNAVAILABLE", "INTERNAL", 1), time.Hour, false, 0, time.Second, "the record is busy"},
 		{"404", http.StatusNotFound, strings.Replace(unavailable, "UNAVAILABLE", "INVENTORY_NOT_FOUND", 1), time.Hour, false, 0, time.Second, "the record is busy"},
 	} {
@@ -274,6 +277,10 @@ func TestAWaitOutlastsAServerThatDoesNotAnswer(t *testing.T) {
 				began, asked := time.Now(), 0
 				s := waitingSession(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if asked++; asked > 1 && time.Since(began) < test.away {
+						if test.status == 0 {
+							<-r.Context().Done()
+							return
+						}
 						w.WriteHeader(test.status)
 						_, _ = io.WriteString(w, test.body)
 						return
