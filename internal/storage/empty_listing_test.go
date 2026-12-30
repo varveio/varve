@@ -127,3 +127,26 @@ func TestFoundStorageEmptyOfAFilesystem(t *testing.T) {
 		})
 	}
 }
+
+// TestNoteUnreadNamesAPath keeps the first entry noted, and gives one whose name
+// is not UTF-8 by the folder that holds it.
+func TestNoteUnreadNamesAPath(t *testing.T) {
+	for _, test := range []struct {
+		keys []string
+		want string
+	}{
+		{keys: []string{"a/b", "c"}, want: "a/b"},
+		{keys: []string{""}, want: ""},
+		{keys: []string{"a/b/\xff"}, want: "a/b"},
+		{keys: []string{"a/\xff/b"}, want: "a"},
+		{keys: []string{"\xff"}, want: ""},
+	} {
+		var look FileLook
+		for _, key := range test.keys {
+			look.NoteUnread(key)
+		}
+		if look.Unread == nil || *look.Unread != test.want {
+			t.Errorf("unread after %q = %v, want %q", test.keys, look.Unread, test.want)
+		}
+	}
+}
