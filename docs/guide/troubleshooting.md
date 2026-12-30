@@ -14,7 +14,7 @@ see this warning when you ask for totals above the scope of an imported
 listing. For the sign beside a figure, see
 [Size and space on disk](../concepts/sizes.md).
 
-If a live `du` or `summary` reached its time limit, allow longer or choose a smaller folder.
+If a live `du` or `patterns` reached its time limit, allow longer or choose a smaller folder.
 For a saved listing, check `Coverage` in `varve inventory show ID`. Get read access before you
 [list again](list-a-storage.md), or browse within the imported scope.
 
@@ -24,7 +24,7 @@ For a saved listing, check `Coverage` in `varve inventory show ID`. Get read acc
 
 The listing covers another part of the storage. The error does not mean the path is missing.
 
-With live listing on, rerun `ls`, `du` or `summary` with `--live` on your own disk or a [supported Bucket](see-sizes.md#buckets-you-can-read-live).
+With live listing on, rerun `ls`, `du` or `patterns` with `--live` on your own disk or a [supported Bucket](see-sizes.md#buckets-you-can-read-live).
 The Bucket owner may pay for the LIST requests.
 
 To stay within the listing, browse the folder or prefix named in the error. For wider offline coverage, [switch to a whole-storage inventory](switch-inventories.md).
@@ -61,7 +61,7 @@ If the interrupted listing cannot resume, start a new one through
 
 ## archive is not read live
 
-Plain `ls`, `du` and `summary` report this on a Bucket or reachable local disk when live listing is off and no inventory is in use.
+Plain `ls`, `du` and `patterns` report this on a Bucket or reachable local disk when live listing is off and no inventory is in use.
 Enable live listing or put a saved listing in use.
 
 Varve refuses `ls --live` before it sends any requests to a Bucket whose
@@ -193,7 +193,7 @@ With permission, `du` reports that the target is a file. See [Add a bucket](add-
 > `Varve cannot list SLUG: its storage account does not say whether its namespace is flat or hierarchical`
 
 Live `ls` can list blobs with Storage Blob Data Reader or a SAS with list permission (`l`).
-Live `du`, live `summary` and `inventory create` also need to know whether the account's namespace is flat or hierarchical (Data Lake Storage Gen2).
+Live `du`, live `patterns` and `inventory create` also need to know whether the account's namespace is flat or hierarchical (Data Lake Storage Gen2).
 
 Authorize Get Account Information. With Entra ID, ask for a custom role with `Microsoft.Storage/storageAccounts/blobServices/getInfo/action` in addition to Storage Blob Data Reader.
 With SAS, use an account SAS that permits the call.
@@ -311,7 +311,7 @@ descriptions out of shared logs.
 
 > `archive cannot be reached: access was denied or credentials were unavailable. Check the bucket policy and the credentials available to the Varve server (or the command when no server is used).`
 
-Adding a Bucket normally checks no credentials. Plain `ls`, `du` and `summary` read it live when live listing is on and no inventory is in use.
+Adding a Bucket normally checks no credentials. Plain `ls`, `du` and `patterns` read it live when live listing is on and no inventory is in use.
 
 Anonymous reads report `archive cannot be reached: anonymous listing was denied, so check that this bucket allows public listing.`
 Check the saved address and region with `varve storage show archive`.
@@ -333,7 +333,7 @@ On Windows, Varve cannot make a new folder's name last through a loss of power,
 so a listing committed just before one can be missing afterwards while the
 record still names it; send it again.
 
-With live listing on, use `--live` with `ls`, `du` or `summary` on a reachable local disk or [supported Bucket](see-sizes.md#buckets-you-can-read-live).
+With live listing on, use `--live` with `ls`, `du` or `patterns` on a reachable local disk or [supported Bucket](see-sizes.md#buckets-you-can-read-live).
 The provider may charge the Bucket owner for LIST requests.
 
 ## The storage has no inventory in use

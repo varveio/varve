@@ -140,7 +140,7 @@ func TestAnonymousBucketCommands(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"items":[{"path":"batch/","refresh":true}]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"du", "archive:"}, {"summary", "archive:"}, {"ls", "archive:"}, {"register", "archive:first/"}, {"edit", "archive:second/", "-d", "description"}, {"tag", "archive:third/", "site=lab"}, {"register", "archive:", "-f", file}} {
+	for _, args := range [][]string{{"du", "archive:"}, {"patterns", "archive:"}, {"ls", "archive:"}, {"register", "archive:first/"}, {"edit", "archive:second/", "-d", "description"}, {"tag", "archive:third/", "site=lab"}, {"register", "archive:", "-f", file}} {
 		before := requests.Load()
 		run(t, io.Discard, append(args, "--anonymous")...)
 		if requests.Load() == before {

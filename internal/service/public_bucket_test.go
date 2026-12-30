@@ -264,7 +264,7 @@ func TestPublicBucketCommandParity(t *testing.T) {
 		return client, func() error { return nil }, err
 	}
 	const uri = "s3://fixture-bucket/atlas/"
-	for _, cmd := range []string{"du", "summary", "ls"} {
+	for _, cmd := range []string{"du", "patterns", "ls"} {
 		var local map[string]any
 		for _, served := range []bool{false, true} {
 			var out, stderr bytes.Buffer
@@ -633,7 +633,7 @@ func TestRecordedPublicBucketHTTP(t *testing.T) {
 // TestPublicBucketAliasSecurity proves end-to-end that:
 // (a) public-safe offline aliases (t3://bkt/logs/, tigris://bkt/logs/, and
 // b2://bkt/logs/ --s3-region us-east-005) work anonymously through du, ls and
-// summary while preserving literal key bytes, sending zero credentials and
+// patterns while preserving literal key bytes, sending zero credentials and
 // mutating nothing in the record;
 // (b) non-public, pending, or tainted alias requests (r2://bkt, bare b2://bkt,
 // t3://bkt with endpoint_url=https://evil.example, and t3://bkt with
@@ -680,7 +680,7 @@ func TestPublicBucketAliasSecurity(t *testing.T) {
 	}
 	before := recordBytes(t, h.Database)
 
-	// (a) Public-safe aliases succeed end-to-end across du, ls, summary.
+	// (a) Public-safe aliases succeed end-to-end across du, ls, patterns.
 	for _, tc := range []struct {
 		name          string
 		uri           string
@@ -725,7 +725,7 @@ func TestPublicBucketAliasSecurity(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, cmd := range []string{"du", "ls", "summary"} {
+			for _, cmd := range []string{"du", "ls", "patterns"} {
 				observedBindings = nil
 				seenPrefixes = nil
 				var out, stderr bytes.Buffer
@@ -793,7 +793,7 @@ func TestPublicBucketAliasSecurity(t *testing.T) {
 		{[]string{"du", "r2://fixture-bucket/logs/", "--anonymous"}, "cannot be read anonymously without adding it"},
 		{[]string{"du", "b2://fixture-bucket/logs/", "--anonymous"}, "needs an explicit region"},
 		{[]string{"ls", "r2://fixture-bucket/logs/", "--anonymous"}, "cannot be read anonymously without adding it"},
-		{[]string{"summary", "b2://fixture-bucket/logs/", "--anonymous"}, "needs an explicit region"},
+		{[]string{"patterns", "b2://fixture-bucket/logs/", "--anonymous"}, "needs an explicit region"},
 	} {
 		var out, stderr bytes.Buffer
 		root := cli.New(connect, nil, &out, &stderr, cli.BuildInfo{}, cli.Runners{})

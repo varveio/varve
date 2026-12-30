@@ -13,7 +13,7 @@ Wide `du` output shows `COVERAGE`, and `varve show TARGET` reports it on the `Co
 A new inventory of a whole Filesystem records where each entry it could not read lies.
 When those entries are its only shortfall, a path, a page of `ls` or a `du` report read from it is `truncated` only when it is at, above or below one of them, and counts only those.
 A sibling folder gets exact figures and no warning. The unreadable folder's own row in `ls` shows `unreadable`.
-The inventory's own coverage, `summary`, grouped totals and a machine's usage stay `truncated` while the inventory has any unread entry.
+The inventory's own coverage, `patterns`, grouped totals and a machine's usage stay `truncated` while the inventory has any unread entry.
 
 An inventory that stopped early, or met too many unreadable entries to record, records only how many there were, so every path read from it is `truncated`.
 So does an inventory listed by an earlier build of Varve: it stays inventory-wide `truncated` until you list it again.

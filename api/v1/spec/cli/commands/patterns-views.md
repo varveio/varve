@@ -1,4 +1,4 @@
-# Summary pattern totals and folders
+# Pattern totals and folders
 
 The patterns view accounts for groups and the files outside them. The folders view reports how much the patterns cover, then shows folders.
 
@@ -68,8 +68,8 @@ In that folder listing, print the largest files last.
 ## Finish the patterns view
 
 Print the line of `{#}` when the braces were shortened.
-Then, when `uncovered_branches` has a folder of more than one file, print `Next: ` and the command that summarizes the first such folder.
-In the full report, `Next:` follows its extra details. In the full report, every other uncovered folder has its own summary command on its line.
+Then, when `uncovered_branches` has a folder of more than one file, print `Next: ` and the command for the first such folder.
+In the full report, `Next:` follows its extra details. In the full report, every other uncovered folder has its own command on its line.
 The full report (`--all`) prints every figure in the answer that the report without it prints or counts, and `--fields` the fields of every row.
 
 ## Open the folders view
@@ -126,7 +126,7 @@ combined file count and size.
 Then print `Largest files: ` and the first of `largest_files` as `PATH (SIZE)`, using `[path omitted]` for a null path.
 Append `, ` and the second file in the same form where the width leaves room.
 
-When TARGET holds more than one file, print `Next: ` and the command that summarizes the first printed folder whose `pattern_confirmed` is true.
+When TARGET holds more than one file, print `Next: ` and the command for the first printed folder whose `pattern_confirmed` is true.
 If TARGET holds more than one file and no printed folder has a confirmed pattern, use the first printed folder when it holds more than one file.
 
 ## Show outside examples and descriptor files
@@ -136,6 +136,6 @@ With `--outside` on a counted `table` report, print every entry of `outside_exam
 When `outside_examples` is not empty, print `  Outside examples:` followed by `    PATH (SIZE)` for each file, using `[path omitted]` for a null path and `unknown` for a null size.
 
 When `descriptor_files` is not empty, print `  README, LICENSE and similar files, in the patterns or outside them:` followed by `    NAME · N files · SIZE · nearest PATH` for each descriptor, using `1 file` for one, `unknown` for a null size, and `[path omitted]` for a null `nearest`.
-When the report is a lower bound, mark the count and any known size as lines ([Print figures for a truncated listing](summary-inventory.md#print-figures-for-a-truncated-listing)).
+When the report is a lower bound, mark the count and any known size as lines ([Print figures for a truncated listing](patterns-inventory.md#print-figures-for-a-truncated-listing)).
 
 Omit a section when its list is empty. An `estimate` prints neither section.

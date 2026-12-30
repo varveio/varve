@@ -233,7 +233,7 @@ func TestReadNamesThePathAnswered(t *testing.T) {
 		},
 		{
 			name:   "summary, answered for the folder",
-			args:   []string{"summary", "archive:ia"},
+			args:   []string{"patterns", "archive:ia"},
 			routes: map[string][]standInAnswer{patterns: {ok(summary)}, query: {ok(noRows)}},
 			want: commandRun{stdout: "Inventory as of 2026-11-25 12:23 UTC · @AGE@\n" +
 				"archive:ia/  5 files · 324.8 KiB\n" +
@@ -243,7 +243,7 @@ func TestReadNamesThePathAnswered(t *testing.T) {
 				"          2       510 B  nested/\n" +
 				"  3 files directly in this folder · 324.3 KiB\n" +
 				"  Largest files: large (195.3 KiB), exact (128.0 KiB)\n" +
-				"  Next: varve summary archive:ia/nested/\n"},
+				"  Next: varve patterns archive:ia/nested/\n"},
 			sent: []string{patterns + "?path=ia", measuredAfter},
 		},
 		{

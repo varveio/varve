@@ -12,7 +12,7 @@ varve storage add s3://example-shared --slug wr --s3-region eu-west-1 --endpoint
 cmp stderr live.txt
 ! varve du wr: --live
 cmp stderr live.txt
-! varve summary wr: --live
+! varve patterns wr: --live
 cmp stderr live.txt
 ! varve ls wr: --live -o json
 stdin stderr

@@ -26,7 +26,7 @@ A command that writes to the record or disk checks only the operands and forms b
 | SRC and DST of `relink` | A path on this machine, for each operand. URIs and `HEAD:REST` are exempt. |
 | PATH (the operand of `storage add`, and `--path`) and LOCATION | Each operand's [own rule](targets-operands.md#read-a-path-or-import-location) must read it as a path. The check excludes URIs. Neither operand has a `HEAD:REST` form. |
 
-For a word read as a local path, read-only commands (`show`, `ls`, `paths`, `du`, `summary`, `find`, `search --in`) take the word as text without inspecting links.
+For a word read as a local path, read-only commands (`show`, `ls`, `paths`, `du`, `patterns`, `find`, `search --in`) take the word as text without inspecting links.
 
 For PATH or LOCATION read as a path and sent to another machine's server, the CLI still inspects components on this machine. It sees none of the other machine's links.
 

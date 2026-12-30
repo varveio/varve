@@ -186,7 +186,7 @@ func TestRemoteFilesystemCLICapabilitiesAndAddressing(t *testing.T) {
 		}
 	})
 
-	t.Run("hdfs URI addressing resolves ls, du, summary, register, and show", func(t *testing.T) {
+	t.Run("hdfs URI addressing resolves ls, du, patterns, register, and show", func(t *testing.T) {
 		const id = standInHDFSStorageID
 		served, stand := serveRoutes(t, map[string][]standInAnswer{
 			"GET /api/v1/storage":       {ok(`{"items":[` + standInExternalHDFSURI + `,` + standInHDFSStorage + `],"total":2,"next_cursor":null}`)},
@@ -216,8 +216,8 @@ func TestRemoteFilesystemCLICapabilitiesAndAddressing(t *testing.T) {
 		if run := runAgainst(t, served, "du", "hdfs://analytics", "-o", "json"); run.exit != 0 || !strings.Contains(run.stdout, `"size_bytes": 1234`) {
 			t.Fatalf("du hdfs://analytics = %+v", run)
 		}
-		if run := runAgainst(t, served, "summary", "hdfs://analytics", "-o", "json"); run.exit != 0 || !strings.Contains(run.stdout, `"size_bytes": 1234`) {
-			t.Fatalf("summary hdfs://analytics = %+v", run)
+		if run := runAgainst(t, served, "patterns", "hdfs://analytics", "-o", "json"); run.exit != 0 || !strings.Contains(run.stdout, `"size_bytes": 1234`) {
+			t.Fatalf("patterns hdfs://analytics = %+v", run)
 		}
 		if run := runAgainst(t, served, "register", "hdfs://analytics/warehouse", "--no-refresh", "-o", "json"); run.exit != 0 {
 			t.Fatalf("register hdfs://analytics/warehouse = %+v", run)

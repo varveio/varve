@@ -1,4 +1,4 @@
-# summary-not-a-folder: summary from the inventory in use refuses a path
+# patterns-not-a-folder: patterns from the inventory in use refuses a path
 # that the complete listing does not have, and a file, as du does: exit 1,
 # du's sentence and step, and nothing on standard output. An empty folder
 # is still summarized. The inventory is an imported listing of lab.
@@ -18,12 +18,12 @@ mkdir lab/empty
 varve inventory import work listing
 stdout '\Ainv_[0-9a-v]{19}[0g] completed \([^\n]*\), in use, of work:\S*lab\n'
 
-! varve summary lab/nope
+! varve patterns lab/nope
 status 1
 empty stdout
 stderr '\Aerror: no such path in this inventory: work:\S*lab/nope\n  to see what is there: varve ls work:\S*lab\n\z'
 
-! varve summary lab/nope -o json
+! varve patterns lab/nope -o json
 status 1
 empty stdout
 stdin stderr
@@ -32,14 +32,14 @@ exec jq -e '.error.code == "INVALID_PATH" and (.error.message | startswith("no s
 # SIZE is the space a.txt takes on this runner's disk, as du prints it.
 allocated -pattern lab/data/a.txt
 capture SIZE stdout
-! varve summary lab/data/a.txt
+! varve patterns lab/data/a.txt
 status 1
 empty stdout
 stderr '\Aerror: work:\S*lab/data/a\.txt is a file \('$SIZE' on disk\), not a folder\n  to see it in its folder: varve ls work:\S*lab/data\n\z'
 
 allocated -pattern lab/empty
 capture EMPTY stdout
-varve summary lab/empty
+varve patterns lab/empty
 stdout '^work:\S*lab/empty +0 files · '$EMPTY' on disk\n'
 
 -- lab/data/a.txt --

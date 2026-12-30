@@ -28,7 +28,7 @@ func TestRefuseTypedSignature(t *testing.T) {
 		{"untag", []string{"untag", "WORD", "k"}, "s3://b/k?sig"},
 		{"unregister", []string{"unregister", "WORD"}, "s3://b/k?sig=x"},
 		{"refresh", []string{"refresh", "WORD"}, "s3://b/k?sig=x"},
-		{"summary", []string{"summary", "WORD"}, "s3://b/k?sig=x"},
+		{"patterns", []string{"patterns", "WORD"}, "s3://b/k?sig=x"},
 		{"du", []string{"du", "WORD"}, "s3://b/k?sig=x"},
 		{"show", []string{"show", "WORD"}, "HTTPS://user:demo@b/k?view=full&X-GOOG-SIGNATURE="},
 		{"show-file-drive", []string{"show", "WORD"}, "file:///C:/work/a?sig=DEMO_TOKEN/../a"},

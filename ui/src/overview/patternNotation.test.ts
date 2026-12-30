@@ -245,7 +245,7 @@ it("shows the pattern of empty files, though their folders' own blocks take spac
 });
 
 /**
- * linesOf writes a view as the lines `varve summary` prints under its header, less the lines the
+ * linesOf writes a view as the lines `varve patterns` prints under its header, less the lines the
  * page leaves to its list of the folder's contents: the folders table, and the `Next:` line.
  */
 function linesOf(view: ReturnType<typeof summaryView>): string[] {
@@ -273,12 +273,12 @@ function linesOf(view: ReturnType<typeof summaryView>): string[] {
 }
 
 // Golden cases: each `testdata/summary-NAME.json` is a `getPathPatterns` answer of a small local
-// Filesystem record and `summary-NAME.txt` what `varve summary` printed for the same path, both
+// Filesystem record and `summary-NAME.txt` what `varve patterns` printed for the same path, both
 // taken from the built binary, the text from its second line on. To renew them, ask both again.
 const answers = import.meta.glob<Summary>("./testdata/summary-*.json", { eager: true, import: "default" });
 const printed = import.meta.glob<string>("./testdata/summary-*.txt", { eager: true, query: "?raw", import: "default" });
 
-it.each(Object.keys(answers).map((file) => file.replace(/\.json$/, "")))("writes %s as varve summary prints it", (name) => {
+it.each(Object.keys(answers).map((file) => file.replace(/\.json$/, "")))("writes %s as varve patterns prints it", (name) => {
   const [header, ...body] = printed[`${name}.txt`].trimEnd().split("\n").map((line) => line.trim().replace(/ {2,}/g, " "));
   const view = summaryView(answers[`${name}.json`], true);
   // The table of folders is the list under the card; the first line of an abstention only names the default, and `Next:` a command.

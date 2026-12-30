@@ -10,7 +10,7 @@ under `docs/reference/`.
 
 The rules of the contracts in prose, by section. They are part of the
 contracts, beside the data they describe. The [Targets](cli/targets.md), [Output](cli/output.md),
-[`varve summary`](cli/commands/summary.md) and [`refreshPath`](api/refreshPath.md)
+[`varve patterns`](cli/commands/patterns.md) and [`refreshPath`](api/refreshPath.md)
 entry pages list their parts in reading order. Contributors use the
 [spec writing guide](STYLE.md) when revising these rules.
 
@@ -45,7 +45,7 @@ Each shared section has an entry file in `spec/cli/`. Individual command rules l
 - [`varve find`](cli/commands/find.md)
 - [`varve search`](cli/commands/search.md)
 - [`varve du`](cli/commands/du.md)
-- [`varve summary`](cli/commands/summary.md)
+- [`varve patterns`](cli/commands/patterns.md)
 - [`varve register`](cli/commands/register.md)
 - [`varve edit`](cli/commands/edit.md)
 - [`varve tag`](cli/commands/tag.md)

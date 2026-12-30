@@ -79,7 +79,7 @@ it("says how much the patterns match and where most of the rest is, then each pa
   expect(inside.getByText("7.7 GiB · 300 files")).toBeTruthy();
   expect(inside.getByText("4.0 MiB · 22 files")).toBeTruthy();
   expect(inside.getByRole("link", { name: "drafts/" }).getAttribute("href")).toBe("/s/archive/atlas/drafts/?view=patterns");
-  expect(inside.getByRole("button", { name: "Copy command: varve summary archive:atlas/" })).toBeTruthy();
+  expect(inside.getByRole("button", { name: "Copy command: varve patterns archive:atlas/" })).toBeTruthy();
   expect(inside.getByText(/patterns learned from 320 names/)).toBeTruthy();
 
   // Its folder is one the answer does not size, so it leads with what the pattern holds.
@@ -183,7 +183,7 @@ it("shows no patterns of a path with more files than a summary reads, and leads 
   renderInside({ [usageURL]: answer, [patternsURL]: new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many", { limit_entries: 1000000, entries_read: 0, file_count: 5003071 }) });
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
-  expect((await inside.findByText(/more than the 1,000,000 entries a summary reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries a summary reads, so no patterns are looked for. Open a folder to see its patterns. See what it holds on Inside");
+  expect((await inside.findByText(/more than the 1,000,000 entries Varve reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries Varve reads to find patterns, so it does not look for them. Open a folder to see its patterns. See what it holds on Inside");
   expect(inside.getByText("varve du archive:atlas/")).toBeTruthy();
   expect(inside.queryByRole("table")).toBeNull();
 });
@@ -267,7 +267,7 @@ it("shows a summary that answered though the usage read failed, and waits for on
   // A summary read through another inventory is not shown beside this one's figures.
   renderInside({ [patternsURL]: { ...patternsAnswer, inventory_id: "inv_00000000000000000000" } });
   const other = within(await screen.findByRole("region", { name: "Patterns" }));
-  await other.findByText("varve summary archive:atlas/");
+  await other.findByText("varve patterns archive:atlas/");
   expect(other.queryByText(/^1 pattern matches/)).toBeNull();
   expect(other.getByRole("status", { name: "Reading what is inside" })).toBeTruthy();
 });
@@ -276,7 +276,7 @@ it("says a summary read too many entries in the limit's own figure, and offers T
   renderInside({ [patternsURL]: new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many entries", { limit_entries: 1000000, entries_read: 1000000 }) });
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));
   // The folder counts 322 files: the limit is on entries read, and the sentence claims nothing of the files.
-  expect((await inside.findByText(/entries a summary reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries a summary reads, so no patterns are looked for. Open a folder to see its patterns. See what it holds on Inside");
+  expect((await inside.findByText(/entries Varve reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries Varve reads to find patterns, so it does not look for them. Open a folder to see its patterns. See what it holds on Inside");
   expect(inside.getByText("varve du archive:atlas/")).toBeTruthy();
   cleanup();
 
@@ -286,13 +286,13 @@ it("says a summary read too many entries in the limit's own figure, and offers T
   expect(failed.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
-it("says a storage's root holds more files than a summary reads, and leads to its folders", async () => {
+it("says a storage's root holds more files than Varve reads to find patterns, and leads to its folders", async () => {
   const many = { ...atlasUsage, path: "", subtree: measure(5003071, 63000000000000) };
   renderInside({ [usageURL]: many, [patternsURL]: new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many", { limit_entries: 1000000, entries_read: 0, file_count: 5003071 }) }, { path: "" });
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   expect(await inside.findByText("varve du archive:")).toBeTruthy();
-  expect(inside.getByText(/^This storage holds more files than a summary reads\./)).toBeTruthy();
+  expect(inside.getByText(/^This storage holds more files than Varve reads to find patterns\./)).toBeTruthy();
   expect(inside.getByRole("link", { name: "See what it holds on Inside" }).getAttribute("href")).toBe("/s/archive?view=inside");
 });
 
@@ -320,13 +320,13 @@ it("shows an estimate as one: shares of the files, no sizes, no verdict, and the
   expect(readOnly.queryByText("Get exact counts")).toBeNull();
 });
 
-it("shows a counted summary the record stored for a path over a million files, under the summary command", async () => {
+it("shows a counted summary the record stored for a path over a million files, under the patterns command", async () => {
   const big = { ...atlasUsage, subtree: { ...atlasUsage.subtree, file_count: 1_500_000 } };
   renderInside({ [usageURL]: big, [patternsURL]: { ...patternsAnswer, subtree: big.subtree } }, { selfRegistered: true, stored: true });
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   expect(await inside.findByText(/1 pattern repeats here/)).toBeTruthy();
-  expect(inside.getByText("varve summary archive:atlas/")).toBeTruthy();
+  expect(inside.getByText("varve patterns archive:atlas/")).toBeTruthy();
   expect(inside.queryByText(/more than the 1,000,000/)).toBeNull();
 });
 
@@ -347,7 +347,7 @@ it("says in one line that a large folder is not described on the spot, reads not
   // A count of a truncated inventory registers no folder by its objects: registering it is the way then.
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This folder holds 2,345,678 objects, too many to describe on the spot. Running varve inventory analyze ${archive.slug} keeps its patterns ready. If they are still not stored, register it with varve register archive:atlas/ and analyze again.`);
   expect(inside.getByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeTruthy();
-  expect(inside.getByText("varve summary archive:atlas/")).toBeTruthy();
+  expect(inside.getByText("varve patterns archive:atlas/")).toBeTruthy();
   expect(inside.queryByRole("status")).toBeNull();
   expect(asked(patternsURL)).toBe(1);
   cleanup();
@@ -376,7 +376,7 @@ it("reads a large folder once Read anyway is pressed, and shows its patterns und
   fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   expect(inside.getByRole("status", { name: "Reading what is inside" }).textContent).toContain("for up to 30 seconds");
   expect((await inside.findByText(/^1 pattern matches/)).textContent).toBe("1 pattern matches >99% of the size and 93% of the files");
-  expect(inside.getByRole("button", { name: "Copy command: varve summary archive:atlas/ --read-large" })).toBeTruthy();
+  expect(inside.getByRole("button", { name: "Copy command: varve patterns archive:atlas/ --read-large" })).toBeTruthy();
   expect(inside.queryByText(/lower bound/)).toBeNull();
   expect(asked(patternsURL)).toBe(2);
 });
@@ -404,14 +404,14 @@ it("says a read that ran out of its time found no pattern, with what it read", a
   expect(inside.queryByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeNull();
 });
 
-it("says the same of a Bucket's root, under the summary command, with Read anyway", async () => {
+it("says the same of a Bucket's root, under the patterns command, with Read anyway", async () => {
   const root = { ...atlasUsage, path: "", subtree: measure(5003071, 63000000000000) };
   renderInside({ [usageURL]: root, [patternsURL]: largeFolder("not_analyzed", 5003071) }, { path: "" });
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This Bucket holds 5,003,071 objects, too many to describe on the spot. Running varve inventory analyze ${archive.slug} keeps its patterns ready.`);
   expect(inside.getByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeTruthy();
-  expect(inside.getByRole("button", { name: "Copy command: varve summary archive:" })).toBeTruthy();
+  expect(inside.getByRole("button", { name: "Copy command: varve patterns archive:" })).toBeTruthy();
 });
 
 it("dates a read asked for with Read anyway by its inventory, though the folder has no stored totals", async () => {

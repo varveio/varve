@@ -1,7 +1,7 @@
 # An imported listing of one prefix is read at and under its prefix, for a
 # Filesystem and for a Bucket. Above it, the root included, du gives the
-# prefix's figures as a lower bound and summary refuses. A path outside it
-# is refused by du, ls, refresh and summary.
+# prefix's figures as a lower bound and patterns refuses. A path outside it
+# is refused by du, ls, refresh and patterns.
 
 # seed.py adds the Filesystem work at $WORK/tree, not the mount that holds it.
 varve machine edit --slug devbox
@@ -75,20 +75,20 @@ status 1
 empty stdout
 cmp stderr want/bucket.txt
 
-! varve summary archive:other/
+! varve patterns archive:other/
 status 1
 empty stdout
 cmp stderr want/summary-other.txt
-! varve summary archive:
+! varve patterns archive:
 status 1
 empty stdout
 cmp stderr want/summary-root.txt
 
-# summary reads at the prefix and under it, where nothing is.
-varve summary archive:lab/ -o json
+# patterns reads at the prefix and under it, where nothing is.
+varve patterns archive:lab/ -o json
 stdin stdout
 exec jq -e '.path == "lab/" and .subtree.file_count == 1 and .subtree.size_bytes == 4'
-varve summary archive:lab/empty/ -o json
+varve patterns archive:lab/empty/ -o json
 stdin stdout
 exec jq -e '.path == "lab/empty/" and .subtree.file_count == 0 and .subtree.size_bytes == 0 and .abstained == true and .rows == []'
 

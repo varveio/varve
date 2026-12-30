@@ -352,7 +352,7 @@ func TestReadOnClientElsewhere(t *testing.T) {
 		{[]string{"inventory", "create", "unmarked"}, "not of the one this record is on\n  to run it on sandbox: varve inventory create unmarked\n"},
 		{[]string{"du", "elsewhere:"}, "  to list it on sandbox: varve inventory create elsewhere\n"},
 		{[]string{"ls", "elsewhere:"}, "  to list it on sandbox: varve inventory create elsewhere\n"},
-		{[]string{"summary", "unmarked:"}, "  to list it on sandbox: varve inventory create unmarked\n"},
+		{[]string{"patterns", "unmarked:"}, "  to list it on sandbox: varve inventory create unmarked\n"},
 		{[]string{"ls", "elsewhere:", "--live"}, "  to list it on sandbox: varve inventory create elsewhere\n"},
 	} {
 		run := runAgainstOn(t, h, served, test.args...)

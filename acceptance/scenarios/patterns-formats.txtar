@@ -1,4 +1,4 @@
-# summary -o tsv is one row for each row of the report, with the pattern
+# patterns -o tsv is one row for each row of the report, with the pattern
 # as the answer has it, its placeholders numbered, and the exact count and
 # bytes; where the report shows no pattern, tsv is its header alone. JSON
 # is the answer whole: rows, what they cover and what is outside them,
@@ -6,7 +6,7 @@
 # Bucket, its inventory in use and when that listing ended. --fields
 # changes nothing in it.
 #
-# provider.py lists example-patterns: see the scenario summary.
+# provider.py lists example-patterns: see the scenario patterns.
 
 cp $SCENARIO_HELPERS/cost-summary-patterns.py provider.py
 cp $SCENARIO_HELPERS/cost-summary-summary.jq summary.jq
@@ -27,12 +27,12 @@ varve inventory list kept -o json
 cp stdout list.json
 exec jq -e --slurpfile storage kept.json '.total == 1 and .items[0].in_use == true and .items[0].id == $storage[0].inventory_id' list.json
 
-varve summary kept: -o tsv
+varve patterns kept: -o tsv
 cmp stdout want/root.tsv
-varve summary kept:misc/ -o tsv
+varve patterns kept:misc/ -o tsv
 cmp stdout want/misc.tsv
 
-varve summary kept: -o json
+varve patterns kept: -o json
 empty stderr
 cp stdout out.json
 exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq out.json
@@ -42,21 +42,21 @@ cmp stdout want/root.json
 # to the prefix: no object is in two rows, and none is left out.
 exec jq -e '(.rows | length) == 5 and ([.rows[].matched.file_count] | add) == .covered.file_count and ([.rows[].matched.size_bytes] | add) == .covered.size_bytes and .covered.file_count + .outside.file_count == .subtree.file_count and .covered.size_bytes + .outside.size_bytes == .subtree.size_bytes' out.json
 
-varve summary kept:runs/ -o json
+varve patterns kept:runs/ -o json
 stdin stdout
 exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq
 cmp stdout want/runs.json
 
-varve summary kept:cohort/ -o json
+varve patterns kept:cohort/ -o json
 cp stdout out.json
 exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq out.json
 cmp stdout want/cohort.json
-varve summary kept:cohort/ -o json --fields
+varve patterns kept:cohort/ -o json --fields
 cmp stdout out.json
 
 # With no pattern to show, the answer says so and keeps the row that tsv
 # left out; each folder says whether a pattern was confirmed in it.
-varve summary kept:misc/ -o json
+varve patterns kept:misc/ -o json
 stdin stdout
 exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq
 cmp stdout want/misc.json

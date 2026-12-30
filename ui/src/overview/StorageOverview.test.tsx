@@ -1321,7 +1321,7 @@ it("gives Other of one folder that folder's own estimate, as du gives each folde
   expect(other[3]).not.toBe("—");
 });
 
-it("counts the smaller folders as varve summary does, with no thousands separator under en-US", async () => {
+it("counts the smaller folders as varve patterns does, with no thousands separator under en-US", async () => {
   const toLocaleString = Number.prototype.toLocaleString;
   vi.spyOn(Number.prototype, "toLocaleString").mockImplementation(function (this: number, locales?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
     return toLocaleString.call(this, locales ?? "en-US", options);

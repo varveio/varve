@@ -203,7 +203,7 @@ func TestR2BucketReadOnClientUpdatesInventory(t *testing.T) {
 		t.Errorf("ls r2-bucket:logs/ after refresh = %+v, want new keys present and gone absent", listed)
 	}
 
-	for _, command := range []string{"ls", "du", "summary"} {
+	for _, command := range []string{"ls", "du", "patterns"} {
 		if got := run(command, "r2-bucket:logs/", "--refresh"); got.exit != 0 {
 			t.Errorf("%s r2-bucket:logs/ --refresh = %+v, want exit 0", command, got)
 		}
@@ -215,7 +215,7 @@ func TestR2BucketReadOnClientUpdatesInventory(t *testing.T) {
 	}
 }
 
-// TestReadsOfABucketReadOnClient checks ls, du and summary of a Bucket read by
+// TestReadsOfABucketReadOnClient checks ls, du and patterns of a Bucket read by
 // the client: --live is refused before anything is read with an inventory
 // create step, --refresh updates the inventory in use via drop-off patch and
 // prints the updated figures, and the server never reads the Bucket.
@@ -230,7 +230,7 @@ func TestReadsOfABucketReadOnClient(t *testing.T) {
 	}
 	store.Put("logs/c", 7, "STANDARD")
 
-	for _, command := range []string{"ls", "du", "summary"} {
+	for _, command := range []string{"ls", "du", "patterns"} {
 		if live := run(command, "lake:logs/", "--live"); live.exit != 1 || !strings.Contains(live.stderr, "inventory create") {
 			t.Errorf("%s lake:logs/ --live = %+v, want a refusal with an inventory create step", command, live)
 		}

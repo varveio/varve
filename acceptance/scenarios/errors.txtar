@@ -61,7 +61,7 @@ status 1
 empty stdout
 cmpvars stderr want/no-disk-absent.txt HERE SEP
 absent $VARVE_HOME
-! varve summary lab/absent
+! varve patterns lab/absent
 status 1
 empty stdout
 cmpvars stderr want/no-disk-absent.txt HERE SEP

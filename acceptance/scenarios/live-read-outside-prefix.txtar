@@ -36,11 +36,11 @@ varve du --live lab/sibling --max-duration 30s
 stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC\n'
 stdout '^work:(\S+/)?lab/sibling +1 +'
 
-! varve summary lab/sibling
+! varve patterns lab/sibling
 status 1
 empty stdout
 cmpvars stderr want/summary.txt INSIDE
-varve summary --live lab/sibling --max-duration 30s
+varve patterns --live lab/sibling --max-duration 30s
 stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC\n'
 stdout '^work:(\S+/)?lab/sibling +1 file · '
 
@@ -61,7 +61,7 @@ error: lab/sibling is not covered by the inventory in use (scope: work:@INSIDE@/
   to read it live: varve du --live lab/sibling
 -- want/summary.txt --
 error: lab/sibling is not covered by the inventory in use (scope: work:@INSIDE@/lab/covered)
-  to read it live: varve summary --live lab/sibling
+  to read it live: varve patterns --live lab/sibling
 -- want/ls.txt --
 error: lab/sibling is not covered by the inventory in use (scope: work:@INSIDE@/lab/covered)
   to read it live: varve ls --live lab/sibling

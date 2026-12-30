@@ -36,7 +36,7 @@ func TestFirmlinkFolderSpelling(t *testing.T) {
 			"PATH        FILES  ON DISK     SIZE  COVERAGE  UNPRICED\n" +
 			"mac:/Users      2  8.0 KiB  3.0 KiB  full      \n" +
 			"dana            2  8.0 KiB  3.0 KiB  full      \n"},
-		{path: "Users", args: []string{"summary", "mac:/Users"}, want: "Inventory as of 2026-11-29 09:00 UTC · @AGE@\n" +
+		{path: "Users", args: []string{"patterns", "mac:/Users"}, want: "Inventory as of 2026-11-29 09:00 UTC · @AGE@\n" +
 			"mac:/Users  2 files · 3.0 KiB\n" +
 			"  No pattern repeats here.\n" +
 			"  All 2 files are directly in this folder, in no folder under it.\n"},
@@ -71,8 +71,8 @@ func TestFirmlinkFolderSpelling(t *testing.T) {
   "registered": []
 }
 `},
-		{path: "Users", args: []string{"summary", "mac:/Users", "-o", "tsv"}, want: "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n"},
-		{path: "Users", args: []string{"summary", "mac:/Users", "-o", "json"}, want: `{
+		{path: "Users", args: []string{"patterns", "mac:/Users", "-o", "tsv"}, want: "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n"},
+		{path: "Users", args: []string{"patterns", "mac:/Users", "-o", "json"}, want: `{
   "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0",
   "path": "Users",
   "observed_at": "2026-11-29T09:00:00.000000000Z",

@@ -452,6 +452,9 @@ func checkHelpTarget(root, command *cobra.Command, args []string) error {
 	}
 
 	name := strings.Join(args, " ")
+	if name == patternsAlias {
+		name = patternsCommand
+	}
 	if _, ok := helpPages[name]; ok || name == "" {
 		return nil
 	}

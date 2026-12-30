@@ -32,7 +32,7 @@ func readRefreshRoutes() map[string][]standInAnswer {
 	}
 }
 
-// TestReadRefreshRefusals runs du, ls and summary with --refresh through
+// TestReadRefreshRefusals runs du, ls and patterns with --refresh through
 // an endpoint, and checks that each refusal is printed in full, with the
 // step that reads the target another way, before any figure is read and,
 // unless the refresh was sent, before anything is written. A Filesystem
@@ -105,7 +105,7 @@ func TestReadRefreshRefusals(t *testing.T) {
 			stderr: "error: --refresh needs a full read without --live or --max-duration\n  to read it live: varve du --live work:data\n"},
 		{name: "--max-duration", args: []string{"ls", "work:data", "--max-duration", "1s"},
 			stderr: "error: --refresh needs a full read without --live or --max-duration\n  to read it live: varve ls --live --max-duration=1s work:data\n"},
-		{name: "live listing off", args: []string{"summary", "work:data"}, edit: replace("GET /api/v1/storage/work", `"live_listing":true`, `"live_listing":false`),
+		{name: "live listing off", args: []string{"patterns", "work:data"}, edit: replace("GET /api/v1/storage/work", `"live_listing":true`, `"live_listing":false`),
 			stderr: "error: work is not read live\n  to allow live reads: varve storage edit work --live-listing\n"},
 		{name: "another machine", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/record", standInMachine, "null"),
 			stderr: "error: the disk is on another machine\n  to list it on devbox: varve inventory create work\n"},
@@ -113,14 +113,14 @@ func TestReadRefreshRefusals(t *testing.T) {
 			stderr: "error: the inventory in use was imported\n  to read it live: varve du --live work:data\n"},
 		{name: "an inventory no longer in use", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/inventories/"+standInInventoryID, `"in_use":true`, `"in_use":false`),
 			stderr: "error: the selected inventory is no longer in use\n  to read it live: varve du --live work:data\n"},
-		{name: "--read-large on a disk", args: []string{"summary", "work:data", "--read-large"},
+		{name: "--read-large on a disk", args: []string{"patterns", "work:data", "--read-large"},
 			stderr: "error: --read-large reads the inventory of a Bucket alone\n"},
-		{name: "a Bucket with an imported inventory, --read-large", args: []string{"summary", "lake:data/", "--read-large"}, edit: serverBucket(bucketImported),
-			stderr: "error: the inventory in use was imported\n  to read it live: varve summary --live lake:data/\n"},
+		{name: "a Bucket with an imported inventory, --read-large", args: []string{"patterns", "lake:data/", "--read-large"}, edit: serverBucket(bucketImported),
+			stderr: "error: the inventory in use was imported\n  to read it live: varve patterns --live lake:data/\n"},
 		// The server reads no such Bucket for --live, which is refused.
 		{name: "a Bucket read on the client, no inventory", args: []string{"ls", "lake:data/"}, edit: onClient("null", clientListed),
 			stderr: "error: lake has no inventory in use\n" + createLake},
-		{name: "a Bucket read on the client, --live", args: []string{"summary", "lake:data/", "--live"}, edit: onClient(inUse, clientListed),
+		{name: "a Bucket read on the client, --live", args: []string{"patterns", "lake:data/", "--live"}, edit: onClient(inUse, clientListed),
 			stderr: "error: --refresh needs a full read without --live or --max-duration\n" + createLake},
 		{name: "a Bucket read on the client, a key", args: []string{"du", "lake:data"}, edit: onClient(inUse, clientListed),
 			stderr: "error: --refresh needs a Bucket prefix ending in /\n" + createLake},
@@ -131,7 +131,7 @@ func TestReadRefreshRefusals(t *testing.T) {
 		// A read-only server refuses every step a refused refresh gives.
 		{name: "read-only, a Bucket read on the client, no inventory", args: []string{"ls", "lake:data/"}, edit: readOnly(onClient("null", clientListed)),
 			stderr: "error: lake has no inventory in use\n"},
-		{name: "read-only, a Bucket read on the client, an imported inventory", args: []string{"summary", "lake:data/"}, edit: readOnly(onClient(inUse, bucketImported)),
+		{name: "read-only, a Bucket read on the client, an imported inventory", args: []string{"patterns", "lake:data/"}, edit: readOnly(onClient(inUse, bucketImported)),
 			stderr: "error: the inventory in use was imported\n"},
 		{name: "read-only, a Bucket the server reads", args: []string{"du", "lake:data"}, edit: readOnly(serverBucket(bucketImported)),
 			stderr: "error: --refresh needs a Bucket prefix ending in /\n"},
@@ -147,12 +147,12 @@ func TestReadRefreshRefusals(t *testing.T) {
 			stderr: "error: --refresh could not verify a folder on this Filesystem\n  to list the Filesystem root live: varve ls --live work:\n"},
 		{name: "below a file, as an older server says it", args: []string{"du", "work:data/sub"}, live: invalidPath("data/sub", "selected path does not exist", ""),
 			stderr: "error: --refresh could not verify a folder on this Filesystem\n  to list the Filesystem root live: varve ls --live work:\n"},
-		{name: "a missing folder is left to the refresh", args: []string{"summary", "work:data"}, live: invalidPath("data", localfs.ListingMissingPathMessage, ""),
+		{name: "a missing folder is left to the refresh", args: []string{"patterns", "work:data"}, live: invalidPath("data", localfs.ListingMissingPathMessage, ""),
 			receipt: refusal(http.StatusUnprocessableEntity, "INCOMPLETE_COVERAGE", `{"truncated_count":1,"not_reached_count":0}`),
-			stderr:  "error: the server's own words\n  to read it live: varve summary --live work:data\n"},
-		{name: "an incomplete walk", args: []string{"summary", "work:data"}, live: listed,
+			stderr:  "error: the server's own words\n  to read it live: varve patterns --live work:data\n"},
+		{name: "an incomplete walk", args: []string{"patterns", "work:data"}, live: listed,
 			receipt: refusal(http.StatusUnprocessableEntity, "INCOMPLETE_COVERAGE", `{"truncated_count":1,"not_reached_count":0}`),
-			stderr:  "error: the server's own words\n  to read it live: varve summary --live work:data\n"},
+			stderr:  "error: the server's own words\n  to read it live: varve patterns --live work:data\n"},
 		{name: "a measurement kept, the inventory not updated", args: []string{"du", "work:data"}, live: listed,
 			receipt: ok(`{"source":"live","inventory_id":null}`),
 			stderr:  "error: the path was measured, but it kept its previous measurement and the inventory in use was not updated\n  to read it live: varve du --live work:data\n"},
@@ -261,7 +261,7 @@ func directoryBucketReadRoutes() map[string][]standInAnswer {
 }
 
 func TestReadRefreshDirectoryBucketRefusal(t *testing.T) {
-	for _, name := range []string{"du", "summary", "ls"} {
+	for _, name := range []string{"du", "patterns", "ls"} {
 		t.Run(name, func(t *testing.T) {
 			server, stand := serveRoutes(t, directoryBucketReadRoutes())
 			got := runAgainst(t, server, name, "lake:prefix/", "--refresh")
@@ -333,7 +333,7 @@ func TestInventoryAgeReports(t *testing.T) {
 	const stamp = `"2026-12-01T09:04:00.000000000Z"`
 	const measure = `{"file_count":0,"size_bytes":0,"allocated_bytes":0}`
 	listed := time.Date(2026, 12, 1, 9, 4, 0, 0, time.UTC)
-	for _, name := range []string{"du", "summary", "ls"} {
+	for _, name := range []string{"du", "patterns", "ls"} {
 		for _, test := range []struct {
 			label, format, wantAge, wantFlag string
 			wait                             time.Duration
@@ -464,7 +464,7 @@ func TestInventoryAgeOfABucketReadOnClient(t *testing.T) {
 	}
 }
 
-// runAged runs du, summary or ls once on the machine h with the clock at now,
+// runAged runs du, patterns or ls once on the machine h with the clock at now,
 // standard output and error on one terminal when sameTerminal, and the server
 // reached through read when it is set, else at endpoint.
 func runAged(t *testing.T, h host, read Connect, endpoint string, now time.Time, sameTerminal bool, args ...string) commandRun {

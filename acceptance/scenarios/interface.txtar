@@ -44,6 +44,7 @@ Start here:
   varve paths [TARGET]          List the registered paths at or under TARGET
   varve show TARGET             Show a registered path's details
   varve du TARGET               See what a folder or bucket holds
+  varve patterns TARGET         See how the files in it are named and grouped
 
 Paths:
   ls            List the contents of a folder or key prefix
@@ -52,7 +53,7 @@ Paths:
   find          Find registered paths by location, tags, size and age
   search        Search registered paths and their metadata for text
   du            Show folder or prefix sizes and estimated Bucket costs
-  summary       Summarize the repeating path patterns under a folder or Bucket prefix
+  patterns      Find the repeating path patterns under a folder or Bucket prefix
   register      Register a path and save its metadata
   edit          Edit a path's description, tags and attributes
   tag           Set tags on a path or list tags in the record
@@ -104,7 +105,7 @@ A TARGET names one path. There are four ways to write it.
       An absolute path on the machine called devbox.
   s3://example-archive/atlas/2026/
       A key in a Bucket. Also gs:// and az://ACCOUNT/CONTAINER/.
-      For one read of an unrecorded public Bucket, give du, summary
+      For one read of an unrecorded public Bucket, give du, patterns
       or ls the URI and --anonymous. Writes require recorded storage.
 
 After a Filesystem's slug the path is inside it and has no leading
@@ -153,7 +154,7 @@ Inventories and their dates.
 An inventory is a saved listing. varve inventory create STORAGE starts
 a listing, and varve inventory show INVENTORY shows its status.
 varve inventory use INVENTORY chooses the completed listing for ls,
-du and summary. With no inventory in use, these
+du and patterns. With no inventory in use, these
 commands read a local disk or supported Bucket live if live listing is on.
 varve show TARGET gives the registered path's stored observation,
 which can describe another date.
@@ -174,11 +175,11 @@ folder totals in ls. For live totals on supported storage, use
 varve du TARGET --live. For Bucket support, see
 https://varve.io/docs/guide/see-sizes#buckets-you-can-read-live
 
-On a public Bucket, du, summary and ls accept --anonymous for a live
+On a public Bucket, du, patterns and ls accept --anonymous for a live
 read without credentials. A provider URI can name an unrecorded Bucket.
 Each read makes new provider requests and saves nothing.
 
-Use --max-duration to bound a live du or summary.
+Use --max-duration to bound a live du or patterns.
 A live refresh below the root can stop at a requested limit,
 --max-entries or --max-duration. Use --require-full if a
 partial refresh or one that cannot reach a registered path should fail

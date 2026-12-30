@@ -1,9 +1,9 @@
-# summary counts every file at or under the prefix, those of registered
+# patterns counts every file at or under the prefix, those of registered
 # paths below it among them: registering runs/, which reads no storage,
-# changes no line of the root's report and nothing of its answer. summary
+# changes no line of the root's report and nothing of its answer. patterns
 # itself registers nothing and asks the bucket nothing.
 #
-# provider.py lists example-patterns: see the scenario summary. runs/ holds
+# provider.py lists example-patterns: see the scenario patterns. runs/ holds
 # 61 of its 156 objects. The reports are compared without their age, which
 # can tick over between two runs.
 
@@ -22,15 +22,15 @@ cp stdout kept.json
 varve inventory list kept -o json
 cp stdout list.json
 
-varve summary kept:
+varve patterns kept:
 stdin stdout
 exec sed -E '1s/ · [0-9]+s ago$//'
 cp stdout report.txt
-varve summary kept: --all
+varve patterns kept: --all
 stdin stdout
 exec sed -E '1s/ · [0-9]+s ago$//'
 cp stdout full-report.txt
-varve summary kept: -o json
+varve patterns kept: -o json
 stdin stdout
 exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq
 cp stdout answer.json
@@ -38,15 +38,15 @@ cp stdout answer.json
 varve register kept:runs/ --no-refresh
 stdout '^Registered kept:runs/$'
 
-varve summary kept:
+varve patterns kept:
 stdin stdout
 exec sed -E '1s/ · [0-9]+s ago$//'
 cmp stdout report.txt
-varve summary kept: --all
+varve patterns kept: --all
 stdin stdout
 exec sed -E '1s/ · [0-9]+s ago$//'
 cmp stdout full-report.txt
-varve summary kept: -o json
+varve patterns kept: -o json
 stdin stdout
 exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq
 cmp stdout answer.json

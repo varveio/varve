@@ -30,14 +30,14 @@ capture LIVE_SIZE stdout
 varve du lab/data --depth 0
 stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n'
 stdout '^work:(\S+/)?lab/data +1 +'$SAVED_SIZE'$'
-varve summary lab/data
+varve patterns lab/data
 stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n'
 stdout '^work:(\S+/)?lab/data +1 file · '$SAVED_SIZE' on disk$'
 
 varve du lab/data --depth 0 --live
 stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC\n'
 stdout '^work:(\S+/)?lab/data +2 +'$LIVE_SIZE'$'
-varve summary lab/data --live
+varve patterns lab/data --live
 stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC\n'
 stdout '^work:(\S+/)?lab/data +2 files · '$LIVE_SIZE' on disk$'
 
