@@ -137,3 +137,226 @@ func TestImportRefusesAListingThatEndsInTheFuture(t *testing.T) {
 		}
 	}
 }
+
+// TestImportRefusesExternalAndStatedProvenance ensures that external datasets
+// and stated time bases never masquerade as lagging store reports during
+// import checks or lag calculation.
+func TestImportRefusesExternalAndStatedProvenance(t *testing.T) {
+	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	id, err := extid.ParseStorageID("bk_ck000000041061050o3g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := strings.Repeat("a", 64)
+
+	for _, tc := range []struct {
+		name       string
+		listing    ImportedListing
+		wantReason string
+		wantLag    bool
+	}{
+		{
+			name: "store report with report time is admitted with store-report lag",
+			listing: ImportedListing{
+				ManifestSHA256:    digest,
+				OfStorage:         true,
+				Whole:             true,
+				ListingStartedAt:  &now,
+				ListingFinishedAt: &now,
+				Provenance:        ProvenanceStoreReport,
+				TimeBasis:         TimeBasisReport,
+				ReportFormat:      "s3-inventory",
+			},
+			wantLag: true,
+		},
+		{
+			name: "store report with stated time is refused as missing report time",
+			listing: ImportedListing{
+				ManifestSHA256:    digest,
+				OfStorage:         true,
+				Whole:             true,
+				ListingStartedAt:  &now,
+				ListingFinishedAt: &now,
+				Provenance:        ProvenanceStoreReport,
+				TimeBasis:         TimeBasisStated,
+				ReportFormat:      "s3-inventory",
+			},
+			wantReason: string(InventoryReportTimeMissing),
+			wantLag:    false,
+		},
+		{
+			name: "external listing with stated time is refused as not_a_listing",
+			listing: ImportedListing{
+				ManifestSHA256:    digest,
+				OfStorage:         true,
+				Whole:             true,
+				ListingStartedAt:  &now,
+				ListingFinishedAt: &now,
+				Provenance:        ProvenanceExternal,
+				TimeBasis:         TimeBasisStated,
+			},
+			wantReason: string(InventoryNotAListing),
+			wantLag:    false,
+		},
+		{
+			name: "external listing with unknown time is refused as not_a_listing",
+			listing: ImportedListing{
+				ManifestSHA256: digest,
+				OfStorage:      true,
+				Whole:          true,
+				Provenance:     ProvenanceExternal,
+				TimeBasis:      TimeBasisUnknown,
+			},
+			wantReason: string(InventoryNotAListing),
+			wantLag:    false,
+		},
+		{
+			name: "invalid provenance kind is refused as not_a_listing",
+			listing: ImportedListing{
+				ManifestSHA256:    digest,
+				OfStorage:         true,
+				Whole:             true,
+				ListingStartedAt:  &now,
+				ListingFinishedAt: &now,
+				Provenance:        ProvenanceKind("bogus"),
+				TimeBasis:         TimeBasisListing,
+			},
+			wantReason: string(InventoryNotAListing),
+			wantLag:    false,
+		},
+		{
+			name: "invalid time basis is refused as not_a_listing",
+			listing: ImportedListing{
+				ManifestSHA256:    digest,
+				OfStorage:         true,
+				Whole:             true,
+				ListingStartedAt:  &now,
+				ListingFinishedAt: &now,
+				Provenance:        ProvenanceStoreReport,
+				TimeBasis:         TimeBasis("bogus"),
+				ReportFormat:      "s3-inventory",
+			},
+			wantReason: string(InventoryNotAListing),
+			wantLag:    false,
+		},
+		{
+			name: "explicit provenance without time basis fails closed",
+			listing: ImportedListing{
+				ManifestSHA256:    digest,
+				OfStorage:         true,
+				Whole:             true,
+				ListingStartedAt:  &now,
+				ListingFinishedAt: &now,
+				Provenance:        ProvenanceListing,
+			},
+			wantReason: string(InventoryNotAListing),
+			wantLag:    false,
+		},
+		{
+			name: "explicit time basis without provenance fails closed",
+			listing: ImportedListing{
+				ManifestSHA256:    digest,
+				OfStorage:         true,
+				Whole:             true,
+				ListingStartedAt:  &now,
+				ListingFinishedAt: &now,
+				TimeBasis:         TimeBasisListing,
+			},
+			wantReason: string(InventoryNotAListing),
+			wantLag:    false,
+		},
+		{
+			name: "contradictory listing provenance with report format is refused",
+			listing: ImportedListing{
+				ManifestSHA256:    digest,
+				OfStorage:         true,
+				Whole:             true,
+				ListingStartedAt:  &now,
+				ListingFinishedAt: &now,
+				Provenance:        ProvenanceListing,
+				TimeBasis:         TimeBasisListing,
+				ReportFormat:      "s3-inventory",
+			},
+			wantReason: string(InventoryNotAListing),
+			wantLag:    false,
+		},
+		{
+			name: "contradictory store report provenance without report format is refused",
+			listing: ImportedListing{
+				ManifestSHA256:    digest,
+				OfStorage:         true,
+				Whole:             true,
+				ListingStartedAt:  &now,
+				ListingFinishedAt: &now,
+				Provenance:        ProvenanceStoreReport,
+				TimeBasis:         TimeBasisReport,
+			},
+			wantReason: string(InventoryNotAListing),
+			wantLag:    false,
+		},
+		{
+			name: "contradictory external provenance with report format is refused",
+			listing: ImportedListing{
+				ManifestSHA256:    digest,
+				OfStorage:         true,
+				Whole:             true,
+				ListingStartedAt:  &now,
+				ListingFinishedAt: &now,
+				Provenance:        ProvenanceExternal,
+				TimeBasis:         TimeBasisStated,
+				ReportFormat:      "s3-inventory",
+			},
+			wantReason: string(InventoryNotAListing),
+			wantLag:    false,
+		},
+		{
+			name: "unrecognized report format with explicit store report provenance fails closed",
+			listing: ImportedListing{
+				ManifestSHA256:    digest,
+				OfStorage:         true,
+				Whole:             true,
+				ListingStartedAt:  &now,
+				ListingFinishedAt: &now,
+				Provenance:        ProvenanceStoreReport,
+				TimeBasis:         TimeBasisReport,
+				ReportFormat:      "bogus",
+			},
+			wantReason: string(InventoryNotAListing),
+			wantLag:    false,
+		},
+		{
+			name: "unrecognized report format in legacy zero-value provenance fails closed",
+			listing: ImportedListing{
+				ManifestSHA256:    digest,
+				OfStorage:         true,
+				Whole:             true,
+				ListingStartedAt:  &now,
+				ListingFinishedAt: &now,
+				ReportFormat:      "bogus",
+			},
+			wantReason: string(InventoryNotAListing),
+			wantLag:    false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.listing.usesStoreReportLag(); got != tc.wantLag {
+				t.Errorf("usesStoreReportLag() = %t, want %t", got, tc.wantLag)
+			}
+			importer := &InventoryImporter{
+				listings: listingRead(tc.listing),
+				now:      func() time.Time { return now },
+			}
+			_, err := importer.checkListing(t.Context(), id, "s3://listings/work/", RefreshBinding{}, "")
+			if tc.wantReason == "" {
+				if err != nil {
+					t.Errorf("checkListing() = %v, want admitted", err)
+				}
+				return
+			}
+			var refused *apierr.Error
+			if !errors.As(err, &refused) || refused.Code() != apierr.CodeInvalidInventory || refused.Details()["reason"] != tc.wantReason {
+				t.Errorf("checkListing() = %v, want INVALID_INVENTORY/%s", err, tc.wantReason)
+			}
+		})
+	}
+}

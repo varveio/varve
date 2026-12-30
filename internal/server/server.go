@@ -138,6 +138,11 @@ type Backend struct {
 	// commitInventory NOT_IMPLEMENTED.
 	DropOffs *dropoff.DropOffs
 
+	// ToolAvailable probes whether an external command-line tool (such as
+	// duckdb) is installed on the server host for listReportFormats; nil
+	// treats required external tools as unavailable.
+	ToolAvailable func(name string) bool
+
 	// Lister lists a storage as a new inventory and settles every listing
 	// no process carries any more; nil leaves createInventory
 	// NOT_IMPLEMENTED and settles nothing.

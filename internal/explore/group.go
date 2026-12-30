@@ -803,7 +803,7 @@ func (total *PathGroupValue) addFigure(member storage.GroupMember, figure subtre
 	if figure.size != nil {
 		shown = *figure.size
 	}
-	if storageID.Type == extid.Filesystem {
+	if storageID.Type == extid.Filesystem && (figure.allocated != nil || figure.knownAllocated > 0 || figure.leftOut.UnmeasuredEntries > 0) {
 		shown = figure.knownAllocated
 		if figure.allocated != nil {
 			shown = *figure.allocated

@@ -129,6 +129,9 @@ func inventorySourcePrefix(source inventorySource, handle storage.InventoryHandl
 	if handle.ScopePrefix == "" {
 		return ""
 	}
+	if storage.IsTreeSchema(source.schema) {
+		return handle.ScopePrefix
+	}
 	return source.filesystemScope(metadata).manifestPrefix()
 }
 
@@ -146,6 +149,22 @@ func translateInventoryKey(from, to string, key []byte) []byte {
 	return []byte(path)
 }
 
+// treeSummarySize converts an EntryTree TargetSummary's known byte sum and
+// missing-size counts into (bytes, SizeBytes), treating KnownBytes == nil as
+// unknown (except when Entries == 0, whose sum is 0).
+func treeSummarySize(summary listing.TargetSummary) (int64, *int64) {
+	if summary.BytesOverflow {
+		return 0, nil
+	}
+	if summary.KnownBytes != nil {
+		return *summary.KnownBytes, observation.Known(*summary.KnownBytes, summary.Entries-summary.SizeMissing, summary.SizeMissing)
+	}
+	if summary.Entries == 0 {
+		return 0, new(int64)
+	}
+	return 0, nil
+}
+
 // directoryTotals are the totals of a page's directories, aligned with the
 // page and nil for any other entry: what a refresh of each directory from
 // the listing publishes (directoryMeasures), or, for a listing of names
@@ -153,6 +172,28 @@ func translateInventoryKey(from, to string, key []byte) []byte {
 // directory is nil when the time limit ends before they are counted. scope
 // is the key of the directory the page lists.
 func directoryTotals(ctx, limited context.Context, inventory swathsource.Inventory, scope []byte, page []listing.Entry, metadata reader.Metadata, root rootDevice, linkedFiles int) ([]*directoryTotal, error) {
+	if storage.IsTreeSchema(metadata.SchemaID) {
+		summaries, err := folderSummaries(ctx, limited, inventory, page, fileNames)
+		if err != nil {
+			return nil, err
+		}
+		totals := make([]*directoryTotal, len(page))
+		for index, counted := range summaries {
+			if counted == nil {
+				continue
+			}
+			_, length := treeSummarySize(*counted)
+			totals[index] = &directoryTotal{
+				ListingStats: storage.ListingStats{
+					Count:      counted.Entries,
+					ModifiedAt: counted.Newest,
+					LeftOut:    storage.LeftOut{UnsizedFiles: counted.SizeMissing},
+				},
+				length: length,
+			}
+		}
+		return totals, nil
+	}
 	if collectedTier(metadata) != namesTier {
 		bounds, err := measureBounds(limited, inventory, metadata, scope, root)
 		switch {
@@ -428,7 +469,7 @@ func (measured *pageMeasure) add(key string, entries []listing.Entry, bounds *us
 // a device and an inode. Any other entry the tally counts or leaves out by
 // name, whatever order it arrives in.
 func linkedFile(entry listing.Entry) bool {
-	return entry.Kind != listing.KindDir && entry.AllocatedBytes != nil && entry.Links != nil && *entry.Links > 1 && entry.Device != nil && entry.Inode != nil
+	return entry.Kind != listing.KindDir && entry.Kind != listing.KindHardlink && entry.AllocatedBytes != nil && entry.Links != nil && *entry.Links > 1 && entry.Device != nil && entry.Inode != nil
 }
 
 // holdBack copies a hard-linked file's name to count later, refusing more

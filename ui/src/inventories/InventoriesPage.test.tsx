@@ -118,6 +118,7 @@ it("rereads the storage it moves to on the same route, and shows that storage's 
     const storage = url.searchParams.get("storage");
     const answers: Record<string, unknown> = {
       "/api/v1/record": record,
+      "/api/v1/report-formats": { items: [] },
       "/api/v1/machines": page<Machine>([devbox, labbox]),
       "/api/v1/storage/work": work,
       [`/api/v1/storage/${work.id}`]: work,

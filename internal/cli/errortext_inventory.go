@@ -61,14 +61,14 @@ const listFolderLiveLabel = "to list this folder live"
 // on the storage. A target enables the live listing step for callers
 // suggesting ls, where the server reads the storage live. A read-only
 // server runs neither step.
-func (s *session) noInventorySteps(ctx context.Context, storage apiv1.Storage, label, target string) []step {
+func (s *session) noInventorySteps(ctx context.Context, st apiv1.Storage, label, target string) []step {
 	if s.serverReadOnly(ctx) {
 		return nil
 	}
-	if isDirectoryBucket(storage) {
+	if isDirectoryBucket(st) {
 		return nil
 	}
-	if fs := storage.Filesystem; fs != nil {
+	if fs := st.Filesystem; fs != nil {
 		if s.namedHere(ctx).holds(fs.MachineID) {
 			// This machine lists its disk; no server reads it live.
 			return []step{{"to take an inventory", s.app.commandLine(programName+" inventory create", label)}}
@@ -77,10 +77,12 @@ func (s *session) noInventorySteps(ctx context.Context, storage apiv1.Storage, l
 		if err != nil || record.OwnMachine == nil || record.OwnMachine.ID != fs.MachineID {
 			return nil
 		}
+	} else if protocol, ok := treeProtocolOf(st); ok && !protocol.Capabilities.List {
+		return []step{{"to import an inventory", s.app.commandLine(programName+" inventory import", label, "<listing-dir>")}}
 	}
 
 	var steps []step
-	if target != "" && storage.LiveListing && s.serverReadsLive(ctx, storage) {
+	if target != "" && st.LiveListing && s.serverReadsLive(ctx, st) {
 		steps = append(steps, step{listFolderLiveLabel, s.app.targetLine(programName+" ls", target, "--live")})
 	}
 	return append(steps, step{"to take an inventory", s.app.commandLine(programName+" inventory create", label)})

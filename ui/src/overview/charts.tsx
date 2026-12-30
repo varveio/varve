@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import type { Measure as Counted } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
-import { APPARENT_SIZE, ON_DISK, sizeFacts } from "../paths/metrics";
+import { APPARENT_SIZE, ON_DISK, type SizeBasis as StorageSizeBasis, sizeFacts } from "../paths/metrics";
 import { filesLabel, sizeLabel } from "./cost";
 
 export type Measure = { bytes: number; objects: number };
@@ -30,13 +30,17 @@ export type StorageKind = "filesystem" | "bucket";
  */
 export type SizeBasis = "allocated" | "length";
 
+function prefersAllocated(target: StorageSizeBasis | StorageKind | undefined) {
+  return target === "allocated" || target === "filesystem";
+}
+
 /**
- * sizeBasis is the size a chart of `parts` draws: a Filesystem's space on disk where every part,
- * and the whole they are a share of, has one; else the length, as from a server that sends no
- * space on disk for these parts. A chart never mixes the two, so its shares stay of one size.
+ * sizeBasis is the size a chart of `parts` draws: space on disk where the storage leads with
+ * allocation and every part, and the whole they are a share of, has one; else the length. A chart
+ * never mixes the two, so its shares stay of one size.
  */
-export function sizeBasis(kind: StorageKind | undefined, parts: Counted[]): SizeBasis {
-  return kind === "filesystem" && parts.every((part) => part.allocated_bytes !== null) ? "allocated" : "length";
+export function sizeBasis(target: StorageSizeBasis | StorageKind | undefined, parts: Counted[]): SizeBasis {
+  return prefersAllocated(target) && parts.every((part) => part.allocated_bytes !== null) ? "allocated" : "length";
 }
 
 /**
@@ -52,12 +56,12 @@ export function wholeOf(total: Counted, partition: Counted[]): Counted {
 }
 
 /**
- * rowBasis is the size a table of folders, each its own figure and no share, shows: a Filesystem's
- * space on disk where any row has one, a row without one showing a dash; else the length, as from
- * a server that sends no space on disk for these rows.
+ * rowBasis is the size a table of folders, each its own figure and no share, shows: space on disk
+ * where the storage leads with allocation and any row has one, a row without one showing a dash;
+ * else the length.
  */
-export function rowBasis(kind: StorageKind | undefined, parts: Counted[]): SizeBasis {
-  return kind === "filesystem" && (parts.length === 0 || parts.some((part) => part.allocated_bytes !== null)) ? "allocated" : "length";
+export function rowBasis(target: StorageSizeBasis | StorageKind | undefined, parts: Counted[]): SizeBasis {
+  return prefersAllocated(target) && (parts.length === 0 || parts.some((part) => part.allocated_bytes !== null)) ? "allocated" : "length";
 }
 
 /** bytesOf is a part's size on the basis. */
@@ -65,20 +69,20 @@ export function bytesOf(part: Counted, basis: SizeBasis) {
   return basis === "allocated" ? part.allocated_bytes : part.size_bytes;
 }
 
-/** basisName names the size a chart draws: On disk or Apparent size for a Filesystem, Size for a Bucket. */
-export function basisName(kind: StorageKind | undefined, basis: SizeBasis) {
+/** basisName names the size a chart draws: On disk or Apparent size for allocated storage, Size for logical storage. */
+export function basisName(target: StorageSizeBasis | StorageKind | undefined, basis: SizeBasis) {
   if (basis === "allocated") return ON_DISK;
 
-  return kind === "filesystem" ? APPARENT_SIZE : "Size";
+  return prefersAllocated(target) ? APPARENT_SIZE : "Size";
 }
 
 /**
- * measureText is a part's size and files in words, for its hover: a Filesystem's two sizes, on
- * disk first, each labeled; a Bucket's one size. Under a truncated listing (`bound`) each is a
- * lower bound, "≥" before it.
+ * measureText is a part's size and files in words, for its hover: an allocated storage's two sizes,
+ * on disk first, each labeled; a logical storage's one size. Under a truncated listing (`bound`)
+ * each is a lower bound, "≥" before it.
  */
-export function measureText(part: Counted, kind?: StorageKind, bound = false) {
-  if (kind === "filesystem") return `${sizeFacts(kind, sizeLabel(part.size_bytes, bound), sizeLabel(part.allocated_bytes, bound))} · ${filesLabel(part.file_count, bound)}`;
+export function measureText(part: Counted, target?: StorageSizeBasis | StorageKind, bound = false) {
+  if (prefersAllocated(target)) return `${sizeFacts(target, sizeLabel(part.size_bytes, bound), sizeLabel(part.allocated_bytes, bound))} · ${filesLabel(part.file_count, bound)}`;
 
   return `${sizeLabel(part.size_bytes, bound)}, ${filesLabel(part.file_count, bound)}`;
 }
@@ -128,11 +132,12 @@ export type Band = { href: string; key: string; label: string; subtree: Counted 
  * Filesystem's bytes being its space on disk where every band has one (`basis`). Under a
  * truncated listing (`bound`) the figures in hovers and accessible names are lower bounds.
  */
-export function PairedBands({ bands, basis, bound = false, kind, label, total }: { bands: Band[]; basis: SizeBasis; bound?: boolean; kind?: StorageKind; label: string; total: Counted }) {
-  const name = basis === "allocated" ? "on disk" : kind === "filesystem" ? APPARENT_SIZE.toLowerCase() : "of size";
+export function PairedBands({ bands, basis, bound = false, kind, label, sizeBasis: storageBasis, total }: { bands: Band[]; basis: SizeBasis; bound?: boolean; kind?: StorageKind; label: string; sizeBasis?: StorageSizeBasis; total: Counted }) {
+  const target = storageBasis ?? kind;
+  const name = basis === "allocated" ? "on disk" : prefersAllocated(target) ? APPARENT_SIZE.toLowerCase() : "of size";
 
   return <ul aria-label={label} className="overview-pairs">
-    {bands.map((band) => <li className="overview-pair" key={band.key} title={measureText(band.subtree, kind, bound)}>
+    {bands.map((band) => <li className="overview-pair" key={band.key} title={measureText(band.subtree, target, bound)}>
       <LocationLink className="overview-link" href={band.href}>{band.label}</LocationLink>
       <div className="overview-pair-bars">
         <Bar tone="files" value={band.subtree.file_count} whole={total.file_count} />
@@ -156,7 +161,8 @@ function amountOf(band: Band, measure: MeasureKey, basis: SizeBasis) {
  * bytes are on the basis, a Filesystem's space on disk where every band has one. Under a truncated
  * listing (`bound`) its values are lower bounds, "≥" before each.
  */
-export function Columns({ axis, bands, basis, bound = false, kind, label, measure }: { axis: [string, string]; bands: Band[]; basis: SizeBasis; bound?: boolean; kind?: StorageKind; label: string; measure: MeasureKey }) {
+export function Columns({ axis, bands, basis, bound = false, kind, label, measure, sizeBasis: storageBasis }: { axis: [string, string]; bands: Band[]; basis: SizeBasis; bound?: boolean; kind?: StorageKind; label: string; measure: MeasureKey; sizeBasis?: StorageSizeBasis }) {
+  const target = storageBasis ?? kind;
   const tableID = useId();
   const tallest = Math.max(...bands.map((band) => amountOf(band, measure, basis)).filter((amount) => amount !== null), 0);
 
@@ -165,7 +171,7 @@ export function Columns({ axis, bands, basis, bound = false, kind, label, measur
       {bands.map((band) => {
         const amount = amountOf(band, measure, basis);
 
-        return <LocationLink aria-label={`${band.label}: ${measureText(band.subtree, kind, bound)}`} className="overview-column" href={band.href} key={band.key} title={`${band.label}: ${measureText(band.subtree, kind, bound)}`}>
+        return <LocationLink aria-label={`${band.label}: ${measureText(band.subtree, target, bound)}`} className="overview-column" href={band.href} key={band.key} title={`${band.label}: ${measureText(band.subtree, target, bound)}`}>
           {amount !== null && <span style={{ height: tallest === 0 ? 0 : `${Math.max((amount / tallest) * 100, 1)}%` }} />}
         </LocationLink>;
       })}

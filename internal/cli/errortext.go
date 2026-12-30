@@ -112,6 +112,13 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 			sentence: fmt.Sprintf("%s is being listed (%s)", slug, id),
 			steps:    []step{{"to stop that listing", s.app.commandLine(programName+" inventory cancel", id)}},
 		}
+	case apierr.CodeInventoryInProgress:
+		slug := s.storageLabel(ctx, details.text("storage_id"))
+		id := details.text("inventory_id")
+		return failureText{
+			sentence: fmt.Sprintf("%s already has an inventory in progress (%s)", slug, id),
+			steps:    []step{{"to stop that inventory", s.app.commandLine(programName+" inventory cancel", id)}},
+		}
 	case apierr.Code(apiv1.ErrorCodeINVENTORYINUSE):
 		slug := s.storageLabel(ctx, details.text("storage_id"))
 		return failureText{

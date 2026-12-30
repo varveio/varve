@@ -256,3 +256,21 @@ func TestPathFilterNormalizeTimeBounds(t *testing.T) {
 		t.Errorf("NormalizeTimeBounds() = empty false for sub-microsecond empty ObservedAt, want true")
 	}
 }
+
+func TestCurrentThroughForBasis(t *testing.T) {
+	at := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	lagged := at.Add(-48 * time.Hour)
+	for _, tc := range []struct {
+		basis TimeBasis
+		want  time.Time
+	}{
+		{TimeBasisListing, at},
+		{TimeBasisReport, lagged},
+		{TimeBasisStated, at},
+		{TimeBasisUnknown, at},
+	} {
+		if got := CurrentThroughForBasis(at, tc.basis); !got.Equal(tc.want) {
+			t.Errorf("CurrentThroughForBasis(%v, %q) = %v, want %v", at, tc.basis, got, tc.want)
+		}
+	}
+}

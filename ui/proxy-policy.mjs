@@ -4,6 +4,7 @@ import http from "node:http";
 import path from "node:path";
 
 import protocols from "../api/v1/protocols.json" with { type: "json" };
+import reportFormats from "../api/v1/report-formats.json" with { type: "json" };
 
 export const cspNoncePlaceholder = "__VARVE_CSP_NONCE__";
 
@@ -100,6 +101,7 @@ export const v1Routes = [
     emptyBody: true,
   },
   { method: "GET", pattern: "/protocols" },
+  { method: "GET", pattern: "/report-formats" },
   { method: "GET", pattern: "/cloud-accounts", optional: ["limit", "cursor"] },
   { method: "GET", pattern: "/tag-keys", optional: ["include_varve", "limit", "cursor"] },
   {
@@ -355,11 +357,14 @@ export function isAdmittedBody(raw, shape) {
   if (body === null || typeof body !== "object" || Array.isArray(body)) return false;
 
   if (shape === "v1Body") return true;
-  if (repeatsChecked.has(shape) && repeatsMember(raw, shape === "v1StorageCreateBody" || shape === "v1StorageCheckBody" ? 2 : 1)) return false;
+  if (repeatsChecked.has(shape)) {
+    const depth = shape === "v1InventoryCreateBody" ? 3 : shape === "v1StorageCreateBody" || shape === "v1StorageCheckBody" ? 2 : 1;
+    if (repeatsMember(raw, depth)) return false;
+  }
 
   const keys = Object.keys(body);
   if (shape === "v1InventoryCommitBody") return keys.length === 1 && keys[0] === "location" && typeof body.location === "string";
-  if (shape === "v1InventoryCreateBody") return keys.length === 0 || (keys.length === 1 && keys[0] === "anonymous" && typeof body.anonymous === "boolean");
+  if (shape === "v1InventoryCreateBody") return isInventoryCreateBody(body);
   if (shape === "v1PathCreateBody") return keys.length === 1 && keys[0] === "path" && typeof body.path === "string";
   if (shape === "v1PathPatchBody") return keys.every((key) => key === "description" || key === "tags" || key === "attributes");
   if (shape === "v1RefreshBody") return keys.length === 0 || (keys.length === 1 && keys[0] === "source" && (body.source === "live" || body.source === "inventory"));
@@ -384,12 +389,59 @@ function isNullableNonemptyString(value) {
 }
 
 /** repeatsChecked are the body shapes refused when an object in them repeats a member. */
-const repeatsChecked = new Set(["v1InventoryCommitBody", "v1PathCreateBody", "v1PathPatchBody", "v1RefreshBody", "v1StorageCreateBody", "v1StorageCheckBody", "v1StoragePatchBody", "v1MachinePatchBody", "v1NamedMachinePatchBody"]);
+const repeatsChecked = new Set(["v1InventoryCreateBody", "v1InventoryCommitBody", "v1PathCreateBody", "v1PathPatchBody", "v1RefreshBody", "v1StorageCreateBody", "v1StorageCheckBody", "v1StoragePatchBody", "v1MachinePatchBody", "v1NamedMachinePatchBody"]);
 
 const isString = (value) => typeof value === "string";
 const isBoolean = (value) => typeof value === "boolean";
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * isInventoryCreateBody reports whether body starts a live listing ({} or {"anonymous": boolean})
+ * or a server-side provider report conversion ({"report": {format, location, options?}}), refusing
+ * non-server-settable or unknown report options at the bridge.
+ */
+function isInventoryCreateBody(body) {
+  const keys = Object.keys(body);
+  if (keys.length === 0) return true;
+  if (keys.length === 1 && keys[0] === "anonymous") return isBoolean(body.anonymous);
+  if (keys.length === 1 && keys[0] === "report") return isReportCreateBody(body.report);
+  return false;
+}
+
+function isReportCreateBody(report) {
+  if (!isObject(report) || !hasOnly(report, ["format", "location", "options"]) || !isString(report.format) || !isString(report.location)) {
+    return false;
+  }
+  const format = reportFormats.items.find(({ name }) => name === report.format);
+  if (!format || !format.server_supported || !isReportLocationAdmitted(format, report.location)) {
+    return false;
+  }
+  return !Object.hasOwn(report, "options") || areReportOptionsAdmitted(format, report.options);
+}
+
+function isReportLocationAdmitted(format, location) {
+  const separator = location.indexOf("://");
+  if (separator < 0) return false;
+  const scheme = location.slice(0, separator);
+  if (!format.location.schemes.includes(scheme)) return false;
+  const rest = location.slice(separator + 3);
+  const slash = rest.indexOf("/");
+  const authority = slash === -1 ? rest : rest.slice(0, slash);
+  if (authority === "" || authority.includes("@")) return false;
+  if (location.includes("?") || location.includes("#")) return false;
+  if (/\p{Cc}/u.test(location)) return false;
+  return true;
+}
+
+function areReportOptionsAdmitted(format, options) {
+  if (!isObject(options)) return false;
+  return Object.entries(options).every(([name, value]) => {
+    const option = format.options.find((item) => item.name === name);
+    if (!option || !option.server_settable) return false;
+    return option.type === "bool" ? isBoolean(value) : isString(value);
+  });
+}
 
 /**
  * filesystemMembers are the members the browser's form sends of a Filesystem it adds, each with the
@@ -420,6 +472,13 @@ const hasOnly = (body, members) => Object.keys(body).every((name) => members.inc
  */
 function isBucketBody(body, ...members) {
   if (!hasOnly(body, members) || !isString(body.uri)) return false;
+  // An alias URI expands to an endpoint_url on the server, so the browser
+  // bridge refuses it just as it refuses options.endpoint_url.
+  const separator = body.uri.indexOf("://");
+  if (separator >= 0) {
+    const scheme = body.uri.slice(0, separator).toLowerCase();
+    if (protocols.items.some((protocol) => protocol.aliases?.some((alias) => alias.scheme === scheme))) return false;
+  }
   if (Object.hasOwn(body, "anonymous") && !isBoolean(body.anonymous)) return false;
   return !Object.hasOwn(body, "options") || areOptionsAdmitted(body.uri, body.options);
 }

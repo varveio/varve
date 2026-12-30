@@ -422,6 +422,9 @@ func (service *Refresher) openInventory(ctx context.Context, id extid.StorageID,
 // was not reached or is truncated.
 func (service *Refresher) refreshLive(ctx context.Context, target pathStorage, path string, request PathRefreshRequest, inUse *InventoryInUse) (PathRefreshResult, error) {
 	id := target.id
+	if id.Type == extid.Filesystem && target.filesystem.IsRemote() {
+		return PathRefreshResult{}, RemoteFilesystemNotLiveListable(id, *target.filesystem.Remote)
+	}
 	if id.Type == extid.Filesystem && !target.filesystem.OnRecordMachine {
 		return PathRefreshResult{}, onOtherMachine(target)
 	}

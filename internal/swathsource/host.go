@@ -153,13 +153,3 @@ func dnsName(host string) (string, bool) {
 
 	return name, true
 }
-
-// parsedEndpoint is endpoint parsed, or nil for one that does not parse.
-func parsedEndpoint(endpoint string) *url.URL {
-	parsed, err := url.Parse(endpoint)
-	if err != nil {
-		return nil
-	}
-
-	return parsed
-}

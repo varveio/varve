@@ -293,7 +293,7 @@ func analysisKinds(groups []usage.Group) []apiv1.UsageKind {
 		{[]string{"file"}, apiv1.EntryKindFile},
 		{[]string{"dir"}, apiv1.EntryKindDirectory},
 		{[]string{"symlink"}, apiv1.EntryKindSymlink},
-		{[]string{"other", "unknown"}, apiv1.EntryKindOther},
+		{[]string{"other", "unknown", "hardlink"}, apiv1.EntryKindOther},
 	}
 	rows := make([]apiv1.UsageKind, 0, len(groups))
 	for _, entry := range order {

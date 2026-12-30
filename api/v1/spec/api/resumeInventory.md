@@ -16,7 +16,9 @@ The checks, in this order:
 1. the inventory (`INVENTORY_NOT_FOUND`);
 2. it must be `interrupted` and `resumable`; any other is
    refused with `INVENTORY_NOT_RESUMABLE`, whose `reason` is
-   `status` when the inventory is not `interrupted` and
+   `status` when the inventory is not `interrupted`,
+   `report_conversion` when the inventory is a managed report
+   conversion (which cannot be resumed), and
    `workspace_missing` when its folder is no longer there;
 3. its storage must have no other inventory `pending`,
    `running` or `canceling` (`INVENTORY_ACTIVE`);

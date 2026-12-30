@@ -40,6 +40,7 @@ var automaticElsewhere = map[string]string{
 	"getPublicBucketPathPatterns":   "a public Bucket has no record",
 	"listPublicBucketEntries":       "a public Bucket has no record",
 	"listProtocols":                 "it reads no record",
+	"listReportFormats":             "it reads no record",
 	"listStorage":                   "it answers no path",
 	"checkNewStorage":               "it answers no path",
 	"checkStorage":                  "it answers no path",

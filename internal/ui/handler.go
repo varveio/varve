@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/klauspost/compress/gzhttp"
@@ -328,7 +329,8 @@ const (
 	// v1NoBody admits no query and no body.
 	v1NoBody
 	// v1InventoryCreateBody admits no query, the media type of v1Body and
-	// exactly the JSON body {} or {"anonymous": boolean}.
+	// exactly the JSON body {}, {"anonymous": boolean}, or {"report": ...}
+	// with only server-settable report options.
 	v1InventoryCreateBody
 	// v1InventoryCommitBody admits no query, the media type of v1Body and
 	// exactly the JSON body {"location": string}. The other members, for a
@@ -434,6 +436,7 @@ var v1Routes = []v1Route{
 		emptyBody:  true,
 	},
 	{method: http.MethodGet, pattern: "/protocols"},
+	{method: http.MethodGet, pattern: "/report-formats"},
 	{method: http.MethodGet, pattern: "/cloud-accounts", optional: []string{"limit", "cursor"}},
 	{method: http.MethodGet, pattern: "/tag-keys", optional: []string{"include_varve", "limit", "cursor"}},
 	{method: http.MethodGet, pattern: "/paths", optional: []string{"storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "include_automatic", "query", "include", "sort", "item_attributes", "direction", "limit", "cursor", "group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns"}, repeated: []string{"storage_ids", "include", "item_attributes", "group_by", "group_attributes"}, emptyBody: true},
@@ -739,7 +742,7 @@ func bodyAdmitted(body []byte, shape requestShape) bool {
 	case v1Body:
 		return true
 	case v1InventoryCreateBody:
-		return len(object) == 0 || len(object) == 1 && isJSONBoolean(object["anonymous"])
+		return inventoryCreateAdmitted(object)
 	case v1PathPatchBody:
 		return membersAmong(object, "description", "tags", "attributes")
 	case v1RefreshBody:
@@ -797,11 +800,90 @@ func isNullableNonemptyString(raw json.RawMessage) bool {
 // member: each body the browser writes since the path writes.
 func checksRepeats(shape requestShape) bool {
 	switch shape {
-	case v1InventoryCommitBody, v1PathCreateBody, v1PathPatchBody, v1RefreshBody, v1StorageCreateBody, v1StorageCheckBody, v1StoragePatchBody, v1MachinePatchBody, v1NamedMachinePatchBody:
+	case v1InventoryCreateBody, v1InventoryCommitBody, v1PathCreateBody, v1PathPatchBody, v1RefreshBody, v1StorageCreateBody, v1StorageCheckBody, v1StoragePatchBody, v1MachinePatchBody, v1NamedMachinePatchBody:
 		return true
 	default:
 		return false
 	}
+}
+
+// inventoryCreateAdmitted reports whether object starts a live listing ({} or
+// {"anonymous": boolean}) or a server-side provider report conversion
+// ({"report": {format, location, options?}}), refusing non-server-settable or
+// unknown report options at the bridge.
+func inventoryCreateAdmitted(object map[string]json.RawMessage) bool {
+	if len(object) == 0 {
+		return true
+	}
+	if len(object) != 1 {
+		return false
+	}
+	if raw, ok := object["anonymous"]; ok {
+		return isJSONBoolean(raw)
+	}
+	raw, ok := object["report"]
+	return ok && reportCreateAdmitted(raw)
+}
+
+func reportCreateAdmitted(raw json.RawMessage) bool {
+	report, ok := jsonObject(raw)
+	if !ok || !membersAmong(report, "format", "location", "options") {
+		return false
+	}
+	var formatName, location string
+	if !isJSONString(report["format"]) || json.Unmarshal(report["format"], &formatName) != nil {
+		return false
+	}
+	if !isJSONString(report["location"]) || json.Unmarshal(report["location"], &location) != nil {
+		return false
+	}
+	format, known := storage.LookupReportFormat(formatName)
+	if !known || !format.ServerSupported || !reportLocationAdmitted(format, location) {
+		return false
+	}
+	options, present := report["options"]
+	return !present || reportOptionsAdmitted(format, options)
+}
+
+func reportLocationAdmitted(format storage.ReportFormat, location string) bool {
+	scheme, rest, found := strings.Cut(location, "://")
+	if !found || !slices.Contains(format.Location.Schemes, scheme) {
+		return false
+	}
+	authority, _, _ := strings.Cut(rest, "/")
+	if authority == "" || strings.Contains(authority, "@") {
+		return false
+	}
+	if strings.ContainsAny(location, "?#") {
+		return false
+	}
+	for _, r := range location {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func reportOptionsAdmitted(format storage.ReportFormat, raw json.RawMessage) bool {
+	options, ok := jsonObject(raw)
+	if !ok {
+		return false
+	}
+	for name, value := range options {
+		option, exists := format.Option(name)
+		if !exists || !option.ServerSettable {
+			return false
+		}
+		if option.Type == source.OptionBool {
+			if !isJSONBoolean(value) {
+				return false
+			}
+		} else if !isJSONString(value) {
+			return false
+		}
+	}
+	return true
 }
 
 // filesystemMembers are the members the browser's form sends of a Filesystem
@@ -841,6 +923,13 @@ func bucketAdmitted(object map[string]json.RawMessage, members ...string) bool {
 	var uri string
 	if !isJSONString(object["uri"]) || json.Unmarshal(object["uri"], &uri) != nil || !membersAmong(object, members...) {
 		return false
+	}
+	// An alias URI expands to an endpoint_url on the server, so the browser
+	// bridge refuses it just as it refuses options.endpoint_url.
+	if scheme, _, found := strings.Cut(uri, "://"); found {
+		if _, alias, ok := storage.ProtocolOrAlias(strings.ToLower(scheme)); ok && alias != nil {
+			return false
+		}
 	}
 	if anonymous, present := object["anonymous"]; present && !isJSONBoolean(anonymous) {
 		return false

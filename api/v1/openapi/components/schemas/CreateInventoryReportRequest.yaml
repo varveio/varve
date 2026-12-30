@@ -1,0 +1,33 @@
+type: object
+description: >-
+  Convert a remote provider report into a managed inventory on the server.
+  Mutually exclusive with `anonymous`.
+additionalProperties: false
+required: [format, location]
+properties:
+  format:
+    type: string
+    description: >-
+      Report format name from `listReportFormats` (for example
+      `s3-inventory`, `s3-metadata`, `gcs-insights`, `gcs-inventory`).
+  location:
+    type: string
+    description: >-
+      Remote report source URI accepted by `format` and permitted by the
+      server's `--allow-import-from` configuration.
+  options:
+    type: object
+    description: >-
+      Format-specific options permitted under the fail-closed server policy
+      (strings or booleans). Storage-implied options are derived from the
+      target storage; conflicting caller values are refused.
+    additionalProperties:
+      anyOf:
+        - type: string
+        - type: boolean
+    x-go-type: OptionValues
+example:
+  format: s3-inventory
+  location: s3://example-inventories/archive/2026-11-20/manifest.json
+  options:
+    s3_region: us-east-1

@@ -61,19 +61,31 @@ export function formatBytes(bytes: number | null) {
 export const ON_DISK = "On disk";
 export const APPARENT_SIZE = "Apparent size";
 
-/** sizeHeading labels the size column for the storage it measures. */
-export function sizeHeading(kind: "filesystem" | "bucket" | undefined) {
-  return kind === "filesystem" ? ON_DISK : "Size";
+/** SizeBasis says whether a storage leads with space on disk ("allocated") or file length ("logical"). */
+export type SizeBasis = "allocated" | "logical";
+
+/** sizeBasisFor returns the SizeBasis of a storage from its explicit sizeBasis or kind. */
+export function sizeBasisFor(kind: "filesystem" | "bucket", resource?: { sizeBasis?: SizeBasis }): SizeBasis {
+  return resource?.sizeBasis ?? (kind === "filesystem" ? "allocated" : "logical");
 }
 
-/** lengthLabel names the length of a storage's files: a Filesystem's apparent size, a Bucket's one size. */
-export function lengthLabel(kind: "filesystem" | "bucket") {
-  return kind === "filesystem" ? APPARENT_SIZE : "Size";
+function usesAllocated(basis: SizeBasis | "filesystem" | "bucket" | undefined) {
+  return basis === "allocated" || basis === "filesystem";
+}
+
+/** sizeHeading labels the size column for the storage it measures. */
+export function sizeHeading(basis: SizeBasis | "filesystem" | "bucket" | undefined) {
+  return usesAllocated(basis) ? ON_DISK : "Size";
+}
+
+/** lengthLabel names the length of a storage's files: an allocated storage's apparent size, a logical storage's one size. */
+export function lengthLabel(basis: SizeBasis | "filesystem" | "bucket") {
+  return usesAllocated(basis) ? APPARENT_SIZE : "Size";
 }
 
 /** sizeFacts labels formatted figures for a hover, the space on disk first, including unknown allocation. */
-export function sizeFacts(kind: "filesystem" | "bucket", size: string, onDisk: string) {
-  return kind === "filesystem" ? `${ON_DISK}: ${onDisk === "—" ? "unavailable" : onDisk} · ${APPARENT_SIZE}: ${size}` : `Size: ${size}`;
+export function sizeFacts(basis: SizeBasis | "filesystem" | "bucket", size: string, onDisk: string) {
+  return usesAllocated(basis) ? `${ON_DISK}: ${onDisk === "—" ? "unavailable" : onDisk} · ${APPARENT_SIZE}: ${size}` : `Size: ${size}`;
 }
 
 /** apparentSizeFact is a Filesystem's length as the quiet line or hover beside its space on disk says it. */

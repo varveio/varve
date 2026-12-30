@@ -173,11 +173,12 @@ properties:
     type: boolean
     description: >-
       True when `resumeInventory` would be accepted for this
-      inventory itself: it is `interrupted`, and its folder is
-      there. Another attempt needs no more: it carries on from a
-      checkpoint when the folder holds one it can use, and lists
-      from the beginning otherwise (`createInventory`,
-      *Attempts* in spec/api/createInventory.md).
+      inventory itself: it is an `interrupted` direct listing (never a
+      managed report conversion), and its folder is there. Another
+      attempt needs no more: it carries on from a checkpoint when the
+      folder holds one it can use, and lists from the beginning
+      otherwise (`createInventory`, *Attempts* in
+      spec/api/createInventory.md).
   progress:
     oneOf:
       - $ref: 'InventoryProgress.yaml'
@@ -248,7 +249,8 @@ properties:
     nullable: true
     x-go-type: InventoryResumeReason
     description: >-
-      For an `interrupted` inventory, what `resumeInventory` would
+      For an `interrupted` direct listing (omitted for managed report
+      conversions, which cannot be resumed), what `resumeInventory` would
       do: `checkpoint_available`, carry on from the lister's
       checkpoint; `not_started`, list from the beginning, as
       nothing was listed; `restart_required`, list from the

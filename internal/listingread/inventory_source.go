@@ -39,12 +39,16 @@ type inventorySource struct {
 	root      string
 	schema    reader.SchemaID
 	resource  string
-	// uri is a Bucket's URI (storage.BucketURI); empty for a Filesystem
-	// and for a provider this binary does not know.
+	// uri is a Bucket's or remote Filesystem's canonical URI; empty for a
+	// local Filesystem and for a provider this binary does not know.
 	uri string
-	// namespaced is true when a Bucket's name is unique only within the
-	// namespace its URI names, so its listing must name that URI.
+	// namespaced is true when a Bucket's or remote Filesystem's container
+	// name is unique only within the URI namespace, so its listing must
+	// name that URI.
 	namespaced bool
+	// exactURI is true for import-only external filesystems, whose manifest
+	// source.uri must match uri verbatim.
+	exactURI bool
 }
 
 // bucketInventorySource is a Bucket's, as its protocol describes the listings
@@ -84,9 +88,48 @@ func FilesystemRoot(locator string) (string, error) {
 	return source.root, err
 }
 
+// remoteFilesystemInventorySource is the inventory source of a remote or
+// imported Filesystem binding.
+func remoteFilesystemInventorySource(remote storage.RemoteFilesystemBinding) (inventorySource, error) {
+	protocol, ok := storage.TreeProtocolNamed(remote.Protocol)
+	if !ok {
+		return inventorySource{}, fmt.Errorf("inventory source: unknown remote filesystem protocol %q", remote.Protocol)
+	}
+	if remote.Protocol == storage.ExternalFilesystemProtocolName {
+		return inventorySource{
+			kind:     protocol.SourceKind,
+			schema:   protocol.Schema,
+			resource: "Filesystem",
+			uri:      remote.URI,
+			exactURI: true,
+		}, nil
+	}
+	container := strings.TrimPrefix(remote.URI, protocol.Scheme+"://")
+	return inventorySource{
+		kind:       protocol.SourceKind,
+		container:  container,
+		schema:     protocol.Schema,
+		resource:   "Filesystem",
+		uri:        remote.URI,
+		namespaced: true,
+	}, nil
+}
+
+// filesystemRecordInventorySource is the inventory source of a stored
+// Filesystem, local or remote.
+func filesystemRecordInventorySource(filesystem storage.FilesystemRecord) (inventorySource, error) {
+	if filesystem.Remote != nil {
+		return remoteFilesystemInventorySource(*filesystem.Remote)
+	}
+	return filesystemInventorySource(filesystem.CurrentLocator, filesystem.OnRecordMachine)
+}
+
 // bindingInventorySource is the inventory source of an allocated or
 // attachment binding.
 func bindingInventorySource(binding storage.RefreshBinding) (inventorySource, error) {
+	if remote, ok := binding.RemoteFilesystem(); ok {
+		return remoteFilesystemInventorySource(remote)
+	}
 	if locator, ok := binding.FilesystemLocator(); ok {
 		return filesystemInventorySource(locator, binding.OnThisMachine())
 	}
@@ -173,6 +216,13 @@ func (source inventorySource) acceptRecordedScope(metadata reader.Metadata, pref
 			!stopsAtMounts(metadata) {
 			return refuseInventory("the manifest does not describe the recorded folder")
 		}
+	} else if storage.IsTreeSchema(source.schema) {
+		if err := source.acceptSource(metadata); err != nil {
+			return err
+		}
+		if source.remoteTreeScope(metadata) != prefix {
+			return refuseInventory("the manifest does not describe the recorded folder")
+		}
 	} else {
 		if err := source.acceptSource(metadata); err != nil {
 			return err
@@ -202,7 +252,7 @@ func (source inventorySource) acceptCoverage(metadata reader.Metadata) error {
 		return missingMember("coverage.unreadable")
 	case *coverage.Unreadable < 0:
 		return refuseInventory("coverage.unreadable %d is not a count", *coverage.Unreadable)
-	case unreadEntries(metadata) != 0 && source.kind != "local":
+	case unreadEntries(metadata) != 0 && source.kind != "local" && !storage.IsTreeSchema(source.schema):
 		// A partial refreshed range counts too: Varve reads a Bucket's
 		// listing as one that could read every key.
 		return refuseInventory("coverage.unreadable: %d entries could not be read", unreadEntries(metadata))
@@ -218,6 +268,30 @@ func (source inventorySource) acceptCoverage(metadata reader.Metadata) error {
 		return refuseInventory("published_at is outside the years 1 to 9999")
 	}
 	return nil
+}
+
+// remoteTreeScope returns the Filesystem folder path (without trailing slash)
+// when the manifest of a remote tree Filesystem declares a prefix scope and
+// its recorded address agrees.
+func (source inventorySource) remoteTreeScope(metadata reader.Metadata) string {
+	prefix := strings.TrimSuffix(string(scopeKey(metadata)), "/")
+	if prefix == "" {
+		return ""
+	}
+	if metadata.Source == nil || metadata.Source.URI == nil {
+		return prefix
+	}
+	uri, base := *metadata.Source.URI, source.uri
+	if source.exactURI {
+		if uri == base {
+			return prefix
+		}
+		return ""
+	}
+	if base != "" && (uri == base || uri == base+"/" || uri == base+"/"+prefix || uri == base+"/"+prefix+"/") {
+		return prefix
+	}
+	return ""
 }
 
 // bucketScope returns the literal key prefix when the manifest declares one
@@ -317,10 +391,12 @@ func (source inventorySource) acceptSource(metadata reader.Metadata) error {
 		return missingMember("source.container")
 	case info.Container != nil && *info.Container != source.container:
 		return refuseInventory("source.container %q, not %q", *info.Container, source.container)
-	case source.root == "" && !source.namespaced:
+	case source.root == "" && !source.namespaced && !source.exactURI:
 		return nil
 	case info.URI == nil || *info.URI == "":
 		return missingMember("source.uri")
+	case source.exactURI && *info.URI != source.uri:
+		return refuseInventory("source.uri %q, not %q", *info.URI, source.uri)
 	case source.namespaced && strings.TrimSuffix(*info.URI, "/") != source.uri &&
 		(wholeScope(metadata.Scope) || !strings.HasPrefix(*info.URI, source.uri+"/")):
 		return refuseInventory("source.uri %q, not %q", *info.URI, source.uri)

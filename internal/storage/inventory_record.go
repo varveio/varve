@@ -152,9 +152,20 @@ type InventoryRecord struct {
 	// and not this one.
 	CommittedManifestSHA256 string
 
-	// StorageMatch is how the imported listing was found to be of the
-	// storage, recorded at import; empty for every other inventory.
+	// StorageMatch is how the imported listing or managed report was found
+	// to be of the storage, recorded at import or settlement; empty for
+	// every other inventory.
 	StorageMatch InventoryStorageMatch
+
+	// ReportFormat is the report format name for a report inventory
+	// (including active, failed, interrupted or canceled managed report
+	// conversions), empty for a direct listing.
+	ReportFormat string
+
+	// ReportRequestKey is the canonical SHA-256 key of an active pinned
+	// managed report conversion; empty for live listings, unpinned reports,
+	// and settled rows.
+	ReportRequestKey string
 
 	CreatedAt         time.Time
 	Attempt           *int64
@@ -215,6 +226,12 @@ type InventoryResult struct {
 	ManifestSHA256        string
 	ArtifactState         InventoryArtifactState
 	LeftOut
+}
+
+// IsReport reports whether record is a provider report inventory or managed
+// report conversion (in any status).
+func (record InventoryRecord) IsReport() bool {
+	return record.ReportFormat != "" || record.Result.FromReport()
 }
 
 // FromReport reports whether the inventory is a store's own report.

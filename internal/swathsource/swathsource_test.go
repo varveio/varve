@@ -58,35 +58,6 @@ func describe(entry listing.Entry) string {
 	return fmt.Sprintf("%s %q", entry.Kind, entry.Key)
 }
 
-// TestWalkRefused checks which Buckets swath refuses a live walk of: an S3
-// Bucket whose endpoint's host is under r2.cloudflarestorage.com, read as
-// swath reads an endpoint's host, and no other.
-func TestWalkRefused(t *testing.T) {
-	s3 := func(endpoint string) storage.BucketRecord {
-		return storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "example", Options: map[string]string{"endpoint_url": endpoint}}
-	}
-	for _, test := range []struct {
-		name   string
-		bucket storage.BucketRecord
-		want   bool
-	}{
-		{"an R2 account", s3("https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com"), true},
-		{"an R2 jurisdiction", s3("https://0123456789abcdef0123456789abcdef.eu.r2.cloudflarestorage.com"), true},
-		{"another case, a port and a final dot", s3("https://ACCOUNT.R2.CloudflareStorage.com.:443/"), true},
-		{"a bare host", s3("account.r2.cloudflarestorage.com"), true},
-		{"an alias of an R2 bucket", s3("https://r2-alias.example"), false},
-		{"a host that only ends alike", s3("https://notr2.cloudflarestorage.com.example"), false},
-		{"another host said to be R2", s3("https://objects.example").WithOption("compat", "r2"), true},
-		{"Backblaze B2", s3("https://s3.us-west-004.backblazeb2.com"), false},
-		{"Amazon S3", storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "example"}, false},
-		{"another provider", storage.BucketRecord{Provider: storage.BucketProviderGCS, Name: "example"}, false},
-	} {
-		if got := WalkRefused(test.bucket); got != test.want {
-			t.Errorf("%s: WalkRefused = %v, want %v", test.name, got, test.want)
-		}
-	}
-}
-
 // askedWorkers is an Inventory that keeps the workers its last Walk or
 // Summarize was asked for.
 type askedWorkers struct {

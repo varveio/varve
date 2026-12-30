@@ -32,6 +32,9 @@ type BucketProtocol struct {
 	Label string
 	// Scheme begins its URI.
 	Scheme string
+	// Aliases are other address schemes that expand to this protocol at one
+	// service, sorted by scheme.
+	Aliases []ProtocolAlias
 	// Address are the parts of its URI after "://", joined by "/". The last
 	// names the Bucket, and those before it the namespace it is in.
 	Address []source.AddressPart
@@ -54,6 +57,10 @@ type BucketProtocol struct {
 
 	rules protocolRules
 }
+
+// ProtocolAlias describes an address scheme that expands to a BucketProtocol
+// at one service.
+type ProtocolAlias = source.Alias
 
 // A BucketOption is an option of a protocol as Swath describes it, with
 // what Varve adds.
@@ -154,6 +161,13 @@ var knownRules = []protocolRules{
 var bucketProtocols = describeProtocols(source.Protocols())
 
 func describeProtocols(described []source.Protocol) []BucketProtocol {
+	eligible := make([]source.Protocol, 0, len(described))
+	for _, p := range described {
+		if isBucketProtocol(p) {
+			eligible = append(eligible, p)
+		}
+	}
+
 	rank := func(name string) int {
 		at := slices.IndexFunc(knownRules, func(rules protocolRules) bool { return rules.name == name })
 		if at < 0 {
@@ -161,10 +175,10 @@ func describeProtocols(described []source.Protocol) []BucketProtocol {
 		}
 		return at
 	}
-	slices.SortStableFunc(described, func(a, b source.Protocol) int { return rank(a.Name) - rank(b.Name) })
+	slices.SortStableFunc(eligible, func(a, b source.Protocol) int { return rank(a.Name) - rank(b.Name) })
 
-	protocols := make([]BucketProtocol, 0, len(described))
-	for _, p := range described {
+	protocols := make([]BucketProtocol, 0, len(eligible))
+	for _, p := range eligible {
 		var rules protocolRules
 		if at := rank(p.Name); at < len(knownRules) {
 			rules = knownRules[at]
@@ -174,7 +188,7 @@ func describeProtocols(described []source.Protocol) []BucketProtocol {
 		rules.flags = cmp.Or(rules.flags, strings.ReplaceAll(p.Name, "_", "-"))
 
 		protocol := BucketProtocol{
-			Provider: rules.stored, Name: p.Name, Label: p.Label, Scheme: p.Scheme, Address: p.Address,
+			Provider: rules.stored, Name: p.Name, Label: p.Label, Scheme: p.Scheme, Aliases: p.Aliases, Address: p.Address,
 			Anonymous: p.Anonymous, Credentials: p.Credentials, SourceKind: p.SourceKind, Schema: p.Schema,
 			Account: rules.account, Presets: rules.presets, Pricing: rules.pricing, rules: rules,
 		}
@@ -189,6 +203,155 @@ func describeProtocols(described []source.Protocol) []BucketProtocol {
 		protocols = append(protocols, protocol)
 	}
 	return protocols
+}
+
+// ExternalFilesystemProtocolName is the protocol name of an import-only
+// external Filesystem whose datasets carry reader.ExternalV1.
+const ExternalFilesystemProtocolName = "external"
+
+// TreeProtocol describes one remote or imported Filesystem protocol this
+// binary knows: every Swath EntryTree protocol compiled in (such as hdfs)
+// plus the built-in import-only external protocol.
+type TreeProtocol struct {
+	Name         string
+	Label        string
+	Scheme       string
+	Address      []source.AddressPart
+	Options      []source.Option
+	Capabilities source.Capabilities
+	SourceKind   string
+	Schema       reader.SchemaID
+}
+
+// AddressForm is a URI template of the protocol with its parts named, such as
+// "hdfs://NAMESERVICE". Empty for a protocol with no fixed scheme (external).
+func (protocol TreeProtocol) AddressForm() string {
+	if protocol.Scheme == "" {
+		return ""
+	}
+	parts := make([]string, len(protocol.Address))
+	for i, part := range protocol.Address {
+		parts[i] = strings.ToUpper(part.Name)
+	}
+	return protocol.Scheme + "://" + strings.Join(parts, "/")
+}
+
+// Option returns the request-settable option named name, and false when no
+// request can set one (including ClassLocal options).
+func (protocol TreeProtocol) Option(name string) (source.Option, bool) {
+	at := slices.IndexFunc(protocol.Options, func(option source.Option) bool { return option.Name == name })
+	if at < 0 {
+		return source.Option{}, false
+	}
+	return protocol.Options[at], true
+}
+
+// treeProtocols are the remote/imported Filesystem protocols compiled into
+// this binary.
+var treeProtocols = describeTreeProtocols(source.Protocols())
+
+func describeTreeProtocols(described []source.Protocol) []TreeProtocol {
+	protocols := make([]TreeProtocol, 0, len(described)+1)
+	for _, p := range described {
+		if !IsTreeSchema(p.Schema) {
+			continue
+		}
+		var options []source.Option
+		for _, option := range p.Options {
+			if requestClass(option.Class) {
+				options = append(options, option)
+			}
+		}
+		protocols = append(protocols, TreeProtocol{
+			Name:         p.Name,
+			Label:        p.Label,
+			Scheme:       p.Scheme,
+			Address:      slices.Clone(p.Address),
+			Options:      options,
+			Capabilities: p.Capabilities,
+			SourceKind:   p.SourceKind,
+			Schema:       p.Schema,
+		})
+	}
+	protocols = append(protocols, TreeProtocol{
+		Name:         ExternalFilesystemProtocolName,
+		Label:        "External listing",
+		Capabilities: source.Capabilities{List: false, Live: false, Refresh: false},
+		SourceKind:   ExternalFilesystemProtocolName,
+		Schema:       reader.ExternalV1,
+	})
+	return protocols
+}
+
+// TreeProtocolNamed returns the remote/imported Filesystem protocol named
+// name, and false when none has that name.
+func TreeProtocolNamed(name string) (TreeProtocol, bool) {
+	index := slices.IndexFunc(treeProtocols, func(protocol TreeProtocol) bool {
+		return protocol.Name == name
+	})
+	if index < 0 {
+		return TreeProtocol{}, false
+	}
+	return treeProtocols[index], true
+}
+
+// TreeProtocolForScheme returns the Swath EntryTree protocol whose URIs begin
+// scheme://, and false when none does. The import-only external protocol has
+// no fixed scheme and is never matched here.
+func TreeProtocolForScheme(scheme string) (TreeProtocol, bool) {
+	if scheme == "" {
+		return TreeProtocol{}, false
+	}
+	index := slices.IndexFunc(treeProtocols, func(protocol TreeProtocol) bool {
+		return protocol.Scheme != "" && strings.EqualFold(protocol.Scheme, scheme)
+	})
+	if index < 0 {
+		return TreeProtocol{}, false
+	}
+	return treeProtocols[index], true
+}
+
+// RemoteFilesystemNotListable is STORAGE_NOT_LISTABLE for starting a managed
+// listing of a remote/imported Filesystem whose protocol cannot be listed by
+// Varve (such as external, or an unknown protocol).
+func RemoteFilesystemNotListable(id extid.StorageID, remote RemoteFilesystemBinding) error {
+	return remoteFilesystemNotListable(id, remote, fmt.Sprintf("Varve cannot list this %s Filesystem: import an inventory instead", remote.Protocol))
+}
+
+// RemoteFilesystemNotLiveListable is STORAGE_NOT_LISTABLE for a live read of
+// a remote/imported Filesystem whose protocol does not support live reads
+// (such as hdfs or external).
+func RemoteFilesystemNotLiveListable(id extid.StorageID, remote RemoteFilesystemBinding) error {
+	return remoteFilesystemNotListable(id, remote, fmt.Sprintf("Varve cannot read this %s Filesystem live; read it from an inventory in use instead", remote.Protocol))
+}
+
+func remoteFilesystemNotListable(id extid.StorageID, remote RemoteFilesystemBinding, message string) error {
+	if _, known := TreeProtocolNamed(remote.Protocol); !known {
+		message = fmt.Sprintf("this varve does not know the protocol %q; use the varve that added it", remote.Protocol)
+	}
+	return apierr.New(apierr.CodeStorageNotListable, message, map[string]any{
+		"storage_id": id.String(),
+		"protocol":   remote.Protocol,
+	})
+}
+
+// isBucketProtocol reports whether p is a live-readable object-store protocol
+// that belongs to Varve's Bucket storage kind. Tree or listing-only protocols
+// (such as HDFS) belong to TreeProtocol instead.
+func isBucketProtocol(p source.Protocol) bool {
+	if !p.Capabilities.Live {
+		return false
+	}
+	spec, ok := reader.Schema(p.Schema)
+	return ok && spec.EntryModel == reader.EntryObject
+}
+
+// IsTreeSchema reports whether id is a Swath schema whose entries form a
+// hierarchical tree without local filesystem allocation or mount-boundary
+// semantics (reader.EntryTree, such as HDFS or an external tree listing).
+func IsTreeSchema(id reader.SchemaID) bool {
+	spec, ok := reader.Schema(id)
+	return ok && spec.EntryModel == reader.EntryTree
 }
 
 // requestClass reports whether a request can give an option of class. One
@@ -214,6 +377,25 @@ func ProtocolNamed(name string) (BucketProtocol, bool) {
 // for a scheme no protocol this binary knows has.
 func ProtocolOfScheme(scheme string) (BucketProtocol, bool) {
 	return protocolWhere(func(protocol BucketProtocol) bool { return protocol.Scheme == scheme })
+}
+
+// ProtocolOrAlias returns the protocol whose canonical scheme or registered
+// alias matches scheme. When scheme is an alias, the returned alias is
+// non-nil; when scheme is canonical, alias is nil.
+func ProtocolOrAlias(scheme string) (BucketProtocol, *ProtocolAlias, bool) {
+	if protocol, ok := ProtocolOfScheme(scheme); ok {
+		return protocol, nil, true
+	}
+	for _, protocol := range bucketProtocols {
+		for _, alias := range protocol.Aliases {
+			if alias.Scheme == scheme {
+				matched := alias
+				matched.Defaults = maps.Clone(alias.Defaults)
+				return protocol, &matched, true
+			}
+		}
+	}
+	return BucketProtocol{}, nil, false
 }
 
 // protocolWhere is the first protocol, in the contract's order, that match

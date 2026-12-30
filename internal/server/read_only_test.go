@@ -280,7 +280,7 @@ func TestReadOnlyRefusesAllButReads(t *testing.T) {
 		"listTagKeys": true, "listTagValues": true,
 		"listInventories": true, "getInventory": true,
 		"listMachines": true, "getMachine": true,
-		"listProtocols": true,
+		"listProtocols": true, "listReportFormats": true,
 	}
 	walked := map[string]bool{}
 	values := map[string]string{"storage": storageID, "machine": "lab-box", "cloud_account": "ca-none", "inventory": "inv_none", "tag_key": "team"}

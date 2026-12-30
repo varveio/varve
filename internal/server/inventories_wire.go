@@ -56,7 +56,7 @@ func inventoryWire(record storage.InventoryRecord, home string, probe bool) (api
 		StoredBytes:       record.StoredBytes,
 		CreatedAt:         wire.Time{Time: record.CreatedAt},
 		CancelRequestedAt: optionalWireTime(record.CancelRequestedAt),
-		Resumable:         probe && managed && status == storage.InventoryInterrupted && isFolder(location),
+		Resumable:         probe && managed && !record.IsReport() && status == storage.InventoryInterrupted && isFolder(location),
 	}
 	if record.StorageMatch != "" {
 		match := apiv1.StorageMatch(record.StorageMatch)
@@ -85,9 +85,11 @@ func inventoryWire(record storage.InventoryRecord, home string, probe bool) (api
 	if managed && status == storage.InventoryInterrupted {
 		reason := apiv1.InventoryInterruptionReason(record.InterruptionReason)
 		inventory.InterruptionReason = &reason
-		if reason := apiv1.InventoryResumeReason(record.ResumeReason); reason.Valid() {
-			inventory.ResumeReason = &reason
-			inventory.Resumable = probe && record.ResumeReason != storage.InventoryResumeMissing
+		if !record.IsReport() {
+			if reason := apiv1.InventoryResumeReason(record.ResumeReason); reason.Valid() {
+				inventory.ResumeReason = &reason
+				inventory.Resumable = probe && record.ResumeReason != storage.InventoryResumeMissing
+			}
 		}
 	}
 
@@ -132,7 +134,7 @@ func checkInventoryRow(record storage.InventoryRecord) error {
 		return invalidInventoryRow(record, "an anonymous listing of what is never listed so")
 	case managed && (record.Attempt == nil || *record.Attempt < 1):
 		return invalidInventoryRow(record, "no attempt for a managed inventory")
-	case record.StorageMatch != "" && (managed || record.StorageID.Type != extid.Bucket || !apiv1.StorageMatch(record.StorageMatch).Valid()):
+	case record.StorageMatch != "" && ((managed && !record.IsReport()) || record.StorageID.Type != extid.Bucket || !apiv1.StorageMatch(record.StorageMatch).Valid()):
 		return invalidInventoryRow(record, "a storage match the contract does not show")
 	}
 	return nil

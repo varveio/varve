@@ -31,7 +31,8 @@ type tagsMember struct {
 // their names too.
 var (
 	newFilesystemMembers = []objectMember{
-		{name: "path", required: true},
+		{name: "path"},
+		{name: "external_uri"},
 		{name: "machine_id"},
 		{name: "mount_only"},
 		{name: "write_marker"},
@@ -81,6 +82,12 @@ func (request *CreateStorageRequest) UnmarshalJSON(data []byte) error {
 		return memberError("uri", `is required for a Bucket, or "filesystem" for a Filesystem`)
 	case bucket && isJSONNull(members["slug"]):
 		return memberError("slug", "cannot be null")
+	case filesystem && isJSONNull(members["slug"]):
+		if fsMembers, fsErr := readMembers(members["filesystem"], "filesystem"); fsErr == nil {
+			if _, hasExternalURI := fsMembers["external_uri"]; hasExternalURI {
+				return memberError("slug", "cannot be null")
+			}
+		}
 	}
 	for _, name := range []string{"options", "pricing_settings"} {
 		if _, given := members[name]; given && filesystem {
@@ -132,27 +139,31 @@ type OptionValues map[string]any
 // booleans, naming the option at fault. Whether the Bucket's protocol has the
 // option, and of which type, is for the operation.
 func checkOptionValues(members map[string]json.RawMessage, patch bool) error {
+	return checkOptionValuesAt(members, "options", patch)
+}
+
+func checkOptionValuesAt(members map[string]json.RawMessage, field string, patch bool) error {
 	raw, present := members["options"]
 	if !present {
 		return nil
 	}
-	options, err := readMembers(raw, "options")
+	options, err := readMembers(raw, field)
 	if err != nil {
 		return err
 	}
 	for _, name := range slices.Sorted(maps.Keys(options)) {
 		var value any
 		if err := json.Unmarshal(options[name], &value); err != nil {
-			return memberError(memberPath("options", name), "is not a string or a boolean")
+			return memberError(memberPath(field, name), "is not a string or a boolean")
 		}
 		switch value.(type) {
 		case string, bool:
 		case nil:
 			if !patch {
-				return memberError(memberPath("options", name), "cannot be null")
+				return memberError(memberPath(field, name), "cannot be null")
 			}
 		default:
-			return memberError(memberPath("options", name), "is not a string or a boolean")
+			return memberError(memberPath(field, name), "is not a string or a boolean")
 		}
 	}
 	return nil
@@ -179,6 +190,20 @@ func (request *NewFilesystem) UnmarshalJSON(data []byte) error {
 	members, err := readObject(data, "filesystem", newFilesystemMembers)
 	if err != nil {
 		return err
+	}
+	_, hasPath := members["path"]
+	_, hasExternalURI := members["external_uri"]
+	switch {
+	case hasPath && hasExternalURI:
+		return memberError("filesystem.external_uri", `is not taken beside "filesystem.path"`)
+	case !hasPath && !hasExternalURI:
+		return memberError("filesystem.path", "is required")
+	case hasExternalURI:
+		for _, name := range []string{"machine_id", "mount_only", "write_marker", "boot_volume_group"} {
+			if _, given := members[name]; given {
+				return memberError("filesystem."+name, `is not taken beside "filesystem.external_uri"`)
+			}
+		}
 	}
 	if group, given := members["boot_volume_group"]; given {
 		if err := checkBootVolumeGroup(group, "filesystem.boot_volume_group"); err != nil {

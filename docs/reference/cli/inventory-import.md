@@ -11,6 +11,18 @@ the server where it is, and has to stay there: a server started
 with varve serve reads only under its --allow-import-from. Reads of
 a remote listing can incur charges for the account that hosts it.
 
+With --format, Varve converts a native provider report and imports
+the resulting inventory in one step. Pass format-specific options
+with repeatable --option KEY=VALUE. When connected to a remote
+--endpoint for a server-readable storage, a remote location, a
+server-supported format available on the server (server_available),
+and only server-settable options, the server converts the report
+via createInventory (pass --no-wait to return before conversion
+ends; --no-use is not supported on server-side conversions).
+Otherwise Varve converts the report on the client into a temporary
+folder and commits it via drop-off (where --no-wait is refused).
+--expected-digest cannot be used with --format.
+
 The server keeps at most 8 copies of imported listings of a storage
 that are not in use, and deletes the older ones. The listing you
 name stays as it is.
@@ -38,7 +50,10 @@ varve inventory import STORAGE LOCATION
 | Flag | What it does |
 |---|---|
 | `--expected-digest DIGEST` | Require the manifest to match DIGEST (sha256:…). |
+| `--format FORMAT` | Convert a provider report of this format and import it. |
 | `--no-use` | Keep the current inventory selection. |
+| `--no-wait` | Do not wait for a server-side report conversion; needs --format and --endpoint. Needs `--format`. |
+| `--option KEY=VALUE` | Pass a format-specific option with --format. Repeatable. Needs `--format`. |
 
 ## Global flags
 
@@ -57,6 +72,8 @@ varve inventory import STORAGE LOCATION
 
 - for a folder: [`reserveDropOff`](../api.md#reservedropoff), then [`uploadDropOffFile`](../api.md#uploaddropofffile) for each file when the files travel in requests, then [`commitInventory`](../api.md#commitinventory) (*The calls, in order* in spec/cli/sending-a-listing.md)
 - for an address in an object store: [`commitInventory`](../api.md#commitinventory) alone
+- with `--format` on a remote server when the format, location, storage reader and options allow server-side conversion and the server reports `server_available`: [`createInventory`](../api.md#createinventory) with `report`, then [`getInventory`](../api.md#getinventory) until it ends unless `--no-wait`
+- with `--format` otherwise: converts on the client into a temporary folder, then sends and commits the listing via drop-off
 
 - `LOCATION`: `location` for an address in an object store. For a folder, the files, and its path as `imported_from`.
 - `--expected-digest`: manifest_digest for an address. For a folder the command compares it itself.

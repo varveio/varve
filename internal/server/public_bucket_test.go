@@ -43,3 +43,36 @@ func TestPublicBucketOptionRefusals(t *testing.T) {
 		})
 	}
 }
+
+// TestPublicBucketAliasRefusals refuses non-public, pending, or
+// option-tainted alias URIs on every public Bucket operation before any
+// provider or discovery request is made.
+func TestPublicBucketAliasRefusals(t *testing.T) {
+	record := newTestRecord(t)
+	handler := NewHandler(record.backend)
+	for _, test := range []struct {
+		name    string
+		uri     string
+		options []string
+		field   string
+	}{
+		{"r2", "r2://example-public/logs/", nil, "uri"},
+		{"bare b2", "b2://example-public/logs/", nil, "uri"},
+		{"b2 invalid region", "b2://example-public/logs/", []string{"region=us-east-1"}, "options.region"},
+		{"t3 custom endpoint", "t3://example-public/logs/", []string{"endpoint_url=https://evil.example"}, "options.endpoint_url"},
+		{"t3 profile", "t3://example-public/logs/", []string{"profile=prod"}, "options.profile"},
+		{"t3 costs", "t3://example-public/logs/", []string{"requester_pays=true"}, "options.requester_pays"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			query := url.Values{"uri": {test.uri}, "option": test.options}.Encode()
+			for _, operation := range []string{"usage", "path-patterns", "entries"} {
+				status, answer := serveJSON(t, handler, http.MethodGet, "/api/v1/public-bucket/"+operation+"?"+query, "")
+				failure, _ := answer["error"].(map[string]any)
+				if status != http.StatusBadRequest || failure["code"] != "INVALID_REQUEST" {
+					t.Fatalf("%s: %d %v, want 400 INVALID_REQUEST", operation, status, answer)
+				}
+				wantJSON(t, failure["details"], `{"field": "`+test.field+`"}`)
+			}
+		})
+	}
+}

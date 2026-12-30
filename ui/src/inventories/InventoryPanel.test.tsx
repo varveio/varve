@@ -51,6 +51,9 @@ function serve(items: Inventory[], writes: Record<string, Reply> = {}, listed: P
       if (answered) current.set(answered.id, answered);
       return reply(write.status ?? 200, write.body);
     }
+    if (method === "GET" && path === "/api/v1/report-formats") {
+      return reply(200, { items: [] });
+    }
     if (method === "GET" && path === `/api/v1/storage/${archive.id}`) {
       const status = await storageRead;
       if (status !== 200) return reply(status, { error: { code: "UNAVAILABLE", message: "storage read failed", details: {}, request_id: null } });
@@ -847,6 +850,29 @@ describe("a Filesystem whose machine page was read before another inventory came
 
     machinePage();
     await waitFor(async () => expect(await size()).toBe("12 KiB"));
+  });
+
+  it("does not offer Start for import-only external or client-read remote filesystems", async () => {
+    const extResource: StorageResource = { canCreateInventory: false, id: "fs_ck000000041061050o3g", inventorySource: "import_only", protocol: "external", sizeBasis: "logical", slug: "dwd" };
+    const hdfsClientResource: StorageResource = { canCreateInventory: false, clientOnly: true, id: "fs_ck000000041061050o40", inventorySource: "client", protocol: "hdfs", sizeBasis: "logical", slug: "analytics" };
+    fakeAPI({
+      ...storyAnswers(),
+      "/api/v1/report-formats": { items: [] },
+      [collection]: { items: [], next_cursor: null, total: 0 },
+      [`/api/v1/storage/${extResource.id}`]: { ...work, filesystem: null, id: extResource.id, inventory_id: null, protocol: "external", reader: null, slug: "dwd", uri: "https://opendata.dwd.de/" },
+      [`/api/v1/storage/${hdfsClientResource.id}`]: { ...work, filesystem: null, id: hdfsClientResource.id, inventory_id: null, protocol: "hdfs", reader: "client", slug: "analytics", uri: "hdfs://analytics" },
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    answerRecord(client);
+    renderAt(client, () => <InventoryPanel base="/" browseHref="/s/dwd" kind="filesystem" resource={extResource} search={{}} />);
+    expect(await screen.findByText(/import-only/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+    cleanup();
+
+    renderAt(client, () => <InventoryPanel base="/" browseHref="/s/analytics" kind="filesystem" resource={hdfsClientResource} search={{}} />);
+    expect(await screen.findByText(/read by the client/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
   });
 });
 

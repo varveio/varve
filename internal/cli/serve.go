@@ -60,8 +60,8 @@ func (a *app) newServeCommand(run func(context.Context, ServeOptions) error) *co
 				if err := a.grammar().refuseSignature(serveOptions.AllowImportFrom); err != nil {
 					return err
 				}
-				if _, err := storage.ListingLocation(serveOptions.AllowImportFrom); err != nil {
-					return mistakef("--allow-import-from needs s3://BUCKET, gs://BUCKET or az://ACCOUNT/CONTAINER, with or without a key prefix, got %q", displayWord(serveOptions.AllowImportFrom))
+				if !storage.ValidImportFromPrefix(serveOptions.AllowImportFrom) {
+					return mistakef("--allow-import-from needs s3://BUCKET, gs://BUCKET, az://ACCOUNT/CONTAINER, or bq://PROJECT[.DATASET], got %q", displayWord(serveOptions.AllowImportFrom))
 				}
 			}
 			serveOptions.Stderr = command.ErrOrStderr()

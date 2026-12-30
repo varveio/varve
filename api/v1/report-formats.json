@@ -1,0 +1,614 @@
+{
+  "items": [
+    {
+      "label": "Amazon S3 Inventory",
+      "location": {
+        "accepts_local_path": true,
+        "help": "An S3 Inventory manifest.json (or its directory), local or s3://BUCKET/PATH",
+        "label": "Manifest or directory",
+        "local_only": false,
+        "placeholder": "s3://bucket/path/manifest.json",
+        "schemes": [
+          "s3"
+        ]
+      },
+      "name": "s3-inventory",
+      "options": [
+        {
+          "class": "plain",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "anonymous",
+          "help": "Read an s3:// source unsigned (a public bucket)",
+          "label": "Anonymous access",
+          "name": "anonymous",
+          "required": false,
+          "server_settable": true,
+          "type": "bool",
+          "writes_staging": false
+        },
+        {
+          "class": "local",
+          "costs": false,
+          "default": "duckdb",
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "duckdb",
+          "help": "The duckdb command line (1.5 or later) for range sorting and ORC reports",
+          "label": "DuckDB command",
+          "name": "duckdb",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "endpoint",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": true,
+          "flag": "endpoint-url",
+          "help": "An S3-compatible endpoint URL for an s3:// source (path-style)",
+          "label": "Endpoint URL",
+          "name": "endpoint_url",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "default": "auto",
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "mode",
+          "help": "How rows are put in key order: auto streams and falls back to range sort with duckdb",
+          "label": "Sort mode",
+          "name": "mode",
+          "required": false,
+          "server_settable": true,
+          "type": "enum",
+          "values": [
+            "auto",
+            "stream",
+            "range"
+          ],
+          "writes_staging": false
+        },
+        {
+          "class": "credential_ref",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": true,
+          "flag": "s3-profile",
+          "help": "A profile in the AWS shared configuration for credentials and region",
+          "label": "AWS profile",
+          "name": "s3_profile",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": true,
+          "flag": "s3-region",
+          "help": "The region of an s3:// source bucket",
+          "label": "S3 region",
+          "name": "s3_region",
+          "required": false,
+          "server_settable": true,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "local",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "seed-from",
+          "help": "Local directory of a prior dataset of the bucket whose key distribution guides range sorting",
+          "label": "Seed dataset",
+          "name": "seed_from",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        }
+      ],
+      "schema": "swath/s3-objects/v1",
+      "server_available": true,
+      "server_supported": true,
+      "summary": "an AWS S3 Inventory report (CSV, Parquet or ORC)",
+      "target_protocol": "s3",
+      "tool": {
+        "name": "duckdb",
+        "note": "Required for ORC reports (with the orc extension) and for range-sorting heavily disordered inputs.",
+        "requirement": "optional"
+      }
+    },
+    {
+      "label": "Amazon S3 Metadata",
+      "location": {
+        "accepts_local_path": true,
+        "help": "An s3://BUCKET address or a local copy of the S3 Metadata table directory",
+        "label": "Bucket or local table",
+        "local_only": false,
+        "placeholder": "s3://bucket",
+        "schemes": [
+          "s3"
+        ]
+      },
+      "name": "s3-metadata",
+      "options": [
+        {
+          "class": "local",
+          "costs": false,
+          "default": "duckdb",
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "duckdb",
+          "help": "The duckdb command line that reads the Iceberg table and sorts by range",
+          "label": "DuckDB command",
+          "name": "duckdb",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "credential_ref",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": true,
+          "flag": "s3-profile",
+          "help": "A profile in the AWS shared configuration for credentials and region",
+          "label": "AWS profile",
+          "name": "s3_profile",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": true,
+          "flag": "s3-region",
+          "help": "The region of an s3:// source bucket",
+          "label": "S3 region",
+          "name": "s3_region",
+          "required": false,
+          "server_settable": true,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "local",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "seed-from",
+          "help": "Local directory of a prior dataset of the bucket whose key distribution guides range sorting",
+          "label": "Seed dataset",
+          "name": "seed_from",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "snapshot",
+          "help": "Decimal Iceberg snapshot ID to pin the read to (default: current snapshot)",
+          "label": "Snapshot ID",
+          "name": "snapshot",
+          "required": false,
+          "server_settable": true,
+          "type": "string",
+          "writes_staging": false
+        }
+      ],
+      "schema": "swath/s3-objects/v1",
+      "server_available": false,
+      "server_supported": true,
+      "summary": "an AWS S3 Metadata live inventory table",
+      "target_protocol": "s3",
+      "tool": {
+        "name": "duckdb",
+        "note": "Reads the Apache Iceberg table with its iceberg extension (2.0+ with httpfs and aws for s3://) and sorts rows by range.",
+        "requirement": "required"
+      }
+    },
+    {
+      "label": "GCS Storage Insights",
+      "location": {
+        "accepts_local_path": false,
+        "help": "The linked Storage Insights BigQuery dataset, bq://PROJECT.DATASET",
+        "label": "BigQuery dataset",
+        "local_only": false,
+        "placeholder": "bq://project.dataset",
+        "schemes": [
+          "bq"
+        ]
+      },
+      "name": "gcs-insights",
+      "options": [
+        {
+          "class": "plain",
+          "costs": true,
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "billing-project",
+          "help": "Google Cloud project that runs and pays for BigQuery jobs (default: source project)",
+          "label": "Billing project",
+          "name": "billing_project",
+          "required": false,
+          "server_settable": true,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "derived_from_storage": true,
+          "destination": false,
+          "flag": "bucket",
+          "help": "GCS bucket name to import from the Storage Insights dataset (without gs://)",
+          "label": "Bucket",
+          "name": "bucket",
+          "required": true,
+          "server_settable": true,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "local",
+          "costs": false,
+          "default": "duckdb",
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "duckdb",
+          "help": "The duckdb command line for sorting staging exports that cannot be merged",
+          "label": "DuckDB command",
+          "name": "duckdb",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "local",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": true,
+          "flag": "endpoint-url",
+          "help": "BigQuery API base URL in place of Google's; receives the credentials' bearer token",
+          "label": "BigQuery endpoint URL",
+          "name": "endpoint_url",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "local",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "gcs-credentials-file",
+          "help": "Service-account or authorized-user JSON file (default: Application Default Credentials)",
+          "label": "GCS credentials file",
+          "name": "gcs_credentials_file",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "location",
+          "help": "BigQuery dataset location such as US or europe-west1 (default: auto-detected)",
+          "label": "BigQuery location",
+          "name": "location",
+          "required": false,
+          "server_settable": true,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "plain",
+          "costs": true,
+          "default": "20GiB",
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "max-bytes-billed",
+          "help": "Upper bound on BigQuery bytes billed across the import's queries",
+          "label": "Max bytes billed",
+          "name": "max_bytes_billed",
+          "required": false,
+          "server_settable": true,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": true,
+          "flag": "staging",
+          "help": "GCS prefix (gs://BUCKET/PREFIX) where BigQuery exports temporary Parquet files",
+          "label": "Staging prefix",
+          "name": "staging",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": true
+        }
+      ],
+      "schema": "swath/gcs-objects/v1",
+      "server_available": true,
+      "server_supported": true,
+      "summary": "a bucket in a GCS Storage Insights BigQuery dataset",
+      "target_protocol": "gcs",
+      "tool": {
+        "name": "duckdb",
+        "note": "Used with staging when exported Parquet files cannot be merged in memory.",
+        "requirement": "optional"
+      }
+    },
+    {
+      "label": "GCS Inventory Report",
+      "location": {
+        "accepts_local_path": true,
+        "help": "A GCS inventory report _manifest.json, local or gs://BUCKET/PATH",
+        "label": "Manifest file",
+        "local_only": false,
+        "placeholder": "gs://bucket/path/report_manifest.json",
+        "schemes": [
+          "gs"
+        ]
+      },
+      "name": "gcs-inventory",
+      "options": [
+        {
+          "class": "local",
+          "costs": false,
+          "default": "duckdb",
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "duckdb",
+          "help": "The duckdb command line (1.5 or later) that sorts by range",
+          "label": "DuckDB command",
+          "name": "duckdb",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "local",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "gcs-credentials-file",
+          "help": "Service-account or authorized-user JSON file for a gs:// manifest (default: ADC)",
+          "label": "GCS credentials file",
+          "name": "gcs_credentials_file",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "default": "auto",
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "mode",
+          "help": "How rows are put in key order: auto streams and falls back to range sort with duckdb",
+          "label": "Sort mode",
+          "name": "mode",
+          "required": false,
+          "server_settable": true,
+          "type": "enum",
+          "values": [
+            "auto",
+            "stream",
+            "range"
+          ],
+          "writes_staging": false
+        },
+        {
+          "class": "local",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "seed-from",
+          "help": "Local directory of a prior dataset of the bucket whose key distribution guides range sorting",
+          "label": "Seed dataset",
+          "name": "seed_from",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        }
+      ],
+      "schema": "swath/gcs-objects/v1",
+      "server_available": true,
+      "server_supported": true,
+      "summary": "a GCS inventory report in Parquet",
+      "target_protocol": "gcs",
+      "tool": {
+        "name": "duckdb",
+        "note": "Used for range-sorting reports whose shards overlap beyond the in-memory threshold.",
+        "requirement": "optional"
+      }
+    },
+    {
+      "label": "HDFS NameNode Image",
+      "location": {
+        "accepts_local_path": true,
+        "help": "An HDFS NameNode fsimage file on local disk",
+        "label": "FSImage file",
+        "local_only": true,
+        "placeholder": "/path/to/fsimage_0000000000000004242",
+        "schemes": []
+      },
+      "name": "hdfs-fsimage",
+      "options": [
+        {
+          "class": "plain",
+          "costs": false,
+          "derived_from_storage": true,
+          "destination": false,
+          "flag": "hdfs-nameservice",
+          "help": "Namespace label recorded as hdfs://NAME in the dataset manifest",
+          "label": "HDFS nameservice",
+          "name": "hdfs_nameservice",
+          "required": true,
+          "server_settable": true,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "local",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "hdfs-version-file",
+          "help": "Local VERSION file beside the fsimage whose cluster and block pool IDs are verified and recorded",
+          "label": "HDFS VERSION file",
+          "name": "hdfs_version_file",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        }
+      ],
+      "schema": "swath/hdfs-entries/v1",
+      "server_available": false,
+      "server_supported": false,
+      "summary": "an HDFS NameNode image (fsimage) on local disk",
+      "target_protocol": "hdfs",
+      "tool": {
+        "name": null,
+        "note": null,
+        "requirement": "none"
+      }
+    },
+    {
+      "label": "External Parquet Listing",
+      "location": {
+        "accepts_local_path": true,
+        "help": "A local Parquet file or directory of Parquet files with a key column",
+        "label": "Parquet file or directory",
+        "local_only": true,
+        "placeholder": "/path/to/listing.parquet",
+        "schemes": []
+      },
+      "name": "listing",
+      "options": [
+        {
+          "class": "local",
+          "costs": false,
+          "default": "duckdb",
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "duckdb",
+          "help": "The duckdb command line (1.5 or later) that sorts by range",
+          "label": "DuckDB command",
+          "name": "duckdb",
+          "required": false,
+          "server_settable": false,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "listed-at",
+          "help": "When the source was listed, in RFC 3339 (default: not recorded)",
+          "label": "Listed at",
+          "name": "listed_at",
+          "required": false,
+          "server_settable": true,
+          "type": "string",
+          "writes_staging": false
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "default": "auto",
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "mode",
+          "help": "How rows are put in key order: auto streams and falls back to range sort with duckdb",
+          "label": "Sort mode",
+          "name": "mode",
+          "required": false,
+          "server_settable": true,
+          "type": "enum",
+          "values": [
+            "auto",
+            "stream",
+            "range"
+          ],
+          "writes_staging": false
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "derived_from_storage": false,
+          "destination": false,
+          "flag": "partial",
+          "help": "Record that the listing is known to lack entries of the source",
+          "label": "Partial listing",
+          "name": "partial",
+          "required": false,
+          "server_settable": true,
+          "type": "bool",
+          "writes_staging": false
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "derived_from_storage": true,
+          "destination": false,
+          "flag": "source-uri",
+          "help": "URI with scheme describing what was listed, recorded in the dataset manifest",
+          "label": "Source URI",
+          "name": "source_uri",
+          "required": true,
+          "server_settable": true,
+          "type": "string",
+          "writes_staging": false
+        }
+      ],
+      "schema": "swath/external-entries/v1",
+      "server_available": false,
+      "server_supported": false,
+      "summary": "a listing in Parquet of a source swath does not list",
+      "target_protocol": null,
+      "tool": {
+        "name": "duckdb",
+        "note": "Used for range-sorting heavily overlapping or out-of-order Parquet inputs.",
+        "requirement": "optional"
+      }
+    }
+  ]
+}

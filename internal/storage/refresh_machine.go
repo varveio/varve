@@ -31,7 +31,7 @@ func (lister *InventoryLister) RefreshMachine(ctx context.Context, machineID ext
 
 	var results []FilesystemRefresh
 	for _, filesystem := range filesystems {
-		if filesystem.Machine.ID != machineID {
+		if filesystem.IsRemote() || filesystem.Machine.ID != machineID {
 			continue
 		}
 		id := filesystemStorageID(filesystem.ID)
