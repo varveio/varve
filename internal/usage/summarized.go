@@ -15,8 +15,10 @@ import (
 
 // Summarizer counts a Bucket inventory's objects by key prefix without
 // handing each one on: swath's Page and Summarize over the same listing a
-// Run's Objects scan.
+// Run's Objects scan, and Rows, how many objects lie at or under prefix,
+// known from where their keys lie without reading a size, a time or a class.
 type Summarizer interface {
+	Rows(ctx context.Context, prefix []byte) (int64, error)
 	Page(ctx context.Context, request listing.PageRequest) (listing.Page, error)
 	Summarize(ctx context.Context, targets []listing.Target, options listing.SummaryOptions) ([]listing.TargetSummary, listing.Evidence, error)
 }
@@ -53,15 +55,16 @@ func summarizable(run Run, request Request) bool {
 // summarized computes request from Summarize's counts of the scope, each of
 // its children and each registered path instead of a scan, filling the
 // figures of a tally that the scan would have: the result is then put
-// together as a scanned one is (tally.result). The scope is summarized
-// first, alone, and its count of objects, the rows a scan would read,
-// decides whether its children and registered paths are summarized in a
-// second call: the scope must hold at least run.SummaryTargetRows rows for
-// each target. Its folder markers take one more Summarize only when a child
-// holds an object of 0 bytes (folderMarkers). ok is false, with no error,
-// when the scan costs less or the counts cannot give the scan's figures: a
-// scope with more than summaryEntryLimit entries directly in it or
-// targets, or a sum that overflows.
+// together as a scanned one is (tally.result). The scope's Rows, those a
+// scan would read, decide whether it is summarized at all: the scope must
+// hold at least run.SummaryTargetRows of them for each target. The scope,
+// its children and the registered paths are then the targets of one
+// Summarize, which reads the values under the scope once for all of them.
+// Its folder markers take one more Summarize only when a child holds an
+// object of 0 bytes (folderMarkers). ok is false, with no error, when the
+// scan costs less or the counts cannot give the scan's figures: a scope
+// with more than summaryEntryLimit entries directly in it or targets, or a
+// sum that overflows.
 //
 // Summarize checks keys as the reader does, but not for a NUL byte, so a key
 // the scan refuses for one is counted unless it, or the child prefix that
@@ -75,16 +78,10 @@ func summarized(ctx context.Context, run Run, request Request, records *registry
 		return Result{}, false, nil
 	}
 
-	bounds := sizeBounds(request.ClassMinimums)
-	options := listing.SummaryOptions{
-		Kinds: []listing.Kind{listing.KindObject},
-		Split: listing.Split{StorageClass: true, SizeBounds: bounds},
-	}
-	summaries, _, err := run.Summaries.Summarize(ctx, []listing.Target{{Key: scope, Subtree: true}}, options)
+	rows, err := run.Summaries.Rows(ctx, scope)
 	if err != nil {
 		return Result{}, false, err
 	}
-	rows := summaries[0].Totals.Entries
 	if !cheaperThanScan(1+below, rows, run.SummaryTargetRows) {
 		return Result{}, false, nil
 	}
@@ -112,12 +109,13 @@ func summarized(ctx context.Context, run Run, request Request, records *registry
 		return Result{}, false, nil
 	}
 
-	if len(targets.list) > 1 {
-		rest, _, err := run.Summaries.Summarize(ctx, targets.list[1:], options)
-		if err != nil {
-			return Result{}, false, err
-		}
-		summaries = append(summaries, rest...)
+	bounds := sizeBounds(request.ClassMinimums)
+	summaries, _, err := run.Summaries.Summarize(ctx, targets.list, listing.SummaryOptions{
+		Kinds: []listing.Kind{listing.KindObject},
+		Split: listing.Split{StorageClass: true, SizeBounds: bounds},
+	})
+	if err != nil {
+		return Result{}, false, err
 	}
 
 	counts := newTally(newScanPlan(run, request, records, request.Scope))

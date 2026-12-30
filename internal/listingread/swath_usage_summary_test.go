@@ -8,13 +8,12 @@ import (
 	"fmt"
 	"math"
 	"reflect"
-	"slices"
-	"strings"
 	"testing"
 
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/usage"
@@ -31,14 +30,46 @@ func (inventory countedSummaries) Summarize(ctx context.Context, targets []listi
 	return inventory.Inventory.Summarize(ctx, targets, options)
 }
 
+// A Bucket's opened inventory gives its usage report the rows under a
+// prefix and the sums of Summarize, over the same dataset: with no least
+// rows for each target, the fixture's report comes from one Summarize and
+// one more for its folder marker.
+func TestUsageListingSummarizesItsDataset(t *testing.T) {
+	handle := fixtureHandle(t, swathtest.Dataset(t, swathtest.S3Objects))
+	source := newListingSource(staticHandleReader{handle: handle})
+	t.Cleanup(func() { _ = source.Close() })
+	calls := 0
+	source.openInventory = func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+		inventory, err := swathsource.OpenInventory(dataset)
+		return countedSummaries{inventory, &calls}, err
+	}
+	opened, err := source.openUsageListing(t.Context(), bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket"), testBucketStorageID(), handle, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.close()
+
+	rows, err := opened.run.Summaries.Rows(t.Context(), nil)
+	if err != nil || rows != 1109 || calls != 0 {
+		t.Fatalf("%d rows after %d Summarize calls, %v; want the fixture's 1109 objects and none", rows, calls, err)
+	}
+	opened.run.SummaryTargetRows = 0
+	got, err := usage.Compute(t.Context(), opened.run, usage.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || got.Total.Objects != 1109 || got.Total.Bytes != 606685 || got.TotalMarkers != 1 {
+		t.Fatalf("%d Summarize calls, total %+v, %d folder markers; want 2, 1109 objects, 606685 bytes and one marker", calls, got.Total, got.TotalMarkers)
+	}
+}
+
 // A Bucket inventory's summary from Summarize is its scan's, field for
 // field, over the S3 and GCS fixtures: at the root and each folder of it,
 // with registrations at, under, above and beside each, and class minimums.
-// The scope is summarized alone, then its children and the registered
-// paths below it, if any. The fixtures' one object of 0 bytes, the folder
-// marker "a/", is counted at the root by a last Summarize, which reads the
-// keys of the child that holds it, and in "a/", where it is the scope's
-// own object, from the first.
+// One Summarize counts the scope, its children and the registered paths
+// below it. The fixtures' one object of 0 bytes, the folder marker "a/", is
+// counted at the root by one more, which reads the keys of the child that
+// holds it, and in "a/", where it is the scope's own object, from the first.
 func TestInventorySummaryMatchesItsScan(t *testing.T) {
 	for _, fixture := range []string{swathtest.S3Objects, swathtest.GCSObjects} {
 		dataset, err := reader.OpenDir(t.Context(), swathtest.Dataset(t, fixture), seekparquet.OpenOptions{})
@@ -76,15 +107,12 @@ func TestInventorySummaryMatchesItsScan(t *testing.T) {
 					t.Fatalf("%s: scan: %v", name, err)
 				}
 				calls := 0
-				run := usage.Run{Objects: usage.Walked(inventory), Summaries: countedSummaries{inventory, &calls}}
+				run := usage.Run{Objects: usage.Walked(inventory), Summaries: inventorySummaries{countedSummaries{inventory, &calls}, datasetPrefixRows(dataset)}}
 				got, err := usage.Compute(t.Context(), run, request)
 				if err != nil {
 					t.Fatalf("%s: summary: %v", name, err)
 				}
 				want := 1
-				if below(t, inventory, scope, request.Registrations) {
-					want++
-				}
 				if scope == "" {
 					want++
 				}
@@ -104,20 +132,4 @@ func TestInventorySummaryMatchesItsScan(t *testing.T) {
 			}
 		}
 	}
-}
-
-// below reports whether a summary of scope has targets besides the
-// scope's own: a child, or a registered path below it that a key can name.
-func below(t *testing.T, inventory swathsource.Inventory, scope string, registrations []usage.Registration) bool {
-	t.Helper()
-	for _, registration := range registrations {
-		if registration.Path != scope && strings.HasPrefix(registration.Path, scope) && !strings.Contains(registration.Path, "\x00") {
-			return true
-		}
-	}
-	page, err := inventory.Page(t.Context(), listing.PageRequest{Prefix: []byte(scope), Limit: 1000})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return slices.ContainsFunc(page.Entries, func(entry listing.Entry) bool { return entry.Kind == listing.KindPrefix })
 }

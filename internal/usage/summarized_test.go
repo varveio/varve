@@ -21,11 +21,12 @@ import (
 	"github.com/varveio/swath/reader/listing"
 )
 
-// memorySummaries answers Page and Summarize over rows in key order, by
-// swath's rules for an object store's inventory, and counts the calls,
-// keeping each Summarize's targets and options.
+// memorySummaries answers Rows, Page and Summarize over rows in key order,
+// by swath's rules for an object store's inventory, and counts the calls,
+// keeping each Rows' prefix and each Summarize's targets and options.
 type memorySummaries struct {
 	rows      []testRow
+	counted   []string
 	pages     int
 	summaries int
 	calls     []summarizeCall
@@ -35,6 +36,17 @@ type memorySummaries struct {
 type summarizeCall struct {
 	targets []listing.Target
 	options listing.SummaryOptions
+}
+
+func (run *memorySummaries) Rows(_ context.Context, prefix []byte) (int64, error) {
+	run.counted = append(run.counted, string(prefix))
+	var rows int64
+	for _, item := range run.rows {
+		if strings.HasPrefix(item.Key, string(prefix)) {
+			rows++
+		}
+	}
+	return rows, nil
 }
 
 func (run *memorySummaries) Page(_ context.Context, request listing.PageRequest) (listing.Page, error) {
@@ -212,10 +224,9 @@ func summarizedRun(run Run) (Run, *memorySummaries) {
 // it, and each ranking and child limit. Keys that end in "/" are often
 // empty, so folder markers are at several depths, at the scope's own key
 // and at a child's, beside empty objects of other names, objects of bytes
-// that end in "/" and unsized ones. Each report summarizes its scope
-// alone, then its children and registered paths below it when it has
-// any, and takes one more Summarize exactly when a child of its scope
-// holds an object of 0 bytes.
+// that end in "/" and unsized ones. Each report takes one Summarize of its
+// scope, its children and the registered paths below it, and one more
+// exactly when a child of its scope holds an object of 0 bytes.
 func TestSummarizedMatchesScan(t *testing.T) {
 	keys := []string{
 		"a/", "a//x", "a/b", "a/b/", "a/b/c", "a/b/c/d", "a/b/c/d/", "a/b/e/", "a/c/x", "ab/c",
@@ -239,7 +250,7 @@ func TestSummarizedMatchesScan(t *testing.T) {
 	}
 	rng := rand.New(rand.NewSource(7))
 	var marked int
-	var calls [4]int // reports by their number of Summarize calls
+	var calls [3]int // reports by their number of Summarize calls
 	for round := range 40 {
 		var rows []testRow
 		for _, key := range keys {
@@ -297,36 +308,23 @@ func TestSummarizedMatchesScan(t *testing.T) {
 			}
 		}
 	}
-	if marked == 0 || calls[1] == 0 || calls[2] == 0 || calls[3] == 0 {
+	if marked == 0 || calls[1] == 0 || calls[2] == 0 {
 		t.Fatalf("%d reports with folder markers, and %v with each number of Summarize calls: want some of each", marked, calls)
 	}
 }
 
 // wantSummaries is how many Summarize calls a summarized report over rows
-// makes: one for its scope, one more for the scope's children and the
-// registered paths below it when it has any, and one more for its folder
-// markers when a child of the scope holds an object of 0 bytes.
+// makes: one for its scope, the scope's children and the registered paths
+// below it, and one more for its folder markers when a child of the scope
+// holds an object of 0 bytes.
 func wantSummaries(rows []testRow, request Request) int {
-	scope := request.Scope
-	want := 1
-	below := slices.ContainsFunc(request.Registrations, func(registration Registration) bool {
-		return registration.Path != scope && strings.HasPrefix(registration.Path, scope)
-	})
-	marked := false
 	for _, item := range rows {
-		rest, ok := strings.CutPrefix(item.Key, scope)
-		if ok && strings.Contains(rest, "/") {
-			below = true
-			marked = marked || !unsized(item.Size) && *item.Size == 0
+		rest, ok := strings.CutPrefix(item.Key, request.Scope)
+		if ok && strings.Contains(rest, "/") && !unsized(item.Size) && *item.Size == 0 {
+			return 2
 		}
 	}
-	if below {
-		want++
-	}
-	if marked {
-		want++
-	}
-	return want
+	return 1
 }
 
 // A summarized report counts folder markers as the scan does, reading keys
@@ -418,11 +416,11 @@ func TestSummarizedOnlyTheSummary(t *testing.T) {
 }
 
 // A sum that overflows, which the scan wraps and Summarize does not give,
-// is scanned after its Summarize calls, with the scan's result; billable
+// is scanned after its Summarize, with the scan's result; billable
 // bytes that wrap, from sizes that do not, are summarized and wrap as the
 // scan's. A scope with exactly summaryEntryLimit entries directly in it is
-// summarized, one with more is scanned after the scope's own Summarize,
-// and one with more registered paths below it is scanned without a read.
+// summarized, one with more is scanned without a Summarize, and one with
+// more registered paths below it is scanned without a read.
 func TestSummarizedFallsBackToTheScan(t *testing.T) {
 	nested := func(n int) []testRow {
 		rows := make([]testRow, 0, n)
@@ -446,12 +444,12 @@ func TestSummarizedFallsBackToTheScan(t *testing.T) {
 		summaries int
 		scanned   bool
 	}{
-		{"overflow", []testRow{row("a/b", math.MaxInt64, 0, ""), row("a/c", 2, 0, "")}, nil, true, 2, true},
-		{"billable wraps", []testRow{row("a/b", 1, 0, "IA"), row("a/c", 1, 0, "IA")}, map[string]int64{"IA": math.MaxInt64}, true, 2, false},
+		{"overflow", []testRow{row("a/b", math.MaxInt64, 0, ""), row("a/c", 2, 0, "")}, nil, true, 1, true},
+		{"billable wraps", []testRow{row("a/b", 1, 0, "IA"), row("a/c", 1, 0, "IA")}, map[string]int64{"IA": math.MaxInt64}, true, 1, false},
 		{"at the limit", flat(summaryEntryLimit), nil, true, 1, false},
-		{"above the limit", flat(summaryEntryLimit + 1), nil, true, 1, true},
+		{"above the limit", flat(summaryEntryLimit + 1), nil, true, 0, true},
 		{"more registered paths than the limit", flat(10), nil, false, 0, true},
-		{"children over many pages", nested(summaryPageEntries + 5), nil, true, 3, false},
+		{"children over many pages", nested(summaryPageEntries + 5), nil, true, 2, false},
 	} {
 		request := Request{ClassMinimums: test.minimums}
 		if test.name == "more registered paths than the limit" {
@@ -483,11 +481,11 @@ func TestSummarizedFallsBackToTheScan(t *testing.T) {
 }
 
 // A report is summarized only when its scope holds SummaryTargetRows rows
-// for each target, which the scope's own Summarize counts first: with
-// fewer for its registered paths below it, it is scanned before its level
-// is paged; with fewer once its children are counted too, after; and with
-// as many, its children and registered paths are summarized in one more
-// call. A Run with no SummaryTargetRows summarizes whatever the rows.
+// for each target, which its Rows says before any Summarize: with fewer for
+// its registered paths below it, it is scanned before its level is paged;
+// with fewer once its children are counted too, after; and with as many,
+// one Summarize counts the scope, its children and its registered paths, so
+// that the values under the scope are read once. A Run with no SummaryTargetRows summarizes whatever the rows.
 func TestSummarizedOnlyWhereCheaperThanTheScan(t *testing.T) {
 	var rows []testRow
 	for i := range 2 * SummaryTargetRows {
@@ -501,12 +499,12 @@ func TestSummarizedOnlyWhereCheaperThanTheScan(t *testing.T) {
 		targets       [][]string // each Summarize call's targets
 		scanned       bool
 	}{
-		{"as many rows as its targets need", nil, SummaryTargetRows, true, [][]string{{""}, {"a/"}}, false},
-		{"a registered path above or at the scope", []Registration{{Path: ""}}, SummaryTargetRows, true, [][]string{{""}, {"a/"}}, false},
-		{"a registered path at a child", []Registration{{Path: "a/"}}, SummaryTargetRows, true, [][]string{{""}, {"a/"}}, false},
-		{"fewer once its children are counted", []Registration{{Path: "a/r/"}}, SummaryTargetRows, true, [][]string{{""}}, true},
-		{"fewer for its registered paths", []Registration{{Path: "a/r/"}, {Path: "a/s"}}, SummaryTargetRows, false, [][]string{{""}}, true},
-		{"no bound", []Registration{{Path: "a/r/"}, {Path: "a/s"}}, 0, true, [][]string{{""}, {"a/", "a/r/", "a/s"}}, false},
+		{"as many rows as its targets need", nil, SummaryTargetRows, true, [][]string{{"", "a/"}}, false},
+		{"a registered path above or at the scope", []Registration{{Path: ""}}, SummaryTargetRows, true, [][]string{{"", "a/"}}, false},
+		{"a registered path at a child", []Registration{{Path: "a/"}}, SummaryTargetRows, true, [][]string{{"", "a/"}}, false},
+		{"fewer once its children are counted", []Registration{{Path: "a/r/"}}, SummaryTargetRows, true, nil, true},
+		{"fewer for its registered paths", []Registration{{Path: "a/r/"}, {Path: "a/s"}}, SummaryTargetRows, false, nil, true},
+		{"no bound", []Registration{{Path: "a/r/"}, {Path: "a/s"}}, 0, true, [][]string{{"", "a/", "a/r/", "a/s"}}, false},
 	} {
 		request := Request{Registrations: test.registrations}
 		scanned, err := Compute(context.Background(), writeRun(t, rows), request)
@@ -529,13 +527,51 @@ func TestSummarizedOnlyWhereCheaperThanTheScan(t *testing.T) {
 			}
 			targets = append(targets, keys)
 		}
-		if paged := summaries.pages > 0; paged != test.paged || !reflect.DeepEqual(targets, test.targets) || (scans > 0) != test.scanned {
-			t.Fatalf("%s: %d pages, Summarize targets %q and %d scans; want pages %t, targets %q and a scan %t",
-				test.name, summaries.pages, targets, scans, test.paged, test.targets, test.scanned)
+		if paged := summaries.pages > 0; paged != test.paged || !reflect.DeepEqual(targets, test.targets) || (scans > 0) != test.scanned || !slices.Equal(summaries.counted, []string{""}) {
+			t.Fatalf("%s: %d pages, Rows of %q, Summarize targets %q and %d scans; want pages %t, Rows of the scope alone, targets %q and a scan %t",
+				test.name, summaries.pages, summaries.counted, targets, scans, test.paged, test.targets, test.scanned)
 		}
 		if !reflect.DeepEqual(got, scanned) {
 			t.Fatalf("%s: summarized %+v, scanned %+v", test.name, got, scanned)
 		}
+	}
+}
+
+// One Summarize gives every figure of a report whose children are cut: the
+// total and the registered paths count the children outside the returned
+// ones, and the direct files are those below no child.
+func TestSummarizedTotalsCountChildrenLeftOut(t *testing.T) {
+	run, summaries := summarizedRun(writeRun(t, []testRow{
+		row("s/a/1", 100, 0, "IA"), row("s/a/2", 200, 0, ""), row("s/b/1", 10, 0, "IA"),
+		row("s/c/1", 5, 0, ""), row("s/file", 7, 0, ""), row("t/x", 1000, 0, ""),
+	}))
+	got, err := Compute(context.Background(), run, Request{
+		Scope: "s/", TopChildren: 1, ChildDepth: 1,
+		Registrations: []Registration{{Path: "s/b/"}, {Path: "t/"}},
+		ClassMinimums: map[string]int64{"IA": 128},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(summaries.calls) != 1 {
+		t.Fatalf("%d Summarize calls, want 1", len(summaries.calls))
+	}
+	var targets []string
+	for _, target := range summaries.calls[0].targets {
+		targets = append(targets, string(target.Key))
+	}
+	if want := []string{"s/", "s/a/", "s/b/", "s/c/"}; !slices.Equal(targets, want) {
+		t.Fatalf("Summarize targets %q, want %q", targets, want)
+	}
+	if got.Total.Objects != 5 || got.Total.Bytes != 322 || got.Direct.Objects != 1 || got.Direct.Bytes != 7 {
+		t.Errorf("total %+v, direct %+v; want 5 objects of 322 bytes, and 1 of 7", got.Total, got.Direct)
+	}
+	if len(got.Children) != 1 || got.Children[0].Label != "a/" || got.Children[0].Bytes != 300 || got.OtherChildren != 2 || got.Other.Bytes != 15 {
+		t.Errorf("children %+v and %d others %+v; want a/ of 300 bytes and 2 others of 15", got.Children, got.OtherChildren, got.Other)
+	}
+	if got.Unregistered.Objects != 4 || got.Unregistered.Bytes != 312 {
+		t.Errorf("unregistered %+v, want 4 objects of 312 bytes", got.Unregistered)
 	}
 }
 

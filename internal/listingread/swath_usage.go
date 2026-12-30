@@ -167,11 +167,26 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 	// A whole Bucket's inventory counts a summary by key prefix. A scoped
 	// one's keys pass through scopedUsageScan, so it is scanned.
 	if id.Type == extid.Bucket && len(scope) == 0 {
-		listing.run.Summaries = lister
+		listing.run.Summaries = inventorySummaries{Inventory: lister, rows: datasetPrefixRows(opened.dataset)}
 		listing.run.SummaryTargetRows = usage.SummaryTargetRows
 	}
 
 	return listing, nil
+}
+
+// inventorySummaries is the usage.Summarizer of a Bucket's inventory: its
+// lister, and the rows of the dataset the lister reads.
+type inventorySummaries struct {
+	swathsource.Inventory
+	rows prefixRows
+}
+
+func (summaries inventorySummaries) Rows(ctx context.Context, prefix []byte) (int64, error) {
+	counts, err := summaries.rows(ctx, [][]byte{prefix})
+	if err != nil {
+		return 0, err
+	}
+	return counts[0], nil
 }
 
 // manifestRootAllocatedBytes reads the allocation of the source root itself.
