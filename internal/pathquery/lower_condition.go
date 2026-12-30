@@ -4,8 +4,11 @@
 package pathquery
 
 import (
+	"cmp"
 	"math/big"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/varveio/varve/internal/pathcond"
 )
@@ -80,22 +83,51 @@ func patternCondition(f field, term *termNode) (node, error) {
 }
 
 // textCondition is a tag, the path or an extension being one of the
-// term's values, each text or a glob; * alone is the field being present.
+// term's values, each text or a glob; * alone is the field being present. A
+// tag also meets the form in which a write stores the value.
 func textCondition(f field, term *termNode) node {
 	if len(term.values) == 1 && term.values[0].star() {
 		return &presence{f}
 	}
 
-	values := make([]any, len(term.values))
-	for index, v := range term.values {
-		if v.wild() {
-			values[index] = newGlob(v.parts)
-		} else {
-			values[index] = v.text()
+	values := make([]any, 0, len(term.values))
+	for _, v := range term.values {
+		switch {
+		case v.wild():
+			values = append(values, newGlob(v.parts))
+			if f.kind.isTag() {
+				if parts := cleanParts(v.parts); parts != nil {
+					values = append(values, newGlob(parts))
+				}
+			}
+		case f.kind.isTag():
+			for _, text := range pathcond.TagValuesMeant(v.text()) {
+				values = append(values, text)
+			}
+		default:
+			values = append(values, v.text())
 		}
 	}
 
 	return &oneOf{f, values}
+}
+
+// cleanParts is pathcond.CleanText of a wildcard value's parts: white space
+// beside a star stays, since it is inside the value. It is nil when that
+// changes nothing, and when it leaves only stars, which any value meets.
+func cleanParts(parts []string) []string {
+	clean := make([]string, len(parts))
+	for index, part := range parts {
+		clean[index] = strings.ReplaceAll(part, "\r\n", "\n")
+	}
+	last := len(clean) - 1
+	clean[0] = strings.TrimLeftFunc(clean[0], unicode.IsSpace)
+	clean[last] = strings.TrimRightFunc(clean[last], unicode.IsSpace)
+	if slices.Equal(clean, parts) || !slices.ContainsFunc(clean, func(part string) bool { return part != "" }) {
+		return nil
+	}
+
+	return clean
 }
 
 // orderedCondition is a comparison, or a range with both ends included,
@@ -230,11 +262,14 @@ func rangeNode[T any](f field, gte, lt *T) node {
 
 // boundValue is v as a number when it reads as one and is not quoted, and as
 // text otherwise; a value of the other type does not compare with it. A
+// tag's text is the bound as a write stores it, unless that is empty. A
 // tag's number is exact, as its values are compared; an attribute's is
 // the float64 its values are.
 func boundValue(f field, v value) any {
 	exact, isNumber := exactNumber(v)
 	switch {
+	case !isNumber && f.kind.isTag():
+		return cmp.Or(pathcond.CleanText(v.text()), v.text())
 	case !isNumber:
 		return v.text()
 	case f.kind.isTag():

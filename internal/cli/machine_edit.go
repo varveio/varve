@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -41,15 +43,16 @@ func (a *app) newMachineEdit() *cobra.Command {
 		if err := edit.check(command); err != nil {
 			return err
 		}
-		machine, err := machineOperand(a.host, args)
-		if err != nil {
-			return err
-		}
 		patch := apiv1.MachinePatch{}
 		if command.Flags().Changed("slug") {
 			patch.Slug = wire.Of(slug)
 		}
-		if patch.Description, patch.Tags, err = thingMetadataPatch(command, &metadata); err != nil {
+		var err error
+		if patch.Description, patch.Tags, err = metadata.metadataPatch(command); err != nil {
+			return err
+		}
+		machine, err := machineOperand(a.host, args)
+		if err != nil {
 			return err
 		}
 
@@ -90,7 +93,7 @@ func updateMachine(ctx context.Context, s *session, machine string, patch apiv1.
 		if variable, err := s.app.machineVariable(); err != nil {
 			return nil, nil, err
 		} else if variable != "" {
-			if err := storage.CheckMachineSlug(patch.Slug.Value); err != nil {
+			if err := storage.CheckSlug(patch.Slug.Value); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -138,7 +141,7 @@ type editedMachine struct {
 func editNamedMachine(ctx context.Context, s *session, named *namedMachine, patch apiv1.MachinePatch) (editedMachine, error) {
 	if patch.Slug.Set {
 		slug := patch.Slug.Value
-		if err := storage.CheckMachineSlug(slug); err != nil {
+		if err := storage.CheckSlug(slug); err != nil {
 			return editedMachine{}, err
 		}
 		if slug != named.named && slug != named.slug() {
@@ -159,9 +162,10 @@ func editNamedMachine(ctx context.Context, s *session, named *namedMachine, patc
 	}
 	if patch.Tags.Set {
 		set := apiv1.Tags{}
-		for key, value := range patch.Tags.Value {
+		for _, key := range slices.Sorted(maps.Keys(patch.Tags.Value)) {
+			value := patch.Tags.Value[key]
 			if value == nil {
-				if err := storage.CheckMachineTagKey(key); err != nil {
+				if err := storage.CheckWriteKey(key); err != nil {
 					return editedMachine{}, err
 				}
 				continue
@@ -253,47 +257,4 @@ func otherSlugRefusal(h host, named *namedMachine, slug string) error {
 func writeUpdated(writer io.Writer, slug string) error {
 	_, err := fmt.Fprintf(writer, "Updated %s\n", printable(slug))
 	return err
-}
-
-// metadataFlagNames are the flags addDescriptionAndTags adds.
-var metadataFlagNames = []string{"description", "remove-description", "tag", "remove-tag"}
-
-// thingMetadataPatch is the description and tags members the flags of
-// addDescriptionAndTags send: a flag not given sends no member.
-func thingMetadataPatch(command *cobra.Command, flags *editFlags) (wire.Field[string], wire.Field[map[string]*string], error) {
-	if err := flags.checkSetAndRemoved(); err != nil {
-		return wire.Field[string]{}, wire.Field[map[string]*string]{}, err
-	}
-
-	var description wire.Field[string]
-	switch {
-	case command.Flags().Changed("description"):
-		description = wire.Of(flags.description)
-	case flags.removeDescription:
-		description = wire.Null[string]()
-	}
-
-	tags := flags.tagValues()
-	if len(tags)+len(flags.removeTags) == 0 {
-		return description, wire.Field[map[string]*string]{}, nil
-	}
-	for _, key := range flags.removeTags {
-		tags[key] = nil
-	}
-
-	return description, wire.Of(tags), nil
-}
-
-// tagSet is --tag of a command that adds a thing, as the wire's tags.
-func tagSet(pairs []string) *apiv1.Tags {
-	if len(pairs) == 0 {
-		return nil
-	}
-
-	tags := apiv1.Tags{}
-	for _, pair := range pairs {
-		key, value, _ := parseKeyValue(pair)
-		tags[key] = value
-	}
-	return &tags
 }

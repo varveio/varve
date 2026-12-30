@@ -73,7 +73,7 @@ func TestParseRemoteFilesystemURI(t *testing.T) {
 func TestCanonicalRemoteURI(t *testing.T) {
 	for _, test := range []struct {
 		want   string
-		spelt  []string
+		spelled  []string
 		remote bool
 	}{
 		{"hdfs://analytics", []string{"hdfs://analytics/", "HDFS://Analytics", "hdfs://analytics:8020/", "hdfs://ANALYTICS:/"}, true},
@@ -85,7 +85,7 @@ func TestCanonicalRemoteURI(t *testing.T) {
 		{"https://[2001:db8::1]/a", []string{"https://[2001:DB8::1]:443/a/"}, false},
 		{"tape:///", []string{"tape:///", "TAPE:////"}, false},
 	} {
-		for _, spelling := range append(test.spelt, test.want) {
+		for _, spelling := range append(test.spelled, test.want) {
 			if got := CanonicalRemoteURI(spelling); got != test.want {
 				t.Errorf("CanonicalRemoteURI(%q) = %q, want %q", spelling, got, test.want)
 			}

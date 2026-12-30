@@ -514,7 +514,7 @@ func TestAnUnknownProviderIsRefusedOnCreate(t *testing.T) {
 
 	_, err := client.AddCloudAccountWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(`{"name": "lab-oci", "provider": "oci"}`))
 	failure := wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
-	if failure.Error() != "provider is not aws, gcp or azure" {
+	if failure.Error() != `"provider" is not aws, gcp or azure` {
 		t.Errorf("cloud account refusal = %q", failure.Error())
 	}
 

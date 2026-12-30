@@ -8,7 +8,11 @@ CREATE TABLE cloud_accounts (
   display_name TEXT NOT NULL CONSTRAINT cloud_accounts_display_name_nonempty CHECK (length(display_name) > 0),
   cloud_provider TEXT NOT NULL CONSTRAINT cloud_accounts_provider_nonempty CHECK (length(cloud_provider) > 0), -- aws, gcp, azure, ...
   provider_account_id TEXT CONSTRAINT cloud_accounts_provider_account_id_nonempty CHECK (length(provider_account_id) > 0),
-  description TEXT CONSTRAINT cloud_accounts_description_nonempty CHECK (length(description) > 0),
+  description TEXT CONSTRAINT cloud_accounts_description CHECK (
+    octet_length(description) BETWEEN 1 AND 4096
+    AND instr(CAST(description AS BLOB), X'00') = 0
+    AND description NOT GLOB '*[' || char(1, 45, 8, 11, 45, 31, 127, 45, 159) || ']*'
+  ),
   tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT cloud_accounts_tags_object CHECK (json_valid(tags) AND json_type(tags) = 'object' AND json_patch('{}', tags) = json(tags)),
   account_settings TEXT NOT NULL DEFAULT '{}' CONSTRAINT cloud_accounts_settings_object CHECK (json_valid(account_settings) AND json_type(account_settings) = 'object' AND json_patch('{}', account_settings) = json(account_settings)),
   created_at INTEGER NOT NULL CONSTRAINT cloud_accounts_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
@@ -237,7 +241,11 @@ CREATE TABLE machines (
   machine_pk INTEGER PRIMARY KEY,
   machine_id BLOB NOT NULL UNIQUE CONSTRAINT machines_id_len CHECK (length(machine_id) = 12),
   slug TEXT NOT NULL UNIQUE CONSTRAINT machines_slug_nonempty CHECK (length(slug) > 0),
-  description TEXT CONSTRAINT machines_description_nonempty CHECK (description IS NULL OR length(description) > 0),
+  description TEXT CONSTRAINT machines_description CHECK (
+    octet_length(description) BETWEEN 1 AND 4096
+    AND instr(CAST(description AS BLOB), X'00') = 0
+    AND description NOT GLOB '*[' || char(1, 45, 8, 11, 45, 31, 127, 45, 159) || ']*'
+  ),
   tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT machines_tags_object CHECK (json_valid(tags) AND json_type(tags) = 'object' AND json_patch('{}', tags) = json(tags)),
   created_at INTEGER NOT NULL CONSTRAINT machines_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
   updated_at INTEGER NOT NULL CONSTRAINT machines_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999)
@@ -311,6 +319,7 @@ CREATE TABLE path_tags (
   value TEXT NOT NULL CONSTRAINT path_tags_value CHECK (
     octet_length(value) BETWEEN 1 AND 2048
     AND instr(CAST(value AS BLOB), X'00') = 0
+    AND value NOT GLOB '*[' || char(1, 45, 8, 11, 45, 31, 127, 45, 159) || ']*'
   ),
   PRIMARY KEY (path_pk, key)
 ) STRICT, WITHOUT ROWID;
@@ -320,8 +329,9 @@ CREATE TABLE paths (
   storage_pk INTEGER NOT NULL REFERENCES storages(storage_pk) ON DELETE CASCADE,
   path TEXT NOT NULL COLLATE BINARY CONSTRAINT paths_path CHECK (instr(CAST(path AS BLOB), X'00') = 0),
   description TEXT NULL CONSTRAINT paths_description CHECK (
-    description IS NULL
-    OR (length(description) > 0 AND instr(CAST(description AS BLOB), X'00') = 0)
+    octet_length(description) BETWEEN 1 AND 4096
+    AND instr(CAST(description AS BLOB), X'00') = 0
+    AND description NOT GLOB '*[' || char(1, 45, 8, 11, 45, 31, 127, 45, 159) || ']*'
   ),
   registration_method TEXT NOT NULL DEFAULT 'manual' CONSTRAINT paths_registration_method CHECK (
     registration_method IN ('manual', 'object_count', 'parent')

@@ -78,7 +78,7 @@ func (s *Service) AddOtherMachineFilesystem(ctx context.Context, request OtherMa
 	if group := request.BootVolumeGroup; group != nil && (len(group.Firmlinks) > maxFirmlinks || fileuri.HasWindowsVolume(request.Path) || !ValidBootVolumeGroup(*group)) {
 		return FilesystemAdded{}, invalidStorageMember("filesystem.boot_volume_group", fmt.Sprintf("is not the group of a Mac's boot disk: at most %d firmlinks in the order of machine_path, each an absolute path other than / and a path inside the Filesystem, that agree with one another", maxFirmlinks))
 	}
-	description, tags, err := storageRoot(request.Description, request.Tags)
+	description, tags, err := newMetadata(request.Description, request.Tags)
 	if err != nil {
 		return FilesystemAdded{}, err
 	}
@@ -87,8 +87,8 @@ func (s *Service) AddOtherMachineFilesystem(ctx context.Context, request OtherMa
 		return FilesystemAdded{}, err
 	}
 	if request.Slug != nil {
-		if reason := slugRefusal(*request.Slug); reason != "" {
-			return FilesystemAdded{}, invalidStorageMember("slug", fmt.Sprintf("%q is %s", *request.Slug, reason))
+		if err := CheckSlug(*request.Slug); err != nil {
+			return FilesystemAdded{}, err
 		}
 	}
 	if err := checkRetention(request.InventoryRetention); err != nil {

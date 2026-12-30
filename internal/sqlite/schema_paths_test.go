@@ -39,6 +39,8 @@ func TestTheSchemaRefusesMetadataTheServiceRefuses(t *testing.T) {
 
 	for _, statement := range []string{
 		tag("'long'", long(storage.MaxTagValueBytes)),
+		tag("'lines'", "'a' || char(10, 9, 32, 160) || '\\-b'"),
+		"UPDATE paths SET description = " + long(storage.MaxDescriptionBytes),
 		attribute("'long'", "s", long(storage.MaxAttributeStringBytes), "NULL"),
 		attribute("'empty'", "s", "''", "NULL"),
 		attribute("'labels'", "m", "'bronze'", "NULL"),
@@ -58,8 +60,12 @@ func TestTheSchemaRefusesMetadataTheServiceRefuses(t *testing.T) {
 	}{
 		{"NUL in a path", path(") SELECT storage_pk, 0, 0, " + nul + " FROM storages"), "paths_path"},
 		{"NUL in a description", "UPDATE paths SET description = " + nul, "paths_description"},
+		{"an escape in a description", "UPDATE paths SET description = 'a' || char(27) || '[2J'", "paths_description"},
+		{"a carriage return in a description", "UPDATE paths SET description = 'a' || char(13) || 'b'", "paths_description"},
+		{"a long description", "UPDATE paths SET description = " + long(storage.MaxDescriptionBytes+1), "paths_description"},
 		{"NUL in a tag key", tag(nul, "'v'"), "path_tags_key"},
 		{"NUL in a tag value", tag("'k'", nul), "path_tags_value"},
+		{"a control character of Latin-1 in a tag value", tag("'k'", "'a' || char(155) || 'b'"), "path_tags_value"},
 		{"an empty tag value", tag("'k'", "''"), "path_tags_value"},
 		{"a long tag value", tag("'k'", long(storage.MaxTagValueBytes+1)), "path_tags_value"},
 		{"a long tag key", tag(long(129), "'v'"), "path_tags_key"},

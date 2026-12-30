@@ -54,9 +54,12 @@ SHM_OPEN_LOCK_BYTE = 128
 
 MAX_KEY_BYTES = 128
 MAX_TAG_VALUE_BYTES = 2048
+MAX_DESCRIPTION_BYTES = 4096
 MAX_ATTR_STRING_BYTES = 2048
 MAX_ATTR_MEMBER_BYTES = 1024
 MAX_STORAGE_CLASS_BYTES = 256
+# White_Space of Unicode, in a class of re; str.isspace also takes U+001C to U+001F.
+WHITE_SPACE = r"\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
 MAX_SAFE_INTEGER = 9007199254740991  # 2^53 - 1
 MAX_PREFLIGHT_ERRORS = 25
 # What a store report shows is current through 48 hours before its time; in microseconds.
@@ -377,7 +380,8 @@ def bucket_settings(
 
 
 def register_encodings(src: sqlite3.Connection) -> list[str]:
-    """Give src's queries instant() and digest(), and return what they refuse.
+    """Give src's queries the functions of this script that turn an old value into
+    the new one, and return what they refuse.
 
     SQLite reports only that a function failed, not why.
     """
@@ -395,6 +399,8 @@ def register_encodings(src: sqlite3.Connection) -> list[str]:
 
     src.create_function("instant", 1, reporting(instant), deterministic=True)
     src.create_function("digest", 1, reporting(digest), deterministic=True)
+    src.create_function("clean_text", 1, reporting(clean_text), deterministic=True)
+    src.create_function("clean_tags", 1, reporting(clean_tags), deterministic=True)
     return refused
 
 
@@ -498,6 +504,99 @@ def check_dest_absent(dest_path: Path) -> None:
             )
 
 
+def clean_text(value: Optional[str]) -> Optional[str]:
+    """Return a description or tag value as Varve 0.5 stores it.
+
+    It has no outer white space, and each CRLF is a line break.
+    """
+    if value is None:
+        return None
+    return re.sub(
+        rf"\A[{WHITE_SPACE}]+|[{WHITE_SPACE}]+\Z", "", value.replace("\r\n", "\n")
+    )
+
+
+def clean_tags(tags: str) -> str:
+    """Return a JSON object of tags with each value as clean_text."""
+    return json.dumps(
+        {key: clean_text(value) for key, value in json.loads(tags).items()},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
+def refused_metadata(
+    src: sqlite3.Connection, storage_labels: dict[int, str]
+) -> list[str]:
+    """Name each description, tag and credential name that Varve 0.5 refuses.
+
+    The rules are those of api/v1/spec/api/tags-and-descriptions.md and of the
+    contract's AWSProfile. The keys of path_tags are measured elsewhere.
+    A problem says where a value is and does not repeat it. Text is checked as
+    the conversion stores it (clean_text).
+    """
+    problems: list[str] = []
+
+    def check_text(where: str, value: Optional[str], limit: int) -> None:
+        if value is None:
+            return
+        text = clean_text(value)
+        control = re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", text)
+        if not text:
+            problems.append(f"{where} is empty or only white space")
+        elif control:
+            problems.append(f"{where} holds U+{ord(control[0]):04X}")
+        elif len(text.encode("utf-8")) > limit:
+            problems.append(f"{where} is over {limit} UTF-8 bytes")
+
+    def check_tag(where: str, key: str, value: str) -> None:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", key):
+            problems.append(f"{where} key={key!r}: not a tag key of Varve 0.5")
+        check_text(f"{where} key={key!r}: value", value, MAX_TAG_VALUE_BYTES)
+
+    def check_credential(where: str, settings: dict[str, Any]) -> None:
+        for name in ("aws_profile", "profile", "token_env"):
+            value = settings.get(name)
+            if value is not None and not re.fullmatch(
+                rf"[^{WHITE_SPACE}\x00-\x1f\x7f-\x9f\ufeff]{{1,128}}", value
+            ):
+                problems.append(
+                    f"{where} {name} is not 1 to 128 characters without white "
+                    "space or a control character"
+                )
+
+    for table, name in (("machines", "name"), ("cloud_accounts", "slug")):
+        for label, description, tags in src.execute(
+            f"SELECT {name}, description, tags FROM {table}"
+        ):
+            where = f"{table}: {label}"
+            check_text(f"{where}: description", description, MAX_DESCRIPTION_BYTES)
+            for key, value in json.loads(tags).items():
+                check_tag(where, key, value)
+                if len(key) > MAX_KEY_BYTES:
+                    problems.append(f"{where} key={key!r}: key is over {MAX_KEY_BYTES} bytes")
+    for slug, settings in src.execute("SELECT slug, settings FROM cloud_accounts"):
+        check_credential(f"cloud_accounts: {slug}:", json.loads(settings))
+    for spk, text in src.execute("SELECT storage_pk, settings FROM bucket_bindings"):
+        settings = json.loads(text)
+        check_credential(
+            f"bucket_bindings: storage={storage_labels.get(spk, spk)}:",
+            {**settings, **(settings.get("options") or {})},
+        )
+    for spk, path, description in src.execute(
+        "SELECT storage_pk, path, description FROM paths"
+    ):
+        where = f"paths: storage={storage_labels.get(spk, spk)} path={path!r}"
+        check_text(f"{where}: description", description, MAX_DESCRIPTION_BYTES)
+    for spk, path, key, value in src.execute(
+        "SELECT storage_pk, path, key, value FROM path_tags"
+    ):
+        where = f"path_tags: storage={storage_labels.get(spk, spk)} path={path!r}"
+        if key:
+            check_tag(where, key, value)
+    return problems
+
+
 def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
     """Validate source format and every legacy row before touching destination.
 
@@ -595,40 +694,23 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
             "or is at another manifest"
         )
 
-    # No text of a path holds a NUL byte.
-    for spk, path, description in src.execute(
-        """
-        SELECT storage_pk, path, description
-        FROM paths
-        WHERE instr(CAST(path AS BLOB), x'00') > 0
-          OR instr(CAST(coalesce(description, '') AS BLOB), x'00') > 0
-        """
+    # No path holds a NUL byte.
+    for spk, path in src.execute(
+        "SELECT storage_pk, path FROM paths WHERE instr(CAST(path AS BLOB), x'00') > 0"
     ):
         add_error(
-            f"paths: storage={storage_labels.get(spk, spk)} path={path!r}: "
-            f"{'path' if chr(0) in path else 'description'} contains NUL byte"
+            f"paths: storage={storage_labels.get(spk, spk)} path={path!r}: contains NUL byte"
         )
 
-    # Check path_tags text and lengths (key <= 128 B, value <= 2048 B).
-    for spk, path, key, value in src.execute(
-        "SELECT storage_pk, path, key, value FROM path_tags"
+    # Check path_tags keys (<= 128 B); refused_metadata checks the values.
+    for spk, path, key in src.execute(
+        "SELECT storage_pk, path, key FROM path_tags"
     ):
         key_bytes = len(key.encode("utf-8"))
-        val_bytes = len(value.encode("utf-8"))
-        if "\x00" in key or "\x00" in value:
-            add_error(
-                f"path_tags: storage={storage_labels.get(spk, spk)} path={path!r} "
-                f"key={key!r}: contains NUL byte"
-            )
         if key_bytes == 0 or key_bytes > MAX_KEY_BYTES:
             add_error(
                 f"path_tags: storage={storage_labels.get(spk, spk)} path={path!r} "
                 f"key={key!r}: key is {key_bytes} UTF-8 bytes (max {MAX_KEY_BYTES})"
-            )
-        if val_bytes == 0 or val_bytes > MAX_TAG_VALUE_BYTES:
-            add_error(
-                f"path_tags: storage={storage_labels.get(spk, spk)} path={path!r} "
-                f"key={key!r}: value is {val_bytes} UTF-8 bytes (max {MAX_TAG_VALUE_BYTES})"
             )
 
     # Check path_attributes keys and value_json decoding / limits.
@@ -669,6 +751,9 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
                 f"path_own_classes: storage={storage_labels.get(spk, spk)} path={path!r} "
                 f"storage_class={storage_class!r}: {sc_bytes} UTF-8 bytes (max {MAX_STORAGE_CLASS_BYTES})"
             )
+
+    for problem in refused_metadata(src, storage_labels):
+        add_error(problem)
 
     if total_errors > 0:
         header = (
@@ -845,7 +930,7 @@ def copy_all_tables(
     rows = src.execute(
         """
         SELECT
-          machine_pk, machine_id, name, description, tags,
+          machine_pk, machine_id, name, clean_text(description), clean_tags(tags),
           instant(created_at), instant(updated_at)
         FROM machines
         ORDER BY machine_pk
@@ -876,7 +961,8 @@ def copy_all_tables(
         """
         SELECT
           cloud_account_pk, cloud_account_id, slug, name, provider,
-          provider_account_id, description, tags, settings, instant(created_at), instant(updated_at)
+          provider_account_id, clean_text(description), clean_tags(tags), settings,
+          instant(created_at), instant(updated_at)
         FROM cloud_accounts
         ORDER BY cloud_account_pk
         """
@@ -1094,7 +1180,7 @@ def copy_all_tables(
     path_cursor = src.execute(
         f"""
         SELECT
-          registration_pk, storage_pk, path, description, registration_method,
+          registration_pk, storage_pk, path, clean_text(description), registration_method,
           instant(registered_at), instant(updated_at), refresh_generation, varve_home,
           own_file_count, own_size_bytes, own_unsized_files,
           instant(own_last_modified_at), own_newest_files,
@@ -1199,7 +1285,7 @@ def copy_all_tables(
     for spk, path, key, value in src.execute(
         "SELECT storage_pk, path, key, value FROM path_tags"
     ):
-        tag_rows.append((path_key_map[(spk, path)], key, value))
+        tag_rows.append((path_key_map[(spk, path)], key, clean_text(value)))
     tag_rows.sort()
     dst.executemany(
         "INSERT INTO path_tags (path_pk, key, value) VALUES (?, ?, ?)",

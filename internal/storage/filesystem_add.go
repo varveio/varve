@@ -201,7 +201,7 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 		return FilesystemAdded{}, invalidStorageMember("filesystem.boot_volume_group", "is taken only for a Filesystem of another machine; the server reads its own machine's")
 	}
 
-	description, tags, err := storageRoot(request.Description, request.Tags)
+	description, tags, err := newMetadata(request.Description, request.Tags)
 	if err != nil {
 		return FilesystemAdded{}, err
 	}
@@ -210,8 +210,8 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 		return FilesystemAdded{}, err
 	}
 	if request.Slug != nil {
-		if reason := slugRefusal(*request.Slug); reason != "" {
-			return FilesystemAdded{}, invalidStorageMember("slug", slugProblem(*request.Slug, reason))
+		if err := CheckSlug(*request.Slug); err != nil {
+			return FilesystemAdded{}, err
 		}
 	}
 	if err := checkRetention(request.InventoryRetention); err != nil {
@@ -239,7 +239,7 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 
 	// The transaction uses the candidate only if it has to create the machine.
 	candidate := s.hostSlugCandidate()
-	reason := machineSlugProblem(candidate)
+	reason := slugRefusal(candidate)
 	if reason == "" {
 		addition.Own.Name = candidate
 	}
@@ -404,17 +404,12 @@ func addFilesystemError(err error, candidate, reason string) error {
 	var machine *MachineNameRequiredError
 	switch {
 	case errors.As(err, &conflict):
-		owner := OwnerKind(conflict.Owner.Type)
-		return apierr.New(apierr.CodeSlugInUse, fmt.Sprintf("the slug %q is the %s %s", conflict.Slug, owner, conflict.Owner), map[string]any{
-			"slug":     conflict.Slug,
-			"resource": owner,
-			"id":       conflict.Owner.String(),
-		})
+		return SlugInUse(conflict)
 	case errors.As(err, &machine):
 		if machine.Name != nil {
-			return machineSlugRequired(*machine.Name, slugInUse)
+			return SlugRequired("machine", *machine.Name, slugInUse)
 		}
-		return machineSlugRequired(candidate, reason)
+		return SlugRequired("machine", candidate, reason)
 	}
 
 	return err
@@ -508,10 +503,4 @@ func filesystemAddMountError(err error) error {
 		return apierr.Wrap(apierr.CodeNotImplemented, noMountLookupMessage, map[string]any{"mount_check_skipped": true}, err)
 	}
 	return err
-}
-
-// storageRoot checks the description and tags a request writes on a new
-// storage's root and returns them as they are stored.
-func storageRoot(description *string, tags map[string]string) (*string, map[string]string, error) {
-	return NewBucket{Description: description, Tags: tags}.root()
 }

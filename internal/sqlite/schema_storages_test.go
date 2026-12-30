@@ -151,7 +151,7 @@ func TestTheSchemaRefusesAStorageThatIsNone(t *testing.T) {
 		{"a cloud account without a name", "UPDATE cloud_accounts SET display_name = ''", "cloud_accounts_display_name_nonempty"},
 		{"a cloud account without a provider", "UPDATE cloud_accounts SET cloud_provider = ''", "cloud_accounts_provider_nonempty"},
 		{"a cloud account with an empty provider ID", "UPDATE cloud_accounts SET provider_account_id = ''", "cloud_accounts_provider_account_id_nonempty"},
-		{"a cloud account with an empty description", "UPDATE cloud_accounts SET description = ''", "cloud_accounts_description_nonempty"},
+		{"a cloud account with an empty description", "UPDATE cloud_accounts SET description = ''", "cloud_accounts_description"},
 		{"account settings that name a key twice", `UPDATE cloud_accounts SET account_settings = '{"aws_profile":"a","aws_profile":"b"}'`, "cloud_accounts_settings_object"},
 		{"account tags that name a key twice", `UPDATE cloud_accounts SET tags = '{"team":"a","team":"b"}'`, "cloud_accounts_tags_object"},
 		{"machine tags that name a key twice", `UPDATE machines SET tags = '{"team":"a","team":"b"}'`, "machines_tags_object"},

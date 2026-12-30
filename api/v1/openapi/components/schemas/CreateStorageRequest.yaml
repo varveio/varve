@@ -45,9 +45,7 @@ properties:
       that adds a Bucket or a remote/imported Filesystem and sends null
       is refused with `INVALID_REQUEST`.
   description:
-    type: string
-    minLength: 1
-    description: Free text about the storage.
+    $ref: 'Description.yaml'
   tags:
     allOf:
       - $ref: 'Tags.yaml'

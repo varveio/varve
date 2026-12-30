@@ -375,19 +375,27 @@ func rewriteMachineSlugTags(ctx context.Context, queries *sqlcgen.Queries, old, 
 	return classify(queries.RewriteMachineSlugTags(ctx, sqlcgen.RewriteMachineSlugTagsParams{NewSlug: slug, OldSlug: old}))
 }
 
-// machineTagPatch is update's tags as a JSON Merge Patch of machines.tags,
-// "" when the update leaves them alone. Clearing them removes each key the
-// machine has.
+// machineTagPatch is the JSON Merge Patch that makes machines.tags what
+// storage.EditedTags says of update, "" when it changes no tag.
 func machineTagPatch(ctx context.Context, queries *sqlcgen.Queries, key sqlcgen.GetMachineKeyRow, update storage.MachineUpdate) (string, error) {
-	patch := update.Tags
-	if update.ClearTags {
-		machine, err := machineByID(ctx, queries, key.MachineID)
-		if err != nil {
-			return "", err
-		}
-		patch = make(map[string]*string, len(machine.Tags))
-		for name := range machine.Tags {
+	if !update.ClearTags && len(update.Tags) == 0 {
+		return "", nil
+	}
+	machine, err := machineByID(ctx, queries, key.MachineID)
+	if err != nil {
+		return "", err
+	}
+
+	edited := storage.EditedTags(machine.Tags, update.ClearTags, update.Tags)
+	patch := map[string]*string{}
+	for name := range machine.Tags {
+		if _, kept := edited[name]; !kept {
 			patch[name] = nil
+		}
+	}
+	for name, value := range edited {
+		if current, ok := machine.Tags[name]; !ok || current != value {
+			patch[name] = &value
 		}
 	}
 	if len(patch) == 0 {

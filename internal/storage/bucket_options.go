@@ -117,7 +117,8 @@ func (record BucketRecord) WithOption(name, value string) BucketRecord {
 }
 
 // address is the Bucket's identity and settings in their stored form.
-func (bucket NewBucket) address() (BucketRecord, error) {
+// requested says that a request gives them, so that checkCredentialName holds.
+func (bucket NewBucket) address(requested bool) (BucketRecord, error) {
 	protocol, known := ProtocolOf(bucket.Provider)
 	if !known {
 		return BucketRecord{}, fmt.Errorf("unknown bucket provider %q", bucket.Provider)
@@ -136,7 +137,7 @@ func (bucket NewBucket) address() (BucketRecord, error) {
 	if err := protocol.checkAddress(record); err != nil {
 		return BucketRecord{}, err
 	}
-	options, err := protocol.checkOptions(bucket.Options)
+	options, err := protocol.checkOptions(bucket.Options, requested)
 	if err != nil {
 		return BucketRecord{}, err
 	}
@@ -192,10 +193,15 @@ func (protocol BucketProtocol) addressForm(scheme string) string {
 }
 
 // checkOptions checks given and returns the options to store. An endpoint is
-// stored in its normalized form.
-func (protocol BucketProtocol) checkOptions(given map[string]string) (map[string]string, error) {
+// stored in its normalized form. requested is as address takes it.
+func (protocol BucketProtocol) checkOptions(given map[string]string, requested bool) (map[string]string, error) {
 	options := maps.Clone(given)
 	for _, name := range slices.Sorted(maps.Keys(options)) {
+		if requested {
+			if err := protocol.checkCredentialName(name, options[name]); err != nil {
+				return nil, err
+			}
+		}
 		value, err := protocol.optionValue(name, options[name])
 		if err != nil {
 			return nil, err
@@ -231,8 +237,20 @@ func (protocol BucketProtocol) TakesOption(name, value string) bool {
 	return err == nil
 }
 
+// checkCredentialName refuses a value a request gives the option named name
+// when the option names a credential and value is no credentialName. It is a
+// rule of requests alone: a name already stored is read as it is, and can be
+// replaced or removed.
+func (protocol BucketProtocol) checkCredentialName(name, value string) error {
+	if option, _ := protocol.Option(name); option.Class == source.ClassCredentialRef && !credentialName(value) {
+		return invalidOption(name, notCredentialName)
+	}
+	return nil
+}
+
 // optionValue is value as the option named name stores it, or the refusal of
-// an option the protocol does not have or a value it does not take.
+// an option the protocol does not have or a value it does not take. The name
+// of a credential is checked by checkCredentialName.
 func (protocol BucketProtocol) optionValue(name, value string) (string, error) {
 	option, known := protocol.Option(name)
 	if !known {
@@ -245,10 +263,6 @@ func (protocol BucketProtocol) optionValue(name, value string) (string, error) {
 			return "", invalidOption(name, "is not an endpoint: "+err.Error())
 		}
 		value = endpoint
-	case source.ClassCredentialRef:
-		if !credentialName(value) {
-			return "", invalidOption(name, "is not the name of a credential")
-		}
 	}
 	_, err := protocol.decode(map[string]string{name: value})
 	return value, err

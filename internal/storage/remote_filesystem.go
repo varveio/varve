@@ -230,7 +230,7 @@ func (s *Service) AddRemoteFilesystem(ctx context.Context, request NewRemoteFile
 	if err := checkRetention(request.InventoryRetention); err != nil {
 		return Resource{}, false, err
 	}
-	description, tags, err := storageRoot(request.Description, request.Tags)
+	description, tags, err := newMetadata(request.Description, request.Tags)
 	if err != nil {
 		return Resource{}, false, err
 	}
@@ -242,8 +242,8 @@ func (s *Service) AddRemoteFilesystem(ctx context.Context, request NewRemoteFile
 	slug, explicit := candidate, request.Slug != nil
 	if explicit {
 		slug = *request.Slug
-		if reason := slugRefusal(slug); reason != "" {
-			return Resource{}, false, invalidStorageMember("slug", slugProblem(slug, reason))
+		if err := CheckSlug(slug); err != nil {
+			return Resource{}, false, err
 		}
 	}
 
@@ -290,7 +290,7 @@ func (s *Service) AddRemoteFilesystem(ctx context.Context, request NewRemoteFile
 				return nil
 			}
 			if reason := slugRefusal(slug); reason != "" {
-				return remoteFilesystemSlugRequired(slug, reason)
+				return SlugRequired("filesystem", slug, reason)
 			}
 			return nil
 		},
@@ -393,24 +393,11 @@ func addRemoteFilesystemError(err error, slug string, explicit bool) error {
 	var conflict *SlugConflictError
 	switch {
 	case errors.As(err, &conflict) && explicit:
-		owner := OwnerKind(conflict.Owner.Type)
-		return apierr.New(apierr.CodeSlugInUse, fmt.Sprintf("the slug %q is the %s %s", conflict.Slug, owner, conflict.Owner), map[string]any{
-			"slug":     conflict.Slug,
-			"resource": owner,
-			"id":       conflict.Owner.String(),
-		})
+		return SlugInUse(conflict)
 	case errors.As(err, &conflict):
-		return remoteFilesystemSlugRequired(slug, "in_use")
+		return SlugRequired("filesystem", slug, slugInUse)
 	}
 	return err
-}
-
-func remoteFilesystemSlugRequired(candidate, reason string) error {
-	return apierr.New(apierr.CodeSlugRequired, fmt.Sprintf("the filesystem URI gives no slug from %q (%s); state one", candidate, reason), map[string]any{
-		"resource":  "filesystem",
-		"candidate": candidate,
-		"reason":    reason,
-	})
 }
 
 // SameRemoteFilesystemBinding reports whether two remote filesystem bindings

@@ -23,6 +23,10 @@ const (
 	// MaxTagValueBytes is the longest trimmed tag value in raw UTF-8 bytes.
 	MaxTagValueBytes = 2048
 
+	// MaxDescriptionBytes is the longest trimmed description in raw UTF-8
+	// bytes.
+	MaxDescriptionBytes = 4096
+
 	// MaxAttributeStringBytes is the longest scalar string attribute value in
 	// raw UTF-8 bytes.
 	MaxAttributeStringBytes = 2048
@@ -431,7 +435,7 @@ func ApplyAttributeMutations(
 	cleanSet := make(map[string]AttributeValue, len(set))
 	removeSetKeys := map[string]bool{}
 	for _, key := range slices.Sorted(maps.Keys(set)) {
-		if err := checkWriteKey(key); err != nil {
+		if err := CheckWriteKey(key); err != nil {
 			return nil, nil, err
 		}
 		val := set[key]
@@ -448,7 +452,7 @@ func ApplyAttributeMutations(
 
 	cleanAdd := make(map[string][]string, len(add))
 	for _, key := range slices.Sorted(maps.Keys(add)) {
-		if err := checkWriteKey(key); err != nil {
+		if err := CheckWriteKey(key); err != nil {
 			return nil, nil, err
 		}
 		if _, inSet := set[key]; inSet {
@@ -463,7 +467,7 @@ func ApplyAttributeMutations(
 
 	cleanRemove := make(map[string][]string, len(removeValues))
 	for _, key := range slices.Sorted(maps.Keys(removeValues)) {
-		if err := checkWriteKey(key); err != nil {
+		if err := CheckWriteKey(key); err != nil {
 			return nil, nil, err
 		}
 		if _, inSet := set[key]; inSet {
@@ -766,7 +770,7 @@ func checkAttributeMemberString(member string) error {
 func storageAttributes(attributes map[string]AttributeValue) (map[string]AttributeValue, error) {
 	clean := make(map[string]AttributeValue, len(attributes))
 	for _, key := range slices.Sorted(maps.Keys(attributes)) {
-		if err := checkWriteKey(key); err != nil {
+		if err := CheckWriteKey(key); err != nil {
 			return nil, err
 		}
 		normalized, _, err := canonicalAttributeValue(attributes[key])

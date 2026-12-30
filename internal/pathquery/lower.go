@@ -314,12 +314,19 @@ func (lw *lowering) extensions(term *termNode, values []string) []string {
 	return ext
 }
 
-// distinct are the texts of a term's values, each once.
+// distinct are the texts of a term's values, each once, and for a tag all
+// that a value means (pathcond.TagValuesMeant).
 func distinct(term *termNode) []string {
 	var values []string
 	for _, v := range term.values {
-		if !slices.Contains(values, v.text()) {
-			values = append(values, v.text())
+		texts := []string{v.text()}
+		if term.kind.isTag() {
+			texts = pathcond.TagValuesMeant(v.text())
+		}
+		for _, text := range texts {
+			if !slices.Contains(values, text) {
+				values = append(values, text)
+			}
 		}
 	}
 

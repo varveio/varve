@@ -41,6 +41,7 @@ func TestRequiredMembers(t *testing.T) {
 		{"empty batch", &PathBatchRequest{}, `{"items":[]}`, "", false},
 		{"missing item path", &PathBatchRequest{}, `{"items":[{}]}`, "items", true},
 		{"null item path", &PathBatchRequest{}, `{"items":[{"path":null}]}`, "items", true},
+		{"an item's tag that is a number", &PathBatchRequest{}, `{"items":[{"path":"a"},{"path":"b","tags":{"site":null,"team":5}}]}`, "items[1].tags.team", true},
 		{"batch root", &PathBatchRequest{}, `{"items":[{"path":""}]}`, "", false},
 		{"missing machine id", &PathQuery{}, `{"filter":{"machine":{}}}`, "filter.machine.id", true},
 		{"null machine id", &PathQuery{}, `{"filter":{"machine":{"id":null}}}`, "filter.machine.id", true},

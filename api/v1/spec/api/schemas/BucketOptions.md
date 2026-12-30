@@ -75,6 +75,7 @@ at an endpoint `path_style: true` is stored, and without one the option is remov
 An option of class `credential_ref` holds the name of a credential, never the
 credential: `profile` names a profile of the AWS shared configuration, and
 `token_env` the environment variable that holds a Vercel Blob store's token.
+Each keeps the rule of [`AWSProfile`](../../../openapi/components/schemas/AWSProfile.yaml): 1 to 128 characters, with no white space and no control character.
 The machine that reads the Bucket ([`Storage.reader`](Storage.md#reader))
 looks it up. A read-only server leaves these options out of what it shows.
 

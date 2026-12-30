@@ -451,8 +451,8 @@ func TestNoAuthAllowsPermittedAPIWithoutSession(t *testing.T) {
 
 // TestPathEditAtTheAPIBodyBudgetPassesTheBridge checks that the bridge
 // forwards a path edit of exactly the API's body budget, 1 MiB as sent
-// (api/v1, *The size of a body*), which a tag value alone may fill, and
-// refuses one byte more before it reaches the API.
+// (api/v1, *The size of a body*), and refuses one byte more before it
+// reaches the API. The API, not the bridge, checks what a member holds.
 func TestPathEditAtTheAPIBodyBudgetPassesTheBridge(t *testing.T) {
 	const apiBodyBudget = 1 << 20
 	apiCalls := 0
@@ -468,7 +468,7 @@ func TestPathEditAtTheAPIBodyBudgetPassesTheBridge(t *testing.T) {
 		response.WriteHeader(http.StatusOK)
 	})
 	handler := newTestHandler(fstest.MapFS{}, api, time.Now())
-	largest := `{"tags":{"notes":"` + strings.Repeat("n", apiBodyBudget-len(`{"tags":{"notes":""}}`)) + `"}}`
+	largest := `{"description":"` + strings.Repeat("n", apiBodyBudget-len(`{"description":""}`)) + `"}`
 
 	for _, test := range []struct {
 		name, body string

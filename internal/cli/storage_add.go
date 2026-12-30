@@ -249,8 +249,13 @@ func storageAddRequest(h host, command *cobra.Command, word string, given storag
 		return preparedStorageAdd{}, err
 	}
 
+	tags, err := newTags(given.tags)
+	if err != nil {
+		return preparedStorageAdd{}, err
+	}
+
 	prepared := preparedStorageAdd{
-		body: apiv1.CreateStorageRequest{Tags: tagSet(given.tags)},
+		body: apiv1.CreateStorageRequest{Tags: tags},
 	}
 	if attrs := buildAttributeValues(given.attributes, given.attrJSON); len(attrs) > 0 {
 		wireAttrs := apiv1.Attributes(attrs)

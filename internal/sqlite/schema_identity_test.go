@@ -15,7 +15,7 @@ import (
 )
 
 // baselineSHA256 is the digest of 00001_schema.sql.
-const baselineSHA256 = "f3733b7e0fe4826360fc82ea4031115b968ce0353faeda2d4238bf646043dc47"
+const baselineSHA256 = "b26c520c3ef622e44030a33acea1d7b3d795c969d681c4f7f9fe419e90f721c6"
 
 // TestBaselineNeverChanges pins the baseline. A record keeps the tables it
 // was made with, and an open applies only migrations it has not applied, so

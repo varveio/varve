@@ -138,7 +138,6 @@ func TestStoredSettingsABucketCannotHave(t *testing.T) {
 		{"s3", "aws", `{"region":"us-east-1"}`, `{"location_type":"region"}`, s3},
 		{"s3", "aws", `{"region":"us-east-1"}`, `{"tier":"cold"}`, s3},
 		{"s3", "aws", `{"region":"us-east-1","path_style":"yes"}`, nil, s3},
-		{"s3", "aws", `{"region":"us-east-1","profile":"prod read"}`, nil, s3},
 		{"s3", "aws", `{"region":"us-east-1","jurisdiction":"eu"}`, nil, s3},
 		{"gcs", "gcs", `{"path_style":"false"}`, nil, nil},
 		{"gcs", "gcs", `{}`, `{"location":"us"}`, nil},

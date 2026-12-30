@@ -11,6 +11,7 @@ import (
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/pathcond"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
 )
@@ -72,6 +73,7 @@ func readStatusRequest(params apiv1.GetRecordParams) (statusRequest, error) {
 		}
 		filter.Machine = place.machine
 	}
+	meant := map[string][]string{}
 	if params.Tag != nil {
 		for _, condition := range *params.Tag {
 			key, value, found := strings.Cut(condition, "=")
@@ -79,12 +81,13 @@ func readStatusRequest(params apiv1.GetRecordParams) (statusRequest, error) {
 				return request, invalidParameter("tag", "tag must be KEY=VALUE with a valid key and value")
 			}
 			request.tags[key] = append(request.tags[key], value)
+			meant[key] = append(meant[key], pathcond.TagValuesMeant(value)...)
 		}
 	}
 
 	if request.unplaced != apiv1.RecordStatusHereStateAmbiguous && request.unplaced != apiv1.RecordStatusHereStateConflicting {
 		request.snapshot.Examples = &filter
-		request.snapshot.ExampleTags = request.tags
+		request.snapshot.ExampleTags = meant
 	}
 	return request, nil
 }

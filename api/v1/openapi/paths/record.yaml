@@ -60,8 +60,8 @@ get:
         With `view=status`: limit the examples to the registered
         paths whose effective tags match, each condition as
         `KEY=VALUE`, split at the first `=`, as `TagFilter` matches:
-        KEY is a `Key` and VALUE a non-empty `TagValue`, by those
-        grammars and no other, the values given for one key are
+        KEY is a `Key` and VALUE any text that is not empty and
+        holds no U+0000, the values given for one key are
         alternatives, and every key given must be matched. Any other
         condition is `INVALID_REQUEST` with `details.field` `tag`.
         Implies conventions.

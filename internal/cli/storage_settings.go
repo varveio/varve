@@ -33,7 +33,7 @@ func bucketRecord(shown apiv1.Storage) (record storage.BucketRecord, ok bool) {
 		return storage.BucketRecord{}, false
 	}
 	bucket.Options = storage.OptionValuesToText(shown.Options)
-	if record, err = bucket.Record(); err != nil {
+	if record, err = bucket.StoredRecord(); err != nil {
 		return storage.BucketRecord{Provider: bucket.Provider, Name: bucket.Name}, false
 	}
 	return record, true
