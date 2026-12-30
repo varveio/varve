@@ -204,6 +204,96 @@ func TestConvertRefusesMetadataTheReleaseRefuses(t *testing.T) {
 	}
 }
 
+// TestConvertNamesEachRowTheSchemaRefuses gives the script rows that a 0.4
+// record takes and this schema does not. It names the table, the row and the
+// rule of each, prints no traceback and leaves no output.
+func TestConvertNamesEachRowTheSchemaRefuses(t *testing.T) {
+	python := pythonForScripts(t)
+	dump, err := os.ReadFile("testdata/record-v0.4.0-rc.2.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const nul = "CAST(X'610062' AS TEXT)"
+	for name, test := range map[string]struct {
+		change string
+		want   []string
+	}{
+		"an ID of a machine and a storage": {
+			"DROP TRIGGER machines_id_update; UPDATE machines SET machine_id = (SELECT storage_id FROM storage_resources WHERE storage_pk = 1)", []string{"storages: work: ", "already in use"},
+		},
+		"a NUL byte in a machine slug":        {"UPDATE machines SET name = " + nul, []string{"machines: ", "machines_slug"}},
+		"an account without a display name":   {"UPDATE cloud_accounts SET name = ''", []string{"cloud_accounts: lab-aws: ", "cloud_accounts_display_name_nonempty"}},
+		"a NUL byte in a display name":        {"UPDATE cloud_accounts SET name = " + nul, []string{"cloud_accounts: lab-aws: ", "cloud_accounts_texts_no_nul"}},
+		"account settings with one key twice": {`UPDATE cloud_accounts SET settings = '{"aws_profile":"a","aws_profile":"b"}'`, []string{"cloud_accounts: lab-aws: ", "cloud_accounts_settings_object"}},
+		"settings that are a list":            {"UPDATE cloud_accounts SET settings = '[]'", []string{"cloud_accounts: lab-aws: settings is not a JSON object"}},
+		"an empty boot volume group":          {"UPDATE storage_resources SET boot_volume_group = '{}' WHERE storage_pk = 1", []string{"storages: work: ", "storages_boot_group_shape"}},
+		"a disk at a remote address":          {"UPDATE storage_resources SET declared_locator = 'hdfs://nn/work', current_locator = 'hdfs://nn/work' WHERE storage_pk = 1", []string{"storages: work: ", "storages_file_uri_iff_machine_fs"}},
+		"a NUL byte in a Bucket's slug":       {"UPDATE storage_resources SET slug = " + nul + " WHERE storage_pk = 3", []string{"storages: ", "storages_texts_no_nul"}},
+		"two refused rows of one table": {
+			"UPDATE storage_resources SET slug = CAST(X'6100' || CAST(storage_pk AS BLOB) AS TEXT) WHERE storage_pk > 2",
+			[]string{"refuses 2 row(s)", "storages_texts_no_nul"},
+		},
+		"a storage without its root": {
+			"PRAGMA foreign_keys = OFF; DELETE FROM paths WHERE storage_pk = 3 AND path = ''", []string{"storage_resources: storage prod (storage_pk=3) has no registration of its root"},
+		},
+		"a NUL byte in an attribute key": {"UPDATE path_attributes SET key = " + nul + " WHERE key = 'seed'", []string{"path_attributes: storage=work path='lab/runs/42' key='a\\x00b': contains NUL byte"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			source := filepath.Join(t.TempDir(), "varve.db")
+			db := rollbackDatabase(t, source)
+			execAll(t, db, string(dump), test.change)
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			folder := filepath.Join(t.TempDir(), "db.new")
+			output, err := exec.CommandContext(t.Context(), python, convertScript, source, filepath.Join(folder, "varve.db")).CombinedOutput()
+			if err == nil || strings.Contains(string(output), "Traceback") {
+				t.Errorf("convert = %v\n%s", err, output)
+			}
+			for _, want := range test.want {
+				if !strings.Contains(string(output), want) {
+					t.Errorf("no %q in the output:\n%s", want, output)
+				}
+			}
+			entries, err := os.ReadDir(folder)
+			if err == nil && len(entries) > 0 || err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("destination folder holds %v, %v, want nothing", entries, err)
+			}
+		})
+	}
+}
+
+// TestConvertKeepsTheAttributesOfAStorage converts a record of a later release
+// candidate, whose storages have attributes.
+func TestConvertKeepsTheAttributesOfAStorage(t *testing.T) {
+	python := pythonForScripts(t)
+	dump, err := os.ReadFile("testdata/record-v0.4.0-rc.2.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "varve.db")
+	db := rollbackDatabase(t, source)
+	execAll(t, db, string(dump), `ALTER TABLE storage_resources ADD COLUMN attributes TEXT NOT NULL DEFAULT '{}'`,
+		`UPDATE storage_resources SET attributes = json_object('tier', slug) WHERE storage_pk IN (1, 3)`)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	converted := filepath.Join(t.TempDir(), "db.new", "varve.db")
+	if output, err := exec.CommandContext(t.Context(), python, convertScript, source, converted).CombinedOutput(); err != nil {
+		t.Fatalf("convert: %v\n%s", err, output)
+	}
+	store, err := Open(t.Context(), converted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	got := queryLines(t, store.db, "SELECT slug || ' ' || attributes FROM storages ORDER BY slug")
+	want := []string{"archive {}", "gdata {}", `prod {"tier":"prod"}`, `work {"tier":"work"}`}
+	if !slices.Equal(got, want) {
+		t.Errorf("attributes = %q, want %q", got, want)
+	}
+}
+
 // convertedRows names what a converted record holds, one line a row. It
 // leaves out the root of storage 1, whose figures are of the machine that
 // made the fixture.

@@ -393,8 +393,8 @@ func TestPathObservationRepositoryRejectsFileKindForBucket(t *testing.T) {
 func assertRepositoryRejectsCrossResourceObservation(t *testing.T, store *Store, id extid.StorageID, path string, invalidKind reconcile.Kind, observedAt time.Time) {
 	t.Helper()
 
-	// Object facts carry no allocated bytes, so SQLite alone would accept them
-	// and only the Go kind guard rejects an object on a Filesystem.
+	// Object facts carry no allocated bytes, so only its kind refuses an object
+	// on a Filesystem.
 	exact := fileFacts(1)
 	if invalidKind == reconcile.KindObject {
 		exact.AllocatedBytes = nil
@@ -414,28 +414,16 @@ func assertRepositoryRejectsCrossResourceObservation(t *testing.T, store *Store,
 		t.Fatal("publish accepted observation kind from the other resource type")
 	}
 
-	result, err := store.db.Exec(`UPDATE paths
+	_, err = store.db.Exec(`UPDATE paths
 SET observed_kind = ?,
     observation_coverage = 'full',
     observation_source = 'live',
     entry_size_bytes = 1,
-    entry_allocated_bytes = CASE WHEN ? = 'file' THEN 1 END,
-    observed_at = ?,
-    current_through_at = ?
-WHERE storage_pk = (
-  SELECT storage_pk
-  FROM storages
-  WHERE resource_kind = ? AND storage_id = ?
-) AND path = ?`, invalidKind, invalidKind, storedTime(observedAt), storedTime(observedAt), resourceKind(id), id.Payload[:], path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	changed, err := result.RowsAffected()
-	if err != nil || changed != 1 {
-		t.Fatalf("direct invalid observation update = (%d, %v)", changed, err)
-	}
-	if _, err := store.GetRegisteredPath(context.Background(), id.Owner(), path); err == nil {
-		t.Fatal("read accepted observation kind from the other resource type")
+    observed_at = 1,
+    current_through_at = 1
+WHERE path = ?`, invalidKind, path)
+	if err == nil || !strings.Contains(err.Error(), "the storage has no such kind of path") {
+		t.Fatalf("direct invalid observation update = %v, want it refused", err)
 	}
 }
 

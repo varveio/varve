@@ -84,7 +84,7 @@ func TestTheSchemaRefusesAStorageThatIsNone(t *testing.T) {
 		statement string
 		rule      string
 	}{
-		{"an unknown kind", with(bucket, "kind = 'tape'"), "storages.resource_kind"},
+		{"an unknown kind", with(bucket, "kind = 'tape'"), "storages_kind"},
 		{"an empty slug", with(machine, "slug = ''"), "storages_slug_nonempty"},
 		{"a Bucket without a slug", with(bucket, "slug = none"), "storages_slug_required"},
 		{"a remote Filesystem without a slug", with(remote, "slug = none"), "storages_slug_required"},
@@ -123,7 +123,7 @@ func TestTheSchemaRefusesAStorageThatIsNone(t *testing.T) {
 		{"a Bucket with an empty protocol", with(bucket, "protocol = ''"), "storages_texts_nonempty"},
 		{"a machine's Filesystem at a remote address", with(machine, "filesystem_uri = 'hdfs://nn/other'"), "storages_file_uri_iff_machine_fs"},
 		{"an import-only Filesystem at a file address", with(external, "filesystem_uri = 'file:///other'"), "storages_file_uri_iff_machine_fs"},
-		{"a remote Filesystem at a file address in capitals", with(remote, "filesystem_uri = 'FILE:///other'"), "storages_file_uri_iff_machine_fs"},
+		{"a remote Filesystem at a file address in capitals", with(remote, "filesystem_uri = 'FILE:///other'"), "storages_uri_scheme"},
 		{"a shown place that is the place", with(machine, "display_mount_uri = 'file:///other'"), "storages_display_uri_differs"},
 		{"an endpoint that is not the namespace", with(bucket, `options = '{"endpoint_url":"https://store.example"}'`), "storages_endpoint_is_namespace"},
 		{"a time that is text", with(bucket, "created_at = '2026-12-30T00:00:00Z'"), "cannot store TEXT value in INTEGER column"},
@@ -158,7 +158,7 @@ func TestTheSchemaRefusesAStorageThatIsNone(t *testing.T) {
 
 		{"another record machine", "UPDATE record_machine SET machine_pk = 2", "the record machine cannot change"},
 		{"no record machine", "DELETE FROM record_machine", "the record machine cannot be cleared"},
-		{"a second record machine", "INSERT INTO record_machine (singleton, machine_pk) VALUES (2, 2)", "record_machine_one_row"},
+		{"a second record machine", "INSERT INTO record_machine (singleton, machine_pk) VALUES (2, 2)", "the record machine cannot change"},
 		{"a machine removed with its Filesystem", "DELETE FROM machines WHERE machine_pk = 1", "FOREIGN KEY constraint failed"},
 	}
 	for _, write := range writes {
@@ -173,7 +173,7 @@ func TestTheSchemaRefusesAStorageThatIsNone(t *testing.T) {
 	t.Run("two roots of a machine", func(t *testing.T) {
 		execAll(t, store.db, with(machine, "filesystem_uri = 'file:///'"))
 		err := acceptedThenUndone(t.Context(), store, with(machine, "filesystem_uri = 'file:///Data'", `boot_volume_group = '{"root":"/","firmlinks":[]}'`))
-		if err == nil || !strings.Contains(err.Error(), "UNIQUE constraint failed: storages.machine_pk") {
+		if err == nil || !strings.Contains(err.Error(), "storage already present") {
 			t.Fatalf("a second root = %v, want it refused", err)
 		}
 	})

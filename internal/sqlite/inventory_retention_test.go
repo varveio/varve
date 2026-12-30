@@ -130,8 +130,10 @@ func (fixture settleFixture) recorded(t *testing.T, value byte, ownership string
 	if prefix != nil {
 		params.ScopePrefix = sql.NullString{String: *prefix, Valid: true}
 	}
-	if location != "" {
+	if ownership != string(storage.InventoryManaged) {
 		params.Origin = string(storage.OriginImported)
+	}
+	if location != "" {
 		params.Location = sql.NullString{String: location, Valid: true}
 	}
 	if _, err := sqlcgen.New(fixture.store.db).InsertImportedInventory(context.Background(), params); err != nil {
@@ -151,6 +153,9 @@ func (fixture settleFixture) storagePK(t *testing.T) int64 {
 
 func (fixture settleFixture) inUse(t *testing.T, id extid.Payload) {
 	t.Helper()
+	if _, err := fixture.store.db.Exec("UPDATE inventories SET published_at = observed_at WHERE inventory_id = ?", id[:]); err != nil {
+		t.Fatal(err)
+	}
 	if err := sqlcgen.New(fixture.store.db).UpsertInventorySelection(context.Background(), sqlcgen.UpsertInventorySelectionParams{
 		StoragePk:      fixture.storagePK(t),
 		InventoryID:    id[:],

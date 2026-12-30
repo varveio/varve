@@ -56,7 +56,7 @@ func (store *Store) InsertReceivedInventory(ctx context.Context, row storage.Ext
 	params.ImportedFrom = nullString(row.ImportedFrom)
 	params.Location = sql.NullString{}
 	inserted, err := queries.InsertImportedInventory(ctx, params)
-	if isUniqueViolation(err) {
+	if isRecordedInventory(err) {
 		recorded, found, findErr := findCommittedInventory(ctx, queries, row.StorageID, row.CommitKey)
 		if findErr != nil || !found {
 			return storage.InventoryRecord{}, false, errors.Join(classify(err), findErr)
@@ -122,7 +122,7 @@ func (store *Store) putReceivedInventoryInUse(ctx context.Context, use storage.I
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	queries := sqlcgen.New(tx)
+	queries := sqlcgen.New(newPreparedTx(tx))
 	if _, err := getStoragePK(ctx, queries, use.StorageID); err != nil {
 		return storage.InventoryUseResult{}, nil, err
 	}

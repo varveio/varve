@@ -224,8 +224,8 @@ func TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes(t *testing.T) {
 	id := testFilesystem(t, store)
 	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	registerTestPath(t, store, id, "runs/", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"owner": "ana"}}, now)
-	execAll(t, store.db, `INSERT INTO inventories (inventory_id, storage_pk, status, created_at, attempt, auth_mode, ownership, finished_at, coverage, observed_at, manifest_sha256)
-SELECT X'000000000000000000000001', storage_pk, 'completed', 0, 1, 'anonymous', 'managed', 0, 'full', 0, X'`+strings.Repeat("a", 64)+`'
+	execAll(t, store.db, `INSERT INTO inventories (inventory_id, storage_pk, status, created_at, attempt, auth_mode, ownership, finished_at, coverage, observed_at, published_at, manifest_sha256)
+SELECT X'000000000000000000000001', storage_pk, 'completed', 0, 1, 'anonymous', 'managed', 0, 'full', 0, 0, X'`+strings.Repeat("a", 64)+`'
 FROM storages`)
 
 	rows, err := store.db.Query("SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'goose_db_version'")
@@ -433,7 +433,7 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 
 	// attributesOfEachPath seeks each path of a list, then that path's keys.
 	// The other order reads the list again for every path that has the key.
-	const attributesOfEachPath = "SEARCH p USING COVERING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path=?)\n" +
+	const attributesOfEachPath = "SEARCH p USING COVERING INDEX paths_storage_path_idx (storage_pk=? AND path=?)\n" +
 		"SEARCH attribute USING PRIMARY KEY (path_pk=? AND key=?)"
 
 	lookups := []struct {
@@ -443,11 +443,11 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 	}{
 		{"query_tags.sql", "ListOwnContentsRows", "USING COVERING INDEX path_tags_key_value_idx (key=?)"},
 		{"inventory_attempt.sql", "SetInventoryFolderStatus", "USING COVERING INDEX path_attributes_key_value_idx (key=? AND value=? AND kind=?)"},
-		{"figures.sql", "ListOwnFiguresUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
-		{"figures.sql", "SumOwnFilesUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
-		{"figures.sql", "ListStorageClassTotalsUnder", "SEARCH p USING COVERING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
+		{"figures.sql", "ListOwnFiguresUnder", "SEARCH paths USING INDEX paths_storage_path_idx (storage_pk=? AND path>? AND path<?)"},
+		{"figures.sql", "SumOwnFilesUnder", "SEARCH paths USING INDEX paths_storage_path_idx (storage_pk=? AND path>? AND path<?)"},
+		{"figures.sql", "ListStorageClassTotalsUnder", "SEARCH p USING COVERING INDEX paths_storage_path_idx (storage_pk=? AND path>? AND path<?)"},
 		{"query_attributes.sql", "ListAttributesOfKeys", "SCAN member VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
-		{"query_attributes.sql", "CountAttributeKeys", "SCAN matched VIRTUAL TABLE INDEX 1:\nSEARCH p USING COVERING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path=?)\nSEARCH attribute USING PRIMARY KEY (path_pk=?)"},
+		{"query_attributes.sql", "CountAttributeKeys", "SCAN matched VIRTUAL TABLE INDEX 1:\nSEARCH p USING COVERING INDEX paths_storage_path_idx (storage_pk=? AND path=?)\nSEARCH attribute USING PRIMARY KEY (path_pk=?)"},
 		{"figures.sql", "ListAutomaticPaths", "USING COVERING INDEX paths_automatic_idx (storage_pk=?)"},
 		{"query_attributes.sql", "CountAttributeFacets", "SCAN matched VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
 		{"query_attributes.sql", "ListAttributeSortKeysOfPaths", "SCAN matched VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
@@ -549,22 +549,26 @@ func TestInventoryDirectoryMayRecordNoSize(t *testing.T) {
 
 	// Each change is refused for the missing size alone: with a size, the
 	// same change is accepted.
-	for _, change := range []string{
-		`observation_source = 'live', observation_version_stamp_sha256 = NULL, observation_inventory_id = NULL`,
-		`observed_kind = 'prefix'`,
-		`observed_kind = 'object_and_prefix', entry_size_bytes = 1`,
+	// The kinds of a Bucket are for a path of one.
+	addTestBucket(t, store, storage.BucketRecord{ID: extid.Payload{2}, Slug: "archive", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": "region-1"}, CreatedAt: observedAt, UpdatedAt: observedAt})
+	bucketRoot := `observation_coverage = 'full', observation_source = 'inventory', observed_at = 0, current_through_at = 0, subtree_file_count = 2, observation_version_stamp_sha256 = X'` + strings.Repeat("aa", 32) + `', `
+	filesystem, bucket := `(SELECT storage_pk FROM storages WHERE kind <> 'bucket')`, `(SELECT storage_pk FROM storages WHERE kind = 'bucket')`
+	for _, change := range []struct{ storage, set string }{
+		{filesystem, `observation_source = 'live', observation_version_stamp_sha256 = NULL, observation_inventory_id = NULL`},
+		{bucket, bucketRoot + `observed_kind = 'prefix'`},
+		{bucket, bucketRoot + `observed_kind = 'object_and_prefix', entry_size_bytes = 1`},
 	} {
-		if _, err := store.db.ExecContext(ctx, `UPDATE paths SET `+change+` WHERE path = ''`); err == nil {
-			t.Errorf("schema accepted %s with no size", change)
+		if _, err := store.db.ExecContext(ctx, `UPDATE paths SET `+change.set+` WHERE path = '' AND storage_pk = `+change.storage); err == nil {
+			t.Errorf("schema accepted %s with no size", change.set)
 		}
-		if err := acceptedThenUndone(ctx, store, `UPDATE paths SET `+change+`, subtree_size_bytes = 1 WHERE path = ''`); err != nil {
-			t.Errorf("schema refused %s with a size: %v", change, err)
+		if err := acceptedThenUndone(ctx, store, `UPDATE paths SET `+change.set+`, subtree_size_bytes = 1 WHERE path = '' AND storage_pk = `+change.storage); err != nil {
+			t.Errorf("schema refused %s with a size: %v", change.set, err)
 		}
 	}
 
 	// A prefix with no known size is accepted when observation_details carries
 	// subtree_unsized_file_count > 0.
-	if err := acceptedThenUndone(ctx, store, `UPDATE paths SET observed_kind = 'prefix', observation_details = '{"subtree_unsized_file_count":2}' WHERE path = ''`); err != nil {
+	if err := acceptedThenUndone(ctx, store, `UPDATE paths SET `+bucketRoot+`observed_kind = 'prefix', observation_details = '{"subtree_unsized_file_count":2}' WHERE path = '' AND storage_pk = `+bucket); err != nil {
 		t.Errorf("schema refused prefix with subtree_unsized_file_count > 0: %v", err)
 	}
 }

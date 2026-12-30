@@ -3,8 +3,8 @@
 
 CREATE TABLE cloud_accounts (
   cloud_account_pk INTEGER PRIMARY KEY,
-  cloud_account_id BLOB NOT NULL UNIQUE CONSTRAINT cloud_accounts_id_len CHECK (length(cloud_account_id) = 12),
-  slug TEXT NOT NULL UNIQUE CONSTRAINT cloud_accounts_slug_nonempty CHECK (length(slug) > 0),
+  cloud_account_id BLOB NOT NULL CONSTRAINT cloud_accounts_id_len CHECK (length(cloud_account_id) = 12),
+  slug TEXT NOT NULL CONSTRAINT cloud_accounts_slug_nonempty CHECK (length(slug) > 0),
   display_name TEXT NOT NULL CONSTRAINT cloud_accounts_display_name_nonempty CHECK (length(display_name) > 0),
   cloud_provider TEXT NOT NULL CONSTRAINT cloud_accounts_provider_nonempty CHECK (length(cloud_provider) > 0), -- aws, gcp, azure, ...
   provider_account_id TEXT CONSTRAINT cloud_accounts_provider_account_id_nonempty CHECK (length(provider_account_id) > 0),
@@ -13,16 +13,16 @@ CREATE TABLE cloud_accounts (
     AND instr(CAST(description AS BLOB), X'00') = 0
     AND description NOT GLOB '*[' || char(1, 45, 8, 11, 45, 31, 127, 45, 159) || ']*'
   ),
-  tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT cloud_accounts_tags_object CHECK (json_valid(tags) AND json_type(tags) = 'object' AND json_patch('{}', tags) = json(tags)),
-  account_settings TEXT NOT NULL DEFAULT '{}' CONSTRAINT cloud_accounts_settings_object CHECK (json_valid(account_settings) AND json_type(account_settings) = 'object' AND json_patch('{}', account_settings) = json(account_settings)),
-  created_at INTEGER NOT NULL CONSTRAINT cloud_accounts_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
-  updated_at INTEGER NOT NULL CONSTRAINT cloud_accounts_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999),
-  UNIQUE (cloud_provider, provider_account_id)
+  tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT cloud_accounts_tags_object CHECK (json_valid(tags) AND instr(CAST(tags AS BLOB), X'00') = 0 AND json_type(tags) = 'object' AND json_patch('{}', tags) = json(tags)),
+  account_settings TEXT NOT NULL DEFAULT '{}' CONSTRAINT cloud_accounts_settings_object CHECK (json_valid(account_settings) AND instr(CAST(account_settings AS BLOB), X'00') = 0 AND json_type(account_settings) = 'object' AND json_patch('{}', account_settings) = json(account_settings)),
+  created_at INTEGER NOT NULL CONSTRAINT cloud_accounts_created_at CHECK (created_at BETWEEN -62135596799999999 AND 253402300799999999),
+  updated_at INTEGER NOT NULL CONSTRAINT cloud_accounts_updated_at CHECK (updated_at BETWEEN -62135596799999999 AND 253402300799999999),
+  CONSTRAINT cloud_accounts_texts_no_nul CHECK (instr(CAST(slug || display_name || cloud_provider || coalesce(provider_account_id, '') AS BLOB), X'00') = 0)
 ) STRICT;
 
 CREATE TABLE inventories (
   inventory_pk INTEGER PRIMARY KEY,
-  inventory_id BLOB NOT NULL UNIQUE CONSTRAINT inventories_inventory_id CHECK (length(inventory_id) = 12),
+  inventory_id BLOB NOT NULL CONSTRAINT inventories_inventory_id CHECK (length(inventory_id) = 12),
   storage_pk INTEGER NOT NULL REFERENCES storages(storage_pk) ON DELETE CASCADE,
   interruption_reason TEXT CONSTRAINT inventories_interruption_reason CHECK (
     interruption_reason IN ('stopped', 'folder_in_use', 'network', 'timeout', 'disk', 'configuration', 'process_lost', 'unknown')
@@ -48,7 +48,7 @@ CREATE TABLE inventories (
   auth_mode TEXT CONSTRAINT inventories_auth_mode CHECK (auth_mode IN ('anonymous', 'signed')),
   attempt INTEGER CONSTRAINT inventories_attempt CHECK (attempt >= 1),
   -- When the listing was requested or, of an imported one, recorded.
-  created_at INTEGER NOT NULL CONSTRAINT inventories_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
+  created_at INTEGER NOT NULL CONSTRAINT inventories_created_at CHECK (created_at BETWEEN -62135596799999999 AND 253402300799999999),
   ownership TEXT NOT NULL CONSTRAINT inventories_ownership CHECK (ownership IN ('managed', 'external', 'received')),
   location TEXT,
   snapshot BLOB NOT NULL DEFAULT X'',
@@ -58,29 +58,27 @@ CREATE TABLE inventories (
     storage_match IS NULL
     OR (storage_match = 'name_only' AND (ownership IN ('external', 'received') OR report_format IS NOT NULL))
   ),
-  attempt_started_at INTEGER CONSTRAINT inventories_attempt_started_at CHECK (attempt_started_at BETWEEN -62135596800000000 AND 253402300799999999),
-  finished_at INTEGER CONSTRAINT inventories_finished_at CHECK (finished_at BETWEEN -62135596800000000 AND 253402300799999999),
-  cancel_requested_at INTEGER CONSTRAINT inventories_cancel_requested_at CHECK (cancel_requested_at BETWEEN -62135596800000000 AND 253402300799999999),
+  attempt_started_at INTEGER CONSTRAINT inventories_attempt_started_at CHECK (attempt_started_at BETWEEN -62135596799999999 AND 253402300799999999),
+  finished_at INTEGER CONSTRAINT inventories_finished_at CHECK (finished_at BETWEEN -62135596799999999 AND 253402300799999999),
+  cancel_requested_at INTEGER CONSTRAINT inventories_cancel_requested_at CHECK (cancel_requested_at BETWEEN -62135596799999999 AND 253402300799999999),
   listing_error TEXT CONSTRAINT inventories_listing_error CHECK (
     CASE
       WHEN listing_error IS NULL THEN 1
-      WHEN json_valid(listing_error) THEN json_type(listing_error) = 'object'
+      WHEN json_valid(listing_error) AND instr(CAST(listing_error AS BLOB), X'00') = 0 THEN coalesce(json_type(listing_error, '$.code') = 'text' AND json_extract(listing_error, '$.code') <> '', 0)
+        AND coalesce(json_type(listing_error, '$.details'), 'null') IN ('object', 'null')
       ELSE 0
     END
   ),
   coverage TEXT CONSTRAINT inventories_coverage CHECK (coverage IN ('full', 'truncated')),
   file_count INTEGER CONSTRAINT inventories_file_count CHECK (file_count >= 0),
   size_bytes INTEGER CONSTRAINT inventories_size_bytes CHECK (size_bytes >= 0),
-  allocated_bytes INTEGER CONSTRAINT inventories_allocated_bytes CHECK (
-    allocated_bytes IS NULL
-    OR (typeof(allocated_bytes) = 'integer' AND allocated_bytes >= 0)
-  ),
+  allocated_bytes INTEGER CONSTRAINT inventories_allocated_bytes CHECK (allocated_bytes >= 0),
   -- The files of the result whose length, and the entries whose space on
   -- disk, the listing does not record; 0 without a result.
-  unsized_files INTEGER NOT NULL DEFAULT 0 CONSTRAINT inventories_unsized_files CHECK (unsized_files >= 0),
+  unsized_files INTEGER NOT NULL DEFAULT 0 CONSTRAINT inventories_unsized_files CHECK (unsized_files >= 0 AND (file_count IS NULL OR unsized_files <= file_count)),
   unmeasured_entries INTEGER NOT NULL DEFAULT 0 CONSTRAINT inventories_unmeasured_entries CHECK (unmeasured_entries >= 0),
-  observed_from INTEGER CONSTRAINT inventories_observed_from CHECK (observed_from BETWEEN -62135596800000000 AND 253402300799999999),
-  observed_at INTEGER CONSTRAINT inventories_observed_at CHECK (observed_at BETWEEN -62135596800000000 AND 253402300799999999),
+  observed_from INTEGER CONSTRAINT inventories_observed_from CHECK (observed_from BETWEEN -62135596799999999 AND 253402300799999999),
+  observed_at INTEGER CONSTRAINT inventories_observed_at CHECK (observed_at BETWEEN -62135596799999999 AND 253402300799999999),
   unread_entries_only INTEGER CONSTRAINT inventories_unread_entries_only CHECK (unread_entries_only IS NULL OR (unread_entries_only > 0 AND coverage IS 'truncated')),
   manifest_sha256 BLOB CONSTRAINT inventories_manifest_sha256 CHECK (manifest_sha256 IS NULL OR length(manifest_sha256) = 32),
   volume_id_kind TEXT,
@@ -92,7 +90,7 @@ CREATE TABLE inventories (
   use_error_details TEXT CONSTRAINT inventories_use_error_details CHECK (
     CASE
       WHEN use_error_details IS NULL THEN 1
-      WHEN json_valid(use_error_details) THEN json_type(use_error_details) = 'object'
+      WHEN json_valid(use_error_details) AND instr(CAST(use_error_details AS BLOB), X'00') = 0 THEN json_type(use_error_details) = 'object'
       ELSE 0
     END
   ),
@@ -138,14 +136,19 @@ CREATE TABLE inventories (
   -- When the manifest was published, and the space of the filesystem that
   -- holds the root as the listing measured it: read from the listing when
   -- the inventory is put in use, and null until then.
-  published_at INTEGER CONSTRAINT inventories_published_at CHECK (published_at BETWEEN -62135596800000000 AND 253402300799999999),
+  published_at INTEGER CONSTRAINT inventories_published_at CHECK (published_at BETWEEN -62135596799999999 AND 253402300799999999),
   filesystem_total_bytes INTEGER CONSTRAINT inventories_filesystem_total_bytes CHECK (filesystem_total_bytes > 0),
   filesystem_free_bytes INTEGER CONSTRAINT inventories_filesystem_free_bytes CHECK (filesystem_free_bytes >= 0),
   filesystem_available_bytes INTEGER CONSTRAINT inventories_filesystem_available_bytes CHECK (filesystem_available_bytes >= 0),
-  filesystem_measured_at INTEGER CONSTRAINT inventories_filesystem_measured_at CHECK (filesystem_measured_at BETWEEN -62135596800000000 AND 253402300799999999),
-  -- What inventory_selections refers to: it can name no other version than the
-  -- one here, nor an inventory without a manifest, one not completed.
-  UNIQUE (storage_pk, inventory_pk, manifest_sha256),
+  filesystem_measured_at INTEGER CONSTRAINT inventories_filesystem_measured_at CHECK (filesystem_measured_at BETWEEN -62135596799999999 AND 253402300799999999),
+  CONSTRAINT inventories_texts_no_nul CHECK (instr(CAST(coalesce(scope_prefix, '') || coalesce(location, '') || coalesce(imported_from, '') || coalesce(report_format, '')
+    || coalesce(volume_id_kind, '') || coalesce(volume_id_value, '') || coalesce(use_error, '') AS BLOB), X'00') = 0),
+  -- The files of a listing the server made are Varve's own. Of a listing made
+  -- elsewhere Varve has a copy, or, of an imported one, reads it where it is.
+  CONSTRAINT inventories_origin_ownership CHECK (
+    (origin = 'server') = (ownership = 'managed')
+    AND (origin <> 'client' OR ownership = 'received')
+  ),
   -- A completed inventory has a result, and no other has any part of one.
   CONSTRAINT inventories_completed_has_result CHECK (
     (status = 'completed') = (coverage IS NOT NULL)
@@ -211,7 +214,7 @@ CREATE TABLE inventory_selections (
   storage_pk INTEGER PRIMARY KEY REFERENCES storages(storage_pk) ON DELETE CASCADE,
   inventory_pk INTEGER NOT NULL,
   manifest_sha256 BLOB NOT NULL CONSTRAINT inventory_selections_manifest_sha256 CHECK (length(manifest_sha256) = 32),
-  put_in_use_at INTEGER NOT NULL CONSTRAINT inventory_selections_put_in_use_at CHECK (put_in_use_at BETWEEN -62135596800000000 AND 253402300799999999),
+  put_in_use_at INTEGER NOT NULL CONSTRAINT inventory_selections_put_in_use_at CHECK (put_in_use_at BETWEEN -62135596799999999 AND 253402300799999999),
   -- The manifest and registration generation the stored totals of the
   -- storage were counted for; both or neither.
   figures_manifest_sha256 BLOB CONSTRAINT inventory_selections_figures_manifest_sha256 CHECK (
@@ -239,16 +242,16 @@ CREATE TABLE inventory_selections (
 
 CREATE TABLE machines (
   machine_pk INTEGER PRIMARY KEY,
-  machine_id BLOB NOT NULL UNIQUE CONSTRAINT machines_id_len CHECK (length(machine_id) = 12),
-  slug TEXT NOT NULL UNIQUE CONSTRAINT machines_slug_nonempty CHECK (length(slug) > 0),
+  machine_id BLOB NOT NULL CONSTRAINT machines_id_len CHECK (length(machine_id) = 12),
+  slug TEXT NOT NULL CONSTRAINT machines_slug CHECK (length(slug) > 0 AND instr(CAST(slug AS BLOB), X'00') = 0),
   description TEXT CONSTRAINT machines_description CHECK (
     octet_length(description) BETWEEN 1 AND 4096
     AND instr(CAST(description AS BLOB), X'00') = 0
     AND description NOT GLOB '*[' || char(1, 45, 8, 11, 45, 31, 127, 45, 159) || ']*'
   ),
-  tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT machines_tags_object CHECK (json_valid(tags) AND json_type(tags) = 'object' AND json_patch('{}', tags) = json(tags)),
-  created_at INTEGER NOT NULL CONSTRAINT machines_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
-  updated_at INTEGER NOT NULL CONSTRAINT machines_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999)
+  tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT machines_tags_object CHECK (json_valid(tags) AND instr(CAST(tags AS BLOB), X'00') = 0 AND json_type(tags) = 'object' AND json_patch('{}', tags) = json(tags)),
+  created_at INTEGER NOT NULL CONSTRAINT machines_created_at CHECK (created_at BETWEEN -62135596799999999 AND 253402300799999999),
+  updated_at INTEGER NOT NULL CONSTRAINT machines_updated_at CHECK (updated_at BETWEEN -62135596799999999 AND 253402300799999999)
 ) STRICT;
 
 CREATE TABLE path_attributes (
@@ -265,6 +268,8 @@ CREATE TABLE path_attributes (
   numeric_value REAL NULL CONSTRAINT path_attributes_numeric_value_finite CHECK (numeric_value IS NULL OR abs(numeric_value) <= 1.7976931348623157e308),
   PRIMARY KEY (path_pk, key, value),
   CONSTRAINT path_attributes_numeric_value_kind CHECK ((kind = 'n') = (numeric_value IS NOT NULL)),
+  -- Both hold the same number.
+  CONSTRAINT path_attributes_number CHECK (kind <> 'n' OR (json_valid(value) AND value GLOB '[-0-9]*' AND numeric_value = CAST(value AS REAL))),
   CONSTRAINT path_attributes_boolean CHECK (kind <> 'b' OR value IN ('true', 'false')),
   CONSTRAINT path_attributes_member CHECK (kind <> 'm' OR (value <> '' AND octet_length(value) <= 1024))
 ) STRICT, WITHOUT ROWID;
@@ -281,7 +286,7 @@ CREATE TABLE path_pattern_rules (
 CREATE TABLE path_profiles (
   path_pk INTEGER PRIMARY KEY REFERENCES paths(path_pk) ON DELETE CASCADE,
   profile_version INTEGER NOT NULL CONSTRAINT path_profiles_profile_version CHECK (profile_version >= 1),
-  producer TEXT NOT NULL CONSTRAINT path_profiles_producer CHECK (length(producer) > 0),
+  producer TEXT NOT NULL CONSTRAINT path_profiles_producer CHECK (length(producer) > 0 AND instr(CAST(producer AS BLOB), X'00') = 0),
   profile BLOB NOT NULL CONSTRAINT path_profiles_profile CHECK (
     length(profile) >= 2
     AND substr(profile, 1, 1) IN (X'00', X'01')
@@ -297,6 +302,7 @@ CREATE TABLE path_profiles (
 
 CREATE TABLE path_storage_class_totals (
   path_pk INTEGER NOT NULL REFERENCES paths(path_pk) ON DELETE CASCADE,
+  -- Empty for the files whose listing gives no class.
   storage_class TEXT NOT NULL CONSTRAINT path_storage_class_totals_storage_class CHECK (
     octet_length(storage_class) <= 256
     AND instr(CAST(storage_class AS BLOB), X'00') = 0
@@ -336,8 +342,8 @@ CREATE TABLE paths (
   registration_method TEXT NOT NULL DEFAULT 'manual' CONSTRAINT paths_registration_method CHECK (
     registration_method IN ('manual', 'object_count', 'parent')
   ),
-  registered_at INTEGER NOT NULL CONSTRAINT paths_registered_at CHECK (registered_at BETWEEN -62135596800000000 AND 253402300799999999),
-  updated_at INTEGER NOT NULL CONSTRAINT paths_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999),
+  registered_at INTEGER NOT NULL CONSTRAINT paths_registered_at CHECK (registered_at BETWEEN -62135596799999999 AND 253402300799999999),
+  updated_at INTEGER NOT NULL CONSTRAINT paths_updated_at CHECK (updated_at BETWEEN -62135596799999999 AND 253402300799999999),
   refresh_generation INTEGER NOT NULL DEFAULT 0 CONSTRAINT paths_refresh_generation CHECK (refresh_generation >= 0),
   -- 1 on the varve home's row when Varve registered it; set only by the
   -- transaction that inserts the row, and never sent on the wire.
@@ -346,7 +352,7 @@ CREATE TABLE paths (
   own_file_count INTEGER CONSTRAINT paths_own_file_count CHECK (own_file_count >= 0),
   own_size_bytes INTEGER CONSTRAINT paths_own_size_bytes CHECK (own_size_bytes >= 0),
   own_unsized_files INTEGER CONSTRAINT paths_own_unsized_files CHECK (own_unsized_files >= 0),
-  own_last_modified_at INTEGER CONSTRAINT paths_own_last_modified_at CHECK (own_last_modified_at BETWEEN -62135596800000000 AND 253402300799999999),
+  own_last_modified_at INTEGER CONSTRAINT paths_own_last_modified_at CHECK (own_last_modified_at BETWEEN -62135596799999999 AND 253402300799999999),
   own_newest_files INTEGER CONSTRAINT paths_own_newest_files CHECK (own_newest_files >= 0),
   -- The current observation: every column null, or those its kind has.
   observed_kind TEXT NULL CONSTRAINT paths_observed_kind CHECK (
@@ -364,14 +370,14 @@ CREATE TABLE paths (
   observation_coverage TEXT NULL CONSTRAINT paths_observation_coverage CHECK (observation_coverage IN ('full', 'truncated')),
   entry_size_bytes INTEGER NULL CONSTRAINT paths_entry_size_bytes CHECK (entry_size_bytes >= 0),
   entry_allocated_bytes INTEGER NULL CONSTRAINT paths_entry_allocated_bytes CHECK (entry_allocated_bytes >= 0),
-  entry_modified_at INTEGER CONSTRAINT paths_entry_modified_at CHECK (entry_modified_at BETWEEN -62135596800000000 AND 253402300799999999),
+  entry_modified_at INTEGER CONSTRAINT paths_entry_modified_at CHECK (entry_modified_at BETWEEN -62135596799999999 AND 253402300799999999),
   subtree_file_count INTEGER NULL CONSTRAINT paths_subtree_file_count CHECK (subtree_file_count >= 0),
   subtree_size_bytes INTEGER NULL CONSTRAINT paths_subtree_size_bytes CHECK (subtree_size_bytes >= 0),
   subtree_allocated_bytes INTEGER NULL CONSTRAINT paths_subtree_allocated_bytes CHECK (subtree_allocated_bytes >= 0),
-  subtree_newest_modified_at INTEGER CONSTRAINT paths_subtree_newest_modified_at CHECK (subtree_newest_modified_at BETWEEN -62135596800000000 AND 253402300799999999),
-  observed_from INTEGER CONSTRAINT paths_observed_from CHECK (observed_from BETWEEN -62135596800000000 AND 253402300799999999),
-  observed_at INTEGER CONSTRAINT paths_observed_at CHECK (observed_at BETWEEN -62135596800000000 AND 253402300799999999),
-  current_through_at INTEGER CONSTRAINT paths_current_through_at CHECK (current_through_at BETWEEN -62135596800000000 AND 253402300799999999),
+  subtree_newest_modified_at INTEGER CONSTRAINT paths_subtree_newest_modified_at CHECK (subtree_newest_modified_at BETWEEN -62135596799999999 AND 253402300799999999),
+  observed_from INTEGER CONSTRAINT paths_observed_from CHECK (observed_from BETWEEN -62135596799999999 AND 253402300799999999),
+  observed_at INTEGER CONSTRAINT paths_observed_at CHECK (observed_at BETWEEN -62135596799999999 AND 253402300799999999),
+  current_through_at INTEGER CONSTRAINT paths_current_through_at CHECK (current_through_at BETWEEN -62135596799999999 AND 253402300799999999),
   observation_source TEXT NULL CONSTRAINT paths_observation_source CHECK (observation_source IN ('live', 'inventory')),
   -- Historical provenance survives deletion of the inventory row.
   observation_inventory_id BLOB NULL CONSTRAINT paths_observation_inventory_id CHECK (
@@ -384,9 +390,8 @@ CREATE TABLE paths (
   ),
   observation_details TEXT NULL CONSTRAINT paths_observation_details CHECK (
     observation_details IS NULL
-    OR (json_valid(observation_details) AND json_type(observation_details) = 'object')
+    OR (json_valid(observation_details) AND instr(CAST(observation_details AS BLOB), X'00') = 0 AND json_type(observation_details) = 'object')
   ),
-  UNIQUE (storage_pk, path),
   CONSTRAINT paths_own_figures_whole CHECK (
     (
       own_file_count IS NULL
@@ -466,8 +471,16 @@ CREATE TABLE paths (
       )
     )
   ),
+  -- A count of the details that an answer would refuse to give.
+  CONSTRAINT paths_observation_details_fit CHECK (
+    observation_details IS NULL
+    OR (
+      (json_extract(observation_details, '$.unread_entries_only_count') IS NULL OR (json_extract(observation_details, '$.unread_entries_only_count') > 0 AND observation_coverage = 'truncated'))
+      AND coalesce(json_extract(observation_details, '$.subtree_unsized_file_count'), 0) BETWEEN 0 AND coalesce(subtree_file_count, 0)
+      AND (coalesce(json_extract(observation_details, '$.subtree_unmeasured_entry_count'), 0) = 0 OR subtree_file_count IS NOT NULL)
+    )
+  ),
   CONSTRAINT paths_absent_is_full CHECK (observed_kind <> 'absent' OR observation_coverage = 'full'),
-  CONSTRAINT paths_absent_has_no_sizes CHECK (observed_kind <> 'absent' OR (entry_size_bytes IS NULL AND subtree_file_count IS NULL)),
   CONSTRAINT paths_entry_measured CHECK (observed_kind NOT IN ('file', 'object') OR coalesce(entry_size_bytes, entry_allocated_bytes) IS NOT NULL),
   CONSTRAINT paths_folder_counted CHECK (observed_kind NOT IN ('directory', 'prefix') OR subtree_file_count IS NOT NULL),
   CONSTRAINT paths_object_and_prefix_measured CHECK (observed_kind <> 'object_and_prefix' OR (coalesce(entry_size_bytes, entry_allocated_bytes) IS NOT NULL AND subtree_file_count IS NOT NULL))
@@ -480,17 +493,17 @@ CREATE TABLE record_machine (
 
 CREATE TABLE storages (
   storage_pk INTEGER PRIMARY KEY,
-  storage_id BLOB NOT NULL UNIQUE CONSTRAINT storages_id_len CHECK (length(storage_id) = 12),
+  storage_id BLOB NOT NULL CONSTRAINT storages_id_len CHECK (length(storage_id) = 12),
   slug TEXT CONSTRAINT storages_slug_nonempty CHECK (slug IS NULL OR length(slug) > 0),
   kind TEXT NOT NULL CONSTRAINT storages_kind CHECK (kind IN ('machine_filesystem', 'remote_filesystem', 'bucket')),
   -- the public two-valued kind (ids fs_/bk_, API resource kind) derived, not stored
-  resource_kind TEXT GENERATED ALWAYS AS (CASE kind WHEN 'bucket' THEN 'bucket' WHEN 'machine_filesystem' THEN 'filesystem' WHEN 'remote_filesystem' THEN 'filesystem' END) VIRTUAL NOT NULL,
-  created_at INTEGER NOT NULL CONSTRAINT storages_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
-  updated_at INTEGER NOT NULL CONSTRAINT storages_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999),
+  resource_kind TEXT GENERATED ALWAYS AS (CASE kind WHEN 'bucket' THEN 'bucket' ELSE 'filesystem' END) VIRTUAL NOT NULL,
+  created_at INTEGER NOT NULL CONSTRAINT storages_created_at CHECK (created_at BETWEEN -62135596799999999 AND 253402300799999999),
+  updated_at INTEGER NOT NULL CONSTRAINT storages_updated_at CHECK (updated_at BETWEEN -62135596799999999 AND 253402300799999999),
   live_listing INTEGER NOT NULL DEFAULT 1 CONSTRAINT storages_live_listing_bool CHECK (live_listing IN (0, 1)),
   inventory_retention TEXT NOT NULL DEFAULT 'two' CONSTRAINT storages_retention CHECK (inventory_retention IN ('latest', 'two', 'all')),
   registration_generation INTEGER NOT NULL DEFAULT 0 CONSTRAINT storages_generation_nonneg CHECK (registration_generation >= 0),
-  attributes TEXT NOT NULL DEFAULT '{}' CONSTRAINT storages_attributes_object CHECK (json_valid(attributes) AND json_type(attributes) = 'object' AND json_patch('{}', attributes) = json(attributes)),
+  attributes TEXT NOT NULL DEFAULT '{}' CONSTRAINT storages_attributes_object CHECK (json_valid(attributes) AND instr(CAST(attributes AS BLOB), X'00') = 0 AND json_type(attributes) = 'object' AND json_patch('{}', attributes) = json(attributes)),
 
   -- filesystems (both kinds): where it is. file:// URI for a machine filesystem, e.g. hdfs://nn/path for a remote one
   filesystem_uri TEXT,
@@ -501,7 +514,7 @@ CREATE TABLE storages (
   marker_required INTEGER CONSTRAINT storages_marker_bool CHECK (marker_required IN (0, 1)),
   -- {"root": "/", "firmlinks": [...]} and nothing else; the code checks each firmlink
   boot_volume_group TEXT CONSTRAINT storages_boot_group_shape CHECK (boot_volume_group IS NULL OR (
-    json_valid(boot_volume_group)
+    json_valid(boot_volume_group) AND instr(CAST(boot_volume_group AS BLOB), X'00') = 0
     AND json_extract(boot_volume_group, '$.root') IS '/'
     AND json_type(boot_volume_group, '$.firmlinks') IS 'array'
     AND json_remove(boot_volume_group, '$.root', '$.firmlinks') = '{}'
@@ -511,7 +524,7 @@ CREATE TABLE storages (
 
   -- reached over a protocol (remote filesystems and buckets)
   protocol TEXT,                             -- s3, gcs, azure_blob, vercel_blob, hdfs, external, ... (open vocabulary; r2 and b2 are spellings of s3)
-  options TEXT CONSTRAINT storages_options_object CHECK (options IS NULL OR (json_valid(options) AND json_type(options) = 'object' AND json_patch('{}', options) = json(options))),
+  options TEXT CONSTRAINT storages_options_object CHECK (options IS NULL OR (json_valid(options) AND instr(CAST(options AS BLOB), X'00') = 0 AND json_type(options) = 'object' AND json_patch('{}', options) = json(options))),
   reader TEXT CONSTRAINT storages_reader CHECK (reader IN ('client', 'server')),
 
   -- buckets only
@@ -519,7 +532,7 @@ CREATE TABLE storages (
   bucket_name TEXT,
   anonymous INTEGER CONSTRAINT storages_anonymous_bool CHECK (anonymous IN (0, 1)),
   cloud_account_pk INTEGER REFERENCES cloud_accounts(cloud_account_pk) ON DELETE RESTRICT,
-  pricing_settings TEXT CONSTRAINT storages_pricing_object CHECK (pricing_settings IS NULL OR (json_valid(pricing_settings) AND json_type(pricing_settings) = 'object' AND json_patch('{}', pricing_settings) = json(pricing_settings))),
+  pricing_settings TEXT CONSTRAINT storages_pricing_object CHECK (pricing_settings IS NULL OR (json_valid(pricing_settings) AND instr(CAST(pricing_settings AS BLOB), X'00') = 0 AND json_type(pricing_settings) = 'object' AND json_patch('{}', pricing_settings) = json(pricing_settings))),
 
   -- each column is set exactly when its kind says so
   CONSTRAINT storages_slug_required CHECK (kind = 'machine_filesystem' OR slug IS NOT NULL),
@@ -537,13 +550,23 @@ CREATE TABLE storages (
   CONSTRAINT storages_anonymous_iff_bucket CHECK ((anonymous IS NOT NULL) = (kind = 'bucket')),
   CONSTRAINT storages_bucket_only_columns CHECK (kind = 'bucket' OR (cloud_account_pk IS NULL AND pricing_settings IS NULL)),
   CONSTRAINT storages_anonymous_has_no_account CHECK (anonymous IS NOT 1 OR cloud_account_pk IS NULL),
+  CONSTRAINT storages_texts_no_nul CHECK (instr(CAST(coalesce(slug, '') || coalesce(filesystem_uri, '') || coalesce(display_mount_uri, '') || coalesce(protocol, '')
+    || coalesce(bucket_namespace, '') || coalesce(bucket_name, '') || coalesce(registered_volume_id_kind, '') || coalesce(registered_volume_id_value, '') AS BLOB), X'00') = 0),
   CONSTRAINT storages_texts_nonempty CHECK ('' NOT IN (coalesce(filesystem_uri,'x'), coalesce(display_mount_uri,'x'), coalesce(protocol,'x'), coalesce(bucket_namespace,'x'), coalesce(bucket_name,'x'), coalesce(registered_volume_id_kind,'x'), coalesce(registered_volume_id_value,'x'))),
+  -- the code stores one spelling of an address; its scheme is in lower case, so that the comparisons here are exact
+  CONSTRAINT storages_uri_scheme CHECK (instr(filesystem_uri, '://') > 1 AND substr(filesystem_uri, 1, instr(filesystem_uri, '://')) = lower(substr(filesystem_uri, 1, instr(filesystem_uri, '://')))),
   -- a machine filesystem's address is a file: URI and nothing else's is
-  CONSTRAINT storages_file_uri_iff_machine_fs CHECK (kind = 'bucket' OR (kind = 'machine_filesystem') = (lower(filesystem_uri) GLOB 'file://*')),
-  CONSTRAINT storages_display_uri_differs CHECK (display_mount_uri IS NULL OR (lower(display_mount_uri) GLOB 'file://*' AND display_mount_uri <> filesystem_uri)),
+  CONSTRAINT storages_file_uri_iff_machine_fs CHECK (kind = 'bucket' OR (kind = 'machine_filesystem') = (filesystem_uri GLOB 'file://*')),
+  CONSTRAINT storages_display_uri_differs CHECK (display_mount_uri IS NULL OR (display_mount_uri GLOB 'file://*' AND display_mount_uri <> filesystem_uri)),
   -- a custom endpoint is the bucket's namespace, and such a bucket belongs to no cloud account
   CONSTRAINT storages_endpoint_is_namespace CHECK (json_extract(options, '$.endpoint_url') IS NULL OR (cloud_account_pk IS NULL AND (kind <> 'bucket' OR bucket_namespace = json_extract(options, '$.endpoint_url'))))
 ) STRICT;
+
+CREATE UNIQUE INDEX cloud_accounts_id_idx ON cloud_accounts(cloud_account_id);
+
+CREATE UNIQUE INDEX cloud_accounts_provider_account_idx ON cloud_accounts(cloud_provider, provider_account_id);
+
+CREATE UNIQUE INDEX cloud_accounts_slug_idx ON cloud_accounts(slug);
 
 CREATE UNIQUE INDEX inventories_commit_key_idx
 ON inventories(storage_pk, commit_key)
@@ -551,6 +574,9 @@ WHERE commit_key IS NOT NULL;
 
 CREATE INDEX inventories_created_idx
 ON inventories(created_at DESC, inventory_id DESC);
+
+CREATE UNIQUE INDEX inventories_id_idx
+ON inventories(inventory_id);
 
 CREATE UNIQUE INDEX inventories_live_idx
 ON inventories(storage_pk)
@@ -567,6 +593,13 @@ WHERE location IS NOT NULL;
 CREATE INDEX inventories_storage_created_idx
 ON inventories(storage_pk, created_at DESC, inventory_id DESC);
 
+CREATE UNIQUE INDEX inventories_version_idx
+ON inventories(storage_pk, inventory_pk, manifest_sha256);
+
+CREATE UNIQUE INDEX machines_id_idx ON machines(machine_id);
+
+CREATE UNIQUE INDEX machines_slug_idx ON machines(slug);
+
 CREATE INDEX path_attributes_key_numeric_idx
 ON path_attributes(key, numeric_value)
 WHERE kind = 'n';
@@ -581,9 +614,14 @@ CREATE INDEX paths_automatic_idx
 ON paths(storage_pk, path, registration_method)
 WHERE registration_method <> 'manual';
 
+CREATE UNIQUE INDEX paths_storage_path_idx
+ON paths(storage_pk, path);
+
 CREATE UNIQUE INDEX storages_bucket_idx ON storages(protocol, bucket_namespace, bucket_name) WHERE kind = 'bucket';
 
 CREATE INDEX storages_cloud_account_idx ON storages(cloud_account_pk) WHERE cloud_account_pk IS NOT NULL;
+
+CREATE UNIQUE INDEX storages_id_idx ON storages(storage_id);
 
 CREATE UNIQUE INDEX storages_machine_place_idx ON storages(machine_pk, filesystem_uri) WHERE kind = 'machine_filesystem';
 
@@ -592,6 +630,78 @@ CREATE UNIQUE INDEX storages_machine_root_idx ON storages(machine_pk) WHERE boot
 CREATE UNIQUE INDEX storages_remote_place_idx ON storages(filesystem_uri) WHERE kind = 'remote_filesystem';
 
 CREATE UNIQUE INDEX storages_slug_idx ON storages(slug) WHERE slug IS NOT NULL;
+
+CREATE TRIGGER cloud_accounts_never_replaced_insert
+BEFORE INSERT ON cloud_accounts
+WHEN EXISTS (SELECT 1 FROM cloud_accounts WHERE cloud_account_pk = NEW.cloud_account_pk OR cloud_account_id = NEW.cloud_account_id OR slug = NEW.slug
+  OR (cloud_provider = NEW.cloud_provider AND provider_account_id = NEW.provider_account_id))
+BEGIN
+  SELECT RAISE(ABORT, 'cloud account already present');
+END;
+
+CREATE TRIGGER cloud_accounts_never_replaced_update
+BEFORE UPDATE OF cloud_account_pk, cloud_account_id, slug, cloud_provider, provider_account_id ON cloud_accounts
+WHEN NEW.cloud_account_pk <> OLD.cloud_account_pk OR NEW.cloud_account_id <> OLD.cloud_account_id
+  OR EXISTS (SELECT 1 FROM cloud_accounts WHERE cloud_account_pk <> OLD.cloud_account_pk AND (slug = NEW.slug
+    OR (cloud_provider = NEW.cloud_provider AND provider_account_id = NEW.provider_account_id)))
+BEGIN
+  SELECT RAISE(ABORT, 'another cloud account has this slug or provider account, or the id changed');
+END;
+
+CREATE TRIGGER inventories_identity_fixed
+BEFORE UPDATE OF inventory_pk, inventory_id, storage_pk, origin, published_at ON inventories
+WHEN NEW.inventory_pk <> OLD.inventory_pk OR NEW.inventory_id <> OLD.inventory_id OR NEW.storage_pk <> OLD.storage_pk OR NEW.origin <> OLD.origin
+  OR (NEW.published_at IS NULL AND OLD.published_at IS NOT NULL)
+BEGIN
+  SELECT RAISE(ABORT, 'an inventory never changes its id, storage or origin, nor loses published_at');
+END;
+
+CREATE TRIGGER inventories_never_replaced_insert
+BEFORE INSERT ON inventories
+WHEN EXISTS (SELECT 1 FROM inventories WHERE inventory_pk = NEW.inventory_pk OR inventory_id = NEW.inventory_id
+  OR (storage_pk = NEW.storage_pk AND commit_key = NEW.commit_key)
+  OR (storage_pk = NEW.storage_pk AND location = NEW.location AND manifest_sha256 = NEW.manifest_sha256)
+  OR (storage_pk = NEW.storage_pk AND status IN ('pending', 'running', 'canceling') AND NEW.status IN ('pending', 'running', 'canceling')))
+BEGIN
+  SELECT RAISE(ABORT, 'inventory already present');
+END;
+
+CREATE TRIGGER inventories_never_replaced_update
+BEFORE UPDATE OF status, location, manifest_sha256, commit_key ON inventories
+WHEN EXISTS (SELECT 1 FROM inventories WHERE storage_pk = OLD.storage_pk AND inventory_pk <> OLD.inventory_pk AND (commit_key = NEW.commit_key
+  OR (location = NEW.location AND manifest_sha256 = NEW.manifest_sha256)
+  OR (status IN ('pending', 'running', 'canceling') AND NEW.status IN ('pending', 'running', 'canceling'))))
+BEGIN
+  SELECT RAISE(ABORT, 'inventory already present');
+END;
+
+CREATE TRIGGER inventory_selections_published_insert
+BEFORE INSERT ON inventory_selections
+WHEN EXISTS (SELECT 1 FROM inventories WHERE inventory_pk = NEW.inventory_pk AND published_at IS NULL)
+BEGIN
+  SELECT RAISE(ABORT, 'an inventory in use has published_at');
+END;
+
+CREATE TRIGGER inventory_selections_published_update
+BEFORE UPDATE OF inventory_pk ON inventory_selections
+WHEN EXISTS (SELECT 1 FROM inventories WHERE inventory_pk = NEW.inventory_pk AND published_at IS NULL)
+BEGIN
+  SELECT RAISE(ABORT, 'an inventory in use has published_at');
+END;
+
+CREATE TRIGGER machines_never_replaced_insert
+BEFORE INSERT ON machines
+WHEN EXISTS (SELECT 1 FROM machines WHERE machine_pk = NEW.machine_pk OR machine_id = NEW.machine_id OR slug = NEW.slug)
+BEGIN
+  SELECT RAISE(ABORT, 'machine already present');
+END;
+
+CREATE TRIGGER machines_never_replaced_update
+BEFORE UPDATE OF slug ON machines
+WHEN EXISTS (SELECT 1 FROM machines WHERE slug = NEW.slug AND machine_pk <> OLD.machine_pk)
+BEGIN
+  SELECT RAISE(ABORT, 'another machine has this slug');
+END;
 
 CREATE TRIGGER machines_shared_names_insert
 BEFORE INSERT ON machines
@@ -673,6 +783,22 @@ BEGIN
   SELECT RAISE(ABORT, 'path already registered');
 END;
 
+CREATE TRIGGER paths_observed_kind_insert
+BEFORE INSERT ON paths
+WHEN NEW.observed_kind <> 'absent'
+  AND (NEW.observed_kind IN ('object', 'prefix', 'object_and_prefix')) <> (SELECT kind = 'bucket' FROM storages WHERE storage_pk = NEW.storage_pk)
+BEGIN
+  SELECT RAISE(ABORT, 'the storage has no such kind of path');
+END;
+
+CREATE TRIGGER paths_observed_kind_update
+BEFORE UPDATE OF observed_kind ON paths
+WHEN NEW.observed_kind <> 'absent'
+  AND (NEW.observed_kind IN ('object', 'prefix', 'object_and_prefix')) <> (SELECT kind = 'bucket' FROM storages WHERE storage_pk = NEW.storage_pk)
+BEGIN
+  SELECT RAISE(ABORT, 'the storage has no such kind of path');
+END;
+
 CREATE TRIGGER paths_promote_description
 AFTER UPDATE OF description ON paths
 WHEN NEW.registration_method <> 'manual'
@@ -702,6 +828,13 @@ BEGIN
   WHERE storage_pk = NEW.storage_pk;
 END;
 
+CREATE TRIGGER paths_root_kept
+BEFORE DELETE ON paths
+WHEN OLD.path = '' AND EXISTS (SELECT 1 FROM storages WHERE storage_pk = OLD.storage_pk)
+BEGIN
+  SELECT RAISE(ABORT, 'a storage keeps its root registered');
+END;
+
 CREATE TRIGGER record_machine_fixed
 BEFORE UPDATE ON record_machine
 WHEN NEW.machine_pk IS NOT OLD.machine_pk
@@ -715,8 +848,15 @@ BEGIN
   SELECT RAISE(ABORT, 'the record machine cannot be cleared');
 END;
 
+CREATE TRIGGER record_machine_never_replaced
+BEFORE INSERT ON record_machine
+WHEN EXISTS (SELECT 1 FROM record_machine)
+BEGIN
+  SELECT RAISE(ABORT, 'the record machine cannot change');
+END;
+
 CREATE TRIGGER storages_identity_fixed
-BEFORE UPDATE ON storages
+BEFORE UPDATE OF storage_pk, storage_id, kind, protocol, bucket_namespace, bucket_name, filesystem_uri, slug, marker_required ON storages
 WHEN NEW.storage_pk IS NOT OLD.storage_pk OR NEW.storage_id IS NOT OLD.storage_id OR NEW.kind IS NOT OLD.kind
   OR NEW.protocol IS NOT OLD.protocol OR NEW.bucket_namespace IS NOT OLD.bucket_namespace OR NEW.bucket_name IS NOT OLD.bucket_name
   OR (OLD.kind = 'remote_filesystem' AND NEW.filesystem_uri IS NOT OLD.filesystem_uri)
@@ -730,15 +870,17 @@ BEFORE INSERT ON storages
 WHEN EXISTS (SELECT 1 FROM storages WHERE storage_pk = NEW.storage_pk OR storage_id = NEW.storage_id OR slug = NEW.slug
   OR (kind = 'machine_filesystem' AND machine_pk = NEW.machine_pk AND filesystem_uri = NEW.filesystem_uri)
   OR (kind = 'remote_filesystem' AND NEW.kind = 'remote_filesystem' AND filesystem_uri = NEW.filesystem_uri)
-  OR (kind = 'bucket' AND protocol = NEW.protocol AND bucket_namespace = NEW.bucket_namespace AND bucket_name = NEW.bucket_name))
+  OR (kind = 'bucket' AND protocol = NEW.protocol AND bucket_namespace = NEW.bucket_namespace AND bucket_name = NEW.bucket_name)
+  OR (machine_pk = NEW.machine_pk AND (boot_volume_group IS NOT NULL OR filesystem_uri = 'file:///') AND (NEW.boot_volume_group IS NOT NULL OR NEW.filesystem_uri = 'file:///')))
 BEGIN
   SELECT RAISE(ABORT, 'storage already present');
 END;
 
 CREATE TRIGGER storages_never_replaced_update
-BEFORE UPDATE OF slug, filesystem_uri, machine_pk ON storages
+BEFORE UPDATE OF slug, filesystem_uri, machine_pk, boot_volume_group ON storages
 WHEN EXISTS (SELECT 1 FROM storages WHERE storage_pk <> OLD.storage_pk AND (slug = NEW.slug
-  OR (kind = 'machine_filesystem' AND machine_pk = NEW.machine_pk AND filesystem_uri = NEW.filesystem_uri)))
+  OR (kind = 'machine_filesystem' AND machine_pk = NEW.machine_pk AND filesystem_uri = NEW.filesystem_uri)
+  OR (machine_pk = NEW.machine_pk AND (boot_volume_group IS NOT NULL OR filesystem_uri = 'file:///') AND (NEW.boot_volume_group IS NOT NULL OR NEW.filesystem_uri = 'file:///'))))
 BEGIN
   SELECT RAISE(ABORT, 'another storage has this slug or place');
 END;

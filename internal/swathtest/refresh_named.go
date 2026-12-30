@@ -134,6 +134,43 @@ func (record NamedRecord) Exec(t *testing.T, statement string, arguments ...any)
 	}
 }
 
+// Unfinish makes the completed inventory id one that is not: it takes the
+// result away and makes the assignments. No process does this, so the record
+// refuses it, and the trigger that does is away meanwhile.
+func (record NamedRecord) Unfinish(t *testing.T, id, assignments string) {
+	t.Helper()
+	inventory, err := extid.ParseInventoryID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", record.Lister.DatabasePath()+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	var trigger string
+	if err := db.QueryRow("SELECT sql FROM sqlite_schema WHERE name = 'inventories_identity_fixed'").Scan(&trigger); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec("DROP TRIGGER inventories_identity_fixed"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec("UPDATE inventories SET "+noInventoryResult+", "+assignments+" WHERE inventory_id = ?", inventory.Payload[:]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(trigger); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Path returns getPath's decoded JSON body for path on work.
 func (record NamedRecord) Path(t *testing.T, path string) map[string]any {
 	t.Helper()
@@ -163,3 +200,26 @@ func (record NamedRecord) Snapshot(t *testing.T, path string) string {
 	}
 	return string(encoded)
 }
+
+// noInventoryResult is the assignments that take a completed inventory's
+// result away: the record refuses one on an inventory that is not completed.
+const noInventoryResult = `
+	coverage = NULL,
+	unread_entries_only = NULL,
+	file_count = NULL,
+	size_bytes = NULL,
+	allocated_bytes = NULL,
+	unsized_files = 0,
+	unmeasured_entries = 0,
+	observed_at = NULL,
+	manifest_sha256 = NULL,
+	hierarchical_namespace = NULL,
+	volume_id_kind = NULL,
+	volume_id_value = NULL,
+	published_at = NULL,
+	filesystem_total_bytes = NULL,
+	filesystem_free_bytes = NULL,
+	filesystem_available_bytes = NULL,
+	filesystem_measured_at = NULL,
+	use_error = NULL,
+	use_error_details = NULL`

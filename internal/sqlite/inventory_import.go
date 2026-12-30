@@ -57,7 +57,7 @@ func (store *Store) InsertExternalInventory(ctx context.Context, row storage.Ext
 		return storage.InventoryRecord{}, false, err
 	}
 	inserted, err := queries.InsertImportedInventory(ctx, params)
-	if isUniqueViolation(err) {
+	if isRecordedInventory(err) {
 		recorded, found, findErr := findExternalInventory(ctx, queries, row.StorageID, row.Location, row.Result.ManifestSHA256)
 		if findErr != nil || !found {
 			return storage.InventoryRecord{}, false, errors.Join(classify(err), findErr)

@@ -92,7 +92,7 @@ func (store *Store) PublishInventoryVersion(ctx context.Context, id extid.Storag
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	queries := sqlcgen.New(tx)
+	queries := sqlcgen.New(newPreparedTx(tx))
 	storagePK, err := getStoragePK(ctx, queries, id)
 	if err != nil {
 		return storage.PathRefreshResult{}, err

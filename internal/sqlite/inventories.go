@@ -6,6 +6,7 @@ package sqlite
 import (
 	"database/sql"
 	"errors"
+	"strings"
 
 	sqliteDriver "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -49,7 +50,12 @@ func int64Pointer(value sql.NullInt64) *int64 {
 	return &value.Int64
 }
 
-func isUniqueViolation(err error) bool {
+// isRecordedInventory reports whether a write was refused because another
+// inventory has what is one's alone: the live attempt of its storage, its commit
+// key, or its location and manifest. A trigger of the schema refuses it before
+// the unique index does.
+func isRecordedInventory(err error) bool {
 	var sqliteError *sqliteDriver.Error
-	return errors.As(err, &sqliteError) && sqliteError.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE
+	return errors.As(err, &sqliteError) && (sqliteError.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE ||
+		sqliteError.Code() == sqlite3.SQLITE_CONSTRAINT_TRIGGER && strings.Contains(err.Error(), "inventory already present"))
 }

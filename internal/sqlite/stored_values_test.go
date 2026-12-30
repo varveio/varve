@@ -69,16 +69,16 @@ func TestStoredDigestIsItsBytes(t *testing.T) {
 
 // TestSchemaRefusesValuesOfAnotherEncoding writes a time and a digest that no
 // reader could take: text, a time in nanoseconds, one past the years of RFC
-// 3339, and a digest of another length.
+// 3339, the zero time, and a digest of another length.
 func TestSchemaRefusesValuesOfAnotherEncoding(t *testing.T) {
 	store := testStore(t)
 	testFilesystem(t, store)
-	for _, value := range []any{"2026-11-26T12:30:01Z", "", 1.5, nil, int64(1795696201230000000), int64(253402300800000000), int64(-62135596800000001)} {
+	for _, value := range []any{"2026-11-26T12:30:01Z", "", 1.5, nil, int64(1795696201230000000), int64(253402300800000000), int64(-62135596800000000)} {
 		if _, err := store.db.Exec("UPDATE paths SET registered_at = ?", value); err == nil || !isConstraint(err) {
 			t.Errorf("registered_at = %#v: %v, want a constraint error", value, err)
 		}
 	}
-	if _, err := store.db.Exec("UPDATE paths SET registered_at = -62135596800000000"); err != nil {
+	if _, err := store.db.Exec("UPDATE paths SET registered_at = -62135596799999999"); err != nil {
 		t.Errorf("the first instant the record holds: %v", err)
 	}
 

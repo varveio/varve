@@ -6,6 +6,7 @@ package sqlite
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,7 +16,7 @@ import (
 )
 
 // baselineSHA256 is the digest of 00001_schema.sql.
-const baselineSHA256 = "b26c520c3ef622e44030a33acea1d7b3d795c969d681c4f7f9fe419e90f721c6"
+const baselineSHA256 = "729d24f835f2844651a2b626302cd1c60204e63c9f864523d5b6593769a8d7a8"
 
 // TestBaselineNeverChanges pins the baseline. A record keeps the tables it
 // was made with, and an open applies only migrations it has not applied, so
@@ -30,6 +31,39 @@ func TestBaselineNeverChanges(t *testing.T) {
 		t.Errorf("00001_schema.sql has the SHA-256 %s, want %s.\n"+
 			"After the release of 0.5.0 this file never changes: undo the edit and add a numbered migration.\n"+
 			"Before it, put the new digest in baselineSHA256.", got, baselineSHA256)
+	}
+}
+
+// TestSchemaFingerprintLeavesCommentsOut makes one table four ways: a comment
+// and white space change nothing, and what a text says does.
+func TestSchemaFingerprintLeavesCommentsOut(t *testing.T) {
+	fingerprint := func(statement string) string {
+		t.Helper()
+		db := rollbackDatabase(t, filepath.Join(t.TempDir(), "varve.db"))
+		execAll(t, db, statement)
+		tx, err := db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		got, err := schemaFingerprint(t.Context(), tx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	want := fingerprint("CREATE TABLE a ( b TEXT CHECK (b <> '--'), c TEXT)")
+	for _, same := range []string{
+		"CREATE TABLE a (\n  -- What it's for.\n  b TEXT CHECK (b <> '--'), c TEXT)",
+		"CREATE TABLE a ( b TEXT CHECK (b <> '--'), -- it's \"b\"\n  c TEXT)",
+	} {
+		if got := fingerprint(same); got != want {
+			t.Errorf("%s has another fingerprint", same)
+		}
+	}
+	if got := fingerprint("CREATE TABLE a ( b TEXT CHECK (b <> '-- '), c TEXT)"); got == want {
+		t.Error("another text has the same fingerprint")
 	}
 }
 

@@ -7,16 +7,16 @@ import (
 	"database/sql"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
-	"time"
 
 	"github.com/pressly/goose/v3"
 	"github.com/varveio/varve/internal/sqlite/migrations"
-	"github.com/varveio/varve/internal/storage"
 )
 
 // migratedDatabase is a new database file on a connection as an open makes
@@ -56,6 +56,7 @@ func rebuildMigration(t *testing.T, db *sql.DB, version int, table string, chang
 	indexes := queryLines(t, db, fmt.Sprintf("SELECT sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = '%s' AND sql IS NOT NULL ORDER BY name", table))
 	triggers := queryLines(t, db, fmt.Sprintf("SELECT name FROM sqlite_schema WHERE type = 'trigger' AND sql LIKE '%%%s%%' ORDER BY name", table))
 	bodies := queryLines(t, db, fmt.Sprintf("SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND sql LIKE '%%%s%%' ORDER BY name", table))
+	// Without the generated columns.
 	columns := strings.Join(queryLines(t, db, fmt.Sprintf("SELECT name FROM pragma_table_info('%s') ORDER BY cid", table)), ", ")
 	if len(created) != 1 || len(triggers) == 0 {
 		t.Fatalf("%s has %d statements and %d triggers", table, len(created), len(triggers))
@@ -72,84 +73,150 @@ func rebuildMigration(t *testing.T, db *sql.DB, version int, table string, chang
 		statement("DROP TRIGGER " + name)
 	}
 	statement(changed(strings.Replace(created[0], "CREATE TABLE "+table+" ", "CREATE TABLE "+table+"_new ", 1)))
-	statement(fmt.Sprintf("INSERT INTO %[1]s_new (%[2]s) SELECT %[2]s FROM %[1]s", table, columns))
-	statement(fmt.Sprintf("DELETE FROM sqlite_sequence WHERE name = '%s_new'", table))
-	statement(fmt.Sprintf("INSERT INTO sqlite_sequence (name, seq) SELECT '%[1]s_new', seq FROM sqlite_sequence WHERE name = '%[1]s'", table))
+	statement(fmt.Sprintf("INSERT OR ROLLBACK INTO %[1]s_new (%[2]s) SELECT %[2]s FROM %[1]s", table, columns))
+	if strings.Contains(created[0], "AUTOINCREMENT") {
+		statement(fmt.Sprintf("DELETE FROM sqlite_sequence WHERE name = '%s_new'", table))
+		statement(fmt.Sprintf("INSERT INTO sqlite_sequence (name, seq) SELECT '%[1]s_new', seq FROM sqlite_sequence WHERE name = '%[1]s'", table))
+	}
 	statement("DROP TABLE " + table)
 	statement(fmt.Sprintf("ALTER TABLE %[1]s_new RENAME TO %[1]s", table))
 	for _, text := range slices.Concat(indexes, bodies) {
 		statement(text)
 	}
 	statement("CREATE TEMP TABLE broken_foreign_keys (found INTEGER CHECK (found = 0))")
-	statement("INSERT INTO broken_foreign_keys SELECT count(*) FROM pragma_foreign_key_check")
+	statement("INSERT OR ROLLBACK INTO broken_foreign_keys SELECT count(*) FROM pragma_foreign_key_check")
 	statement("DROP TABLE broken_foreign_keys")
 	statement(fmt.Sprintf("INSERT INTO goose_db_version (version_id, is_applied) VALUES (%d, 1)", version))
+	statement(`CREATE TEMP TRIGGER version_written_once BEFORE INSERT ON main.goose_db_version
+WHEN EXISTS (SELECT 1 FROM main.goose_db_version WHERE version_id = NEW.version_id)
+BEGIN
+  SELECT RAISE(IGNORE);
+END`)
 	statement("COMMIT")
 	statement("PRAGMA foreign_keys = ON")
 
 	return migration.String()
 }
 
-// childRows counts what hangs on the paths of a record.
-const childRows = `SELECT 'paths ' || count(*) FROM paths
+// keptRows is what a rebuild of any table keeps.
+const keptRows = `SELECT 'storage ' || storage_pk || ' ' || slug || ' ' || resource_kind || ' ' || registration_generation FROM storages
+UNION ALL SELECT 'inventory ' || storage_pk || ' ' || inventory_pk FROM inventories
+UNION ALL SELECT 'in use ' || storage_pk || ' ' || inventory_pk FROM inventory_selections
+UNION ALL SELECT 'path ' || path_pk || ' ' || path FROM paths
 UNION ALL SELECT 'tags ' || count(*) FROM path_tags
 UNION ALL SELECT 'attributes ' || count(*) FROM path_attributes
 UNION ALL SELECT 'rules ' || count(*) FROM path_pattern_rules
 UNION ALL SELECT 'sequence ' || seq FROM sqlite_sequence WHERE name = 'paths'
-UNION ALL SELECT 'generation ' || registration_generation FROM storages`
+UNION ALL SELECT 'version ' || version_id FROM goose_db_version WHERE version_id > 1
+ORDER BY 1`
 
-// TestRebuildKeepsChildren rebuilds paths by the recipe in
-// docs/internals/record.md: every child row, the highest path_pk ever used
-// and the registration generation stay, the triggers work again, and the
-// migration is not applied twice though goose did not write its own row.
-func TestRebuildKeepsChildren(t *testing.T) {
-	store := testStore(t)
-	db := store.db
-	id := testFilesystem(t, store)
-	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
-	for _, path := range []string{"runs", "runs/1", "gone"} {
-		registerTestPath(t, store, id, path, storage.RegisterPathInput{
-			Tags:       map[string]string{"owner": "ana", "stage": "raw"},
-			Attributes: map[string]storage.AttributeValue{"n": 1.5, "s": "x"},
-		}, now)
-	}
-	execAll(t, db,
-		"INSERT INTO path_pattern_rules (path_pk, rules_format, rules) SELECT path_pk, 1, X'007B7D' FROM paths WHERE path = 'runs'",
+// rebuildRecord is a record with rows in every table that hangs on a storage,
+// and the files that rebuild table in it, with the column added.
+func rebuildRecord(t *testing.T, table string) (*Store, fs.FS) {
+	t.Helper()
+
+	store := ruleStore(t)
+	execAll(t, store.db,
+		"INSERT INTO path_tags (path_pk, key, value) VALUES (3, 'owner', 'ana'), (3, 'stage', 'raw')",
+		"INSERT INTO path_pattern_rules (path_pk, rules_format, rules) VALUES (3, 1, X'007B7D')",
+		"INSERT INTO paths (path_pk, storage_pk, path, registered_at, updated_at) VALUES (90, 1, 'gone', 0, 0)",
 		"DELETE FROM paths WHERE path = 'gone'",
 	)
-	want := queryLines(t, db, childRows)
-
 	baseline, err := migrations.Files.ReadFile("00001_schema.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rebuild := rebuildMigration(t, db, latestSchemaVersion+1, "paths", func(table string) string {
-		return strings.Replace(table, "path_pk INTEGER", "added TEXT NOT NULL DEFAULT 'new',\n  path_pk INTEGER", 1)
+	rebuild := rebuildMigration(t, store.db, latestSchemaVersion+1, table, func(created string) string {
+		first := regexp.MustCompile(`\n  \w+_pk INTEGER`).FindString(created)
+		return strings.Replace(created, first, "\n  added TEXT NOT NULL DEFAULT 'new',"+first, 1)
 	})
-	files := fstest.MapFS{
+	return store, fstest.MapFS{
 		"00001_schema.sql":  {Data: baseline},
 		"00002_rebuild.sql": {Data: []byte(rebuild)},
 	}
-	migrateWith(t, db, files)
+}
 
-	if got := queryLines(t, db, childRows); !slices.Equal(got, want) {
-		t.Errorf("after the rebuild: %q, want %q", got, want)
-	}
-	if got := queryLines(t, db, "SELECT DISTINCT added FROM paths"); !slices.Equal(got, []string{"new"}) {
-		t.Errorf("the new column holds %q", got)
-	}
-	assertPragma(t, db, "foreign_keys", "1")
-	registerTestPath(t, store, id, "runs/2", storage.RegisterPathInput{}, now)
-	execAll(t, db, "DELETE FROM paths WHERE path = 'runs'")
-	if got := queryLines(t, db, "SELECT count(*) || '' FROM path_tags JOIN paths USING (path_pk) WHERE path = 'runs'"); !slices.Equal(got, []string{"0"}) {
-		t.Errorf("a deleted path keeps %q tags", got)
-	}
+// TestRebuildKeepsChildren rebuilds each table that others refer to by the
+// recipe in docs/internals/record.md: every child row, the highest path_pk
+// ever used and the registration generation stay, the triggers work again,
+// and the version is written once, by the migration itself.
+func TestRebuildKeepsChildren(t *testing.T) {
+	for _, table := range []string{"paths", "storages", "inventories", "machines", "cloud_accounts"} {
+		t.Run(table, func(t *testing.T) {
+			store, files := rebuildRecord(t, table)
+			want := append(queryLines(t, store.db, keptRows), "version 2")
+			objects := queryLines(t, store.db, "SELECT type || ' ' || name FROM sqlite_schema ORDER BY 1")
+			migrateWith(t, store.db, files)
 
-	// goose writes its row after the migration commits; without it, the row
-	// the migration wrote is enough.
-	execAll(t, db, "DELETE FROM goose_db_version WHERE id = (SELECT max(id) FROM goose_db_version)")
-	migrateWith(t, db, files)
-	if got := queryLines(t, db, "SELECT count(*) || '' FROM goose_db_version WHERE version_id = 2"); !slices.Equal(got, []string{"1"}) {
-		t.Errorf("the rebuild has %q version rows, want the one it wrote", got)
+			if got := queryLines(t, store.db, keptRows); !slices.Equal(got, want) {
+				t.Errorf("after the rebuild: %q, want %q", got, want)
+			}
+			if got := queryLines(t, store.db, "SELECT type || ' ' || name FROM sqlite_schema ORDER BY 1"); !slices.Equal(got, objects) {
+				t.Errorf("the schema has %q, want %q", got, objects)
+			}
+			if got := queryLines(t, store.db, "SELECT DISTINCT added FROM "+table); !slices.Equal(got, []string{"new"}) {
+				t.Errorf("the new column holds %q", got)
+			}
+			assertPragma(t, store.db, "foreign_keys", "1")
+			for _, name := range slices.Sorted(maps.Keys(refusingTriggers)) {
+				if err := acceptedThenUndone(t.Context(), store, refusingTriggers[name][0]); err == nil {
+					t.Errorf("%s refuses nothing after the rebuild", name)
+				}
+			}
+			execAll(t, store.db, "DELETE FROM paths WHERE path_pk = 3")
+			if got := queryLines(t, store.db, "SELECT count(*) || '' FROM path_tags WHERE path_pk = 3"); !slices.Equal(got, []string{"0"}) {
+				t.Errorf("a deleted path keeps %q tags", got)
+			}
+			migrateWith(t, store.db, files)
+		})
+	}
+}
+
+// TestRebuildThatFailsChangesNothing rebuilds paths by the recipe in a record
+// with a broken reference, and storages into a table that refuses a row:
+// each stops, and leaves no transaction open, the record as it was and the
+// version unwritten.
+func TestRebuildThatFailsChangesNothing(t *testing.T) {
+	for name, test := range map[string]struct {
+		table  string
+		before []string
+		change func(string) string
+	}{
+		"a broken reference": {
+			table:  "paths",
+			before: []string{"PRAGMA foreign_keys = OFF", "INSERT INTO path_tags (path_pk, key, value) VALUES (77, 'owner', 'ana')", "PRAGMA foreign_keys = ON"},
+			change: func(rebuild string) string { return rebuild },
+		},
+		"a row the new table refuses": {
+			table: "storages",
+			change: func(rebuild string) string {
+				return strings.Replace(rebuild, "DEFAULT 'new'", "DEFAULT 'new' CHECK (slug <> 'lake')", 1)
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, files := rebuildRecord(t, test.table)
+			rebuild := files.(fstest.MapFS)["00002_rebuild.sql"]
+			rebuild.Data = []byte(test.change(string(rebuild.Data)))
+			execAll(t, store.db, test.before...)
+			want := queryLines(t, store.db, keptRows)
+			schema := queryLines(t, store.db, "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name")
+
+			provider, err := goose.NewProvider(goose.DialectSQLite3, store.db, files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := provider.Up(t.Context()); err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
+				t.Fatalf("migrate = %v, want a CHECK that failed", err)
+			}
+			// Fails inside a transaction.
+			execAll(t, store.db, "BEGIN", "ROLLBACK")
+			if got := queryLines(t, store.db, keptRows); !slices.Equal(got, want) {
+				t.Errorf("after the failure: %q, want %q", got, want)
+			}
+			if got := queryLines(t, store.db, "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name"); !slices.Equal(got, schema) {
+				t.Errorf("the schema changed to %q", got)
+			}
+		})
 	}
 }

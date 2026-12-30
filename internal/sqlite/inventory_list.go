@@ -82,7 +82,7 @@ func (store *Store) InsertPendingInventory(ctx context.Context, row storage.Pend
 		ReportFormat:     nullString(row.ReportFormat),
 		ReportRequestKey: storedDigest(row.ReportRequestKey),
 	})
-	if isUniqueViolation(err) {
+	if isRecordedInventory(err) {
 		active, found, findErr := activeInventory(ctx, queries, storagePK)
 		if findErr != nil || !found {
 			return storage.InventoryRecord{}, false, errors.Join(classify(err), findErr)

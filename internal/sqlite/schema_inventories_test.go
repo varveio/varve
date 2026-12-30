@@ -24,8 +24,8 @@ var inventoryRows = []string{
 }
 
 func completedInventory(key, storagePK int, manifest string) string {
-	return attemptedInventory(key, storagePK, "'completed'", "finished_at, coverage, observed_from, observed_at, manifest_sha256",
-		"2, 'full', 1, 2, X'"+strings.Repeat(manifest, 32)+"'")
+	return attemptedInventory(key, storagePK, "'completed'", "finished_at, coverage, observed_from, observed_at, published_at, manifest_sha256",
+		"2, 'full', 1, 2, 2, X'"+strings.Repeat(manifest, 32)+"'")
 }
 
 func attemptedInventory(key, storagePK int, status, columns, values string) string {
@@ -69,7 +69,7 @@ func TestTheSchemaRefusesAnImpossibleInventory(t *testing.T) {
 		{"an interruption of a completed inventory", "UPDATE inventories SET interruption_reason = 'network'" + second, "inventories_interruption"},
 		{"an interruption of a running inventory", "UPDATE inventories SET interruption_reason = 'network'" + running, "inventories_interruption"},
 		{"a failed inventory without an error", "UPDATE inventories SET listing_error = NULL" + failed, "inventories_failure"},
-		{"an interrupted inventory with an error", "UPDATE inventories SET listing_error = '{}'" + interrupted, "inventories_failure"},
+		{"an interrupted inventory with an error", `UPDATE inventories SET listing_error = '{"code":"LISTING_FAILED"}'` + interrupted, "inventories_failure"},
 		{"a running inventory that has settled", "UPDATE inventories SET finished_at = 2" + running, "inventories_finished"},
 		{"a canceled inventory that has not settled", "UPDATE inventories SET finished_at = NULL" + canceled, "inventories_finished"},
 		{"a pending inventory whose attempt began", "UPDATE inventories SET attempt_started_at = 1" + pending, "inventories_attempt_started"},
@@ -78,13 +78,13 @@ func TestTheSchemaRefusesAnImpossibleInventory(t *testing.T) {
 		{"a canceling inventory nobody asked to stop", "UPDATE inventories SET status = 'canceling'" + running, "inventories_cancel_requested"},
 		{"a running inventory whose lister is starting", "UPDATE inventories SET engine_phase = 'starting'" + running, "inventories_engine_phase"},
 		{"a part of a filesystem's space", "UPDATE inventories SET filesystem_total_bytes = 1" + second, "inventories_filesystem_space"},
-		{"a second live inventory", "UPDATE inventories SET status = 'pending', attempt_started_at = NULL, interruption_reason = NULL, finished_at = NULL" + interrupted, "UNIQUE constraint failed: inventories.storage_pk"},
+		{"a second live inventory", "UPDATE inventories SET status = 'pending', attempt_started_at = NULL, interruption_reason = NULL, finished_at = NULL" + interrupted, "inventory already present"},
 
 		{"another storage's inventory in use", "UPDATE inventory_selections SET inventory_pk = 3, manifest_sha256 = " + digest("cc"), "FOREIGN KEY constraint failed"},
 		{"an inventory in use at another manifest", "UPDATE inventory_selections SET manifest_sha256 = " + digest("bb"), "FOREIGN KEY constraint failed"},
 		{"an inventory in use at the last one's manifest", "UPDATE inventory_selections SET inventory_pk = 2", "FOREIGN KEY constraint failed"},
-		{"a running inventory in use", "UPDATE inventory_selections SET inventory_pk = 4", "FOREIGN KEY constraint failed"},
-		{"a running inventory in use without a manifest", "UPDATE inventory_selections SET inventory_pk = 4, manifest_sha256 = NULL", "NOT NULL constraint failed"},
+		{"a running inventory in use", "UPDATE inventory_selections SET inventory_pk = 4", "an inventory in use has published_at"},
+		{"a running inventory in use without a manifest", "UPDATE inventory_selections SET inventory_pk = 4, manifest_sha256 = NULL", "an inventory in use has published_at"},
 		{"an inventory in use of a storage that is none", "INSERT INTO inventory_selections (storage_pk, inventory_pk, manifest_sha256, put_in_use_at) VALUES (9, 2, " + digest("bb") + ", 0)", "FOREIGN KEY constraint failed"},
 		{"the inventory in use deleted", "DELETE FROM inventories" + first, "FOREIGN KEY constraint failed"},
 	} {

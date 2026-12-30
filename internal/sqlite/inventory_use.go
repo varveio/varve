@@ -58,7 +58,7 @@ func (store *Store) putInventoryInUse(ctx context.Context, use storage.Inventory
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	result, err := UseInventoryAutomatically(ctx, sqlcgen.New(tx), use, now)
+	result, err := UseInventoryAutomatically(ctx, sqlcgen.New(newPreparedTx(tx)), use, now)
 	if err != nil {
 		return storage.InventoryUseResult{}, err
 	}
@@ -79,7 +79,7 @@ func (store *Store) RecordInventoryUseRefusal(ctx context.Context, inventory ext
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	queries := sqlcgen.New(tx)
+	queries := sqlcgen.New(newPreparedTx(tx))
 	item, err := usableInventory(ctx, queries, inventory)
 	if errors.Is(err, storage.ErrInventoryNotFound) {
 		return nil

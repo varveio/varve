@@ -35,7 +35,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
-from typing import Any, Optional, Union
+from typing import Any, Callable, Iterable, Optional, Union
 from urllib.parse import quote
 
 
@@ -103,6 +103,62 @@ OLD_BUCKET_SETTINGS = {
 
 class MigrationError(Exception):
     """Actionable failure that stops migration cleanly."""
+
+
+def violations(errors: list[str], total: int) -> str:
+    """List the first errors of total, and how many more there are."""
+    details = "\n".join(f"  - {err}" for err in errors)
+    if total > len(errors):
+        details += f"\n  ... and {total - len(errors)} more violation(s)"
+    return details
+
+
+class RowWriter:
+    """Inserts rows, and names each that the new schema refuses.
+
+    The new schema is what checks them: its CHECKs, unique indexes, foreign keys
+    and the triggers that refuse. All refused rows of one table are reported
+    together. A later table is not written then: its rows would be refused for
+    want of those.
+    """
+
+    def __init__(self, dst: sqlite3.Connection) -> None:
+        self.dst = dst
+        self.table = ""
+        self.errors: list[str] = []
+        self.total = 0
+
+    def write(
+        self, table: str, sql: str, rows: Iterable[Any], name: Callable[[Any], str]
+    ) -> None:
+        if table != self.table:
+            self.finish()
+            self.table = table
+        written: Any = None
+
+        def each() -> Any:
+            nonlocal written
+            for written in rows:
+                yield written
+
+        remaining = each()
+        while True:
+            try:
+                self.dst.executemany(sql, remaining)
+                return
+            except sqlite3.IntegrityError as exc:
+                # The generator goes on after the refused row.
+                self.total += 1
+                if len(self.errors) < MAX_PREFLIGHT_ERRORS:
+                    self.errors.append(f"{table}: {name(written)}: {exc}")
+
+    def finish(self) -> None:
+        if self.total:
+            raise MigrationError(
+                f"the new schema refuses {self.total} row(s) of this record "
+                "(no output database was created):\n"
+                + violations(self.errors, self.total)
+            )
 
 
 def default_schema_path() -> Path:
@@ -537,6 +593,23 @@ def refused_metadata(
     """
     problems: list[str] = []
 
+    # Each of these is a JSON object, which the checks below read.
+    for table, name, column in (
+        ("machines", "name", "tags"),
+        ("cloud_accounts", "slug", "tags"),
+        ("cloud_accounts", "slug", "settings"),
+        ("bucket_bindings", "bucket_name", "settings"),
+    ):
+        for label, text in src.execute(f"SELECT {name}, {column} FROM {table}"):
+            try:
+                valid = isinstance(json.loads(text), dict)
+            except (TypeError, ValueError):
+                valid = False
+            if not valid:
+                problems.append(f"{table}: {label}: {column} is not a JSON object")
+    if problems:
+        return problems
+
     def check_text(where: str, value: Optional[str], limit: int) -> None:
         if value is None:
             return
@@ -694,6 +767,18 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
             "or is at another manifest"
         )
 
+    # The new schema keeps the root of each storage registered.
+    for (spk,) in src.execute(
+        """
+        SELECT storage_pk FROM storage_resources AS s
+        WHERE NOT EXISTS (SELECT 1 FROM paths WHERE storage_pk = s.storage_pk AND path = '')
+        """
+    ):
+        add_error(
+            f"storage_resources: storage {storage_labels.get(spk, spk)} "
+            f"(storage_pk={spk}) has no registration of its root"
+        )
+
     # No path holds a NUL byte.
     for spk, path in src.execute(
         "SELECT storage_pk, path FROM paths WHERE instr(CAST(path AS BLOB), x'00') > 0"
@@ -760,10 +845,7 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
             f"preflight failed with {total_errors} violation(s) "
             f"(no output database was created):"
         )
-        details = "\n".join(f"  - {err}" for err in errors)
-        if total_errors > len(errors):
-            details += f"\n  ... and {total_errors - len(errors)} more violation(s)"
-        raise MigrationError(f"{header}\n{details}")
+        raise MigrationError(f"{header}\n{violations(errors, total_errors)}")
 
     return schema_version
 
@@ -832,6 +914,15 @@ def migrate_database(
             for stmt in ddl["tables"]:
                 dst.execute(stmt)
             dst.execute(GOOSE_VERSION_TABLE_SQL)
+            # The unique indexes and the triggers that refuse check the rows as
+            # they are written; a foreign key needs one of the indexes. The other
+            # indexes and the triggers that write come after the rows, so that
+            # migration never bumps registration_generation or promotes automatic
+            # rows.
+            unique = [s for s in ddl["indexes"] if re.search(r"^\s*CREATE\s+UNIQUE\s", s, re.M)]
+            refusing = [s for s in ddl["triggers"] if "RAISE(" in s]
+            for stmt in unique + refusing:
+                dst.execute(stmt)
 
             refused = register_encodings(src)
             try:
@@ -847,12 +938,9 @@ def migrate_database(
                 [(0, 1), (V05_SCHEMA_VERSION, 1)],
             )
 
-            # Build indexes and install triggers after bulk copy so migration
-            # never bumps registration_generation or promotes automatic rows.
-            for stmt in ddl["indexes"]:
-                dst.execute(stmt)
-            for stmt in ddl["triggers"]:
-                dst.execute(stmt)
+            for stmt in ddl["indexes"] + ddl["triggers"]:
+                if stmt not in unique and stmt not in refusing:
+                    dst.execute(stmt)
 
             dst.execute("COMMIT")
 
@@ -925,6 +1013,27 @@ def copy_all_tables(
 ) -> dict[str, int]:
     """Copy every domain table losslessly in topological FK order."""
     counts: dict[str, int] = {}
+    writer = RowWriter(dst)
+    labels = {
+        spk: slug or locator
+        for spk, slug, locator in src.execute(
+            "SELECT storage_pk, slug, declared_locator FROM storage_resources"
+        )
+    }
+    path_key_map: dict[tuple[int, str], int] = {}
+
+    def slug_of(row: Any) -> str:
+        return str(row[2])
+
+    def path_of(row: Any) -> str:
+        # Seeks the row's path_pk, for the one row that is refused.
+        for (spk, path), path_pk in path_key_map.items():
+            if path_pk == row[0]:
+                return f"storage={labels.get(spk, spk)} path={path!r}"
+        return f"path_pk={row[0]}"
+
+    def key_of(row: Any) -> str:
+        return f"{path_of(row)} key={row[1]!r}"
 
     # 1. machines
     rows = src.execute(
@@ -936,13 +1045,15 @@ def copy_all_tables(
         ORDER BY machine_pk
         """
     ).fetchall()
-    dst.executemany(
+    writer.write(
+        "machines",
         """
         INSERT INTO machines (
           machine_pk, machine_id, slug, description, tags, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
         rows,
+        slug_of,
     )
     counts["machines"] = len(rows)
 
@@ -950,9 +1061,11 @@ def copy_all_tables(
     rows = src.execute(
         "SELECT singleton, machine_pk FROM record_machine"
     ).fetchall()
-    dst.executemany(
+    writer.write(
+        "record_machine",
         "INSERT INTO record_machine (singleton, machine_pk) VALUES (?, ?)",
         rows,
+        lambda row: f"machine_pk={row[1]}",
     )
     counts["record_machine"] = len(rows)
 
@@ -967,7 +1080,8 @@ def copy_all_tables(
         ORDER BY cloud_account_pk
         """
     ).fetchall()
-    dst.executemany(
+    writer.write(
+        "cloud_accounts",
         """
         INSERT INTO cloud_accounts (
           cloud_account_pk, cloud_account_id, slug, display_name, cloud_provider,
@@ -975,36 +1089,47 @@ def copy_all_tables(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         rows,
+        slug_of,
     )
     counts["cloud_accounts"] = len(rows)
 
     # 4. storages, one row of storage_resources and its row of bucket_bindings
-    # (attributes stay '{}'; storage_resources.inventory_id is dropped).
+    # (storage_resources.inventory_id is dropped). Records before 00012 have no
+    # attributes of a storage.
+    attributes_expr = (
+        "s.attributes"
+        if "attributes" in table_columns(src, "storage_resources")
+        else "'{}'"
+    )
     rows = src.execute(
-        """
+        f"""
         SELECT
           storage_pk, storage_id, nullif(slug, ''),
           nullif(declared_locator, current_locator),
           current_locator, instant(created_at), instant(updated_at), machine_pk,
           live_listing, marker_expected, boot_volume_group, volume_id_kind,
-          volume_id_value, inventory_retention, registration_generation
-        FROM storage_resources
+          volume_id_value, inventory_retention, registration_generation,
+          {attributes_expr}
+        FROM storage_resources AS s
         WHERE resource_kind = 'filesystem'
         ORDER BY storage_pk
         """
     ).fetchall()
-    dst.executemany(
+    writer.write(
+        "storages",
         """
         INSERT INTO storages (
           storage_pk, storage_id, slug, kind, display_mount_uri,
           filesystem_uri, created_at, updated_at, machine_pk,
           live_listing, marker_required, boot_volume_group, registered_volume_id_kind,
-          registered_volume_id_value, inventory_retention, registration_generation
+          registered_volume_id_value, inventory_retention, registration_generation,
+          attributes
         ) VALUES (
-          ?, ?, ?, 'machine_filesystem', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          ?, ?, ?, 'machine_filesystem', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         )
         """,
         rows,
+        lambda row: str(row[2] or row[4]),
     )
     counts["filesystems"] = len(rows)
 
@@ -1018,24 +1143,28 @@ def copy_all_tables(
           s.storage_pk, s.storage_id, s.slug, instant(s.created_at),
           instant(s.updated_at), s.live_listing, s.inventory_retention,
           s.registration_generation, b.namespace, b.bucket_name,
-          b.cloud_account_pk, {reader_expr}, b.provider, b.settings
+          b.cloud_account_pk, {reader_expr}, {attributes_expr}, b.provider,
+          b.settings
         FROM storage_resources AS s
         JOIN bucket_bindings AS b ON b.storage_pk = s.storage_pk
         ORDER BY s.storage_pk
         """
     ).fetchall()
-    dst.executemany(
+    writer.write(
+        "storages",
         """
         INSERT INTO storages (
           kind, storage_pk, storage_id, slug, created_at, updated_at, live_listing,
           inventory_retention, registration_generation, bucket_namespace, bucket_name,
-          cloud_account_pk, reader, protocol, options, pricing_settings, anonymous
-        ) VALUES ('bucket', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          cloud_account_pk, reader, attributes, protocol, options,
+          pricing_settings, anonymous
+        ) VALUES ('bucket', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         [
             row[:-2] + bucket_settings(provider=row[-2], text=row[-1])
             for row in rows
         ],
+        slug_of,
     )
     counts["buckets"] = len(rows)
 
@@ -1089,7 +1218,8 @@ def copy_all_tables(
         ORDER BY i.inventory_pk
         """
     ).fetchall()
-    dst.executemany(
+    writer.write(
+        "inventories",
         """
         INSERT INTO inventories (
           inventory_pk, inventory_id, storage_pk, interruption_reason, status,
@@ -1109,6 +1239,7 @@ def copy_all_tables(
         )
         """,
         rows,
+        lambda row: f"storage={labels.get(row[2], row[2])} inventory_pk={row[0]}",
     )
     counts["inventories"] = len(rows)
 
@@ -1136,7 +1267,8 @@ def copy_all_tables(
         ORDER BY h.storage_pk
         """
     ).fetchall()
-    dst.executemany(
+    writer.write(
+        "inventory_selections",
         """
         INSERT INTO inventory_selections (
           storage_pk, inventory_pk, manifest_sha256, put_in_use_at,
@@ -1145,6 +1277,7 @@ def copy_all_tables(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         rows,
+        lambda row: f"storage={labels.get(row[0], row[0])}",
     )
     counts["inventory_selections"] = len(rows)
 
@@ -1155,7 +1288,6 @@ def copy_all_tables(
     from_report_expr = "observation_from_report" if has_from_report else "0"
     observed_from_expr = "observed_from" if has_observed_from else "NULL"
 
-    path_key_map: dict[tuple[int, str], int] = {}
     max_path_pk = 0
     path_batch: list[tuple[Any, ...]] = []
     path_insert_sql = """
@@ -1255,11 +1387,11 @@ def copy_all_tables(
         )
         path_count += 1
         if len(path_batch) >= 5000:
-            dst.executemany(path_insert_sql, path_batch)
+            writer.write("paths", path_insert_sql, path_batch, path_of)
             path_batch.clear()
 
     if path_batch:
-        dst.executemany(path_insert_sql, path_batch)
+        writer.write("paths", path_insert_sql, path_batch, path_of)
         path_batch.clear()
     counts["paths"] = path_count
 
@@ -1287,9 +1419,11 @@ def copy_all_tables(
     ):
         tag_rows.append((path_key_map[(spk, path)], key, clean_text(value)))
     tag_rows.sort()
-    dst.executemany(
+    writer.write(
+        "path_tags",
         "INSERT INTO path_tags (path_pk, key, value) VALUES (?, ?, ?)",
         tag_rows,
+        key_of,
     )
     counts["path_tags"] = len(tag_rows)
     tag_rows.clear()
@@ -1304,12 +1438,14 @@ def copy_all_tables(
             attr_rows.append((path_pk, key, kind, value, num))
     # Sort by PK (path_pk, key, value) for tight WITHOUT ROWID B-tree packing.
     attr_rows.sort(key=lambda r: (r[0], r[1], r[3]))
-    dst.executemany(
+    writer.write(
+        "path_attributes",
         """
         INSERT INTO path_attributes (path_pk, key, kind, value, numeric_value)
         VALUES (?, ?, ?, ?, ?)
         """,
         attr_rows,
+        key_of,
     )
     counts["path_attributes"] = len(attr_rows)
     attr_rows.clear()
@@ -1340,7 +1476,8 @@ def copy_all_tables(
             )
         )
     class_rows.sort(key=lambda r: (r[0], r[1]))
-    dst.executemany(
+    writer.write(
+        "path_storage_class_totals",
         """
         INSERT INTO path_storage_class_totals (
           path_pk, storage_class, file_count, size_bytes,
@@ -1348,6 +1485,7 @@ def copy_all_tables(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         class_rows,
+        lambda row: f"{path_of(row)} storage_class={row[1]!r}",
     )
     counts["path_storage_class_totals"] = len(class_rows)
     class_rows.clear()
@@ -1373,10 +1511,10 @@ def copy_all_tables(
         )
         profile_count += 1
         if len(profile_batch) >= 1000:
-            dst.executemany(profile_insert_sql, profile_batch)
+            writer.write("path_profiles", profile_insert_sql, profile_batch, path_of)
             profile_batch.clear()
     if profile_batch:
-        dst.executemany(profile_insert_sql, profile_batch)
+        writer.write("path_profiles", profile_insert_sql, profile_batch, path_of)
         profile_batch.clear()
     counts["path_profiles"] = profile_count
 
@@ -1393,12 +1531,13 @@ def copy_all_tables(
         rules_batch.append((path_key_map[(spk, path)], rules_format, rules))
         rules_count += 1
         if len(rules_batch) >= 1000:
-            dst.executemany(rules_insert_sql, rules_batch)
+            writer.write("path_pattern_rules", rules_insert_sql, rules_batch, path_of)
             rules_batch.clear()
     if rules_batch:
-        dst.executemany(rules_insert_sql, rules_batch)
+        writer.write("path_pattern_rules", rules_insert_sql, rules_batch, path_of)
         rules_batch.clear()
     counts["path_pattern_rules"] = rules_count
+    writer.finish()
 
     return counts
 
@@ -1444,6 +1583,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
     except MigrationError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except sqlite3.Error as exc:
+        print(f"error: {args.source}: SQLite stopped: {exc}", file=sys.stderr)
         return 1
 
     src_bytes = result["source_bytes"]

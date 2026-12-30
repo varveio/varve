@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -33,7 +34,7 @@ const varveUserVersion = 3
 // (schemaFingerprint). An open refuses a record whose own differs. Each new
 // migration adds one, and none ever changes once a release has written it.
 var schemaFingerprints = map[int64]string{
-	1: "a6427d8e22baccf8b51e99249da3e1386a3989e754a89b6868384dd192c38d2d",
+	1: "04993fbd07f0178925bc55e2d7316aa0aa0bee9db1b738181e3817b791eaa028",
 }
 
 // firstConvertibleVersion is the lowest schema version from before the
@@ -219,10 +220,14 @@ func validateSchemaVersion(ctx context.Context, db *sql.DB, path string) (int64,
 	return version.Int64, nil
 }
 
+// quotedOrComment matches a quoted text or name, or a comment to the end of
+// its line.
+var quotedOrComment = regexp.MustCompile(`'[^']*'|"[^"]*"|--[^\n]*`)
+
 // schemaFingerprint is the SHA-256 of the statements that made the tables,
 // indexes and triggers of the database, by type and name, without their
-// comment lines and with each run of white space as one space. The tables of
-// goose and of SQLite itself are not part of it.
+// comments and with each run of white space as one space. The tables of
+// goose and of SQLite itself are not part of it, nor is a PRAGMA.
 func schemaFingerprint(ctx context.Context, tx *sql.Tx) (string, error) {
 	statements, err := sqlcgen.New(tx).ListSchemaStatements(ctx, versionTable)
 	if err != nil {
@@ -231,13 +236,14 @@ func schemaFingerprint(ctx context.Context, tx *sql.Tx) (string, error) {
 
 	digest := sha256.New()
 	for _, statement := range statements {
-		for line := range strings.Lines(statement.String) {
-			if strings.HasPrefix(strings.TrimSpace(line), "--") {
-				continue
+		uncommented := quotedOrComment.ReplaceAllStringFunc(statement.String, func(match string) string {
+			if strings.HasPrefix(match, "--") {
+				return " "
 			}
-			for _, word := range strings.Fields(line) {
-				digest.Write([]byte(word + " "))
-			}
+			return match
+		})
+		for _, word := range strings.Fields(uncommented) {
+			digest.Write([]byte(word + " "))
 		}
 		digest.Write([]byte{0})
 	}

@@ -14,7 +14,6 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/swathtest"
-	"github.com/varveio/varve/internal/teststorage"
 )
 
 type namedRecord struct {
@@ -198,7 +197,7 @@ func TestRefreshNamingAListingRefusesInTheContractsOrder(t *testing.T) {
 	}
 
 	// A listing whose row is not completed is refused as so.
-	record.Exec(t, `UPDATE inventories SET `+teststorage.NoInventoryResult+`, status = 'failed', listing_error = '{"code":"LISTING_FAILED","details":{"reason":"unknown"}}' WHERE inventory_id = ?`, record.Scoped)
+	record.Unfinish(t, record.Scoped, `status = 'failed', listing_error = '{"code":"LISTING_FAILED","details":{"reason":"unknown"}}'`)
 	status, body = record.refresh("data", record.Scoped, "")
 	if status != http.StatusConflict || swathtest.At(body, "error.details.reason") != "not_completed" {
 		t.Fatalf("refresh from a failed listing = %d %v", status, body)
@@ -211,7 +210,7 @@ func TestRefreshNamingAListingRefusesInTheContractsOrder(t *testing.T) {
 // refused as not_completed by what settlement made it.
 func TestANamedListingIsSettledBeforeItIsChecked(t *testing.T) {
 	record := newNamedRecord(t, false)
-	record.Exec(t, `UPDATE inventories SET `+teststorage.NoInventoryResult+`, status = 'running', finished_at = NULL WHERE inventory_id = ?`, record.Scoped)
+	record.Unfinish(t, record.Scoped, `status = 'running', finished_at = NULL`)
 
 	status, body := record.refresh("data", record.Scoped, "")
 	if status != http.StatusConflict || swathtest.At(body, "error.details.reason") != "not_completed" {
@@ -252,7 +251,7 @@ func TestAnInventoryPutInUseIsSettledBeforeItIsChecked(t *testing.T) {
 	if err := record.Lister.Backend.Lister.Close(t.Context()); err != nil {
 		t.Fatalf("wait for the fixture lister to release ownership: %v", err)
 	}
-	record.Exec(t, `UPDATE inventories SET `+teststorage.NoInventoryResult+`, status = 'running', finished_at = NULL, scope_prefix = NULL WHERE inventory_id = ?`, record.Scoped)
+	record.Unfinish(t, record.Scoped, `status = 'running', finished_at = NULL, scope_prefix = NULL`)
 
 	status, body := record.Serve(http.MethodPatch, "/api/v1/storage/work", `{"inventory_id": "`+record.Scoped+`"}`)
 	if status != http.StatusConflict || swathtest.At(body, "error.details.reason") != "not_completed" {

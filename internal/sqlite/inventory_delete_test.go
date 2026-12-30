@@ -113,6 +113,9 @@ func TestDeleteInventoryAfterConcurrentSelectionIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := tx.ExecContext(ctx, "UPDATE inventories SET published_at = observed_at WHERE inventory_id = ?", id[:]); err != nil {
+		t.Fatal(err)
+	}
 	if err := sqlcgen.New(tx).UpsertInventorySelection(ctx, sqlcgen.UpsertInventorySelectionParams{
 		StoragePk:      pk,
 		InventoryID:    id[:],

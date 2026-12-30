@@ -89,7 +89,7 @@ func (store *Store) ResumeListing(ctx context.Context, resume storage.ListingRes
 		carriesOn = 1
 	}
 	changed, err := queries.ResumeListing(ctx, sqlcgen.ResumeListingParams{CarriesOn: carriesOn, InventoryID: resume.ID[:], Attempt: resume.Attempt})
-	if isUniqueViolation(err) {
+	if isRecordedInventory(err) {
 		return activeOfStorage(ctx, queries, resume.StorageID, err)
 	}
 	if err != nil {
