@@ -22,7 +22,7 @@ import { absoluteAddress } from "../basePath";
 import { tagField, valuesTerm } from "../record/query";
 import { absolutePath, ADD_STORAGE_HREF, filesState, inventoriesHref, machineAddressPath, machineHref, pathComponents, recordHref, resourceHref, type MountedAt, type RecordSearch } from "../navigation";
 import type { LocationSegment, LocationSegmentPart } from "../paths/LocationBreadcrumb";
-import { APPARENT_SIZE, apparentSizeFact, formatBytes, lengthLabel, ON_DISK, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
+import { APPARENT_SIZE, apparentSizeFact, formatBytes, lengthLabel, ON_DISK, onDiskText, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
 import { kindLabels } from "../paths/kindLabels";
 import { linkAddress, resolveMachinePath, rowAddress } from "../storage/addresses";
 import { locatorComponents } from "../storage/placement";
@@ -39,7 +39,7 @@ import { locationWhere, ScopeStrip, type ScopeWhere } from "../location/ScopeStr
 import { bounded, costFact, costWords, filesLabel, sizeLabel, UsdText } from "../overview/cost";
 import { PathInspector } from "../paths/PathInspector";
 import type { PathStorage } from "../paths/PathRecord";
-import { isAfter, RelativeTime, relativeTime, utcDate, utcTime } from "../paths/RelativeTime";
+import { RelativeTime, relativeTime, utcDate, utcTime } from "../paths/RelativeTime";
 import { applyPathWrite, invalidatePathReads } from "../paths/pathMetadataCache";
 import { type ListColumn, ListColumnsMenu, useListDisplay } from "../components/ListDisplay";
 import { CopySelector, locationName, pathSelector, PathText, SizeText } from "../components/PathRowParts";
@@ -49,6 +49,8 @@ import { type Boundary, BoundaryNote, FolderRow, listColumnChoices, otherDiskNot
 import { sortRows } from "../record/model";
 import { parseSort, PATH_SORT, sameSort, sortOn, sortParam, type Sort } from "../record/sort";
 import { type Attributes, type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, pathRecordQuery, type PathRow, REGISTERED_LAYER_LIMIT, registeredAutomatically, registeredLayerQuery } from "./legacyRows";
+import { finalComponent, measuredAfter, newerInside, newerInsideNote } from "./measuredAfter";
+import { printablePath } from "../lib/printable";
 
 /** StorageInventorySource explains who can create an inventory for a storage. */
 export type StorageInventorySource = "server" | "client" | "import_only" | "other_machine";
@@ -139,7 +141,7 @@ function storageReadNote(kind: "bucket" | "filesystem") {
 function refreshNote(kind: "filesystem" | "bucket", reads: RefreshSource, relativePath: string, resource: Pick<StorageResource, "clientOnly" | "machine" | "provider">) {
   const storage = storageNoun(kind, resource);
   if (relativePath === "") return `${rootRefreshNote(kind, resource)} It never runs on page load.`;
-  if (reads === "live") return `Reads storage live at ${relativePath} and refreshes the observation of that path and the registered paths under it. It never runs on page load.`;
+  if (reads === "live") return `Reads storage live at ${printablePath(relativePath)} and refreshes the observation of that path and the registered paths under it. It never runs on page load.`;
 
   return `Reads the inventory in use, not the ${storage}, for this path and the registered paths under it. ${readAgainNote(kind, resource)}`;
 }
@@ -164,11 +166,6 @@ function storageNoun(kind: "filesystem" | "bucket", { provider }: Pick<StorageRe
   if (kind === "filesystem") return "disk";
 
   return provider === "azblob" ? "container" : "bucket";
-}
-
-function finalComponent(path: string) {
-  const trimmed = path.endsWith("/") ? path.slice(0, -1) : path;
-  return trimmed.split("/").at(-1) || "/";
 }
 
 function pathBelowParent(path: string, parent: string) {
@@ -229,18 +226,6 @@ function browseLayer(kind: "filesystem" | "bucket", parent: string, items: Child
 
 function browseName(row: { child: Child } | { folder: BrowseFolder }, parentPrefix: string) {
   return "folder" in row ? row.folder.name : row.child.path.slice(parentPrefix.length);
-}
-
-/**
- * measuredAfter says that child's own measurement is later than a listing current through listedThrough, of
- * the inventory listed when one was: a measurement in that inventory, which a refresh wrote into
- * it, is one of its figures however late it was taken.
- */
-function measuredAfter(child: Child, listedThrough: string, listed: string | null) {
-  if (!child.current_through) return false;
-  if (listed !== null && child.observation_inventory_id === listed) return false;
-
-  return isAfter(child.current_through, listedThrough);
 }
 
 /**
@@ -556,7 +541,7 @@ function UnregisteredLocation(props: LocationProps) {
     </div>
     {props.below}
     {ownError(register.error) && <Notice kind="error">Registration failed: {register.error!.message}</Notice>}
-    {register.data && <Notice kind="success">{registrationOf(register.data)?.path || "Root"} was {register.data.created ? "registered" : "already registered"}.</Notice>}
+    {register.data && <Notice kind="success">{printablePath(registrationOf(register.data)?.path || "Root")} was {register.data.created ? "registered" : "already registered"}.</Notice>}
   </>;
 }
 
@@ -985,7 +970,7 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
 
   return <TableRow className="contents-row" data-inspectable={onOpen ? true : undefined} data-placeholder={placeholder || undefined} data-selected={selected || undefined} onClick={onOpen ? openFromRow : undefined}>
     <TableCell className="contents-icon"><PathKindIcon kind={folder ? "directory" : "file"} /></TableCell>
-    <TableCell className="contents-name">{href ? <LocationLink aria-label={`Open path ${name}`} href={href} className="path-link"><PathText value={shownName} /></LocationLink> : <span className="path-link"><PathText value={shownName} /></span>}
+    <TableCell className="contents-name">{href ? <LocationLink aria-label={`Open path ${name}`} href={href} className="path-link" title={printablePath(shownName)}><PathText value={shownName} /></LocationLink> : <span className="path-link" title={printablePath(shownName)}><PathText value={shownName} /></span>}
       {placeholder && <span className="contents-placeholder" title="A 0-byte object whose key ends in /: a placeholder a store writes so that an empty folder shows. Nothing is under it.">empty folder</span>}
       {share && child.registered && <span aria-hidden className="contents-mobile-mark">{mark}</span>}
       {recordOnly && <>{" "}<Badge title="Registered, and not in this listing. That alone does not say it is gone from storage.">Record only</Badge></>}
@@ -1034,7 +1019,7 @@ function rowBytes(sizeBasis: SizeBasis, child: Child) {
 function ShareBar({ max, name, part, whole }: { max: number | null; name: string; part: number | null; whole: number | null }) {
   if (part === null || !whole) return null;
   const percent = Math.min(100, part / whole * 100);
-  const words = `${part === 0 ? "0%" : percent < 1 ? "under 1%" : `${Math.round(percent)}%`} of ${name}`;
+  const words = `${part === 0 ? "0%" : percent < 1 ? "under 1%" : `${Math.round(percent)}%`} of ${printablePath(name)}`;
   const width = Math.min(100, part / (max || whole) * 100);
   return <span aria-label={words} className="share-bar" role="img" title={words}>{part > 0 && <span style={{ width: `${width}%` }} />}</span>;
 }
@@ -1263,21 +1248,17 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, lead,
   const inspector = useRowInspector([...items, ...recordRows.flatMap((row) => "child" in row ? [row.child] : [])].filter((child) => child.key_base64 === undefined), (child) => child.path);
   const measurementTrigger = useRef<HTMLButtonElement | null>(null);
   const listedInventory = pages[0]?.listing.inventory_id ?? null;
-  const newerThan = (path: string, listedThrough: string) => {
-    const below = path.endsWith("/") ? path : `${path}/`;
-    return measurements.find((child) => child.path !== path && (path === "" || child.path.startsWith(below)) && measuredAfter(child, listedThrough, listedInventory));
-  };
   const measurements = [...registered, ...items].filter((child) => child.registered && child.key_base64 === undefined);
   /** newerMeasurement links to a registered path measured after a listing current through listedThrough: the row itself first, when given, and otherwise one under path. */
   function newerMeasurement(path: string, listedThrough: string, row?: Child) {
     const own = row?.registered && measuredAfter(row, listedThrough, listedInventory);
-    const newer = own ? row : newerThan(path, listedThrough);
+    const newer = own ? row : newerInside(measurements, path, listedThrough, listedInventory);
     if (!newer) return null;
 
     return <Button className="header-link" variant="link" onClick={(event) => {
       measurementTrigger.current = event.currentTarget;
       inspector.open(newer, event);
-    }}>{own ? "Newer refresh of this path" : `Newer refresh inside: ${finalComponent(newer.path)}`}</Button>;
+    }}>{own ? "Newer refresh of this path" : newerInsideNote(newer.path)}</Button>;
   }
 
   // The column says what its amounts are, as the Overview's note does: an estimate at list prices.
@@ -1385,7 +1366,7 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, lead,
     {ancestorScope
       ? <p className="meta">Inventory covers {scopeAddress(kind, resource, ancestorScope)}</p>
       : bound && <Notice kind="warning">The listing is not complete.</Notice>}
-    {ancestorScope && ancestorTotal && <p className="meta">Storage total: {filesLabel(ancestorTotal.file_count, true)} · {sizeLabel(ancestorTotal.size_bytes, true)}</p>}
+    {ancestorScope && ancestorTotal && <p className="meta">Storage total: {filesLabel(ancestorTotal.file_count, true)} · {sizeBasis === "allocated" ? onDiskText(sizeLabel(ancestorTotal.allocated_bytes, true)) : sizeLabel(ancestorTotal.size_bytes, true)}</p>}
     <div className="browse-source"><p>{lead}{unreadPart && <span className="contents-unread" tabIndex={0} title={unreadPart.title}>{unreadPart.text}</span>}</p><div className="contents-source-end">{controls}{inside
       ? entries > 0 && <span className="contents-columns"><ListColumnsMenu columns={insideColumns} display={display} onChange={setDisplay} size="sm" /></span>
       : entries > 0 && sizeBasis === "allocated" && <span className="contents-columns"><ListColumnsMenu columns={["apparentSize"]} display={display} onChange={setDisplay} /></span>}</div></div>
@@ -1506,7 +1487,7 @@ function FilesFolderView({ base, hasRun, inside = false, inventoryView, kind, le
 
   return <section aria-label="Files">
     {ownError(register.error) && <Notice kind="error">Registration failed: {register.error!.message}</Notice>}
-    {register.data && <Notice kind="success">{registrationOf(register.data)?.path || "Root"} was {register.data.created ? "registered" : "already registered"}.</Notice>}
+    {register.data && <Notice kind="success">{printablePath(registrationOf(register.data)?.path || "Root")} was {register.data.created ? "registered" : "already registered"}.</Notice>}
     {hasRun || live ? <ContentsList key={live ? "live" : "inventory"} canRegister={canEdit} controls={controls} here={here} inside={inside} kind={kind} lead={live ? undefined : lead} live={live} noInventory={noInventory} pinned={pinned} relativePath={relativePath} registered={collection.data?.items ?? []} recordLayer={collection.error || collection.data?.partial ? null : collection.data && browseLayer(kind, relativePath, collection.data.items)} register={register} resource={resource} sort={sort} sortTo={(to) => openLive(Boolean(live), to)} state={state} volumes={volumes} where={where} />
       : noInventory}
   </section>;

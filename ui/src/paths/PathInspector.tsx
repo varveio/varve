@@ -14,6 +14,7 @@ import { OpenEditorsContext } from "./openEditors";
 import { PathRecord, TagsPart, type PathStorage } from "./PathRecord";
 import { sentence } from "../lib/utils";
 import { middle } from "../attributes/format";
+import { printable, printablePath } from "../lib/printable";
 
 type PathInspectorProps = {
   /** finalFocus receives focus when the sheet closes; by default focus returns to where it was. */
@@ -97,9 +98,9 @@ function InspectorBody({ filesystems, held, listingFacts, locationHref, onNext, 
 
   return <>
     <div className="inspector-header">
-      <p className="inspector-trail" title={path ? `${storage.name} / ${path}` : storage.name}><span>{storage.name}</span>{path && <><span aria-hidden className="dim"> / </span><span className="font-mono"><PathText value={middle(path, 56)} /></span></>}</p>
+      <p className="inspector-trail" title={printable(path ? `${storage.name} / ${path}` : storage.name)}><span>{storage.name}</span>{path && <><span aria-hidden className="dim"> / </span><span className="font-mono"><PathText value={middle(path, 56)} /></span></>}</p>
       <div className="inspector-controls">
-        {locationHref && <LocationLink className={buttonVariants({ size: "sm", variant: "outline" })} data-slot="button" href={locationHref} onClick={onOpenPage} title={`Open ${path || storage.name}`}>Open</LocationLink>}
+        {locationHref && <LocationLink className={buttonVariants({ size: "sm", variant: "outline" })} data-slot="button" href={locationHref} onClick={onOpenPage} title={`Open ${printablePath(path || storage.name)}`}>Open</LocationLink>}
         {stepping && <>
           {/* The ends stay focusable, so stepping onto the last row keeps focus on its control. */}
           <Button aria-label="Previous path" disabled={!onPrevious} focusableWhenDisabled title={heldTitle} onClick={() => onPrevious?.()} size="icon-sm" variant="ghost"><ChevronUp aria-hidden /></Button>

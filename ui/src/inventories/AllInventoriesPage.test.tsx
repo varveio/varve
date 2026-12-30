@@ -70,6 +70,14 @@ it("lists every storage's inventories with their storage, state, sizes and count
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 });
 
+it("says under its storage which one prefix an inventory covers", async () => {
+  serve([inventoryPage([{ ...archiveExternal, scope_prefix: "atlas/2026/" }, archiveInUse])]);
+
+  renderPage();
+  const rows = within(await screen.findByRole("table", { name: "Inventories" })).getAllByRole("row").slice(1);
+  expect(rows.map((row) => row.querySelector("td")?.textContent)).toEqual(["archiveonly atlas/2026/", "archive"]);
+});
+
 it("shows a Filesystem without a slug by its machine and path, and links it by its ID", async () => {
   serve([inventoryPage([workInUse])], [archive, { ...work, slug: null }]);
 

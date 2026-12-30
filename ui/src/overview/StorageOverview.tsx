@@ -16,11 +16,12 @@ import { LocationLink } from "../components/LocationLink";
 import { BoundaryNote, otherDiskNote } from "../components/PathList";
 import { pathSelector, SizeText } from "../components/PathRowParts";
 import { LoadingRegion, Notice } from "../components/ui/region";
-import { pathRecordQuery } from "../explorer/legacyRows";
+import { pathRecordQuery, registeredLayerQuery } from "../explorer/legacyRows";
+import { newerInside, newerInsideNote } from "../explorer/measuredAfter";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { listsFromHere } from "../inventories/model";
 import { filesState, inventoriesHref, overviewFilters, overviewState, recordHref, resourceHref, type OverviewFilters, type RecordSearch, withOverviewQuery } from "../navigation";
-import { apparentSizeFact, formatBytes, ON_DISK, savedSizeBound, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
+import { apparentSizeFact, formatBytes, lengthWords, ON_DISK, onDiskText, savedSizeBound, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
 import { RelativeTime, relativeTime, utcTime } from "../paths/RelativeTime";
 import { locationWhere, ScopeStrip, type ScopeWhere } from "../location/ScopeStrip";
 import { queryFault } from "../record/QueryBar";
@@ -36,7 +37,7 @@ import { type FilterLinks, filterLinks, navigateTo, OverviewBar } from "./filter
 import { foldFolders, useCollapsed, useInspectionScope } from "./folders";
 import { folderEntry, levelFoldersQuery } from "./levelFolders";
 import { ModifiedPanel, recentTitle, type RecentWrites, recentWrites } from "./modified";
-import { SizesPanel, WhatPanel } from "./WhatPanel";
+import { rollupShares, SizesPanel, WhatPanel } from "./WhatPanel";
 import { bounded, costFact, CostNotes, costNotes, descending, filesLabel, micros, type OverviewMeasure, priced, sizeLabel, tagsTitle, UsdText } from "./cost";
 import { groupMeasure, type TagScope, TagsPanel } from "./TagsPanel";
 import { useStorageDisplay } from "../views/model";
@@ -44,6 +45,7 @@ import { type FolderList, FolderLists } from "./WorthALook";
 import { linkAddress, rowAddress } from "../storage/addresses";
 import { namedStorage, storageRef } from "../storage/storageLabels";
 import { boundaryOf, type FilesystemStart, filesystemStarts, foldersHoldingVolumes, type PinnedVolume, pinnedVolumes, useSeen, useUnfailed, VolumesInside, volumesOf, volumeSize, type Volumes } from "../storage/volumes";
+import { printablePath } from "../lib/printable";
 
 
 type Kind = "filesystem" | "bucket";
@@ -172,10 +174,36 @@ function useMachineRead(machine: string | undefined, filters: OverviewFilters, f
     combined: enabled && read.isSuccess ? read.data : undefined,
     plain: enabled && plain.isSuccess ? plain.data : undefined,
     panels: enabled && parts.isSuccess ? parts.data : undefined,
+    partsError: enabled && read.isSuccess ? parts.error : null,
     failure: enabled && read.isError && !refused ? read.error : undefined,
     pending: enabled && read.isLoading,
     storage: !enabled || refused,
   };
+}
+
+/**
+ * PartsFailure says, where the panels would stand, that the page's parts could not be read: the
+ * panels they fill are left out. A server that has no such read, an inventory that went out of use
+ * between the page's two reads and a refused filter are not failures of the page.
+ */
+function PartsFailure({ error }: { error: unknown }) {
+  if (!error || queryRefused(error) || inventoryRequired(error) || (error instanceof APIFailure && error.code === "NOT_IMPLEMENTED")) return null;
+  const limited = usageLimited(error);
+  if (limited) return <Notice kind="info">{limited.message}</Notice>;
+
+  return <AppError action="The ages, sizes and types of the files could not be read" error={error} retry />;
+}
+
+/**
+ * NewerRefresh is the note Inside gives over a folder's list, over its Overview: a registered path
+ * in it was measured after the inventory these figures are from, and opens to its newer figures.
+ */
+function NewerRefresh({ kind, overview, path, resource }: { kind: Kind; overview: PathUsage; path: string; resource: StorageResource }) {
+  const layer = useQuery(registeredLayerQuery(resource.id, path));
+  const newer = newerInside(layer.data?.items ?? [], path, overview.current_through, overview.inventory_id);
+  if (!newer) return null;
+
+  return <p className="overview-note"><LocationLink href={resourceHref(kind, linkAddress(resource, newer.path), newer.path)}>{newerInsideNote(newer.path)}</LocationLink></p>;
 }
 
 /** machineRelativePath puts an absolute machine path in the page's terms. */
@@ -296,11 +324,11 @@ function relativePath(kind: Kind, path: string, scope: string) {
   return path.slice(scope.length + 1);
 }
 
-/** PathText names a path, as a drill-down when the browser can address it. */
+/** PathText names a path, as printablePath writes it, and as a drill-down when the browser can address it. */
 function PathText({ href, text, title }: { href: string | undefined; text: string; title?: string }) {
   return href
-    ? <LocationLink className="overview-path font-mono" href={href} title={title}>{text}</LocationLink>
-    : <span className="overview-path font-mono" title={title}>{text}</span>;
+    ? <LocationLink className="overview-path font-mono" href={href} title={title && printablePath(title)}>{printablePath(text)}</LocationLink>
+    : <span className="overview-path font-mono" title={title && printablePath(title)}>{printablePath(text)}</span>;
 }
 
 /**
@@ -646,7 +674,7 @@ function FileTable({ files, sizeBasis }: { files: NonNullable<PathUsage["largest
     <tbody>
       {files.map((file) => <tr key={file.path ?? file.raw_key}>
         <td className="overview-name">
-          <div className="overview-name-line"><span className="overview-path font-mono" title={file.path ?? file.display_name}>{file.path ?? file.display_name}</span></div>
+          <div className="overview-name-line"><PathText href={undefined} text={file.path ?? file.display_name} title={file.path ?? file.display_name} /></div>
           {sizeBasis === "allocated" && <PhoneFacts facts={[apparentSizeFact(formatBytes(file.size_bytes))]} />}
         </td>
         <td className="overview-number" title={sizeBasis === "allocated" ? sizeFacts(sizeBasis, formatBytes(file.size_bytes), formatBytes(file.allocated_bytes ?? null)) : undefined}>{formatBytes(sizeBasis === "allocated" ? file.allocated_bytes ?? null : file.size_bytes)}</td>
@@ -736,7 +764,7 @@ function LookPanel({ filtered, inspectionScope, kind, links, machine, overview, 
   return <Panel id="overview-look" span={12} title="Worth a look">
     <Tabs<LookTab> label="Worth a look" names={names} onChange={setTab} selected={tab} />
     {tab === "largest" && largest && <>
-      {topShare != null && overview.subtree.size_bytes !== null && (machine || overview.subtree.size_bytes > 0) && <p className="overview-takeaway">The largest 1% of files hold about {shareLabel(topShare, overview.subtree.size_bytes)} of the size.</p>}
+      {topShare != null && overview.subtree.size_bytes !== null && (machine || overview.subtree.size_bytes > 0) && <p className="overview-takeaway">The largest 1% of files hold about {shareLabel(topShare, overview.subtree.size_bytes)} of the {basisName(sizeBasis, "length").toLowerCase()}.</p>}
       <FileTable files={largest} sizeBasis={sizeBasis} />
     </>}
     {(tab === "quiet" || tab === "small") && !useInspection && <FolderLists href={links.folder} kind={kind} list={tab} name={(path) => relativePath(kind, path, overview.path)} overview={overview} sizeBasis={sizeBasis} />}
@@ -861,7 +889,7 @@ function TotalsStrip({ combined, filtered, kind, measure, overview, panels, size
     <Total detail={filtered ? `${sized} · filtered` : sized} title={sizeBasis === "allocated" ? sizeFacts(sizeBasis, sizeLabel(subtree.size_bytes, truncated), sizeLabel(subtree.allocated_bytes, truncated)) : undefined}>
       <SizeText value={sizeLabel(figure(sizeBasis, subtree, "bytes"), truncated)} />
     </Total>
-    <Total detail={median != null ? `${files} · typical ${combined ? "about " : ""}${formatBytes(median)}` : files}>
+    <Total detail={median != null ? `${files} · typical ${combined ? "about " : ""}${formatBytes(median)}${lengthWords(sizeBasis)}` : files}>
       {countLabel(subtree.file_count, truncated)}
     </Total>
     {pricing && <Total detail={slim ? `est. at ${pricing.region} list price` : `${pricing.region} list price`} info={slim?.costNotes || undefined}>
@@ -1143,7 +1171,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
     <p className="meta">Inventory covers {scopeAddress(kind, resource, ancestorScope)}</p>
     <TotalsStrip filtered={filtered} kind={kind} measure={sizedMeasure(pageMeasure(search, result))} overview={result} panels={undefined} sizeBasis={basis} />
     {result.children.map((child) => child.path !== null && <p key={child.path}>
-      <LocationLink href={links.folder(child.path)}>{child.display_name}</LocationLink>
+      <LocationLink href={links.folder(child.path)}>{printablePath(child.display_name)}</LocationLink>
     </p>)}
   </div>);
 
@@ -1155,7 +1183,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const uncounted = combined?.uncounted_filesystems ?? [];
   const note = <UncountedFilesystems filesystems={resource.filesystems} uncounted={uncounted} />;
   const target = pathSelector(kind, rowAddress(resource, asked), asked, resource.id);
-  const duCommand = asks && !combined ? <CommandStrip className="record-command overview-command" command={varveCommand(["du", target])} /> : undefined;
+  const duCommand = asks && !combined ? <CommandStrip className="record-command overview-command" command={varveCommand(["du", target, ...(applied ? ["-q", filters.query] : [])])} /> : undefined;
   const where = <WherePanel asked={asked} control={duCommand} filtered={filtered} hints={panels?.hints} kind={kind} links={links} measure={measure} note={note} overview={result} placed={placed} reportVolumeUnread={reportVolumeUnread} sizeBasis={basis} startOf={startOf} volumes={volumes} />;
   const scope = combined && machineTags(resource, page, search);
   const tags = scope
@@ -1194,7 +1222,9 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const notes = <>
     {diskNote && <p className="overview-note">{diskNote}</p>}
     <CoverageNote overview={result} />
+    {!combined && !object && <NewerRefresh kind={kind} overview={result} path={asked} resource={resource} />}
     <StoredFiguresNote overview={result} panels={pagePanels} />
+    <PartsFailure error={machineRead.partsError ?? parts.error} />
     {placed.pinned.map((volume) => {
       const unread = volumeUnread[volume.boundary.filesystem.id];
       return unread === undefined ? null : <p className="overview-note" key={volume.key}>
@@ -1267,7 +1297,9 @@ function foldSummaries(sizeBasis: SizeBasis, overview: PathUsage, panels: PathUs
   const rank = (key: string) => featured.includes(key) ? featured.indexOf(key) : featured.length;
   const keys = (tags ?? []).filter((tag) => tag.distinct > 1).map((tag) => tag.key).sort((left, right) => rank(left) - rank(right));
   const recent = recentWrites(panels?.ages, overview.subtree, measure, sizeBasis);
-  const types = panels?.types && leading(panels.types.top.map((group) => ({ label: group.label || "no extension", amount: group.subtree.size_bytes })), overview.subtree.size_bytes, 4);
+  // The table under the line reads the same shares, so the two never disagree.
+  const shares = panels?.types && rollupShares(panels.types, sizeBasis, overview.subtree);
+  const types = shares && leading(shares.rows.map((group) => ({ label: group.label || "no extension", amount: bytesOf(group.subtree, shares.basis) })), shares.whole, 4);
   const classes = leading(overview.classes.map((row) => ({ label: row.storage_class ?? "no class", amount: row.subtree.size_bytes })), overview.subtree.size_bytes, 2);
   const largest = panels?.largest_files?.[0];
   const largestSize = largest && (sizeBasis === "allocated" ? largest.allocated_bytes ?? null : largest.size_bytes);
@@ -1275,10 +1307,10 @@ function foldSummaries(sizeBasis: SizeBasis, overview: PathUsage, panels: PathUs
   return {
     "overview-tags": keys.length > 0 && [...keys.slice(0, 3), keys.length > 3 && `${keys.length - 3} more ${keys.length === 4 ? "tag" : "tags"}`].filter(Boolean).join(" · "),
     "overview-modified": recent && (recent.files === 0 ? recent.unknown ? "no known recent changes" : "nothing modified in the last 30 days" : `${recent.share} modified in the last 30 days`),
-    "overview-size": panels?.median_bytes != null && `typical file ${formatBytes(panels.median_bytes)}`,
-    "overview-what": [types, classes].filter(Boolean).join(" · "),
+    "overview-size": panels?.median_bytes != null && `typical file ${formatBytes(panels.median_bytes)}${lengthWords(sizeBasis)}`,
+    "overview-what": (types || classes) && `${basisName(sizeBasis, shares?.basis ?? "length").toLowerCase()}: ${[types, classes].filter(Boolean).join(" · ")}`,
     "overview-record": panels?.described && describedLine(sizeBasis, panels.described, overview.subtree),
-    "overview-look": largest ? `largest file ${formatBytes(largestSize ?? null)} · no recent writes · many small files` : "no recent writes · many small files",
+    "overview-look": largest ? `largest file ${sizeBasis === "allocated" ? onDiskText(formatBytes(largestSize ?? null)) : formatBytes(largestSize ?? null)} · no recent writes · many small files` : "no recent writes · many small files",
   };
 }
 

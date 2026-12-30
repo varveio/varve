@@ -44,6 +44,44 @@ it("gives each top folder its patterns and what no pattern matches, so the parts
   expect(map.outside).toEqual({ files: 10, bytes: 1_000 });
 });
 
+/** disk is a Filesystem's measure: files, and the space they and any folders among them take. */
+const disk = (files: number, allocated: number) => ({ file_count: files, size_bytes: files, allocated_bytes: allocated, unsized_files: 0, unmeasured_entries: 0 });
+const file = (path: string, allocated: number) => ({ path, size_bytes: 1, allocated_bytes: allocated });
+
+it("never counts a Filesystem folder's own blocks as its unmatched files' size", () => {
+  // a/ holds 100 files of 400 KiB, 2 of them unmatched, and 264 KiB of folders; b/ is a branch the answer sizes;
+  // c/ has more unmatched files than the answer names; two more files lie directly in the path, one in a pattern there.
+  const map = patternMap(answer({
+    subtree: disk(260, 1_400_000), other_entries: disk(0, 300_000), direct: disk(3, 9_000),
+    outside: disk(63, 84_096), abstained: false,
+    outside_examples: [file("a/README.md", 4_096), file("a/x/_SUCCESS", 0), file("c/1.txt", 4_096)],
+    uncovered_branches: [{ name: "b", subtree: disk(60, 200_000), covered: disk(10, 30_000), unexplained_bytes: 40_000 }],
+    immediate_folders: [{ name: "a", subtree: disk(100, 664_000), pattern_confirmed: null }, { name: "b", subtree: disk(60, 200_000), pattern_confirmed: null }, { name: "c", subtree: disk(97, 400_000), pattern_confirmed: null }],
+    rows: [row("a/x/f-{1}.bin", 1, 98, 1, [field(1)]), row("b/{1}.bin", 2, 10, 1, [field(1)]), row("c/{1}.bin", 3, 87, 1, [field(1)]), row("top-{1}.log", 4, 2, 1, [field(1)])]
+      .map((each, index) => ({ ...each, matched: disk(each.matched.file_count, [395_904, 30_000, 350_000, 8_000][index]) })),
+  }), true);
+
+  expect(map.sections.map((section) => [section.folder, section.total?.bytes, section.outside])).toEqual([
+    ["a", 664_000, { files: 2, bytes: 4_096 }],
+    ["c", 400_000, { files: 10, bytes: null }],
+    ["b", 200_000, { files: 50, bytes: 40_000 }],
+    [undefined, undefined, undefined],
+  ]);
+  // Directly in the path: 3 files of 9,000 bytes, less the 2 of 8,000 the pattern there holds.
+  expect(map.outside).toEqual({ files: 1, bytes: 1_000 });
+});
+
+it("gives a Filesystem's unmatched files directly in the path the whole of what is outside the patterns", () => {
+  const map = patternMap(answer({
+    subtree: disk(241, 14_972_000), other_entries: disk(0, 262_144), direct: disk(1, 0), outside: disk(1, 0),
+    immediate_folders: [{ name: "year=2025", subtree: disk(240, 14_967_904), pattern_confirmed: null }],
+    rows: [{ ...row("year=2025/part-{1}.parquet", 1, 240, 1, [field(1)]), matched: disk(240, 14_709_856) }],
+  }), true);
+
+  expect(map.sections.map((section) => section.outside)).toEqual([{ files: 0, bytes: 0 }]);
+  expect(map.outside).toEqual({ files: 1, bytes: 0 });
+});
+
 it("says the folders every pattern repeats once, as wide as the widest, and claims no total for a folder below them", () => {
   const map = patternMap(answer({
     outside: measure(100, 10_000),

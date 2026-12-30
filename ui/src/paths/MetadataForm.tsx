@@ -119,7 +119,7 @@ export function MetadataForm({ busy, canSave, children, columns, error: raised, 
       if (!busy) onClose();
     }
   }}>
-    <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[var(--metadata-columns)]" style={{ "--metadata-columns": columns } as CSSProperties}>
+    <div className="metadata-fields grid grid-cols-1 items-end gap-3 sm:grid-cols-[var(--metadata-columns)]" style={{ "--metadata-columns": columns } as CSSProperties}>
       {children}
     </div>
     {error && <Notice id={errorID} className="mt-2" kind="error">{sentence(error.message)}</Notice>}

@@ -1,4 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { rememberReport } from "../../inventories/startedReports";
 import type { components } from "../v1.gen";
 import { every, get, post, route } from "./request";
 
@@ -56,11 +57,15 @@ export async function getInventory(inventoryID: string, signal?: AbortSignal) {
 /**
  * createInventory starts a listing of a whole storage (live or converting a remote provider
  * report), or joins a compatible active one. Only a Bucket is listed without credentials;
- * `anonymous` and `report` are mutually exclusive.
+ * `anonymous` and `report` are mutually exclusive. The report of a conversion is remembered under
+ * its inventory (rememberReport), so a failed one can be asked for again.
  */
 export async function createInventory(storage: string, request: boolean | CreateInventoryRequest) {
   const body = typeof request === "boolean" ? (request ? { anonymous: true } : {}) : request;
-  return post<CreateInventoryResult>(route`/storage/${storage}/inventories`, body);
+  const result = await post<CreateInventoryResult>(route`/storage/${storage}/inventories`, body);
+  if (body.report) rememberReport(result.inventory.id, body.report);
+
+  return result;
 }
 
 /**

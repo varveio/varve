@@ -24,6 +24,7 @@ import { filesystemPageAddress, rowAddress } from "./addresses";
 import { type BucketDraft, bucketErrors, type BucketErrors, bucketRequest, bucketWords, commandWord, needsCommandLine } from "./bucketDraft";
 import { BucketCheck, BucketFields, leftToClients } from "./BucketFields";
 import { Choice } from "./Choice";
+import { inFormWords } from "./formWords";
 import { recordFilesystems } from "./machines";
 import { type MarkerChoice, markerChoice, markerLabel, markerMove, rememberMarker, type ShellSystem } from "./marker";
 import { isSlug, suggestedSlug } from "./slug";
@@ -376,6 +377,7 @@ function AddStorageForm() {
             added={added}
             error={add.error}
             onSlug={(slug) => update({ slug })}
+            protocol={bucket ? protocol : undefined}
             reportCommand={added && selectedReport ? reportImportCommand(selectedReport, added.ref, draft.report) : undefined}
             reportFormat={selectedReport}
           />
@@ -402,7 +404,7 @@ function ContentsChoice({ checked, label, note, onChoose }: { checked: boolean; 
  * would suggest, which `onSlug` puts in the slug field. A disk that is a Filesystem recorded at
  * another path gets the line that moves it here.
  */
-function AddError({ added, error, onSlug, reportCommand, reportFormat }: { added?: Added; error: Error; onSlug(slug: string): void; reportCommand?: string; reportFormat?: ReportFormat }) {
+function AddError({ added, error, onSlug, protocol, reportCommand, reportFormat }: { added?: Added; error: Error; onSlug(slug: string): void; protocol?: Protocol; reportCommand?: string; reportFormat?: ReportFormat }) {
   if (added) {
     return <>
       <Notice kind="warning">
@@ -429,7 +431,7 @@ function AddError({ added, error, onSlug, reportCommand, reportFormat }: { added
   }
   const move = markerMove(error);
   return <>
-    <AppError error={error} />
+    <AppError error={inFormWords(error, protocol)} />
     {move && <p className="text-sm whitespace-pre-wrap">{move}</p>}
   </>;
 }

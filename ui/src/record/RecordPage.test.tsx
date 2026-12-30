@@ -107,7 +107,7 @@ it("says in its scope strip where it looks, how many registered paths there are 
   renderRecord();
   await recordList();
   const strip = screen.getByTestId("scope-strip");
-  await waitFor(() => expect(strip.textContent).toMatch(/ · 4 registered paths · from the record, each as last refreshed$/));
+  await waitFor(() => expect(strip.textContent).toMatch(/ · 4 registered paths · from the record, each as last refreshed · Size is on disk for Filesystems$/));
   // The record's Machine control sits after its where, and nowhere in the toolbar.
   expect(strip.firstElementChild?.textContent).toBe("In all storage");
   expect(within(strip).getByRole("button", { name: "Filter by machine" })).toBeTruthy();

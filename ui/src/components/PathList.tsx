@@ -24,6 +24,7 @@ import { TagChip, TagChipRow, TagOverflow, type TagEntry } from "./TagChip";
 import { Button } from "./ui/button";
 import { Hint } from "./ui/hint";
 import { Skeleton } from "./ui/skeleton";
+import { printablePath } from "../lib/printable";
 
 export type RowColumns = {
   /** apparentSize is a Filesystem row's length beside its space on disk, chosen in Columns where Filesystems are listed. */
@@ -298,7 +299,7 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
         {/* The path and its marker share one line; the path is cut in its middle, never wrapped. */}
         <span className="path-flow">
           {locationLead.length > 0 && <LocationPrefix parts={locationLead} />}
-          <LocationLink className="path-link" aria-label={pathName} href={href} title={`Open ${nest?.title ?? visiblePath}`}><bdi dir="ltr"><PathText value={visiblePath} ranges={matchRanges(visiblePath, terms)} /></bdi></LocationLink>
+          <LocationLink className="path-link" aria-label={pathName} href={href} title={`Open ${printablePath(nest?.title ?? visiblePath)}`}><bdi dir="ltr"><PathText value={visiblePath} ranges={matchRanges(visiblePath, terms)} /></bdi></LocationLink>
           <ObservationMarker kind={row.kind} />
           {registeredAutomatically(row) && (structure
             ? <span className="path-automatic" title="A folder that holds registered paths; an inventory analysis registered it automatically">automatic</span>

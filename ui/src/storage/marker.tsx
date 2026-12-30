@@ -3,6 +3,8 @@ import type { Mount } from "../api/v1/machines";
 import { APIFailure } from "../api/v1/request";
 import type { MarkerOutcome } from "../api/v1/storage";
 import { Notice } from "../components/ui/region";
+import { dollarWord } from "../lib/command";
+import { isPlain } from "../lib/printable";
 
 /** MarkerChoice is whether a volume is offered the marker checkbox, and how it starts. */
 export type MarkerChoice = { offered: false } | { offered: true; ticked: boolean; share: boolean };
@@ -78,9 +80,7 @@ export function markerMove(error: unknown, system = clientSystem()) {
   return path === undefined ? undefined : `If this is that disk, move it: varve storage edit ${slug} --path ${path}`;
 }
 
-// A character a table would replace (api/v1/spec/cli/output-names.md#hostile-names, *Hostile names*), and one no
-// shell can be given.
-const hostile = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+// A character no shell can be given.
 const untypable = /[\0\p{Cs}]/u;
 
 // A character PowerShell reads inside double quotes, as an expansion, an escape or their end.
@@ -96,30 +96,12 @@ const powerShellActive = /[$`"\u201c\u201d\u201e]/;
  */
 export function shellWord(path: string, system: ShellSystem) {
   const windows = system === "windows";
-  if (untypable.test(path) || (windows && (hostile.test(path) || powerShellActive.test(path)))) return undefined;
-  if (hostile.test(path)) return dollarWord(path);
+  if (untypable.test(path) || (windows && (!isPlain(path) || powerShellActive.test(path)))) return undefined;
+  if (!isPlain(path)) return dollarWord(path);
   // PowerShell treats a bare token starting with `@` as splatting, so quote leading `@` on Windows.
   if (path !== "" && (windows ? /^(?!@)[\w@%+=:,./\\-]+$/ : /^[\w@%+=:,./-]+$/).test(path)) return path;
 
   return windows ? `"${path}"` : `'${path.replaceAll("'", "'\\''")}'`;
-}
-
-/**
- * dollarWord writes a path as one $'…' word of a POSIX shell, as the command line does: a backslash,
- * a single quote, a line feed, a tab and a carriage return by their short escapes, every other
- * hostile character as the octal escapes of its UTF-8 bytes, and every other character as it is.
- */
-function dollarWord(path: string) {
-  const short: Record<string, string> = { "\\": "\\\\", "'": "\\'", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
-  let word = "";
-  for (const character of path) {
-    if (short[character]) word += short[character];
-    else if (hostile.test(character)) {
-      for (const byte of new TextEncoder().encode(character)) word += `\\${byte.toString(8).padStart(3, "0")}`;
-    } else word += character;
-  }
-
-  return `$'${word}'`;
 }
 
 // The marker outcome of a Filesystem Add storage just added, kept for the page it opens next.

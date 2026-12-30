@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import { Skeleton } from "../components/ui/skeleton";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { pathSelector } from "../components/PathRowParts";
+import { printablePath } from "../lib/printable";
 import { rowAddress } from "../storage/addresses";
 import { storageName } from "../storage/storageLabels";
 
@@ -10,9 +11,9 @@ export type ScopeWhere = { text: string; title?: string; control?: ReactNode };
 
 /** locationWhere names a location: `In sigma/` for a folder, `In <storage>` at a root. */
 export function locationWhere(kind: "filesystem" | "bucket", resource: StorageResource, relativePath: string): ScopeWhere {
-  const title = pathSelector(kind, rowAddress(resource, relativePath), relativePath, resource.id);
+  const title = printablePath(pathSelector(kind, rowAddress(resource, relativePath), relativePath, resource.id));
   if (!relativePath) return { text: `In ${storageName(resource)}`, title };
-  return { text: `In ${relativePath.replace(/\/$/, "").split("/").at(-1)}/`, title };
+  return { text: `In ${printablePath(relativePath.replace(/\/$/, "").split("/").at(-1)!)}/`, title };
 }
 
 /** registeredCount says how many registered paths a list holds, `212 of 1,317` once a query narrows it. */
