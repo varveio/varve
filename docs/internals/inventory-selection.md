@@ -23,11 +23,19 @@ row. [Import checks](../../api/v1/spec/api/commitInventory.md#check-the-listing)
 [TestCommitOfALocationAgain](../../internal/service/inventory_commit_location_test.go) ·
 [TestImportMatchesAnS3ListingByName](../../internal/service/inventory_import_absence_test.go)
 
-A reader uses the recorded location and manifest SHA-256. Even a cached open listing
-rechecks the manifest for the version it is about to serve.
+A reader uses the recorded location and manifest SHA-256. Each client request checks the
+manifest of each version it reads before it first reads it, a page that continues another
+and one answered from a listing or a level already open included. Opening the listing is that
+check. The request's other reads of the version do not check again, so a request begun before
+the manifest was removed or replaced can finish on the version it started with, and the next
+one is refused. A check that fails is not kept, and none is kept for another request. A
+read-only server that answers from an answer it kept reads no inventory, and so checks none.
 
-Reads that ask at once for a listing that is not open wait for one opening of it, and each
-that joined rechecks the manifest too. The opening ends when the last of them leaves, when
+Every part read from an object store is still held to its pinned version, and an inventory the
+server may not read is refused before any check.
+
+Reads that ask at once for a listing that is not open wait for one opening of it, and a
+request that joined checks the manifest itself, since the opening can have read it earlier. The opening ends when the last of them leaves, when
 the listings close, or after ten minutes.
 
 Changing one byte can invalidate that handle while leaving every object row unchanged.

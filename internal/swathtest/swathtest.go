@@ -360,6 +360,13 @@ func (store *FakeS3) ReplaceIn(prefix, name string, data []byte, etag string) {
 	store.etags[key] = etag
 }
 
+// Remove removes name, which every later request finds missing.
+func (store *FakeS3) Remove(name string) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	delete(store.files, "/datasets/run/"+name)
+}
+
 // PartReads is the number of GET requests for a part served so far.
 func (store *FakeS3) PartReads() int {
 	store.mu.Lock()

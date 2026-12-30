@@ -193,9 +193,11 @@ func (browser *inventoryBrowser) handle(ctx context.Context, id extid.StorageID)
 // retired. An inventory the browser does not read is refused before
 // anything of it is read (refusal). Open failures return their cause; see
 // reopenSwathListing. An inventory already open is leased only after its
-// manifest is proven again at the handle's location (recheckManifest), so
-// each read refuses a listing whose manifest is gone or replaced as a
-// reopen would. A remote part replaced under an unchanged manifest is
+// manifest is proven again at the handle's location (recheckManifest),
+// once in each client request (storage.CheckInventoryOnce), so a request
+// refuses a listing whose manifest was gone or replaced before it as a
+// reopen would, and one begun before can finish on the version it is
+// reading. A remote part replaced under an unchanged manifest is
 // refused by a read that fetches it; a read answered from what the entry
 // already holds of the pinned version answers.
 //
@@ -318,7 +320,8 @@ func (browser *inventoryBrowser) acquireWith(ctx context.Context, source invento
 	if err != nil {
 		return nil, browser.admissionError(ctx, handle, err)
 	}
-	return lease, nil
+	// This call's opening read the manifest, which is the request's check.
+	return lease, storage.CheckInventoryOnce(ctx, handle, func() error { return nil })
 }
 
 // inventoryOpening is one opening of an inventory, which every caller that
@@ -590,10 +593,13 @@ func (lease *inventoryLease) release() {
 }
 
 // rechecked returns the lease once the manifest at handle's location is
-// still the one it records, or releases it and returns why not. The entry
+// still the one it records, or releases it and returns why not. It is
+// checked once in a client request (storage.CheckInventoryOnce). The entry
 // stays current, so a read after the listing is back is served from it.
 func (lease *inventoryLease) rechecked(ctx context.Context, handle storage.InventoryHandleRecord) (*inventoryLease, error) {
-	if err := lease.listing.recheck(ctx, handle, lease.browser.recordedReads()); err != nil {
+	if err := storage.CheckInventoryOnce(ctx, handle, func() error {
+		return lease.listing.recheck(ctx, handle, lease.browser.recordedReads())
+	}); err != nil {
 		lease.release()
 		return nil, err
 	}
@@ -618,8 +624,9 @@ func (listing *swathListing) recheck(ctx context.Context, handle storage.Invento
 // recheck proves the manifest of the inventory handle names, the one id
 // has in use, is still the one it records: through the open inventory
 // when the browser holds it (swathListing.recheck), else as
-// recheckManifest does. An inventory the browser does not read (refusal)
-// is refused first.
+// recheckManifest does, once in a client request
+// (storage.CheckInventoryOnce). An inventory the browser does not read
+// (refusal) is refused first.
 func (browser *inventoryBrowser) recheck(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord) error {
 	if err := browser.refusal(ctx, id, handle); err != nil {
 		return err
@@ -632,12 +639,14 @@ func (browser *inventoryBrowser) recheck(ctx context.Context, id extid.StorageID
 		}
 		browser.mu.Unlock()
 	}
-	reads := browser.recordedReads()
-	if lease == nil {
-		return recheckManifest(ctx, handle, reads)
-	}
 	defer lease.release()
-	return lease.listing.recheck(ctx, handle, reads)
+	return storage.CheckInventoryOnce(ctx, handle, func() error {
+		reads := browser.recordedReads()
+		if lease == nil {
+			return recheckManifest(ctx, handle, reads)
+		}
+		return lease.listing.recheck(ctx, handle, reads)
+	})
 }
 
 // evict retires the Bucket's open inventory if it is still listing, so the next

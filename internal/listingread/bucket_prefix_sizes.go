@@ -211,7 +211,7 @@ const (
 // than sortEntries entries directly in it. A level whose rows the key index
 // does not place is bounded by its entries alone. A refusal names the scope
 // in details.path. Then request.Limit entries at a time are summed, each in
-// an admitted read of its own that checks the version again, but for the
+// an admitted read of its own of that version alone, but for the
 // prefixes request.Stored reports the caller has the totals of.
 func (source *listingSource) ListSortableLevel(ctx context.Context, bucket storage.BucketRecord, request explore.BucketChildrenRequest) (explore.BucketChildrenResult, error) {
 	handle := *request.Handle
