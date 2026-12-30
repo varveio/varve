@@ -8,6 +8,14 @@
     "assumed": false
   },
   {
+    "host": "account.r2.cloudflarestorage.com",
+    "service": "cloudflare-r2",
+    "region": "global",
+    "bytes": 1000000000,
+    "monthly_usd": "0.018500",
+    "assumed": false
+  },
+  {
     "host": "t3.storage.dev",
     "service": "tigris",
     "region": "global",
