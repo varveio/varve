@@ -17,6 +17,7 @@ import (
 
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/objfile"
+	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite"
@@ -123,14 +124,35 @@ func TestInventoryBrowserOpeningEndsWithItsLastCaller(t *testing.T) {
 	})
 }
 
-// A caller canceled as its opening succeeds has its cancellation, not a lease.
+// A caller canceled while its opening, which has succeeded, closes the
+// inventory it replaces has its cancellation, not a lease.
 func TestInventoryBrowserCanceledCallerGetsNoLease(t *testing.T) {
 	browser, source, handle := browserOpenFixture(t)
+	folder, err := OpenImportFolder(t.Context(), handle.Location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold := &holdingSource{folder: folder, held: make(chan struct{}), release: make(chan struct{})}
+	dataset, err := reader.Open(t.Context(), hold, seekparquet.OpenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dataset.CheckSchema(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	hold.armed.Store(true)
+
 	ctx, cancel := context.WithCancel(t.Context())
-	lease, err := browser.acquireWith(ctx, source, browserBucketID(1), handle, func(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
-		listing, err := browser.reopen(ctx, handle, source, cache)
+	go func() {
+		<-hold.held
 		cancel()
-		return listing, err
+		close(hold.release)
+	}()
+	lease, err := browser.acquireWith(ctx, source, browserBucketID(1), handle, func(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
+		browser.mu.Lock()
+		browser.open[browserBucketID(1).String()] = &inventoryEntry{openInventory: openInventory{listing: &swathListing{dataset: dataset, folder: folder}}}
+		browser.mu.Unlock()
+		return browser.reopen(ctx, handle, source, cache)
 	})
 	if !errors.Is(err, context.Canceled) || lease != nil {
 		t.Fatalf("acquisition = %+v, %v, want its cancellation", lease, err)
