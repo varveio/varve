@@ -1084,7 +1084,7 @@ def copy_all_tables(
         "cloud_accounts",
         """
         INSERT INTO cloud_accounts (
-          cloud_account_pk, cloud_account_id, slug, display_name, cloud_provider,
+          cloud_account_pk, cloud_account_id, slug, name, provider,
           provider_account_id, description, tags, account_settings, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
@@ -1223,7 +1223,7 @@ def copy_all_tables(
         """
         INSERT INTO inventories (
           inventory_pk, inventory_id, storage_pk, interruption_reason, status,
-          engine_phase, scope_prefix, auth_mode, attempt, created_at,
+          stage, scope_prefix, auth_mode, attempt, created_at,
           ownership, location, snapshot, storage_match,
           attempt_started_at, finished_at, cancel_requested_at,
           listing_error, coverage, file_count, size_bytes,
@@ -1297,9 +1297,9 @@ def copy_all_tables(
           own_file_count, own_size_bytes, own_unsized_files,
           own_last_modified_at, own_newest_files,
           observed_kind, observation_coverage,
-          entry_size_bytes, entry_allocated_bytes, entry_modified_at,
+          entry_size_bytes, entry_allocated_bytes, entry_last_modified_at,
           subtree_file_count, subtree_size_bytes, subtree_allocated_bytes,
-          subtree_newest_modified_at,
+          subtree_last_modified_at,
           observed_from, observed_at, current_through_at,
           observation_source, observation_inventory_id,
           observation_version_stamp_sha256, observation_details

@@ -14,7 +14,7 @@ import (
 var storageRows = []string{
 	"INSERT INTO machines (machine_pk, machine_id, slug, created_at, updated_at) VALUES (1, X'000000000000000000000101', 'host', 0, 0), (2, X'000000000000000000000102', 'rig', 0, 0)",
 	"INSERT INTO record_machine (singleton, machine_pk) VALUES (1, 1)",
-	"INSERT INTO cloud_accounts (cloud_account_pk, cloud_account_id, slug, display_name, cloud_provider, created_at, updated_at) VALUES (1, zeroblob(12), 'lab', 'lab', 'aws', 0, 0)",
+	"INSERT INTO cloud_accounts (cloud_account_pk, cloud_account_id, slug, name, provider, created_at, updated_at) VALUES (1, zeroblob(12), 'lab', 'lab', 'aws', 0, 0)",
 	storageInsert("storage_pk = 1", "slug = 'work'", "kind = 'machine_filesystem'", "filesystem_uri = 'file:///work'", "machine_pk = 1", "marker_required = 1"),
 	storageInsert("storage_pk = 2", "slug = 'lake'", "kind = 'remote_filesystem'", "filesystem_uri = 'hdfs://nn/lake'", "protocol = 'hdfs'", "options = '{}'", "reader = 'server'"),
 	storageInsert("storage_pk = 3", "slug = 'logs'", "kind = 'bucket'", "protocol = 's3'", "options = '{}'", "reader = 'server'", "bucket_namespace = 'aws'", "bucket_name = 'logs'", "anonymous = 0"),
@@ -148,8 +148,8 @@ func TestTheSchemaRefusesAStorageThatIsNone(t *testing.T) {
 		{"a machine's slug", "UPDATE storages SET slug = 'rig' WHERE storage_pk = 1", "already in use by a machine"},
 		{"a storage's slug for a machine", "UPDATE machines SET slug = 'lake' WHERE machine_pk = 1", "already in use by a storage"},
 
-		{"a cloud account without a name", "UPDATE cloud_accounts SET display_name = ''", "cloud_accounts_display_name_nonempty"},
-		{"a cloud account without a provider", "UPDATE cloud_accounts SET cloud_provider = ''", "cloud_accounts_provider_nonempty"},
+		{"a cloud account without a name", "UPDATE cloud_accounts SET name = ''", "cloud_accounts_name_nonempty"},
+		{"a cloud account without a provider", "UPDATE cloud_accounts SET provider = ''", "cloud_accounts_provider_nonempty"},
 		{"a cloud account with an empty provider ID", "UPDATE cloud_accounts SET provider_account_id = ''", "cloud_accounts_provider_account_id_nonempty"},
 		{"a cloud account with an empty description", "UPDATE cloud_accounts SET description = ''", "cloud_accounts_description"},
 		{"account settings that name a key twice", `UPDATE cloud_accounts SET account_settings = '{"aws_profile":"a","aws_profile":"b"}'`, "cloud_accounts_settings_object"},

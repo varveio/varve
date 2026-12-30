@@ -229,8 +229,8 @@ func insertCloudAccount(ctx context.Context, queries *sqlcgen.Queries, record st
 	err = queries.InsertCloudAccount(ctx, sqlcgen.InsertCloudAccountParams{
 		CloudAccountID:    record.ID[:],
 		Slug:              record.Slug,
-		DisplayName:       record.Name,
-		CloudProvider:     string(record.Provider),
+		Name:              record.Name,
+		Provider:          string(record.Provider),
 		ProviderAccountID: optionalText(record.ProviderAccountID),
 		AccountSettings:   settings,
 		Description:       optionalText(record.Description),
@@ -257,7 +257,7 @@ func setCloudAccount(ctx context.Context, queries *sqlcgen.Queries, record stora
 
 	_, err = queries.SetCloudAccount(ctx, sqlcgen.SetCloudAccountParams{
 		Slug:              record.Slug,
-		DisplayName:       record.Name,
+		Name:              record.Name,
 		Description:       optionalText(record.Description),
 		Tags:              tags,
 		ProviderAccountID: optionalText(record.ProviderAccountID),
@@ -353,7 +353,7 @@ func cloudAccountRecord(row sqlcgen.CloudAccount, bucketCount int64) (storage.Cl
 	if len(row.CloudAccountID) != len(extid.Payload{}) {
 		return storage.CloudAccountRecord{}, errors.New("database contains invalid cloud account ID")
 	}
-	provider := storage.CloudProvider(row.CloudProvider)
+	provider := storage.CloudProvider(row.Provider)
 	// Only this binary's providers have settings it can read; an account
 	// of another is read without them, which are never decoded.
 	var settings storage.CloudAccountSettings
@@ -376,7 +376,7 @@ func cloudAccountRecord(row sqlcgen.CloudAccount, bucketCount int64) (storage.Cl
 	return storage.CloudAccountRecord{
 		ID:                id,
 		Slug:              row.Slug,
-		Name:              row.DisplayName,
+		Name:              row.Name,
 		Description:       optionalString(row.Description),
 		Tags:              tags,
 		BucketCount:       bucketCount,

@@ -343,11 +343,11 @@ SET
   observation_coverage = ?,
   entry_size_bytes = ?,
   entry_allocated_bytes = ?,
-  entry_modified_at = ?,
+  entry_last_modified_at = ?,
   subtree_file_count = ?,
   subtree_size_bytes = ?,
   subtree_allocated_bytes = ?,
-  subtree_newest_modified_at = ?,
+  subtree_last_modified_at = ?,
   observed_at = ?,
   current_through_at = ?,
   observation_source = ?,
@@ -376,11 +376,11 @@ func (record *referenceRecord) load(t *testing.T) {
   coalesce(paths.observation_coverage, ''),
   paths.entry_size_bytes,
   paths.entry_allocated_bytes,
-  paths.entry_modified_at,
+  paths.entry_last_modified_at,
   paths.subtree_file_count,
   paths.subtree_size_bytes,
   paths.subtree_allocated_bytes,
-  paths.subtree_newest_modified_at,
+  paths.subtree_last_modified_at,
   paths.observed_at
 FROM paths
 ORDER BY paths.storage_pk, paths.path`)

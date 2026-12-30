@@ -22,11 +22,11 @@ SET
   observation_coverage = NULL,
   entry_allocated_bytes = NULL,
   entry_size_bytes = NULL,
-  entry_modified_at = NULL,
+  entry_last_modified_at = NULL,
   subtree_file_count = NULL,
   subtree_allocated_bytes = NULL,
   subtree_size_bytes = NULL,
-  subtree_newest_modified_at = NULL,
+  subtree_last_modified_at = NULL,
   observed_from = NULL,
   observed_at = NULL,
   current_through_at = NULL,
@@ -334,11 +334,11 @@ SELECT
   p.observation_coverage,
   p.entry_size_bytes,
   p.entry_allocated_bytes,
-  p.entry_modified_at,
+  p.entry_last_modified_at,
   p.subtree_file_count,
   p.subtree_size_bytes,
   p.subtree_allocated_bytes,
-  p.subtree_newest_modified_at,
+  p.subtree_last_modified_at,
   p.observed_from,
   p.observed_at,
   p.current_through_at,
@@ -378,11 +378,11 @@ type GetRegisteredPathRow struct {
 	ObservationCoverage           interface{}   `db:"observation_coverage"`
 	EntrySizeBytes                interface{}   `db:"entry_size_bytes"`
 	EntryAllocatedBytes           interface{}   `db:"entry_allocated_bytes"`
-	EntryModifiedAt               sql.NullInt64 `db:"entry_modified_at"`
+	EntryLastModifiedAt           sql.NullInt64 `db:"entry_last_modified_at"`
 	SubtreeFileCount              interface{}   `db:"subtree_file_count"`
 	SubtreeSizeBytes              interface{}   `db:"subtree_size_bytes"`
 	SubtreeAllocatedBytes         interface{}   `db:"subtree_allocated_bytes"`
-	SubtreeNewestModifiedAt       sql.NullInt64 `db:"subtree_newest_modified_at"`
+	SubtreeLastModifiedAt         sql.NullInt64 `db:"subtree_last_modified_at"`
 	ObservedFrom                  sql.NullInt64 `db:"observed_from"`
 	ObservedAt                    sql.NullInt64 `db:"observed_at"`
 	CurrentThroughAt              sql.NullInt64 `db:"current_through_at"`
@@ -406,11 +406,11 @@ func (q *Queries) GetRegisteredPath(ctx context.Context, arg GetRegisteredPathPa
 		&i.ObservationCoverage,
 		&i.EntrySizeBytes,
 		&i.EntryAllocatedBytes,
-		&i.EntryModifiedAt,
+		&i.EntryLastModifiedAt,
 		&i.SubtreeFileCount,
 		&i.SubtreeSizeBytes,
 		&i.SubtreeAllocatedBytes,
-		&i.SubtreeNewestModifiedAt,
+		&i.SubtreeLastModifiedAt,
 		&i.ObservedFrom,
 		&i.ObservedAt,
 		&i.CurrentThroughAt,

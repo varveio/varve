@@ -668,7 +668,7 @@ func giveUnknownProviders(t *testing.T, database string) string {
 	return updateRecord(t, database,
 		`UPDATE storages SET protocol = 'r2', options = '{"jurisdiction":  "eu"}' WHERE bucket_name = 'example-archive'`,
 		`UPDATE storages SET options = substr(options, 1, length(options) - 1) || ', "checksum": "crc64"}' WHERE bucket_name = 'example-logs'`,
-		`UPDATE cloud_accounts SET cloud_provider = 'oci', account_settings = '{"tenancy":  "ocid1.tenancy.oc1..example"}'`,
+		`UPDATE cloud_accounts SET provider = 'oci', account_settings = '{"tenancy":  "ocid1.tenancy.oc1..example"}'`,
 	)
 }
 

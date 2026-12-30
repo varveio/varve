@@ -78,8 +78,8 @@ CREATE TABLE cloud_accounts (
   cloud_account_pk INTEGER PRIMARY KEY,
   cloud_account_id BLOB NOT NULL CONSTRAINT cloud_accounts_id_len CHECK (length(cloud_account_id) = 12),
   slug TEXT NOT NULL CONSTRAINT cloud_accounts_slug_nonempty CHECK (length(slug) > 0),
-  display_name TEXT NOT NULL CONSTRAINT cloud_accounts_display_name_nonempty CHECK (length(display_name) > 0),
-  cloud_provider TEXT NOT NULL CONSTRAINT cloud_accounts_provider_nonempty CHECK (length(cloud_provider) > 0), -- aws, gcp, azure, ...
+  name TEXT NOT NULL CONSTRAINT cloud_accounts_name_nonempty CHECK (length(name) > 0),
+  provider TEXT NOT NULL CONSTRAINT cloud_accounts_provider_nonempty CHECK (length(provider) > 0), -- aws, gcp, azure, ...
   provider_account_id TEXT CONSTRAINT cloud_accounts_provider_account_id_nonempty CHECK (length(provider_account_id) > 0),
   description TEXT CONSTRAINT cloud_accounts_description CHECK (
     octet_length(description) BETWEEN 1 AND 4096
@@ -90,19 +90,19 @@ CREATE TABLE cloud_accounts (
   account_settings TEXT NOT NULL DEFAULT '{}' CONSTRAINT cloud_accounts_settings_object CHECK (json_valid(account_settings) AND instr(CAST(account_settings AS BLOB), X'00') = 0 AND json_type(account_settings) = 'object' AND json_patch('{}', account_settings) = json(account_settings)),
   created_at INTEGER NOT NULL CONSTRAINT cloud_accounts_created_at CHECK (created_at BETWEEN -62135596799999999 AND 253402300799999999),
   updated_at INTEGER NOT NULL CONSTRAINT cloud_accounts_updated_at CHECK (updated_at BETWEEN -62135596799999999 AND 253402300799999999),
-  CONSTRAINT cloud_accounts_texts_no_nul CHECK (instr(CAST(slug || display_name || cloud_provider || coalesce(provider_account_id, '') AS BLOB), X'00') = 0)
+  CONSTRAINT cloud_accounts_texts_no_nul CHECK (instr(CAST(slug || name || provider || coalesce(provider_account_id, '') AS BLOB), X'00') = 0)
 ) STRICT;
 
 CREATE UNIQUE INDEX cloud_accounts_id_idx ON cloud_accounts(cloud_account_id);
 CREATE UNIQUE INDEX cloud_accounts_slug_idx ON cloud_accounts(slug);
-CREATE UNIQUE INDEX cloud_accounts_provider_account_idx ON cloud_accounts(cloud_provider, provider_account_id);
+CREATE UNIQUE INDEX cloud_accounts_provider_account_idx ON cloud_accounts(provider, provider_account_id);
 
 -- +goose StatementBegin
 
 CREATE TRIGGER cloud_accounts_never_replaced_insert
 BEFORE INSERT ON cloud_accounts
 WHEN EXISTS (SELECT 1 FROM cloud_accounts WHERE cloud_account_pk = NEW.cloud_account_pk OR cloud_account_id = NEW.cloud_account_id OR slug = NEW.slug
-  OR (cloud_provider = NEW.cloud_provider AND provider_account_id = NEW.provider_account_id))
+  OR (provider = NEW.provider AND provider_account_id = NEW.provider_account_id))
 BEGIN
   SELECT RAISE(ABORT, 'cloud account already present');
 END;
@@ -112,10 +112,10 @@ END;
 -- +goose StatementBegin
 
 CREATE TRIGGER cloud_accounts_never_replaced_update
-BEFORE UPDATE OF cloud_account_pk, cloud_account_id, slug, cloud_provider, provider_account_id ON cloud_accounts
+BEFORE UPDATE OF cloud_account_pk, cloud_account_id, slug, provider, provider_account_id ON cloud_accounts
 WHEN NEW.cloud_account_pk <> OLD.cloud_account_pk OR NEW.cloud_account_id <> OLD.cloud_account_id
   OR EXISTS (SELECT 1 FROM cloud_accounts WHERE cloud_account_pk <> OLD.cloud_account_pk AND (slug = NEW.slug
-    OR (cloud_provider = NEW.cloud_provider AND provider_account_id = NEW.provider_account_id)))
+    OR (provider = NEW.provider AND provider_account_id = NEW.provider_account_id)))
 BEGIN
   SELECT RAISE(ABORT, 'another cloud account has this slug or provider account, or the id changed');
 END;
@@ -354,9 +354,9 @@ CREATE TABLE inventories (
   ),
   -- A step within the status that a reader is shown: the lister of a pending
   -- attempt is starting.
-  engine_phase TEXT CONSTRAINT inventories_engine_phase CHECK (
-    engine_phase IS NULL
-    OR (engine_phase = 'starting' AND status = 'pending')
+  stage TEXT CONSTRAINT inventories_stage CHECK (
+    stage IS NULL
+    OR (stage = 'starting' AND status = 'pending')
   ),
   scope_prefix TEXT,
   auth_mode TEXT CONSTRAINT inventories_auth_mode CHECK (auth_mode IN ('anonymous', 'signed')),
@@ -693,11 +693,11 @@ CREATE TABLE paths (
   observation_coverage TEXT NULL CONSTRAINT paths_observation_coverage CHECK (observation_coverage IN ('full', 'truncated')),
   entry_size_bytes INTEGER NULL CONSTRAINT paths_entry_size_bytes CHECK (entry_size_bytes >= 0),
   entry_allocated_bytes INTEGER NULL CONSTRAINT paths_entry_allocated_bytes CHECK (entry_allocated_bytes >= 0),
-  entry_modified_at INTEGER CONSTRAINT paths_entry_modified_at CHECK (entry_modified_at BETWEEN -62135596799999999 AND 253402300799999999),
+  entry_last_modified_at INTEGER CONSTRAINT paths_entry_last_modified_at CHECK (entry_last_modified_at BETWEEN -62135596799999999 AND 253402300799999999),
   subtree_file_count INTEGER NULL CONSTRAINT paths_subtree_file_count CHECK (subtree_file_count >= 0),
   subtree_size_bytes INTEGER NULL CONSTRAINT paths_subtree_size_bytes CHECK (subtree_size_bytes >= 0),
   subtree_allocated_bytes INTEGER NULL CONSTRAINT paths_subtree_allocated_bytes CHECK (subtree_allocated_bytes >= 0),
-  subtree_newest_modified_at INTEGER CONSTRAINT paths_subtree_newest_modified_at CHECK (subtree_newest_modified_at BETWEEN -62135596799999999 AND 253402300799999999),
+  subtree_last_modified_at INTEGER CONSTRAINT paths_subtree_last_modified_at CHECK (subtree_last_modified_at BETWEEN -62135596799999999 AND 253402300799999999),
   observed_from INTEGER CONSTRAINT paths_observed_from CHECK (observed_from BETWEEN -62135596799999999 AND 253402300799999999),
   observed_at INTEGER CONSTRAINT paths_observed_at CHECK (observed_at BETWEEN -62135596799999999 AND 253402300799999999),
   current_through_at INTEGER CONSTRAINT paths_current_through_at CHECK (current_through_at BETWEEN -62135596799999999 AND 253402300799999999),
@@ -743,11 +743,11 @@ CREATE TABLE paths (
       AND observed_from IS NULL
       AND entry_size_bytes IS NULL
       AND entry_allocated_bytes IS NULL
-      AND entry_modified_at IS NULL
+      AND entry_last_modified_at IS NULL
       AND subtree_file_count IS NULL
       AND subtree_size_bytes IS NULL
       AND subtree_allocated_bytes IS NULL
-      AND subtree_newest_modified_at IS NULL
+      AND subtree_last_modified_at IS NULL
       AND observation_inventory_id IS NULL
       AND observation_version_stamp_sha256 IS NULL
       AND observation_details IS NULL
@@ -779,12 +779,12 @@ CREATE TABLE paths (
   CONSTRAINT paths_subtree_allocated_kind CHECK (observed_kind = 'directory' OR subtree_allocated_bytes IS NULL),
   CONSTRAINT paths_live_file_size CHECK (observed_kind <> 'file' OR observation_source = 'inventory' OR entry_size_bytes IS NOT NULL),
   CONSTRAINT paths_live_directory_size CHECK (observed_kind <> 'directory' OR observation_source = 'inventory' OR subtree_size_bytes IS NOT NULL),
-  CONSTRAINT paths_entry_modified_needs_size CHECK (coalesce(entry_size_bytes, entry_allocated_bytes) IS NOT NULL OR entry_modified_at IS NULL),
+  CONSTRAINT paths_entry_modified_needs_size CHECK (coalesce(entry_size_bytes, entry_allocated_bytes) IS NOT NULL OR entry_last_modified_at IS NULL),
   CONSTRAINT paths_subtree_kind CHECK (observed_kind IN ('directory', 'prefix', 'object_and_prefix') OR subtree_file_count IS NULL),
   -- A directory read from an inventory may record neither size, and a
   -- subtree records no length where no file it counts has one.
   CONSTRAINT paths_subtree_whole CHECK (
-    (subtree_file_count IS NULL AND subtree_size_bytes IS NULL AND subtree_allocated_bytes IS NULL AND subtree_newest_modified_at IS NULL)
+    (subtree_file_count IS NULL AND subtree_size_bytes IS NULL AND subtree_allocated_bytes IS NULL AND subtree_last_modified_at IS NULL)
     OR (
       subtree_file_count IS NOT NULL
       AND (

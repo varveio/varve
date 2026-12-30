@@ -555,7 +555,7 @@ func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.Get
 			row.ObservationVersionStampSha256,
 			row.ObservationDetails,
 		) &&
-			!row.EntryModifiedAt.Valid && !row.SubtreeNewestModifiedAt.Valid &&
+			!row.EntryLastModifiedAt.Valid && !row.SubtreeLastModifiedAt.Valid &&
 			!row.ObservedFrom.Valid && !row.ObservedAt.Valid && !row.CurrentThroughAt.Valid {
 			return record, nil
 		}
@@ -581,13 +581,13 @@ func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.Get
 		}
 		obs.Exact = &storage.ExactRecord{SizeBytes: size, AllocatedBytes: allocated, Bytes: bytes}
 	}
-	if row.EntryModifiedAt.Valid {
+	if row.EntryLastModifiedAt.Valid {
 		if obs.Exact == nil {
 			return storage.PathRecord{}, errors.New("database contains incomplete exact prefix facts")
 		}
-		obs.Exact.ModifiedAt = nullTimeOf(row.EntryModifiedAt)
+		obs.Exact.ModifiedAt = nullTimeOf(row.EntryLastModifiedAt)
 	}
-	if row.SubtreeFileCount != nil || row.SubtreeSizeBytes != nil || row.SubtreeNewestModifiedAt.Valid {
+	if row.SubtreeFileCount != nil || row.SubtreeSizeBytes != nil || row.SubtreeLastModifiedAt.Valid {
 		statsCount, countOK := nullableInt64(row.SubtreeFileCount)
 		size, allocated, statsBytes, err := readSizes(row.SubtreeSizeBytes, row.SubtreeAllocatedBytes)
 		if !countOK || err != nil {
@@ -598,7 +598,7 @@ func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.Get
 			Bytes:          statsBytes,
 			SizeBytes:      size,
 			AllocatedBytes: allocated,
-			ModifiedAt:     nullTimeOf(row.SubtreeNewestModifiedAt),
+			ModifiedAt:     nullTimeOf(row.SubtreeLastModifiedAt),
 		}
 	}
 

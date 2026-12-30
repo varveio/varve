@@ -52,8 +52,8 @@ So a path can be registered before anything exists there, and what was written s
 Each observation records 16 inline fields on the registered path:
 
 - **State:** `observed_kind` and `observation_coverage` (`full` or `truncated`).
-- **Entry:** `entry_size_bytes`, `entry_allocated_bytes` and `entry_modified_at`.
-- **Subtree:** `subtree_file_count`, `subtree_size_bytes`, `subtree_allocated_bytes` and `subtree_newest_modified_at`.
+- **Entry:** `entry_size_bytes`, `entry_allocated_bytes` and `entry_last_modified_at`.
+- **Subtree:** `subtree_file_count`, `subtree_size_bytes`, `subtree_allocated_bytes` and `subtree_last_modified_at`.
 - **Freshness:** `observed_from`, `observed_at` and `current_through_at`. Persisting `current_through_at` at publication time fixes the freshness cutoff for store reports instead of recomputing a hardcoded lag on every read.
 - **Provenance:** `observation_source` (`live` or `inventory`), `observation_inventory_id` and `observation_version_stamp_sha256`.
 - **Details:** `observation_details`, a sparse JSON object omitted (`NULL`) when all counters are zero and the observation is not from a store report. It holds only non-default exclusion counts, missing-measurement counts and `from_report` provenance.

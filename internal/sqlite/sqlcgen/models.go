@@ -12,8 +12,8 @@ type CloudAccount struct {
 	CloudAccountPk    int64          `db:"cloud_account_pk"`
 	CloudAccountID    []byte         `db:"cloud_account_id"`
 	Slug              string         `db:"slug"`
-	DisplayName       string         `db:"display_name"`
-	CloudProvider     string         `db:"cloud_provider"`
+	Name              string         `db:"name"`
+	Provider          string         `db:"provider"`
 	ProviderAccountID sql.NullString `db:"provider_account_id"`
 	Description       sql.NullString `db:"description"`
 	Tags              string         `db:"tags"`
@@ -35,7 +35,7 @@ type Inventory struct {
 	StoragePk                int64          `db:"storage_pk"`
 	InterruptionReason       sql.NullString `db:"interruption_reason"`
 	Status                   string         `db:"status"`
-	EnginePhase              sql.NullString `db:"engine_phase"`
+	Stage                    sql.NullString `db:"stage"`
 	ScopePrefix              sql.NullString `db:"scope_prefix"`
 	AuthMode                 sql.NullString `db:"auth_mode"`
 	Attempt                  sql.NullInt64  `db:"attempt"`
@@ -116,11 +116,11 @@ type Path struct {
 	ObservationCoverage           interface{}   `db:"observation_coverage"`
 	EntrySizeBytes                interface{}   `db:"entry_size_bytes"`
 	EntryAllocatedBytes           interface{}   `db:"entry_allocated_bytes"`
-	EntryModifiedAt               sql.NullInt64 `db:"entry_modified_at"`
+	EntryLastModifiedAt           sql.NullInt64 `db:"entry_last_modified_at"`
 	SubtreeFileCount              interface{}   `db:"subtree_file_count"`
 	SubtreeSizeBytes              interface{}   `db:"subtree_size_bytes"`
 	SubtreeAllocatedBytes         interface{}   `db:"subtree_allocated_bytes"`
-	SubtreeNewestModifiedAt       sql.NullInt64 `db:"subtree_newest_modified_at"`
+	SubtreeLastModifiedAt         sql.NullInt64 `db:"subtree_last_modified_at"`
 	ObservedFrom                  sql.NullInt64 `db:"observed_from"`
 	ObservedAt                    sql.NullInt64 `db:"observed_at"`
 	CurrentThroughAt              sql.NullInt64 `db:"current_through_at"`

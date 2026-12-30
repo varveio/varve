@@ -286,13 +286,13 @@ func firstObservationParams(storagePK int64, path string, generation int64, reco
 	if record.Exact != nil {
 		params.EntrySizeBytes = nullableInt64Value(record.Exact.SizeBytes)
 		params.EntryAllocatedBytes = nullableInt64Value(record.Exact.AllocatedBytes)
-		params.EntryModifiedAt = storedNullTime(record.Exact.ModifiedAt)
+		params.EntryLastModifiedAt = storedNullTime(record.Exact.ModifiedAt)
 	}
 	if record.Stats != nil {
 		params.SubtreeFileCount = record.Stats.Count
 		params.SubtreeSizeBytes = nullableInt64Value(record.Stats.SizeBytes)
 		params.SubtreeAllocatedBytes = nullableInt64Value(record.Stats.AllocatedBytes)
-		params.SubtreeNewestModifiedAt = storedNullTime(record.Stats.ModifiedAt)
+		params.SubtreeLastModifiedAt = storedNullTime(record.Stats.ModifiedAt)
 	}
 	return params, nil
 }

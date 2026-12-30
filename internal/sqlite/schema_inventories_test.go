@@ -19,7 +19,7 @@ var inventoryRows = []string{
 	attemptedInventory(5, 1, "'interrupted'", "finished_at, interruption_reason", "2, 'network'"),
 	attemptedInventory(6, 1, "'failed'", "finished_at, listing_error", `2, '{"code":"LISTING_FAILED"}'`),
 	attemptedInventory(7, 1, "'canceled'", "finished_at, cancel_requested_at", "2, 1"),
-	attemptedInventory(8, 2, "'pending'", "engine_phase", "'starting'"),
+	attemptedInventory(8, 2, "'pending'", "stage", "'starting'"),
 	"INSERT INTO inventory_selections (storage_pk, inventory_pk, manifest_sha256, put_in_use_at) VALUES (1, 1, X'" + strings.Repeat("aa", 32) + "', 3)",
 }
 
@@ -76,7 +76,7 @@ func TestTheSchemaRefusesAnImpossibleInventory(t *testing.T) {
 		{"a running inventory whose attempt did not begin", "UPDATE inventories SET attempt_started_at = NULL" + running, "inventories_attempt_started"},
 		{"a running inventory asked to stop", "UPDATE inventories SET cancel_requested_at = 1" + running, "inventories_cancel_requested"},
 		{"a canceling inventory nobody asked to stop", "UPDATE inventories SET status = 'canceling'" + running, "inventories_cancel_requested"},
-		{"a running inventory whose lister is starting", "UPDATE inventories SET engine_phase = 'starting'" + running, "inventories_engine_phase"},
+		{"a running inventory whose lister is starting", "UPDATE inventories SET stage = 'starting'" + running, "inventories_stage"},
 		{"a part of a filesystem's space", "UPDATE inventories SET filesystem_total_bytes = 1" + second, "inventories_filesystem_space"},
 		{"a second live inventory", "UPDATE inventories SET status = 'pending', attempt_started_at = NULL, interruption_reason = NULL, finished_at = NULL" + interrupted, "inventory already present"},
 

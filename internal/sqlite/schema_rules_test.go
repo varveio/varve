@@ -27,7 +27,7 @@ var ruleRows = slices.Concat(storageRows, inventoryRows, []string{
 // Rows that the schema takes, each column as "column = value".
 var (
 	newMachine   = []string{"machine_id = randomblob(12)", "slug = 'new'", "created_at = 0", "updated_at = 0"}
-	newAccount   = []string{"cloud_account_id = randomblob(12)", "slug = 'new'", "display_name = 'new'", "cloud_provider = 'aws'", "created_at = 0", "updated_at = 0"}
+	newAccount   = []string{"cloud_account_id = randomblob(12)", "slug = 'new'", "name = 'new'", "provider = 'aws'", "created_at = 0", "updated_at = 0"}
 	newDisk      = []string{"kind = 'machine_filesystem'", "filesystem_uri = 'file:///new'", "machine_pk = 1", "marker_required = 0", "storage_id = randomblob(12)", "created_at = 0", "updated_at = 0"}
 	newRemote    = []string{"kind = 'remote_filesystem'", "filesystem_uri = 'hdfs://nn/new'", "slug = 'new'", "protocol = 'hdfs'", "options = '{}'", "reader = 'client'", "storage_id = randomblob(12)", "created_at = 0", "updated_at = 0"}
 	newBucket    = []string{"kind = 'bucket'", "slug = 'new'", "protocol = 's3'", "options = '{}'", "reader = 'server'", "bucket_namespace = 'aws'", "bucket_name = 'new'", "anonymous = 0", "storage_id = randomblob(12)", "created_at = 0", "updated_at = 0"}
@@ -100,15 +100,15 @@ var schemaRules = map[string]string{
 
 	"cloud_accounts_id_len":                       insertRow("cloud_accounts", newAccount, "cloud_account_id = X'00'"),
 	"cloud_accounts_slug_nonempty":                insertRow("cloud_accounts", newAccount, "slug = ''"),
-	"cloud_accounts_display_name_nonempty":        "UPDATE cloud_accounts SET display_name = ''",
-	"cloud_accounts_provider_nonempty":            insertRow("cloud_accounts", newAccount, "cloud_provider = ''"),
+	"cloud_accounts_name_nonempty":                "UPDATE cloud_accounts SET name = ''",
+	"cloud_accounts_provider_nonempty":            insertRow("cloud_accounts", newAccount, "provider = ''"),
 	"cloud_accounts_provider_account_id_nonempty": insertRow("cloud_accounts", newAccount, "provider_account_id = ''"),
 	"cloud_accounts_description":                  "UPDATE cloud_accounts SET description = printf('%.4097c', 'x')",
 	"cloud_accounts_tags_object":                  `UPDATE cloud_accounts SET tags = '{"team":null}'`,
 	"cloud_accounts_settings_object":              `UPDATE cloud_accounts SET account_settings = '{"aws_profile":"a","aws_profile":"b"}'`,
 	"cloud_accounts_created_at":                   "UPDATE cloud_accounts SET created_at = " + zeroInstant,
 	"cloud_accounts_updated_at":                   "UPDATE cloud_accounts SET updated_at = " + zeroInstant,
-	"cloud_accounts_texts_no_nul":                 "UPDATE cloud_accounts SET display_name = " + withNUL,
+	"cloud_accounts_texts_no_nul":                 "UPDATE cloud_accounts SET name = " + withNUL,
 
 	"storages_id_len":                      insertRow("storages", newBucket, "storage_id = X'00'"),
 	"storages_slug_nonempty":               insertRow("storages", newDisk, "slug = ''"),
@@ -149,7 +149,7 @@ var schemaRules = map[string]string{
 	"inventories_inventory_id":                 insertRow("inventories", newListed, "inventory_id = X'00'"),
 	"inventories_interruption_reason":          "UPDATE inventories SET interruption_reason = 'bored' WHERE inventory_pk = 5",
 	"inventories_status":                       insertRow("inventories", newListed, "status = 'lost'"),
-	"inventories_engine_phase":                 "UPDATE inventories SET engine_phase = 'starting' WHERE inventory_pk = 4",
+	"inventories_stage":                        "UPDATE inventories SET stage = 'starting' WHERE inventory_pk = 4",
 	"inventories_auth_mode":                    insertRow("inventories", newListed, "auth_mode = 'guest'"),
 	"inventories_attempt":                      insertRow("inventories", newListed, "attempt = 0"),
 	"inventories_created_at":                   "UPDATE inventories SET created_at = " + zeroInstant,
@@ -221,11 +221,11 @@ var schemaRules = map[string]string{
 	"paths_observation_coverage":             observe("3", "other", "observation_coverage = 'half'"),
 	"paths_entry_size_bytes":                 observe("3", "file", "entry_size_bytes = -1"),
 	"paths_entry_allocated_bytes":            observe("3", "file", "entry_size_bytes = 1", "entry_allocated_bytes = -1"),
-	"paths_entry_modified_at":                observe("3", "file", "entry_size_bytes = 1", "entry_modified_at = "+zeroInstant),
+	"paths_entry_last_modified_at":           observe("3", "file", "entry_size_bytes = 1", "entry_last_modified_at = "+zeroInstant),
 	"paths_subtree_file_count":               observe("3", "directory", "subtree_file_count = -1", "subtree_size_bytes = 1"),
 	"paths_subtree_size_bytes":               observe("3", "directory", "subtree_file_count = 1", "subtree_size_bytes = -1"),
 	"paths_subtree_allocated_bytes":          observe("3", "directory", "subtree_file_count = 1", "subtree_size_bytes = 1", "subtree_allocated_bytes = -1"),
-	"paths_subtree_newest_modified_at":       observe("3", "directory", "subtree_file_count = 1", "subtree_size_bytes = 1", "subtree_newest_modified_at = "+zeroInstant),
+	"paths_subtree_last_modified_at":         observe("3", "directory", "subtree_file_count = 1", "subtree_size_bytes = 1", "subtree_last_modified_at = "+zeroInstant),
 	"paths_observed_from":                    observe("3", "other", "observed_from = "+zeroInstant),
 	"paths_observed_at":                      observe("3", "other", "observed_at = "+zeroInstant),
 	"paths_current_through_at":               observe("3", "other", "current_through_at = "+zeroInstant),
@@ -241,7 +241,7 @@ var schemaRules = map[string]string{
 	"paths_subtree_allocated_kind":           observe("4", "prefix", "subtree_file_count = 1", "subtree_size_bytes = 1", "subtree_allocated_bytes = 1"),
 	"paths_live_file_size":                   observe("3", "file", "entry_allocated_bytes = 1"),
 	"paths_live_directory_size":              observe("3", "directory", "subtree_file_count = 1", "subtree_allocated_bytes = 1"),
-	"paths_entry_modified_needs_size":        observe("3", "other", "entry_modified_at = 1"),
+	"paths_entry_modified_needs_size":        observe("3", "other", "entry_last_modified_at = 1"),
 	"paths_subtree_kind":                     observe("3", "file", "entry_size_bytes = 1", "subtree_file_count = 1"),
 	"paths_subtree_whole":                    observe("4", "prefix", append([]string{"subtree_file_count = 1"}, fromInventory...)...),
 	"paths_observation_details_fit":          observe("3", "other", `observation_details = '{"unread_entries_only_count":1}'`),
@@ -404,7 +404,7 @@ var uniqueIndexes = map[string]struct {
 	"machines_slug_idx":                   {"machines_never_replaced_insert", insertRow("machines", newMachine, "slug = 'rig'"), "machines.slug"},
 	"cloud_accounts_id_idx":               {"cloud_accounts_never_replaced_insert", insertRow("cloud_accounts", newAccount, "cloud_account_id = zeroblob(12)"), "cloud_accounts.cloud_account_id"},
 	"cloud_accounts_slug_idx":             {"cloud_accounts_never_replaced_insert", insertRow("cloud_accounts", newAccount, "slug = 'lab'"), "cloud_accounts.slug"},
-	"cloud_accounts_provider_account_idx": {"cloud_accounts_never_replaced_insert", insertRow("cloud_accounts", newAccount, "provider_account_id = '1234'"), "cloud_accounts.cloud_provider, cloud_accounts.provider_account_id"},
+	"cloud_accounts_provider_account_idx": {"cloud_accounts_never_replaced_insert", insertRow("cloud_accounts", newAccount, "provider_account_id = '1234'"), "cloud_accounts.provider, cloud_accounts.provider_account_id"},
 	"storages_id_idx":                     {"storages_never_replaced_insert", "INSERT INTO storages (storage_id, kind, filesystem_uri, machine_pk, marker_required, created_at, updated_at) SELECT storage_id, 'machine_filesystem', 'file:///new', 1, 0, 0, 0 FROM storages WHERE storage_pk = 1", "storages.storage_id"},
 	"storages_slug_idx":                   {"storages_never_replaced_insert", insertRow("storages", newDisk, "slug = 'work'"), "storages.slug"},
 	"storages_machine_place_idx":          {"storages_never_replaced_insert", insertRow("storages", newDisk, "filesystem_uri = 'file:///work'"), "storages.machine_pk, storages.filesystem_uri"},

@@ -5,7 +5,7 @@
 UPDATE inventories
 SET
   status = 'canceling',
-  engine_phase = CASE WHEN status = 'pending' THEN NULL ELSE engine_phase END,
+  stage = CASE WHEN status = 'pending' THEN NULL ELSE stage END,
   cancel_requested_at = sqlc.arg(cancel_requested_at)
 WHERE inventory_id = sqlc.arg(inventory_id)
   AND ownership = 'managed'

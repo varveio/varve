@@ -158,7 +158,7 @@ func TestABucketOfAnUnknownProviderIsReadWithWhatEveryBucketHas(t *testing.T) {
 	linkedS3Bucket(t, store)
 	teststorage.ChangeIdentity(t, store.db,
 		`UPDATE storages SET protocol = 'r2', options = '{"jurisdiction": {"kind": "eu"}}'`,
-		`UPDATE cloud_accounts SET cloud_provider = 'oci', account_settings = '{"aws_profile": {"kind": "sso"}}'`,
+		`UPDATE cloud_accounts SET provider = 'oci', account_settings = '{"aws_profile": {"kind": "sso"}}'`,
 	)
 
 	read := func() storage.BucketRecord {

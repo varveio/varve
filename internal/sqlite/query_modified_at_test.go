@@ -46,11 +46,11 @@ func TestQueryModifiedAtFollowsKindWithNullsUnknown(t *testing.T) {
   observation_source = 'live',
   entry_size_bytes = ?2,
   entry_allocated_bytes = CASE WHEN ?1 = 'file' THEN ?2 END,
-  entry_modified_at = ?3,
+  entry_last_modified_at = ?3,
   subtree_file_count = ?4,
   subtree_size_bytes = ?5,
   subtree_allocated_bytes = CASE WHEN ?1 = 'directory' THEN ?5 END,
-  subtree_newest_modified_at = ?6,
+  subtree_last_modified_at = ?6,
   observed_at = ?7,
   current_through_at = ?7
 WHERE path = ?8`, kind, exactBytes, exactModified, statsCount, statsBytes, statsModified, storedTime(base), path); err != nil {

@@ -87,7 +87,7 @@ func TestABucketOfAnUnknownProviderIsNotReadFromItsInventory(t *testing.T) {
 func TestABucketWithAnUnknownSettingIsReadFromItsInventory(t *testing.T) {
 	ctx := t.Context()
 	client, _ := bucketWithInventoryChanged(t,
-		`INSERT INTO cloud_accounts (cloud_account_id, slug, display_name, cloud_provider, tags, account_settings, created_at, updated_at)
+		`INSERT INTO cloud_accounts (cloud_account_id, slug, name, provider, tags, account_settings, created_at, updated_at)
 		VALUES (zeroblob(12), 'lab-aws', 'lab-aws', 'aws', '{}', '{"aws_profile": "lab", "role_session": "nightly"}', 0, 0)`,
 		`UPDATE storages
 		SET cloud_account_pk = (SELECT cloud_account_pk FROM cloud_accounts),

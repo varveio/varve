@@ -47,8 +47,8 @@ const attributeSortExpression = `(
   )`
 
 const modifiedSortExpression = `CASE
-    WHEN observed_kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_newest_modified_at
-    WHEN observed_kind IN ('file', 'object') THEN entry_modified_at
+    WHEN observed_kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_last_modified_at
+    WHEN observed_kind IN ('file', 'object') THEN entry_last_modified_at
   END`
 
 const statsCountSortExpression = `CASE

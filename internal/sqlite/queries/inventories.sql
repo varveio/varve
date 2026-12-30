@@ -3,7 +3,7 @@ INSERT INTO inventories (
   inventory_id,
   storage_pk,
   status,
-  engine_phase,
+  stage,
   location,
   attempt,
   created_at,
@@ -16,7 +16,7 @@ INSERT INTO inventories (
   sqlc.arg(inventory_id),
   sqlc.arg(storage_pk),
   sqlc.arg(status),
-  sqlc.narg(engine_phase),
+  sqlc.narg(stage),
   sqlc.narg(location),
   sqlc.narg(attempt),
   sqlc.arg(created_at),
@@ -246,7 +246,7 @@ ORDER BY inventories.inventory_pk;
 
 -- name: MarkInventoryStarting :execrows
 UPDATE inventories
-SET engine_phase = 'starting'
+SET stage = 'starting'
 WHERE inventory_id = sqlc.arg(inventory_id)
   AND attempt = CAST(sqlc.arg(attempt) AS INTEGER)
   AND ownership = 'managed'
@@ -258,7 +258,7 @@ WHERE inventory_id = sqlc.arg(inventory_id)
 UPDATE inventories
 SET
   status = 'running',
-  engine_phase = NULL,
+  stage = NULL,
   attempt_started_at = sqlc.arg(attempt_started_at)
 WHERE inventory_id = sqlc.arg(inventory_id)
   AND attempt = CAST(sqlc.arg(attempt) AS INTEGER)
@@ -273,7 +273,7 @@ WHERE inventory_id = sqlc.arg(inventory_id)
 UPDATE inventories
 SET
   status = sqlc.arg(status),
-  engine_phase = NULL,
+  stage = NULL,
   finished_at = sqlc.arg(finished_at),
   interruption_reason = sqlc.narg(interruption_reason),
   listing_error = sqlc.narg(listing_error),

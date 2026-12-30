@@ -222,7 +222,7 @@ func TestConvertNamesEachRowTheSchemaRefuses(t *testing.T) {
 			"DROP TRIGGER machines_id_update; UPDATE machines SET machine_id = (SELECT storage_id FROM storage_resources WHERE storage_pk = 1)", []string{"storages: work: ", "already in use"},
 		},
 		"a NUL byte in a machine slug":        {"UPDATE machines SET name = " + nul, []string{"machines: ", "machines_slug"}},
-		"an account without a display name":   {"UPDATE cloud_accounts SET name = ''", []string{"cloud_accounts: lab-aws: ", "cloud_accounts_display_name_nonempty"}},
+		"an account without a display name":   {"UPDATE cloud_accounts SET name = ''", []string{"cloud_accounts: lab-aws: ", "cloud_accounts_name_nonempty"}},
 		"a NUL byte in a display name":        {"UPDATE cloud_accounts SET name = " + nul, []string{"cloud_accounts: lab-aws: ", "cloud_accounts_texts_no_nul"}},
 		"account settings with one key twice": {`UPDATE cloud_accounts SET settings = '{"aws_profile":"a","aws_profile":"b"}'`, []string{"cloud_accounts: lab-aws: ", "cloud_accounts_settings_object"}},
 		"settings that are a list":            {"UPDATE cloud_accounts SET settings = '[]'", []string{"cloud_accounts: lab-aws: settings is not a JSON object"}},

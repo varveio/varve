@@ -46,7 +46,7 @@ const requestListingCancel = `-- name: RequestListingCancel :execrows
 UPDATE inventories
 SET
   status = 'canceling',
-  engine_phase = CASE WHEN status = 'pending' THEN NULL ELSE engine_phase END,
+  stage = CASE WHEN status = 'pending' THEN NULL ELSE stage END,
   cancel_requested_at = ?1
 WHERE inventory_id = ?2
   AND ownership = 'managed'

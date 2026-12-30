@@ -397,11 +397,11 @@ SET
   observation_coverage = ?2,
   entry_size_bytes = ?3,
   entry_allocated_bytes = ?4,
-  entry_modified_at = ?5,
+  entry_last_modified_at = ?5,
   subtree_file_count = ?6,
   subtree_size_bytes = ?7,
   subtree_allocated_bytes = ?8,
-  subtree_newest_modified_at = ?9,
+  subtree_last_modified_at = ?9,
   observed_from = ?10,
   observed_at = ?11,
   current_through_at = ?12,
@@ -424,11 +424,11 @@ type PublishFirstObservationParams struct {
 	ObservationCoverage           interface{}   `db:"observation_coverage"`
 	EntrySizeBytes                interface{}   `db:"entry_size_bytes"`
 	EntryAllocatedBytes           interface{}   `db:"entry_allocated_bytes"`
-	EntryModifiedAt               sql.NullInt64 `db:"entry_modified_at"`
+	EntryLastModifiedAt           sql.NullInt64 `db:"entry_last_modified_at"`
 	SubtreeFileCount              interface{}   `db:"subtree_file_count"`
 	SubtreeSizeBytes              interface{}   `db:"subtree_size_bytes"`
 	SubtreeAllocatedBytes         interface{}   `db:"subtree_allocated_bytes"`
-	SubtreeNewestModifiedAt       sql.NullInt64 `db:"subtree_newest_modified_at"`
+	SubtreeLastModifiedAt         sql.NullInt64 `db:"subtree_last_modified_at"`
 	ObservedFrom                  sql.NullInt64 `db:"observed_from"`
 	ObservedAt                    sql.NullInt64 `db:"observed_at"`
 	CurrentThroughAt              sql.NullInt64 `db:"current_through_at"`
@@ -448,11 +448,11 @@ func (q *Queries) PublishFirstObservation(ctx context.Context, arg PublishFirstO
 		arg.ObservationCoverage,
 		arg.EntrySizeBytes,
 		arg.EntryAllocatedBytes,
-		arg.EntryModifiedAt,
+		arg.EntryLastModifiedAt,
 		arg.SubtreeFileCount,
 		arg.SubtreeSizeBytes,
 		arg.SubtreeAllocatedBytes,
-		arg.SubtreeNewestModifiedAt,
+		arg.SubtreeLastModifiedAt,
 		arg.ObservedFrom,
 		arg.ObservedAt,
 		arg.CurrentThroughAt,
@@ -474,11 +474,11 @@ SET
   observation_coverage = ?2,
   entry_size_bytes = ?3,
   entry_allocated_bytes = ?4,
-  entry_modified_at = ?5,
+  entry_last_modified_at = ?5,
   subtree_file_count = ?6,
   subtree_size_bytes = ?7,
   subtree_allocated_bytes = ?8,
-  subtree_newest_modified_at = ?9,
+  subtree_last_modified_at = ?9,
   observed_from = ?10,
   observed_at = ?11,
   current_through_at = ?12,
@@ -499,11 +499,11 @@ type PublishPathObservationParams struct {
 	ObservationCoverage           interface{}   `db:"observation_coverage"`
 	EntrySizeBytes                interface{}   `db:"entry_size_bytes"`
 	EntryAllocatedBytes           interface{}   `db:"entry_allocated_bytes"`
-	EntryModifiedAt               sql.NullInt64 `db:"entry_modified_at"`
+	EntryLastModifiedAt           sql.NullInt64 `db:"entry_last_modified_at"`
 	SubtreeFileCount              interface{}   `db:"subtree_file_count"`
 	SubtreeSizeBytes              interface{}   `db:"subtree_size_bytes"`
 	SubtreeAllocatedBytes         interface{}   `db:"subtree_allocated_bytes"`
-	SubtreeNewestModifiedAt       sql.NullInt64 `db:"subtree_newest_modified_at"`
+	SubtreeLastModifiedAt         sql.NullInt64 `db:"subtree_last_modified_at"`
 	ObservedFrom                  sql.NullInt64 `db:"observed_from"`
 	ObservedAt                    sql.NullInt64 `db:"observed_at"`
 	CurrentThroughAt              sql.NullInt64 `db:"current_through_at"`
@@ -521,11 +521,11 @@ func (q *Queries) PublishPathObservation(ctx context.Context, arg PublishPathObs
 		arg.ObservationCoverage,
 		arg.EntrySizeBytes,
 		arg.EntryAllocatedBytes,
-		arg.EntryModifiedAt,
+		arg.EntryLastModifiedAt,
 		arg.SubtreeFileCount,
 		arg.SubtreeSizeBytes,
 		arg.SubtreeAllocatedBytes,
-		arg.SubtreeNewestModifiedAt,
+		arg.SubtreeLastModifiedAt,
 		arg.ObservedFrom,
 		arg.ObservedAt,
 		arg.CurrentThroughAt,

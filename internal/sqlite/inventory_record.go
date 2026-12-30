@@ -116,7 +116,7 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload []byte
 		Origin:             storage.InventoryOrigin(row.Origin),
 		Status:             storage.InventoryStatus(row.Status),
 		InterruptionReason: storage.InterruptionReason(row.InterruptionReason.String),
-		Stage:              storage.InventoryStage(row.EnginePhase.String),
+		Stage:              storage.InventoryStage(row.Stage.String),
 		InUse:              inUse,
 		Location:           optionalString(row.Location),
 		ScopePrefix:        optionalString(row.ScopePrefix),

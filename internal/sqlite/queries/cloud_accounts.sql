@@ -2,8 +2,8 @@
 INSERT INTO cloud_accounts (
   cloud_account_id,
   slug,
-  display_name,
-  cloud_provider,
+  name,
+  provider,
   provider_account_id,
   description,
   tags,
@@ -13,8 +13,8 @@ INSERT INTO cloud_accounts (
 ) VALUES (
   sqlc.arg(cloud_account_id),
   sqlc.arg(slug),
-  sqlc.arg(display_name),
-  sqlc.arg(cloud_provider),
+  sqlc.arg(name),
+  sqlc.arg(provider),
   sqlc.narg(provider_account_id),
   sqlc.narg(description),
   sqlc.arg(tags),
@@ -60,7 +60,7 @@ ORDER BY cloud_accounts.slug;
 UPDATE cloud_accounts
 SET
   slug = sqlc.arg(slug),
-  display_name = sqlc.arg(display_name),
+  name = sqlc.arg(name),
   description = sqlc.narg(description),
   tags = sqlc.arg(tags),
   provider_account_id = sqlc.narg(provider_account_id),
