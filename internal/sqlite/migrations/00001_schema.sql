@@ -382,7 +382,6 @@ CREATE TABLE inventory_handles (
   manifest_sha256 TEXT NOT NULL CHECK (length(manifest_sha256) = 64),
   attached_at TEXT NOT NULL,
   snapshot BLOB NOT NULL DEFAULT X'',
-  refresh_from TEXT NOT NULL DEFAULT 'inventory' CHECK (refresh_from IN ('inventory', 'live')),
   filesystem_total_bytes INTEGER CHECK (filesystem_total_bytes > 0),
   filesystem_free_bytes INTEGER CHECK (filesystem_free_bytes >= 0),
   filesystem_available_bytes INTEGER CHECK (filesystem_available_bytes >= 0),

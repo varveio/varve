@@ -684,48 +684,22 @@ func optionalInventoryIDAny(raw any) (*extid.Payload, error) {
 
 func observationProvenance(obs *storage.ObservationRecord, rawSource, rawInventoryID, rawStamp any) error {
 	source, ok := nullableString(rawSource)
-	if !ok || source != string(storage.ObservationSourceLive) && source != string(storage.ObservationSourceInventory) {
+	if !ok {
 		return errors.New("database contains invalid observation source")
 	}
-	obs.Source = storage.ObservationSource(source)
-
-	if obs.Source == storage.ObservationSourceInventory {
-		inventoryID, err := optionalInventoryIDAny(rawInventoryID)
-		if err != nil {
-			return err
-		}
-		obs.InventoryID = inventoryID
-		run, ok := nullableString(rawStamp)
-		if !ok || len(run) != 64 {
-			return errors.New("database contains invalid observation run")
-		}
-		obs.Run = run
-		obs.WrittenInto = nil
-		return nil
-	}
-
-	written, err := writtenInto(rawInventoryID, rawStamp)
+	inventoryID, err := optionalInventoryIDAny(rawInventoryID)
 	if err != nil {
 		return err
 	}
-	obs.InventoryID = nil
-	obs.Run = ""
-	obs.WrittenInto = written
-	return nil
-}
-
-// writtenInto is the inventory version an observation's row records it was
-// written into, nil when it records none.
-func writtenInto(rawInventoryID, rawManifest any) (*storage.InventoryVersion, error) {
-	if rawInventoryID == nil && rawManifest == nil {
-		return nil, nil
+	var stamp string
+	if rawStamp != nil {
+		s, stampOK := nullableString(rawStamp)
+		if !stampOK {
+			return errors.New("database contains invalid observation run")
+		}
+		stamp = s
 	}
-	inventoryID, ok := rawInventoryID.([]byte)
-	manifest, manifestOK := nullableString(rawManifest)
-	if !ok || !manifestOK || len(inventoryID) != len(extid.Payload{}) || len(manifest) != 64 {
-		return nil, errors.New("database contains an invalid inventory version of an observation")
-	}
-	return &storage.InventoryVersion{InventoryID: extid.Payload(inventoryID), ManifestSHA256: manifest}, nil
+	return storage.DecodeObservationProvenance(obs, storage.ObservationSource(source), inventoryID, stamp)
 }
 
 func allNull(values ...any) bool {

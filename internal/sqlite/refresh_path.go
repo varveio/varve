@@ -245,22 +245,11 @@ func writePathPublicationsWithLineage(ctx context.Context, queries *sqlcgen.Quer
 // observation_version_stamp_sha256) column values for record according to its
 // source.
 func observationLineageColumns(record storage.ObservationRecord) (inventoryID, stamp any) {
-	if record.Source == storage.ObservationSourceInventory {
-		if record.InventoryID != nil {
-			inventoryID = record.InventoryID[:]
-		}
-		return inventoryID, nullableText(record.Run)
+	provenance := storage.EncodeObservationProvenance(record)
+	if provenance.InventoryID != nil {
+		inventoryID = provenance.InventoryID[:]
 	}
-	return versionColumns(record.WrittenInto)
-}
-
-// versionColumns are the columns of the inventory version an observation
-// was written into, both null for none.
-func versionColumns(version *storage.InventoryVersion) (inventoryID, manifest any) {
-	if version == nil {
-		return nil, nil
-	}
-	return version.InventoryID[:], version.ManifestSHA256
+	return inventoryID, nullableText(provenance.VersionStamp)
 }
 
 // pathObservationParams is one publication's columns.
