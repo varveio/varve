@@ -77,6 +77,17 @@ type socketEntry struct {
 // system binds and connects to.
 var socketAddressLimit = len(unix.RawSockaddrUnix{}.Path) - 1
 
+// CheckSocketPath refuses, with a *SocketPathTooLongError, a path longer than
+// the Unix socket address a client connects to. OpenSocket can bind one on
+// Linux, through its folder (heldSocketAddress), but no client reaches it there
+// by its path.
+func CheckSocketPath(path string) error {
+	if len(path) > socketAddressLimit {
+		return &SocketPathTooLongError{Path: path, Limit: socketAddressLimit}
+	}
+	return nil
+}
+
 // listen binds socketPath in its checked directory. On success the returned
 // entry holds that directory open until closeSocket.
 func listen(socketPath string) (*net.UnixListener, socketEntry, error) {

@@ -35,6 +35,9 @@ func Serve(ctx context.Context, socketPath string, handler http.Handler) error {
 	return serveSocket(ctx, listener, handler)
 }
 
+// CheckSocketPath refuses nothing: OpenSocket checks a pipe's name.
+func CheckSocketPath(string) error { return nil }
+
 // OpenSocket creates the owner-only named pipe that path, an npipe:///NAME
 // endpoint, names, before the record it will serve is opened: serve then
 // answers on it with a handler until ctx ends. The caller must close it on
