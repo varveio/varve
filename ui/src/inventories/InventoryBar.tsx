@@ -12,7 +12,7 @@ import { Badge } from "../components/ui/badge";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { overviewPartsQuery } from "../overview/analysis";
 import { inventoriesHref, resourceHref } from "../navigation";
-import { apparentSizeFact, formatBytes, ON_DISK, sizeFacts } from "../paths/metrics";
+import { apparentSizeFact, formatBytes, ON_DISK, type SizeBasis, sizeBasisFor, sizeFacts } from "../paths/metrics";
 import { RelativeTime } from "../paths/RelativeTime";
 import { ScanProgress } from "./ScanProgress";
 import { ActionButton, offeredActions, POLL_INTERVAL, ProgressLine, useInUse, useInventoryActions, useSettlement } from "./InventoryPanel";
@@ -54,6 +54,7 @@ type BarProps = { kind: StorageKind; resource: StorageResource };
  * read-only one does not show its paths.
  */
 export function InventoryChipDetails({ kind, resource }: BarProps) {
+  const basis = sizeBasisFor(kind, resource);
   const canWrite = useCanWrite();
   const storage = useQuery(storageQuery(resource.id));
   const inventoryID = storage.data?.inventory_id ?? undefined;
@@ -81,8 +82,8 @@ export function InventoryChipDetails({ kind, resource }: BarProps) {
       {result?.report && <Fact label="Report">{result.report.format} from <RelativeTime value={result.report.reported_at} /></Fact>}
       {result && <Fact label="Current through"><RelativeTime value={result.current_through} /></Fact>}
       {result && <Fact label={kind === "filesystem" ? "Files" : "Objects"}>{result.file_count.toLocaleString()}</Fact>}
-      {result && kind === "bucket" && <Fact label="Size">{formatBytes(result.size_bytes)}</Fact>}
-      {result && kind === "filesystem" && <Fact label={ON_DISK}><span title={filesystemSize(result.size_bytes, result.allocated_bytes).title}>{formatBytes(result.allocated_bytes ?? null)}</span></Fact>}
+      {result && basis === "logical" && <Fact label="Size">{formatBytes(result.size_bytes)}</Fact>}
+      {result && basis === "allocated" && <Fact label={ON_DISK}><span title={filesystemSize(result.size_bytes, result.allocated_bytes).title}>{formatBytes(result.allocated_bytes ?? null)}</span></Fact>}
       {kind === "bucket" && inventory?.origin === "server" && <Fact label="Access">{inventory.anonymous ? "Listed without credentials" : "Listed with the credentials found on the server"}</Fact>}
       {use?.space && <Fact label="Volume space"><VolumeSpace mount={mountPath(resource)} space={use.space} /></Fact>}
       {kinds && kinds.length > 0 && <Fact label="Entries">{kindSummary(kinds)}</Fact>}
@@ -196,8 +197,8 @@ export function InventoryStrip({ kind, resource }: BarProps) {
     <div className="inventory-strip-line inventory-progress">
       {state.status && <Badge variant={state.tone}>{state.status}</Badge>}
       {state.showProgress && (isActive(inventory.status) && inventory.progress
-        ? <RunningLine inventory={inventory} kind={kind} />
-        : <ProgressLine inventory={inventory} kind={kind} />)}
+        ? <RunningLine basis={sizeBasisFor(kind, resource)} inventory={inventory} kind={kind} />
+        : <ProgressLine basis={sizeBasisFor(kind, resource)} inventory={inventory} kind={kind} />)}
       {(state.shown || state.detail) && <p>{state.shown}{state.shown && state.detail && " "}{state.detail}</p>}
       <div className="inventory-actions">
         {offered.map((action) => <ActionButton action={action} actions={actions} anonymous={inventory.anonymous} browseHref={resourceHref(kind, linkAddress(resource, ""), "")} inventory={inventory} key={action} primary={false} state={state} />)}
@@ -212,9 +213,9 @@ export function InventoryStrip({ kind, resource }: BarProps) {
 /**
  * RunningLine is a running listing's progress in the shared scan style, led by the word the badge
  * uses for what its lister reports doing: entries (a Bucket's objects) and their size so far,
- * allocation for a Filesystem, time since the attempt began to list, and the average rate.
+ * space on disk where the storage shows it (`basis`), time since the attempt began to list, and the average rate.
  */
-function RunningLine({ inventory, kind }: { inventory: Inventory; kind: StorageKind }) {
+function RunningLine({ basis, inventory, kind }: { basis: SizeBasis; inventory: Inventory; kind: StorageKind }) {
   const progress = inventory.progress!;
   const started = Date.parse(inventory.attempt_started_at ?? inventory.created_at);
   const size = formatBytes(progress.size_bytes);
@@ -224,9 +225,9 @@ function RunningLine({ inventory, kind }: { inventory: Inventory; kind: StorageK
     label={runningActivity(inventory)}
     noun={kind === "bucket" ? "objects" : "entries"}
     running
-    size={kind === "bucket" ? size : onDisk}
-    sizeTitle={kind === "filesystem" ? sizeFacts(kind, size, onDisk) : undefined}
-    phoneFacts={kind === "filesystem" ? apparentSizeFact(size) : undefined}
+    size={basis === "logical" ? size : onDisk}
+    sizeTitle={basis === "allocated" ? sizeFacts(basis, size, onDisk) : undefined}
+    phoneFacts={basis === "allocated" ? apparentSizeFact(size) : undefined}
     startedAt={started}
   />;
 }

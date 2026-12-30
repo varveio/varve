@@ -73,6 +73,11 @@ function usesAllocated(basis: SizeBasis | "filesystem" | "bucket" | undefined) {
   return basis === "allocated" || basis === "filesystem";
 }
 
+/** idSizeBasis is the size a storage shows as far as its ID says: a page that holds its storage list asks storageSizeBasis. */
+export function idSizeBasis(storageID: string): SizeBasis {
+  return storageID.toLowerCase().startsWith("bk_") ? "logical" : "allocated";
+}
+
 /** sizeHeading labels the size column for the storage it measures. */
 export function sizeHeading(basis: SizeBasis | "filesystem" | "bucket" | undefined) {
   return usesAllocated(basis) ? ON_DISK : "Size";

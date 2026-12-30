@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import type { InventoryPage } from "../api/v1/inventories";
-import { archive, devbox, page, work } from "../test/v1";
+import { analytics, archive, devbox, page, work } from "../test/v1";
 import { archiveExternal, archiveInUse, archiveRunning, inventoryPage, workInUse } from "../test/v1-inventories";
 import { AllInventoriesPage } from "./AllInventoriesPage";
 
@@ -154,7 +154,9 @@ it("counts a Filesystem's files and a Bucket's objects, and marks a partial list
     id: "inv_d6jf9a8fctc5g3p2m7km",
     result: { ...workInUse.result, coverage: "truncated" as const, unread_entries_only: 1 },
   };
-  serve([inventoryPage([archiveInUse, partial, workInUse, qualified])]);
+  // An HDFS listing records no space on disk: its size is the length of its files.
+  const remote = { ...workInUse, id: "inv_d6jf9a8fctc5g3p2m7k0", storage_id: analytics.id, result: { ...workInUse.result, allocated_bytes: null } };
+  serve([inventoryPage([archiveInUse, partial, workInUse, qualified, remote])], [archive, analytics]);
   renderPage();
 
   const table = await screen.findByRole("table", { name: "Inventories" });
@@ -175,4 +177,7 @@ it("counts a Filesystem's files and a Bucket's objects, and marks a partial list
   expect.soft(size(rows[1]).querySelector(".phone-facts")).toBeNull();
   expect.soft(size(rows[3]).getAttribute("title")).toBe("On disk: 51 MiB · Apparent size: 50 MiB");
   expect(count(rows[3]).dataset.label).toBe("Files");
+  expect(count(rows[4]).textContent).toBe("1,204 files");
+  expect(size(rows[4]).textContent).toBe("50 MiB");
+  expect(size(rows[4]).getAttribute("title")).toBe("Size: 50 MiB");
 });

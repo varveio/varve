@@ -462,7 +462,7 @@ type LocationProps = {
 
 /** pathStorage names a storage for its paths' records, and addresses its paths as the page's links do. */
 export function pathStorage(kind: "filesystem" | "bucket", resource: StorageResource): PathStorage {
-  return { id: resource.id, kind, machine: resource.machine ?? undefined, name: storageName(resource), provider: resource.provider, href: (path, search) => resourceHref(kind, linkAddress(resource, path), path, search) };
+  return { id: resource.id, kind, machine: resource.machine ?? undefined, name: storageName(resource), provider: resource.provider, sizeBasis: resource.sizeBasis, href: (path, search) => resourceHref(kind, linkAddress(resource, path), path, search) };
 }
 
 /**
@@ -675,6 +675,7 @@ function RegisteredLocation(props: LocationProps & { current: PathRow }) {
         row={current}
         refresh={refresh.press}
         run={props.run}
+        sizeBasis={resource.sizeBasis}
       />
     {props.costNote}
     {refresh.result}
@@ -732,7 +733,7 @@ function sortBrowseLayer(layer: ReturnType<typeof browseLayer>, parentPrefix: st
     return sort.dir === "asc" ? ordered : ordered.reverse();
   }
 
-  const children = sortRows(layer.flatMap((row) => "child" in row ? [{ ...row.child, selectorRef: rowAddress(resource, row.child.path), storageName: storageName(resource), storageRef: linkAddress(resource, row.child.path) }] : []), sort);
+  const children = sortRows(layer.flatMap((row) => "child" in row ? [{ ...row.child, selectorRef: rowAddress(resource, row.child.path), sizeBasis: resource.sizeBasis, storageName: storageName(resource), storageRef: linkAddress(resource, row.child.path) }] : []), sort);
   return [...children.map((child) => ({ child })), ...folders];
 }
 
@@ -768,7 +769,8 @@ function FilesList({ here, items, kind, lead, pinned, relativePath, resource, so
   const pinnedPaths = new Set(pinned.map((volume) => volume.path));
   const rows = sortBrowseLayer(browseLayer(kind, relativePath, items, starts), parentPrefix, sort, resource).filter((row) => !pinnedPaths.has(rowPath(row)));
   const promoted = promotedTags(rows.flatMap((row) => "child" in row ? [row.child] : []));
-  const columns = rowColumns(display, false, promoted, kind === "filesystem");
+  const basis = sizeBasisFor(kind, resource);
+  const columns = rowColumns(display, false, promoted, basis === "allocated");
   const linkSearch: RecordSearch = { ...state, sort: sortParam(sort) };
   const inspector = useRowInspector(rows.flatMap((row) => "child" in row ? [row.child] : []), (child) => child.path);
   const inspected = inspector.row;
@@ -777,9 +779,9 @@ function FilesList({ here, items, kind, lead, pinned, relativePath, resource, so
     void router.navigate({ href: here(search) });
   }
 
-  return <div><div className="browse-source">{lead}<span className="contents-columns"><ListColumnsMenu columns={listColumnChoices(promoted, kind === "filesystem")} display={display} onChange={setDisplay} /></span></div>
+  return <div><div className="browse-source">{lead}<span className="contents-columns"><ListColumnsMenu columns={listColumnChoices(promoted, basis === "allocated")} display={display} onChange={setDisplay} /></span></div>
     <section aria-label="Registered paths" className="path-list-grid" style={pathListStyle(columns)}><div className="path-subgrid path-list-panel">
-      <PathListHeader columns={columns} kind={kind} sort={{ onSelect: (next) => navigate({ ...state, sort: sortParam(next) }), selected: sort }} />
+      <PathListHeader basis={basis} columns={columns} sort={{ onSelect: (next) => navigate({ ...state, sort: sortParam(next) }), selected: sort }} />
       <ul aria-label="Files list" className="path-subgrid m-0 p-0">
           {pinned.map((volume) => <VolumeStartRow
             boundary={volume.boundary}
@@ -812,7 +814,7 @@ function FilesList({ here, items, kind, lead, pinned, relativePath, resource, so
                 note={note("path-description")}
                 onOpen={(event) => inspector.open(row.child, event)}
                 onTag={(key, value) => navigate({ inventory: state.inventory, q: valuesTerm(tagField(key), [value]), view: "paths" })}
-                row={{ ...row.child, selectorRef: rowAddress(resource, row.child.path), storageName: storageName(resource), storageRef: linkAddress(resource, row.child.path) }}
+                row={{ ...row.child, selectorRef: rowAddress(resource, row.child.path), sizeBasis: resource.sizeBasis, storageName: storageName(resource), storageRef: linkAddress(resource, row.child.path) }}
                 selected={inspector.isSelected(row.child)}
                 terms={[]}
                 visiblePath={pathBelowParent(row.child.path, relativePath)}

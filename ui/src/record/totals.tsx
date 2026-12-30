@@ -6,6 +6,7 @@ import type { RowColumns } from "../components/PathList";
 import { Skeleton } from "../components/ui/skeleton";
 import { sizeLabel } from "../overview/cost";
 import type { Field } from "./fields";
+import type { SizeBasis } from "../paths/metrics";
 import { insideFilter, type PathSummary, type RecordFilters, type RecordRow, rowDisplaySize, rowFiles } from "./model";
 import { recordKeys } from "./reads";
 
@@ -53,20 +54,20 @@ export function keyTotal(key: string, figures: GroupAttribute | undefined): { va
  * AllRow is the list's first row, pinned above the paths: how many match, the objects under them
  * each counted once, and each attribute column's total by its key's natural operation.
  */
-export function AllRow({ columns, filters, kind, total }: {
+export function AllRow({ basis, columns, filters, total }: {
+  /** The one size the listed storages show; undefined where they show both. */
+  basis?: SizeBasis;
   columns: RowColumns;
   filters: RecordFilters;
-  /** The one kind of storage listed, whose size the Size column shows; undefined for both. */
-  kind?: "filesystem" | "bucket";
   total: number;
 }) {
   const keys = columns.fields.filter((field) => field.kind === "attribute").map((field) => field.key);
   const totals = useQuery({ ...totalsQuery(filters, keys), placeholderData: (previous) => previous });
   const value = totals.data?.value;
-  const size = !value || !kind ? null : kind === "filesystem" ? value.allocated_bytes : value.size_bytes;
+  const size = !value || !basis ? null : basis === "allocated" ? value.allocated_bytes : value.size_bytes;
   const unmeasured = value ? Math.max(value.truncated_count, value.size_unknown_count) : 0;
   const bound = unmeasured > 0;
-  const sizeTitle = !kind ? "Filesystems and Buckets are sized differently, so they are not added together"
+  const sizeTitle = !basis ? "Some storage here shows space on disk and some shows size, so they are not added together"
     : `Objects under these paths, each counted once, under the outermost path its last refresh measured${size !== null ? `: ${size.toLocaleString()} bytes` : ""}${bound ? `, at least, since ${unmeasured.toLocaleString()} ${unmeasured === 1 ? "path is" : "paths are"} not fully measured` : ""}`;
   // Placeholders stand in until the first totals arrive; totals of the filters before are dimmed while the new ones are read.
   const loading = (width: string) => <Skeleton className="ml-auto h-3" style={{ width }} />;

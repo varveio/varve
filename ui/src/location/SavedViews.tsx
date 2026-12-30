@@ -11,7 +11,7 @@ import type { StorageResource } from "../explorer/StorageExplorer";
 import { varveCommand } from "../lib/command";
 import { recordHref, resourceHref } from "../navigation";
 import { answerQuery, readView, viewSearch } from "../overview/ask";
-import { formatBytes } from "../paths/metrics";
+import { formatBytes, sizeBasisFor } from "../paths/metrics";
 import { recordKeys } from "../record/reads";
 import { linkAddress, rowAddress } from "../storage/addresses";
 import type { SavedView } from "../views/model";
@@ -35,7 +35,8 @@ export function SavedViews({ base, kind, resource, views }: { base: string; kind
   const first = views[0];
   const asked = first && readView(first.query);
   const listed = asked?.kind === "list" ? asked : undefined;
-  const query = listed && answerQuery({ pathPrefix: "", storageIDs: [resource.id] }, listed, kind === "filesystem");
+  const onDisk = sizeBasisFor(kind, resource) === "allocated";
+  const query = listed && answerQuery({ pathPrefix: "", storageIDs: [resource.id] }, listed, onDisk);
   const answer = useQuery({
     queryKey: [...recordKeys.all, "saved-view-first", query] as const,
     queryFn: ({ signal }) => queryPaths({ ...query!, limit: 1 }, signal),
@@ -54,7 +55,7 @@ export function SavedViews({ base, kind, resource, views }: { base: string; kind
   const more = views.length > few.length + (listed ? 1 : 0);
   const target = path !== undefined ? pathSelector(kind, rowAddress(resource, path), path, resource.id) : undefined;
   const command = target && varveCommand(["show", target]);
-  const size = row && (kind === "filesystem" ? row.stats?.allocated_bytes ?? row.exact?.allocated_bytes : row.stats?.bytes ?? row.exact?.bytes);
+  const size = row && (onDisk ? row.stats?.allocated_bytes ?? row.exact?.allocated_bytes : row.stats?.bytes ?? row.exact?.bytes);
 
   return <section aria-label="Saved views" className="saved-views">
     {/* The first view's path is read in two steps; its card's place is held meanwhile, so the listing under it does not move. */}

@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { type Inventory, inventoryPagesQuery } from "../api/v1/inventories";
 import { type Machine, machineListQuery } from "../api/v1/machines";
-import { type Storage, storageListQuery } from "../api/v1/storage";
+import { type Storage, storageListQuery, storageSizeBasis } from "../api/v1/storage";
 import { AppError } from "../app/App";
 import { useCanWrite } from "../app/access";
 import { LocationLink } from "../components/LocationLink";
@@ -11,7 +11,7 @@ import { LoadingRegion, Notice } from "../components/ui/region";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 import { inventoriesHref } from "../navigation";
 import { sizeLabel } from "../overview/cost";
-import { apparentSizeFact, formatBytes, savedSizeBound, sizeFacts } from "../paths/metrics";
+import { apparentSizeFact, formatBytes, idSizeBasis, savedSizeBound, type SizeBasis, sizeFacts } from "../paths/metrics";
 import { RelativeTime } from "../paths/RelativeTime";
 import { recordFilesystems } from "../storage/machines";
 import { namedStorage, storageName, storageRef } from "../storage/storageLabels";
@@ -58,8 +58,8 @@ export function AllInventoriesPage() {
   </div>;
 }
 
-/** StorageNames are how a row shows its storage and the segment its link uses. */
-type StorageNames = { name: string; ref: string };
+/** StorageNames are how a row shows its storage, the segment its link uses, and the size the storage shows. */
+type StorageNames = { basis: SizeBasis; name: string; ref: string };
 
 /**
  * storageNames names each listed storage as the record shows it: its slug, or a Filesystem
@@ -68,9 +68,9 @@ type StorageNames = { name: string; ref: string };
 function storageNames(storage: Storage[], machines: Machine[]) {
   const filesystems = recordFilesystems(storage, machines);
   const names = new Map<string, StorageNames>();
-  for (const filesystem of filesystems) names.set(filesystem.id, { name: storageName(namedStorage(filesystem, filesystems)), ref: storageRef(filesystem) });
+  for (const filesystem of filesystems) names.set(filesystem.id, { basis: "allocated", name: storageName(namedStorage(filesystem, filesystems)), ref: storageRef(filesystem) });
   for (const item of storage) {
-    if (!names.has(item.id)) names.set(item.id, { name: storageName(item), ref: storageRef(item) });
+    if (!names.has(item.id)) names.set(item.id, { basis: storageSizeBasis(item), name: storageName(item), ref: storageRef(item) });
   }
 
   return names;
@@ -116,7 +116,7 @@ function InventoriesTable({ items, names }: { items: Inventory[]; names: Map<str
 
 /**
  * InventoryRow is one inventory; a storage the storage list does not name shows its ID, unlinked.
- * A Filesystem's result counts files and gives its allocated size, a Bucket's objects and their size;
+ * A Filesystem's result counts files, a Bucket's objects, each with the size the storage shows;
  * the listing's coverage and qualifier determine whether its size is bounded. On disk is what
  * the inventory's own files take where they are kept.
  */
@@ -124,9 +124,10 @@ function InventoryRow({ item, storage }: { item: Inventory; storage: StorageName
   const state = inventoryState(item);
   const result = item.result;
   const bucket = item.storage_id.toLowerCase().startsWith("bk_");
+  const basis = storage?.basis ?? idSizeBasis(item.storage_id);
   const bound = savedSizeBound(result);
   const partial = result?.coverage === "truncated" ? " (partial)" : "";
-  const listed = result ? sizeLabel(bucket ? result.size_bytes : result.allocated_bytes ?? null, bound) : "—";
+  const listed = result ? sizeLabel(basis === "logical" ? result.size_bytes : result.allocated_bytes ?? null, bound) : "—";
 
   return <TableRow>
     <TableCell data-label="Storage">
@@ -136,7 +137,7 @@ function InventoryRow({ item, storage }: { item: Inventory; storage: StorageName
     </TableCell>
     <TableCell data-label="Status">{state.status && <Badge variant={state.tone}>{state.status}</Badge>}</TableCell>
     <TableCell className="contents-number" data-label={bucket ? "Objects" : "Files"}>{result ? `${countOf(result.file_count, bucket)}${partial}` : "—"}</TableCell>
-    <TableCell className="contents-number" data-label="Listed size" title={result ? sizeFacts(bucket ? "bucket" : "filesystem", sizeLabel(result.size_bytes, bound), listed) : undefined}>{listed}{result && !bucket && <span className="phone-facts"> · {apparentSizeFact(sizeLabel(result.size_bytes, bound))}</span>}</TableCell>
+    <TableCell className="contents-number" data-label="Listed size" title={result ? sizeFacts(basis, sizeLabel(result.size_bytes, bound), listed) : undefined}>{listed}{result && basis === "allocated" && <span className="phone-facts"> · {apparentSizeFact(sizeLabel(result.size_bytes, bound))}</span>}</TableCell>
     <TableCell className="contents-number" data-label="On disk">{formatBytes(item.stored_bytes ?? null)}</TableCell>
     <TableCell data-label="Origin">{item.origin}</TableCell>
     <TableCell data-label="Current through">{result ? <RelativeTime value={result.current_through} /> : "—"}</TableCell>

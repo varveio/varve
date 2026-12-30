@@ -178,6 +178,15 @@ it("says in its details what show says of a stored observation whose only shortf
   expect(coverage({ ...path, observation: bounded })).toBe("CoveragePartly refreshed. Known sizes and entry counts are lower bounds.");
 });
 
+it("gives the size alone for a storage whose listings record no space on disk", () => {
+  const row = measured({ stats: { bytes: 4096, allocated_bytes: null, count: 3, modified_at: null } });
+  const facts = observationFacts(row, "logical");
+  expect(facts.slice(0, 2).map((fact) => fact.label)).toEqual(["Size", "On disk"]);
+  expect(facts[1].value).toBeNull();
+  render(<HeaderLine row={row} sizeBasis="logical" />);
+  expect(screen.getByLabelText("Path facts").textContent).toContain("4.0 KiB in 3 files");
+});
+
 it("bounds both saved subtree figures and keeps exact entries and unread-only figures bare", () => {
   const stats = { bytes: 10_100_000, allocated_bytes: 3_260_416, count: 3, modified_at: null };
   const subtree = measured({ coverage: "truncated", stats });

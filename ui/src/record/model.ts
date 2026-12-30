@@ -3,6 +3,7 @@ import type { PathQuery } from "../api/v1/query";
 import type { components } from "../api/v1.gen";
 import type { PathListRowData } from "../components/PathList";
 import { recordStorageIDs, type RecordSearch, type StorageAddress } from "../navigation";
+import { idSizeBasis, type SizeBasis } from "../paths/metrics";
 import { byKey } from "./keyOrder";
 import type { Sort } from "./sort";
 import { tagField, tokenizeQuery, withoutField } from "./query";
@@ -221,9 +222,14 @@ export function rowSize(row: Partial<Pick<RowFields, "exact" | "kind" | "stats">
   return null;
 }
 
+/** rowSizeBasis is the size a row shows: its storage's, where the list that holds the row knows it. */
+export function rowSizeBasis(row: Pick<PathListRowData, "sizeBasis" | "storage_id">): SizeBasis {
+  return row.sizeBasis ?? idSizeBasis(row.storage_id);
+}
+
 /** rowDisplaySize is the size shown in Files and Record. */
-export function rowDisplaySize(row: Pick<RowFields, "storage_id" | "kind" | "exact" | "stats">) {
-  if (row.storage_id.toLowerCase().startsWith("bk_")) return rowSize(row);
+export function rowDisplaySize(row: Pick<PathListRowData, "sizeBasis" | "storage_id" | "kind" | "exact" | "stats">) {
+  if (rowSizeBasis(row) === "logical") return rowSize(row);
   if (row.kind === "directory" || row.kind === "prefix" || row.kind === "object_and_prefix") return row.stats?.allocated_bytes ?? null;
   if (row.kind === "file" || row.kind === "object") return row.exact?.allocated_bytes ?? null;
   return null;
@@ -284,8 +290,10 @@ function compareNullable(left: number | null, right: number | null, descending: 
   return descending ? right - left : left - right;
 }
 
+type SizedRow = Parameters<typeof rowDisplaySize>[0];
+
 /** compareDisplaySize orders measured rows first and breaks ties in server path order. */
-export function compareDisplaySize(left: RowFields, right: RowFields, descending: boolean) {
+export function compareDisplaySize(left: SizedRow, right: SizedRow, descending: boolean) {
   const bySize = compareNullable(rowDisplaySize(left), rowDisplaySize(right), descending);
   if (bySize) return bySize;
   return left.storage_id < right.storage_id ? -1 : left.storage_id > right.storage_id ? 1 : 0;

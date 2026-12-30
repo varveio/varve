@@ -9,7 +9,9 @@ import { LabeledInput } from "../components/ui/field";
 import { BELOW_TRIGGER, Popover, PopoverContent } from "../components/ui/popover";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { storageListQuery, storageSizeBasis } from "../api/v1/storage";
 import { descending, sizeLabel } from "../overview/cost";
+import { idSizeBasis } from "../paths/metrics";
 import { withQuery, type RecordSearch } from "../navigation";
 import { modifiedPresetChoices, refreshChoices, refreshedPresetChoices, registeredPresetChoices, sizePresetChoices, type PathGroupValue, type RecordFilters, type SizeRange, type WindowChoice } from "./model";
 import { KeyPicker, type KeyOption } from "./KeyPicker";
@@ -41,8 +43,8 @@ type FacetSort = "count" | "size";
 const VALUE_LIMIT = 1000;
 
 /** facetSize labels the group's size with the group's own coverage. */
-function facetSize(value: PathGroupValue, filesystem: boolean) {
-  if (filesystem) return sizeLabel(value.allocated_bytes ?? null, value.truncated_count > 0);
+function facetSize(value: PathGroupValue, onDisk: boolean) {
+  if (onDisk) return sizeLabel(value.allocated_bytes ?? null, value.truncated_count > 0);
 
   return value.path_count > withoutFigures(value) ? sizeLabel(value.size_bytes, value.truncated_count > 0) : undefined;
 }
@@ -124,7 +126,9 @@ function TagValueStep({ direct, filters, onEscape, onNavigate, onSourceChange, s
   const values = facet.data?.values ?? [];
   const storageIDs = facet.data?.storages?.map((storage) => storage.storage_id);
   const contributingIDs = storageIDs?.length ? storageIDs : filters.storageIDs;
-  const filesystem = contributingIDs?.length ? contributingIDs.every((id) => id.startsWith("fs_")) : Boolean(filters.machineID);
+  const storage = useQuery(storageListQuery);
+  const basisOf = (id: string) => { const item = storage.data?.find((candidate) => candidate.id === id); return item ? storageSizeBasis(item) : idSizeBasis(id); };
+  const onDisk = contributingIDs?.length ? contributingIDs.every((id) => basisOf(id) === "allocated") : Boolean(filters.machineID);
   const totalValues = facet.data?.total_values;
   const selectedValues = fieldValues(query, direct ? directField : field);
   const options: ValueOption[] = [
@@ -133,10 +137,10 @@ function TagValueStep({ direct, filters, onEscape, onNavigate, onSourceChange, s
       .map((value) => ({ label: value, value })),
     // "No key tag" is a different kind of answer from a value, so it closes the list.
     ...[...values].filter((facetValue) => !direct || facetValue.value !== null).sort((left, right) => Number(left.value === null) - Number(right.value === null)
-      || (!direct && filesystem && sort === "size" ? descending(left.allocated_bytes ?? undefined, right.allocated_bytes ?? undefined) : 0)).map((facetValue) => ({
+      || (!direct && onDisk && sort === "size" ? descending(left.allocated_bytes ?? undefined, right.allocated_bytes ?? undefined) : 0)).map((facetValue) => ({
       count: direct ? undefined : facetValue.path_count,
       label: facetValue.value ?? `no ${tagKey} tag`,
-      size: direct ? undefined : facetSize(facetValue, filesystem),
+      size: direct ? undefined : facetSize(facetValue, onDisk),
       value: facetValue.value,
     })),
   ];

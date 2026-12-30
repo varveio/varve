@@ -402,7 +402,7 @@ describe("states and actions", () => {
 
   it("shows one running Filesystem size and labels both measurements in hover", () => {
     const progress = { ...archiveRunning.progress, size_bytes: 5 * 1024 ** 2, allocated_bytes: 6 * 1024 ** 2 };
-    render(<ProgressLine inventory={{ ...archiveRunning, storage_id: work.id, progress }} kind="filesystem" />);
+    render(<ProgressLine basis="allocated" inventory={{ ...archiveRunning, storage_id: work.id, progress }} kind="filesystem" />);
 
     expect.soft(collapsedProgress()).toBe("31,200 entries listed · 6.0 MiB · Apparent size: 5.0 MiB");
     expect.soft(document.querySelector(".inventory-progress .phone-facts")?.textContent).toBe(" · Apparent size: 5.0 MiB");
