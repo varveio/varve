@@ -301,9 +301,10 @@ func readDiskOnClient(ctx context.Context, disk *clientDisk, path string, paths 
 	return observeOnClient(ctx, extid.Filesystem, bound, path, paths, limits, patch)
 }
 
-// observeOnClient reads path and paths of a storage of kind with observer within limits. A read
-// that a limit stopped before it found anything at path gives no result. empty
-// is storage.FoundStorageEmpty of the read, false for a path read alone.
+// observeOnClient reads path and paths of a storage of kind with observer
+// within limits. A read that a limit stopped before it found anything at path
+// gives no result. empty is storage.FoundStorageEmpty of the read, false for a
+// path read alone.
 func observeOnClient(ctx context.Context, kind extid.Type, observer observation.MultiSource, path string, paths []string, limits clientLimits, patch *patchCapture) (results []apiv1.PathReadResult, empty bool, err error) {
 	var collect func() ([]byte, error)
 	if patch != nil && patch.arm != nil {

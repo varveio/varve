@@ -29,8 +29,8 @@ type clientReader interface {
 	// When patch is non-nil, it also arms the walk to capture a refresh patch
 	// into patch.dir and stores the serialized patch.json in patch.written.
 	// A read that a limit stopped before it found anything at path gives no
-	// result. empty is storage.FoundStorageEmpty of the read. A failure carries the code the server gives for the same read;
-	// label names the storage in it.
+	// result. empty is storage.FoundStorageEmpty of the read. A failure carries
+	// the code the server gives for the same read; label names the storage in it.
 	read(ctx context.Context, path string, paths []string, limits clientLimits, patch *patchCapture, label string) (results []apiv1.PathReadResult, empty bool, err error)
 
 	// recheck fails when the storage is no longer the one found before the read.
