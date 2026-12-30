@@ -694,6 +694,7 @@ func TestMoveFilesystemToAnotherVolume(t *testing.T) {
 	other := storage.VolumeID{Kind: testFilesystemVolumeID.Kind, Value: "0f0f0f0f-1111-4222-8333-444444444444"}
 	const wantOther = `{"kind":"fs_uuid","value":"0f0f0f0f-1111-4222-8333-444444444444"}`
 	add := body(`"slug": "work", ` + folder(one))
+	record.creates.noVolumeID = true
 	id := storageOf(record.add(t, add, http.StatusCreated))["id"].(string)
 	move := func(path string) string { return `{"filesystem": {"path": ` + quote(path) + `}}` }
 	work := func() map[string]any {
