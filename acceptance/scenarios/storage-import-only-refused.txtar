@@ -17,9 +17,26 @@ stdin stderr
 exec jq -c -f error.jq --args slug field
 cmp stdout want/import-only-already.json
 
-! varve storage add --import-only file:///srv/data --slug data
+# Another spelling is the same address, whichever way it is added first.
+! varve storage add --import-only HDFS://Analytics/ --slug copied -o json
+stdin stderr
+exec jq -c -f error.jq --args slug field
+cmp stdout want/listed-already.json
+! varve storage add --import-only hdfs://analytics:8020 --slug copied -o json
+stdin stderr
+exec jq -c -f error.jq --args slug field
+cmp stdout want/listed-already.json
+! varve storage add hdfs://ARCHIVE/ -o json
+stdin stderr
+exec jq -c -f error.jq --args slug field
+cmp stdout want/import-only-already.json
+varve storage add --import-only https://Data.Example:443/Pub/ --slug data
+varve storage add --import-only https://data.example/Pub --slug data
+varve storage add --import-only https://data.example/pub --slug data-lower
+
+! varve storage add --import-only file:///srv/data --slug files
 stderr 'is a folder of a machine'
-! varve storage add --import-only FILE:///srv/data --slug data -o json
+! varve storage add --import-only FILE:///srv/data --slug files -o json
 stdin stderr
 exec jq -c -f error.jq --args field
 cmp stdout want/file.json
@@ -38,3 +55,5 @@ cmp stdout want/list.txt
 -- want/list.txt --
 analytics hdfs hdfs://analytics
 archive external hdfs://archive
+data external https://data.example/Pub
+data-lower external https://data.example/pub

@@ -33,7 +33,7 @@ func TestResolveHDFSNameNodes(t *testing.T) {
 
 	t.Run("JSON map distinguishes colliding nameservice punctuation", func(t *testing.T) {
 		env := map[string]string{
-			HDFSNameNodesVariable: `{"ns-prod":["http://nn1:9870","http://nn2:9870"],"ns.prod":"http://nn3:9870","ns_prod":["https://nn4:9871"]}`,
+			HDFSNameNodesVariable: `{"ns-prod":["http://nn1:9870","http://nn2:9870"],"NS.Prod":"http://nn3:9870","ns_prod":["https://nn4:9871"]}`,
 		}
 		cases := []struct {
 			ns   string

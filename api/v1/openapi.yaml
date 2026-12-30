@@ -8503,10 +8503,11 @@ components:
           readOnly: true
           description: >-
             Where the storage is, for showing: `file:///mnt/work`,
-            `hdfs://analytics`, `https://opendata.dwd.de/`,
+            `hdfs://analytics`, `https://opendata.dwd.de`,
             `s3://example-archive`, `gs://example-results`,
             `az://mediastore/images`. For a Bucket or remote/imported
-            Filesystem it is the address it was added by. It alone does not
+            Filesystem it is the address it was added by, in the one spelling
+            spec/api/addStorage.md gives it. It alone does not
             identify a Bucket: two S3 Buckets at different endpoints can show
             the same URI. It is the empty string for a Bucket whose protocol
             this server does not know.
@@ -9433,7 +9434,7 @@ components:
         A folder on the server's machine whose Filesystem is to be added; with
         `machine_id` naming another machine, the top of a mount on that
         machine, which the server does not read; or, with `external_uri`, an
-        import-only external filesystem identified by its canonical URI.
+        import-only external filesystem identified by its URI.
         Exactly one of `path` and `external_uri` is required.
       additionalProperties: false
       properties:
@@ -9452,12 +9453,13 @@ components:
           type: string
           minLength: 1
           description: >-
-            The canonical URI of an import-only external filesystem (such as
-            `https://opendata.dwd.de/`). Must carry a valid scheme and must not
+            The URI of an import-only external filesystem (such as
+            `https://opendata.dwd.de/`), recorded in the one spelling
+            spec/api/addStorage.md gives an address. Must carry a valid scheme and must not
             contain embedded user credentials, a query string, or a fragment. A
             `file` URI is refused: it is a folder of a machine.
             Varve never connects to this URI; inventories are imported from
-            Swath datasets whose `source.uri` matches it verbatim. Mutually
+            Swath datasets whose `source.uri` is the same address. Mutually
             exclusive with `path`, `machine_id`, `mount_only`, `write_marker`
             and `boot_volume_group`.
         machine_id:

@@ -29,6 +29,13 @@ A remote Filesystem (such as `hdfs://NAMESERVICE`) is identified by its URI.
 
 One URI is one Filesystem. Adding a URI that is recorded import-only as a remote Filesystem, or the other way round, gives `STORAGE_CONFLICT` with the field `protocol`.
 
+The URI of a remote or import-only Filesystem has one spelling, and Varve stores it, looks it up and answers it in that form.
+Lowercase the scheme and host. Drop the scheme's own port: 80 for `http`, 443 for `https`, 21 for `ftp`, 8020 for `hdfs`.
+Drop every `/` at the end, so an empty path and `/` are the same.
+So `hdfs://analytics`, `HDFS://Analytics/` and `hdfs://analytics:8020` are one Filesystem, stored as the first.
+Keep the rest of the path as it was given, with its letter case, percent-encoding, dots and repeated slashes. Only the source knows whether two such spellings name one folder.
+A listing belongs to the Filesystem when the `source.uri` it records has the same form.
+
 A Bucket is one identity of three parts: its protocol, the scope in which that protocol keeps names unique, and its name. All three tell one Bucket of the record from another, and Varve looks a request up by all three.
 
 | Bucket protocol and options | Scope | Name |
@@ -233,14 +240,15 @@ On add, check the marker in this order:
 
 1. A marker that is present and is not that of the Filesystem recorded at this mount gives `MARKER_CONFLICT`, whether or not a Filesystem is recorded there.
 2. If the Filesystem recorded here requires its marker and the mount holds none, refuse with `STORAGE_UNREACHABLE` and the reason `marker_missing`. The mounted disk is not known to be the Filesystem's.
+3. If `write_marker` is true, the mount holds no marker, and the volume there has an ID that is not the recorded `volume_id`, refuse with `INVALID_REQUEST` and the field `filesystem.write_marker`. It is another disk, and a marker would make it the Filesystem's. The message names both volumes.
 
 Finding the recorded Filesystem's own marker in place makes that Filesystem require it from then on.
 An answered request that finds that marker writes `marker_required:
 true` in the record when it was false, whether or not `write_marker` was given.
 A repeat records what it observes anew about the disk: the marker found, and the boot volume group (`boot_volume_group`), a fact of the machine read at each add.
-With the Filesystem's own marker it also records the ID of the volume there as `volume_id`, when the volume has one. This is how a disk that replaces another takes its place. Without that marker `volume_id` stays as it was.
+With the Filesystem's own marker it also records the ID of the volume there as `volume_id`, when the volume has one. This is how a disk that replaces another takes its place: the marker was on it before the request. Without that marker `volume_id` stays as it was.
 `updated_at` moves when any of these changes.
-A marker that a repeat writes counts as one found.
+A marker that this operation writes counts as one found, on a volume that is the recorded one or where none was recorded.
 For a Filesystem of another machine the server observes none of them. A repeat records the `filesystem.boot_volume_group` it gives, which the client read, and changes nothing of them when it gives none.
 A request that is refused, with whatever code, leaves `marker_required` as it was.
 

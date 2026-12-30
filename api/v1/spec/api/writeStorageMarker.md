@@ -23,5 +23,11 @@ answer:
    the reason `marker_missing`, unless `force` is true, which
    creates the file on the caller's word that the disk mounted
    there is the Filesystem's.
-5. A file that cannot be created is `MARKER_CONFLICT` with the
+5. If a file would be created and the volume mounted there has an
+   ID that is not the Filesystem's recorded `volume_id`, the
+   answer is `INVALID_REQUEST`, with `force` too, and nothing is
+   written. The message names both volumes. A disk that replaces
+   the recorded one is given its marker by hand, and added again
+   at the same path.
+6. A file that cannot be created is `MARKER_CONFLICT` with the
    reason `not_writable`, and the Filesystem is left as it was.

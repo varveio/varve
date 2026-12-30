@@ -115,7 +115,8 @@ type RemoteFilesystemBinding struct {
 	// protocol such as "hdfs", or ExternalFilesystemProtocolName ("external").
 	Protocol string
 	// URI is the canonical URI of the remote or imported filesystem, such as
-	// "hdfs://analytics" or "https://opendata.dwd.de/".
+	// "hdfs://analytics" or "https://opendata.dwd.de", in the one spelling
+	// CanonicalRemoteURI gives it.
 	URI string
 	// Options holds non-secret protocol options persisted in settings JSON.
 	Options map[string]string

@@ -28,14 +28,14 @@ var externalSchemePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
 
 // NewRemoteFilesystem is a remote or imported Filesystem that addStorage adds:
 // either a Swath EntryTree protocol URI (such as "hdfs://analytics") or an
-// import-only external filesystem (Protocol == "external", opaque canonical URI).
+// import-only external filesystem (Protocol == "external").
 type NewRemoteFilesystem struct {
 	// Protocol is a Swath EntryTree protocol name (such as "hdfs") or
 	// ExternalFilesystemProtocolName ("external"). When empty, URI's scheme
 	// identifies a Swath EntryTree protocol.
 	Protocol string
 	// URI is the remote or external URI (e.g. "hdfs://analytics" or
-	// "https://opendata.dwd.de/").
+	// "https://opendata.dwd.de/"), recorded as CanonicalRemoteURI has it.
 	URI string
 	// Options are non-local protocol options, as text by name.
 	Options map[string]string
@@ -74,7 +74,8 @@ type RemoteFilesystemAddress struct {
 
 // ParseRemoteFilesystemURI parses a Swath EntryTree protocol URI such as
 // "hdfs://analytics" (allowing one trailing "/"), validating each address part
-// against Swath's AddressPart.Pattern.
+// against Swath's AddressPart.Pattern. The URI it returns is canonical
+// (CanonicalRemoteURI).
 func ParseRemoteFilesystemURI(raw string) (RemoteFilesystemAddress, error) {
 	scheme, rest, found := strings.Cut(raw, "://")
 	if !found || scheme == "" {
@@ -100,10 +101,12 @@ func ParseRemoteFilesystemURI(raw string) (RemoteFilesystemAddress, error) {
 			return RemoteFilesystemAddress{}, invalidStorageMember("uri", fmt.Sprintf("must be %s, and %q is not a valid %s", protocol.AddressForm(), parts[i], strings.ToLower(part.Label)))
 		}
 	}
+
+	uri := CanonicalRemoteURI(protocol.Scheme + "://" + strings.Join(parts, "/"))
 	return RemoteFilesystemAddress{
 		Protocol:      protocol,
-		URI:           protocol.Scheme + "://" + strings.Join(parts, "/"),
-		SlugCandidate: parts[len(parts)-1],
+		URI:           uri,
+		SlugCandidate: uri[strings.LastIndexByte(uri, '/')+1:],
 	}, nil
 }
 
@@ -112,7 +115,7 @@ func ParseRemoteFilesystemURI(raw string) (RemoteFilesystemAddress, error) {
 // control characters or whitespace, no embedded credentials, query strings, or
 // fragments, and a valid RFC 3986 scheme followed by "://" and a non-empty
 // authority/path. A file address is a folder of a machine, never an external
-// filesystem. It returns the canonical URI and a best-effort default slug
+// filesystem. It returns the canonical URI (CanonicalRemoteURI) and a best-effort default slug
 // candidate (which may be empty or invalid, causing SLUG_REQUIRED when no
 // explicit slug was supplied).
 func ParseExternalURI(raw string) (string, string, error) {
@@ -162,14 +165,14 @@ func ParseExternalURI(raw string) (string, string, error) {
 	if parsed.Fragment != "" {
 		return "", "", invalidStorageMember(field, "must not contain a fragment")
 	}
-	candidate := parsed.Hostname()
+	candidate := strings.ToLower(parsed.Hostname())
 	if candidate == "" {
 		candidate = strings.Trim(parsed.Path, "/")
 		if slash := strings.LastIndexByte(candidate, '/'); slash >= 0 {
 			candidate = candidate[slash+1:]
 		}
 	}
-	return raw, candidate, nil
+	return CanonicalRemoteURI(raw), candidate, nil
 }
 
 func hasControlOrSpace(s string) bool {

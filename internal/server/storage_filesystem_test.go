@@ -218,6 +218,47 @@ func TestCreateFilesystem(t *testing.T) {
 	}
 }
 
+// TestCreateStorageInAnotherSpelling adds a storage, then the same one by
+// another spelling of its address: the record holds one row, and its schema
+// compares addresses as text.
+func TestCreateStorageInAnotherSpelling(t *testing.T) {
+	record := newDiskRecord(t, "disk")
+	disk := filepath.Join(record.dir, "disk")
+	machine, _ := record.add(t, body(folder(disk)), http.StatusCreated)["storage"].(map[string]any)
+	if repeated := storageOf(record.add(t, body(folder(disk+string(filepath.Separator))), http.StatusOK)); repeated["id"] != machine["id"] {
+		t.Errorf("the folder with a separator at its end is %v, want %v", repeated["id"], machine["id"])
+	}
+
+	remote := func(uri string) string { return `"uri": "` + uri + `"` }
+	external := func(uri string) string { return `"filesystem": {"external_uri": "` + uri + `"}` }
+	bucket := func(endpoint string) string {
+		return `"uri": "s3://example", "options": {"region": "us-east-1", "endpoint_url": "` + endpoint + `"}`
+	}
+	for _, test := range []struct {
+		slug, plain string
+		same        []string
+		// other adds the address import-only when plain does not, and the
+		// other way round.
+		other []string
+	}{
+		{"listed", remote("hdfs://t1/"), []string{remote("hdfs://t1"), remote("hdfs://T1"), remote("hdfs://t1:8020/")}, []string{external("hdfs://t1/"), external("HDFS://T1")}},
+		{"imported", external("hdfs://t2/"), []string{external("hdfs://t2"), external("hdfs://T2:8020")}, []string{remote("hdfs://t2/"), remote("hdfs://T2")}},
+		{"minio", bucket("https://MinIO.example:443/"), []string{bucket("https://minio.example"), bucket("https://minio.example//")}, nil},
+	} {
+		slug := `"slug": "` + test.slug + `", `
+		added := storageOf(record.add(t, body(slug+test.plain), http.StatusCreated))
+		for _, same := range test.same {
+			if repeated := storageOf(record.add(t, body(slug+same), http.StatusOK)); repeated["id"] != added["id"] {
+				t.Errorf("%s added %v, want the storage of %s, %v", same, repeated["id"], test.plain, added["id"])
+			}
+		}
+		for _, other := range test.other {
+			record.refused(t, http.MethodPost, "/api/v1/storage", body(`"slug": "other", `+other), http.StatusConflict, "STORAGE_CONFLICT",
+				`{"storage_id": "`+added["id"].(string)+`", "slug": "`+test.slug+`", "field": "protocol"}`)
+		}
+	}
+}
+
 // TestCreateFilesystemWithoutASlug adds a Filesystem with no slug whatever
 // its mount point is called, a capital, a space, a letter outside ASCII or
 // a lowercase word, and reads it back with a null slug; slug null is

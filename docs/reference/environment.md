@@ -16,7 +16,7 @@ A flag wins over its variable.
 | `VARVE_OUTPUT` | `--output` | The format when -o is not given. A value the command does not take, or no format at all, is read as `table`. |
 | `VARVE_PATH_MAP` |  | Folders of this machine that the record knows under another address: LOCAL=TARGET, separated by commas. See *The path map*. |
 | `VARVE_DROP_OFF_KIND` |  | How inventory create, inventory import of a folder, machine refresh and refresh of a root send a listing they hold: upload or server_folder. When unset, Varve picks one. Read only by a command that has a listing to send. [Which kind it takes when unset](../../api/v1/spec/cli/sending-a-listing.md#choose-how-the-files-travel). |
-| `VARVE_HDFS_NAMENODES` |  | WebHDFS NameNode HTTP(S) origins on the listing host for hdfs:// Filesystems: comma-separated URLs or a JSON map of nameservice to URL(s). Read on the listing host when creating an inventory of an `hdfs://` Filesystem. Either comma-separated WebHDFS NameNode HTTP(S) origins, or a JSON object mapping exact nameservice names to one URL string or an array of URL strings. |
+| `VARVE_HDFS_NAMENODES` |  | WebHDFS NameNode HTTP(S) origins on the listing host for hdfs:// Filesystems: comma-separated URLs or a JSON map of nameservice to URL(s). Read on the listing host when creating an inventory of an `hdfs://` Filesystem. Either comma-separated WebHDFS NameNode HTTP(S) origins, or a JSON object mapping nameservice names, in any letter case, to one URL string or an array of URL strings. |
 | `NO_COLOR` | `--no-color` | Set to anything: never use color. Anything but the empty value. |
 | `TERM` |  | `dumb`: no color. |
 | `HOME` |  | On Windows `USERPROFILE`. Where `~/.varveio` is, when VARVE_HOME is not set. |

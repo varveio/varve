@@ -269,7 +269,7 @@ func ResolveImpliedReportOptions(format ReportFormat, target ReportTarget, optio
 	if impliedKey == "" {
 		return effective, nil
 	}
-	if given, ok := effective[impliedKey]; ok && given != impliedVal {
+	if given, ok := effective[impliedKey]; ok && given != impliedVal && !sameImpliedAddress(impliedKey, given, impliedVal) {
 		return nil, apierr.New(
 			apierr.CodeInvalidRequest,
 			fmt.Sprintf("option %s conflicts with the target storage (%s)", impliedKey, impliedVal),
@@ -278,6 +278,19 @@ func ResolveImpliedReportOptions(format ReportFormat, target ReportTarget, optio
 	}
 	effective[impliedKey] = impliedVal
 	return effective, nil
+}
+
+// sameImpliedAddress reports whether given, a caller's value of the option
+// key, spells the address of the remote Filesystem that implies it.
+func sameImpliedAddress(key, given, implied string) bool {
+	switch key {
+	case "hdfs_nameservice":
+		return CanonicalRemoteURI("hdfs://"+given) == "hdfs://"+implied
+	case "source_uri":
+		return CanonicalRemoteURI(given) == implied
+	default:
+		return false
+	}
 }
 
 // ValidateReportRequest validates formatName, location, and options via

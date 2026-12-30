@@ -104,8 +104,8 @@ func BucketListing(bucket storage.BucketRefreshBinding, gcsEmulatorHost string, 
 
 // resolveHDFSNameNodes reads reader-local WebHDFS NameNode URLs for
 // nameservice from HDFSNameNodesVariable via lookup. When the trimmed value
-// begins with '{', it is parsed as a JSON object mapping exact nameservice
-// names to a single URL string or an array of URL strings; otherwise it is
+// begins with '{', it is parsed as a JSON object mapping nameservice names,
+// in any letter case, to a single URL string or an array of URL strings; otherwise it is
 // parsed as comma-separated HTTP(S) origins.
 func resolveHDFSNameNodes(nameservice string, lookup func(string) (string, bool)) ([]string, error) {
 	raw, ok := lookup(HDFSNameNodesVariable)
@@ -150,14 +150,16 @@ func parseHDFSNameNodeMap(nameservice, raw string) ([]string, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s is not a valid JSON object", HDFSNameNodesVariable)
 		}
-		if _, dup := byCluster[key]; dup {
+		// The record holds a nameservice in lowercase (storage.CanonicalRemoteURI).
+		name := strings.ToLower(key)
+		if _, dup := byCluster[name]; dup {
 			return nil, fmt.Errorf("%s contains duplicate key %q", HDFSNameNodesVariable, key)
 		}
 		var val json.RawMessage
 		if err := dec.Decode(&val); err != nil {
 			return nil, fmt.Errorf("%s is not a valid JSON object: %w", HDFSNameNodesVariable, err)
 		}
-		byCluster[key] = val
+		byCluster[name] = val
 	}
 	endTok, err := dec.Token()
 	if err != nil {
