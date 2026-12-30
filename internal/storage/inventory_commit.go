@@ -10,8 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/varveio/varve/internal/apierr"

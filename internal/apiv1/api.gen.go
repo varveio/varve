@@ -6417,7 +6417,7 @@ type Storage struct {
 	// | `two` | The inventory in use and the one it replaced |
 	// | `all` | Every one of them |
 	//
-	// Apart from this setting, a storage keeps at most 8 copies of
+	// With `latest` or `two` a storage also keeps at most 8 copies of
 	// listings clients committed, for each `origin`, that are not in
 	// use (`commitInventory`, *What is kept* in spec/api/commitInventory.md).
 	//

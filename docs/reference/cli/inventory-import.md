@@ -51,9 +51,10 @@ Otherwise Varve converts the report on the client into a temporary
 folder and commits it via drop-off (where --no-wait is refused).
 --expected-digest cannot be used with --format.
 
-The server keeps at most 8 copies of imported listings of a storage
-that are not in use, and deletes the older ones. The listing you
-name stays as it is.
+Unless the storage's inventory retention is all, the server keeps
+at most 8 copies of its imported listings that are not in use. It
+deletes the older ones, and the command prints which. The listing
+you name stays as it is.
 
 Varve tries to put the listing in use unless you pass --no-use.
 A whole-storage listing stays in use when the import covers one
