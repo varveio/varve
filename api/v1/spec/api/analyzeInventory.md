@@ -73,7 +73,6 @@ A repeat while an analysis with the same options runs starts nothing. Once it
 has ended, however it did, a repeat starts a new one.
 
 ## What it stores
-## What it stores
 
 It reads every object of the listing once, and gives each to its nearest
 registered path: its exact key's, then that of each key prefix ending in
