@@ -1,17 +1,15 @@
-work:lab/work  94 files · 4.6 MiB on disk
-  7 patterns hold 84 files (89%) · 1.7 MiB (37%) · from 94 sampled names
-      FILES     ON DISK  PATTERN
-         30   120.0 KiB  atlas/tiles/z3/tile_{001..030}.png
-         12   760.0 KiB  per suffix: sigma/results-3/align/sample_{01..06}{.bam,.bam.bai}
-                .bam 6 files · 736.0 KiB | .bam.bai 6 files · 24.0 KiB
-         12   524.0 KiB  per suffix: sigma/results-2/align/sample_{01..06}{.bam,.bam.bai}
-                .bam 6 files · 500.0 KiB | .bam.bai 6 files · 24.0 KiB
-         12   292.0 KiB  per suffix: sigma/results-1/align/sample_{01..06}{.bam,.bam.bai}
-                .bam 6 files · 268.0 KiB | .bam.bai 6 files · 24.0 KiB
-          6    24.0 KiB  sigma/results-1/qc/sample_{01..06}.html
-          6    24.0 KiB  sigma/results-2/qc/sample_{01..06}.html
-          6    24.0 KiB  sigma/results-3/qc/sample_{01..06}.html
-  Outside all 7 patterns: 10 files · 2.9 MiB · largest share in atlas/ (2.9 MiB)
-  One file is 62% of the bytes: atlas/big.tar (2.9 MiB)
-  e.g. atlas/tiles/z3/tile_001.png
-  Next: varve patterns work:lab/work/atlas/
+work:lab/work  155 files · 5.0 MiB on disk
+  7 patterns hold 148 files (95%) · 2.1 MiB (43%) · from 155 sampled names
+      FILES     ON DISK  PATTERN (largest first)
+         36     1.5 MiB  per suffix: sigma/results-{1,2,3}/align/sample_{01..06}{.bam,.bam.bai}
+                .bam 18 files · 1.5 MiB | .bam.bai 18 files · 72.0 KiB
+                         e.g. sigma/results-1/align/sample_01.bam
+         44   352.0 KiB  names/\{set\}\\v2/run-{0,1,2,3}_step_{01..12 · 11 values}.bin
+         28   112.0 KiB  atlas/tiles/z3/tile_{001..030 · 28 values}.png
+         18    72.0 KiB  sigma/results-{1,2,3}/qc/sample_{01..06}.html
+         11    44.0 KiB  names/daily/{20240101..20240112 · 11 values}.csv
+          8    32.0 KiB  names/spelled/x{01..5 · 8 spellings}.txt
+          3    12.0 KiB  sigma/results-{1,2,3}/run.log
+  Outside all 7 patterns: 7 files · 2.9 MiB · largest share in atlas/ (2.9 MiB)
+  One file is 57% of the bytes: atlas/big.tar (2.9 MiB)
+  Key: per suffix = files that differ only in their ending, counted together; \{ and \} = braces in the names themselves; \\ = a backslash in the names themselves

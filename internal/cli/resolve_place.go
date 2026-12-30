@@ -308,7 +308,7 @@ func (s *session) afterAddSteps(directoryBucket bool) []step {
 			retry += " with --live in place of --refresh"
 		}
 		return []step{
-			{"to read it live", retry},
+			{"then, to read it live", retry},
 			{"optional, for faster repeat or offline reads", programName + " inventory create SLUG"},
 		}
 	default:

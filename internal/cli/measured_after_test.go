@@ -138,7 +138,7 @@ func TestSummaryNoteOutdatedAlgorithm(t *testing.T) {
 // here."; -o json prints no note.
 func TestSummaryNoteMeasuredAfter(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
-	summary := `{"path":"proj/run-2/","observed_at":"2026-11-29T09:06:00.000000000Z","current_through":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0},"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"abstained":false}`
+	summary := `{"path":"proj/run-2/","observed_at":"2026-11-29T09:06:00.000000000Z","current_through":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0},"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"algorithm_version":"sample-frozen-22","abstained":false}`
 	newer := `{"items":[{"storage_id":"` + id + `","path":"proj/run-2/","observation":{"current_through":"2026-11-29T10:00:00.000000000Z"}}],"next_cursor":null,"total":1}`
 	note := "note: 1 registered path here was measured after this inventory (archive:proj/run-2/); it does not have its newer figure\n" +
 		"  for the newer figure: varve show archive:proj/run-2/\n"

@@ -46,6 +46,7 @@ func TestStoredPatternsRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			counted.NextPrefix = "grid/deeper/"
 			sampler := pathshape.NewSampler(64)
 			for _, f := range tc.files {
 				if err := sampler.Add(f.Path, f.Size); err != nil {
@@ -94,15 +95,22 @@ func TestStoredPatternsRoundTrip(t *testing.T) {
 					}
 					continue
 				}
-				var want, got bytes.Buffer
-				if err := pathshape.WriteTable(&want, summary, "x", "fixture", pathshape.TableOptions{Fields: true, All: true}); err != nil {
-					t.Fatal(err)
-				}
-				if err := pathshape.WriteTable(&got, loaded, "x", "fixture", pathshape.TableOptions{Fields: true, All: true}); err != nil {
-					t.Fatal(err)
-				}
-				if got.String() != want.String() {
-					t.Fatalf("renders otherwise once loaded:\n%s\n%s", got.String(), want.String())
+				for _, options := range []pathshape.TableOptions{{NextCommand: strings.ToUpper}, {Values: true, Full: true, NextCommand: strings.ToUpper}} {
+					var want, got bytes.Buffer
+					if err := pathshape.WriteTable(&want, summary, "x", "fixture", options); err != nil {
+						t.Fatal(err)
+					}
+					if err := pathshape.WriteTable(&got, loaded, "x", "fixture", options); err != nil {
+						t.Fatal(err)
+					}
+					if got.String() != want.String() {
+						t.Fatalf("renders otherwise once loaded:\n%s\n%s", got.String(), want.String())
+					}
+					for _, claim := range []string{"118 of 120 possible combinations", " missing: 07", "1 name not compared", "Next: GRID/DEEPER/"} {
+						if options.Full && !summary.Abstain && !strings.Contains(got.String(), claim) {
+							t.Errorf("no %q in\n%s", claim, got.String())
+						}
+					}
 				}
 			}
 		})
@@ -168,6 +176,22 @@ func storedPatternsFixture() []pathshape.Entry {
 			Size: 100000,
 		})
 	}
+	// A grid that lacks two files, a number that lacks one, a folder marker
+	// and a name that is compared with no pattern.
+	for run := range 10 {
+		for step := range 12 {
+			if step == 3 && run < 2 {
+				continue
+			}
+			files = append(files, pathshape.Entry{Path: fmt.Sprintf("grid/run-{%02d}/step-%02d.bin", run, step), Size: 90000})
+		}
+	}
+	for i := 1; i <= 15; i++ {
+		if i != 7 {
+			files = append(files, pathshape.Entry{Path: fmt.Sprintf("chapters/ch-%02d.md", i), Size: 3000})
+		}
+	}
+	files = append(files, pathshape.Entry{Path: "grid/", Size: 0}, pathshape.Entry{Path: "long/" + strings.Repeat("y", 1100), Size: 1})
 	return files
 }
 
@@ -190,7 +214,7 @@ func TestEarlierStoredFoldersGiveNoRemainder(t *testing.T) {
 	}
 	for _, all := range []bool{false, true} {
 		var out strings.Builder
-		if err := pathshape.WriteTable(&out, s, "archive:", "now", pathshape.TableOptions{View: pathshape.ViewFolders, All: all}); err != nil {
+		if err := pathshape.WriteTable(&out, s, "archive:", "now", pathshape.TableOptions{Full: all}); err != nil {
 			t.Fatal(err)
 		}
 		report := out.String()

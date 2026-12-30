@@ -27,17 +27,17 @@ function summary(extra: Partial<Summary>): Summary {
   return {
     storage_id: archive.id, inventory_id: atlasUsage.inventory_id, path: "atlas/", observed_at: atlasUsage.observed_at, current_through: atlasUsage.current_through,
     algorithm_version: "sample-frozen-8", candidate_count: 0, coverage: "full", abstained: false, caps: [], sampled_file_count: 320,
-    subtree: atlasUsage.subtree, direct: measure(2, 1024), covered: measure(0, 0), outside: atlasUsage.subtree, outside_unnamed_count: 0,
-    outside_examples: [], descriptors: measure(0, 0), descriptor_files: [], immediate_folders: [], uncovered_branches: [], largest_files: [], rows: [],
+    subtree: atlasUsage.subtree, direct: measure(2, 1024), covered: measure(0, 0), outside: atlasUsage.subtree, outside_unnamed_count: 0, outside_folder_marker_count: 0, outside_skipped_count: 0,
+    outside_examples: [], descriptors: measure(0, 0), descriptor_files: [], immediate_folders: [], uncovered_branches: [], next_folder: null, largest_files: [], rows: [],
     ...extra,
   };
 }
 
-const counter = { placeholder: 1, name: null, type: "counter" as const, min: "001", max: "300", values: null, same_as_field: null, distinct: null, distinct_more_than: 256, range_status: "complete" as const, missing_count: 0, fixed_width: 3, calendar_timestamp: false, top_values: [{ value: "001", file_count: 1 }] };
+const counter = { placeholder: 1, name: null, type: "counter" as const, min: "001", max: "300", values: null, same_as_field: null, distinct: null, distinct_more_than: 256, distinct_numbers: null, range_status: "complete" as const, missing_count: 0, missing_examples: [], fixed_width: 3, calendar_timestamp: false, top_values: [{ value: "001", file_count: 1 }] };
 
 const patternsAnswer = summary({
   covered: measure(300, 8245800000), outside: measure(22, 4200000),
-  rows: [{ pattern: "2026/run-{1}.safetensors", group: 1, matched: measure(300, 8245800000), fields: [counter], examples: ["2026/run-001.safetensors"] }],
+  rows: [{ pattern: "2026/run-{1}.safetensors", group: 1, matched: measure(300, 8245800000), combination_count: null, possible_combination_count: null, fields: [counter], examples: ["2026/run-001.safetensors"] }],
   uncovered_branches: [{ name: "drafts", subtree: measure(10, 3661768), covered: measure(0, 0), unexplained_bytes: 3661768 }],
 });
 
@@ -88,7 +88,7 @@ it("says how much the patterns match and where most of the rest is, then each pa
   expect(row.textContent).toBe("run-001 – 300.safetensors7.7 GiB300 files");
   fireEvent.click(row);
   expect(within(inside.getByRole("list", { name: "Example files" })).getByRole("link").getAttribute("href")).toBe("/s/archive/atlas/2026/run-001.safetensors");
-  expect(inside.getByText(/more than 256 values, 001 – 300, none missing/)).toBeTruthy();
+  expect(inside.getByText(/more than 256 values in 001 – 300, none missing/)).toBeTruthy();
 });
 
 it("counts a Filesystem's folders apart from its unmatched files, as the command does", async () => {
@@ -96,7 +96,7 @@ it("counts a Filesystem's folders apart from its unmatched files, as the command
   const filesystem = summary({
     subtree: files(2808, 83_820_544), other_entries: files(0, 851_968), covered: files(2748, 82_722_816), outside: files(60, 245_760),
     immediate_folders: [{ name: "2026", subtree: files(2750, 83_000_000), pattern_confirmed: null }],
-    rows: [{ pattern: "2026/run-{1}.csv", group: 1, matched: files(2748, 82_722_816), fields: [counter], examples: [] }],
+    rows: [{ pattern: "2026/run-{1}.csv", group: 1, matched: files(2748, 82_722_816), combination_count: null, possible_combination_count: null, fields: [counter], examples: [] }],
   });
   renderInside({ [patternsURL]: filesystem }, { kind: "filesystem" });
 
@@ -112,18 +112,30 @@ it("says nothing of folders on disk for a Filesystem that records no space on di
   renderInside({ [patternsURL]: summary({
     subtree: files(60, 6000), other_entries: { ...files(0, 0), unmeasured_entries: 4 }, covered: files(50, 5000), outside: files(10, 1000),
     immediate_folders: [{ name: "2026", subtree: files(50, 5000), pattern_confirmed: null }],
-    rows: [{ pattern: "2026/run-{1}.csv", group: 1, matched: files(50, 5000), fields: [counter], examples: [] }],
+    rows: [{ pattern: "2026/run-{1}.csv", group: 1, matched: files(50, 5000), combination_count: null, possible_combination_count: null, fields: [counter], examples: [] }],
   }) }, { kind: "filesystem", sizeBasis: "logical" });
 
   expect((await screen.findByText(/^Unmatched$/)).textContent).toBe("Unmatched 1000 B · 10 files");
   expect(screen.queryByText(/^Folders and other entries/)).toBeNull();
 });
 
+it("names the values a range lacks, and prints the command's pattern with its escapes", async () => {
+  const gap = { ...counter, min: "01", max: "30", distinct: 24, distinct_more_than: null, range_status: "incomplete" as const, missing_count: 6, missing_examples: ["06", "12", "18", "24", "29"] };
+  renderInside({ [patternsURL]: summary({
+    covered: measure(24, 4200000), outside: measure(0, 0),
+    rows: [{ pattern: "\\{set\\}-{1}.bin", group: 1, matched: measure(24, 4200000), combination_count: null, possible_combination_count: null, fields: [gap], examples: ["{set}-01.bin"] }],
+  }) });
+  const row = await screen.findByRole("button", { name: /^\{set\}-/ });
+  fireEvent.click(row);
+  expect(screen.getByText(/24 values in 01 – 30, 6 absent from the range, e\.g\. 06, 12, 18, 24, 29/)).toBeTruthy();
+  expect(screen.getByText("\\{set\\}-{01..30 · 24 values}.bin")).toBeTruthy();
+});
+
 it("keeps the known bytes when a suffix has no sizes and says which files the sum leaves out", async () => {
   const subtree = { ...measure(20, 900), unsized_files: 10 };
   const rows = [
-    { pattern: "sample-{1}.bam", group: 1, matched: measure(10, 900), fields: [counter], examples: [] },
-    { pattern: "sample-{1}.bam.bai", group: 1, matched: { ...measure(10, null), unsized_files: 10 }, fields: [counter], examples: [] },
+    { pattern: "sample-{1}.bam", group: 1, matched: measure(10, 900), combination_count: null, possible_combination_count: null, fields: [counter], examples: [] },
+    { pattern: "sample-{1}.bam.bai", group: 1, matched: { ...measure(10, null), unsized_files: 10 }, combination_count: null, possible_combination_count: null, fields: [counter], examples: [] },
   ];
   renderInside({ [patternsURL]: summary({ subtree, direct: subtree, covered: subtree, outside: measure(0, 0), rows }) });
   const row = await screen.findByRole("button", { name: /^sample-/ });
@@ -161,7 +173,7 @@ it("says that no pattern repeats and leads to Inside, keeping the largest files"
 });
 
 it("says how far the patterns found go where they do not sum the path up, and that every file is directly in it where none is in a folder", async () => {
-  const row = { pattern: "2026/run-{1}.safetensors", group: 1, matched: measure(40, 1000000), fields: [counter], examples: ["2026/run-001.safetensors"] };
+  const row = { pattern: "2026/run-{1}.safetensors", group: 1, matched: measure(40, 1000000), combination_count: null, possible_combination_count: null, fields: [counter], examples: ["2026/run-001.safetensors"] };
   renderInside({ [patternsURL]: { ...folders, candidate_count: 1, covered: measure(40, 1000000), rows: [row] } });
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
@@ -192,7 +204,7 @@ it("says how much is in files directly in the folder where they hold more than h
 });
 
 it("folds the patterns under 1% of the path away in their folder, and says that some would read the same", async () => {
-  const small = { pattern: "2026/n-{1}.txt", group: 2, matched: measure(1, 100), fields: [counter], examples: ["2026/n-001.txt"] };
+  const small = { pattern: "2026/n-{1}.txt", group: 2, matched: measure(1, 100), combination_count: null, possible_combination_count: null, fields: [counter], examples: ["2026/n-001.txt"] };
   renderInside({ [patternsURL]: { ...patternsAnswer, caps: ["ambiguous_title"], rows: [...patternsAnswer.rows, small] } });
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
@@ -329,7 +341,7 @@ it("shows an estimate as one: shares of the files, no sizes, no verdict, and the
   const estimate = summary({
     algorithm_version: "sample-estimate-1", abstained: null, covered: uncounted, outside: uncounted, descriptors: uncounted,
     estimate: { eligible_file_count: 320, largest_file_count: 32, uniform_sample_size: 224, covered_file_share: 0.9375 },
-    rows: [{ pattern: "2026/run-{1}.safetensors", group: 1, matched: uncounted, estimated_file_share: 0.9375, fields: [{ ...counter, min: null, max: null, distinct_more_than: null, range_status: null, missing_count: null, top_values: [] }], examples: ["2026/run-001.safetensors"] }],
+    rows: [{ pattern: "2026/run-{1}.safetensors", group: 1, matched: uncounted, combination_count: null, possible_combination_count: null, estimated_file_share: 0.9375, fields: [{ ...counter, min: null, max: null, distinct_more_than: null, range_status: null, missing_count: null, top_values: [] }], examples: ["2026/run-001.safetensors"] }],
   });
   renderInside({ [patternsURL]: estimate });
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));

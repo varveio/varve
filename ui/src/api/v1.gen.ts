@@ -1405,7 +1405,7 @@ export interface components {
          *     | Code | Status | When | Details |
          *     |---|---|---|---|
          *     | `INVALID_REQUEST` | 400 (or 405, 408, 413; see below) | Malformed request, disallowed method, body past budget or timeout, invalid drop-off or client-refresh input, or unsupported storage/patch request. See *INVALID_REQUEST cases and details* below. | `field`, `limit_bytes`, `reason`, `storage_id`, `start`/`end` (see below) |
-         *     | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
+         *     | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing; or a live read of a Filesystem (`listEntries`, `getUsage`, `getPathPatterns`) was asked for a path on another filesystem mounted inside it | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; for a live read of a path on another filesystem, `path` and `reason`: `nested_mount`; and `reason` for those three cases alone |
          *     | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
          *     | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
          *     | `SLUG_REQUIRED` | 400 | A machine, Bucket, remote or external Filesystem or cloud account is added without a slug and its name gives none; a local disk Filesystem needs none | `resource`: `machine`, `bucket`, `filesystem` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
@@ -4055,9 +4055,9 @@ export interface components {
             observed_at: components["schemas"]["Timestamp"];
             /** @description The time the figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer. */
             current_through: components["schemas"]["Timestamp"];
-            /** @description The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md). */
+            /** @description The coverage of the files under the path, as `PathUsage.coverage` is: `truncated` when the listing left out something that bears on them. An entry that a Filesystem's listing could not read bears on them where it lies at or under the path, or the path under it, and anywhere where its place is not recorded; anything else that a listing left out always does. It is `truncated` too where the summary itself left out a file or a folder under the path (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md). */
             coverage: components["schemas"]["Coverage"];
-            /** @description The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise. */
+            /** @description How many entries at or under the path, or above it, could not be read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise. Where the listing does not record their places, any of them may bear on the path, and the count is of them all. */
             unread_entries_only?: components["schemas"]["UnreadEntriesOnly"];
             /** @description Every file at or under the path, and on a Filesystem every entry's space on disk (*Which size*). */
             subtree: components["schemas"]["Measure"];
@@ -4065,7 +4065,7 @@ export interface components {
             direct: components["schemas"]["Measure"];
             /** @description A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0. */
             other_entries?: components["schemas"]["Measure"];
-            /** @description The name of the way the rows were made, `sample-frozen-19` in this version, or `sample-estimate-13` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
+            /** @description The name of the way the rows were made, `sample-frozen-22` in this version, or `sample-estimate-16` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
             algorithm_version: string;
             /**
              * Format: int64
@@ -4092,7 +4092,7 @@ export interface components {
              *     The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
              */
             estimate?: components["schemas"]["PathPatternEstimate"];
-            /** @description The patterns: the candidates of at most 15 groups, of the up to 50 that were counted (`getPathPatterns`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A pattern that was found and is no row adds its files to `outside`. */
+            /** @description The patterns: the candidates of at most 15 groups, of the up to 50 that were counted (`getPathPatterns`). They are in the order in which a client shows them, and a client keeps it: group after group, the group with the most bytes first, or the most files where no size is known. They are given whether or not `abstained` is true. A pattern that was found and is no row adds its files to `outside`. */
             rows: components["schemas"]["PathPatternRow"][];
             /** @description The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire. */
             covered: components["schemas"]["Measure"];
@@ -4103,6 +4103,16 @@ export interface components {
              * @description How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
              */
             outside_unnamed_count: number;
+            /**
+             * Format: int64
+             * @description How many of the files `outside_unnamed_count` counts are markers of a folder: objects of a Bucket with no bytes and a key that ends in `/`. `abstained` leaves them out of the files under the path. Null where it is not known: `outdated_algorithm` is true.
+             */
+            outside_folder_marker_count: number | null;
+            /**
+             * Format: int64
+             * @description How many of the files `outside` counts, beside those of `outside_unnamed_count`, have a name that was compared with no pattern: one longer than 1,024 bytes, one more than 31 folders deep, one with a NUL, or a key that ends in `/` with a size. Null where it is not known: `outdated_algorithm` is true, or the answer is an `estimate`, which compares no name with the patterns.
+             */
+            outside_skipped_count: number | null;
             /** @description A few of the files that `outside` counts, at most 32 and none twice. First up to 16 that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the 16 largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first 16. */
             outside_examples: components["schemas"]["PathPatternFile"][];
             /** @description Every descriptor under the path (`outside_examples`), whether a row counts it or not: the files a reader looks for first to learn what the path holds. */
@@ -4120,6 +4130,8 @@ export interface components {
              *     The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
              */
             uncovered_branches: components["schemas"]["PathPatternBranch"][];
+            /** @description The folder to look at next: of the folders whose own summary would show patterns that this one does not, the one with the most bytes left out, or files where a size is unknown. It is spelled as `PathPatternFolder.name` is, without a `/` at its end, and may be more than one folder down (`big/alpha`). Null where no folder has enough of them, and where `outdated_algorithm` is true and that release named none. */
+            next_folder: string | null;
             /** @description The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true. */
             largest_files: components["schemas"]["PathPatternFile"][];
         };
@@ -4150,7 +4162,7 @@ export interface components {
          *         "unsized_files": 0,
          *         "unmeasured_entries": 0
          *       },
-         *       "algorithm_version": "sample-frozen-19",
+         *       "algorithm_version": "sample-frozen-22",
          *       "sampled_file_count": 310,
          *       "candidate_count": 2,
          *       "caps": [],
@@ -4166,6 +4178,8 @@ export interface components {
          *             "unsized_files": 0,
          *             "unmeasured_entries": 0
          *           },
+         *           "combination_count": 300,
+         *           "possible_combination_count": 300,
          *           "fields": [
          *             {
          *               "placeholder": 1,
@@ -4177,8 +4191,10 @@ export interface components {
          *               "same_as_field": null,
          *               "distinct": 30,
          *               "distinct_more_than": null,
+         *               "distinct_numbers": null,
          *               "range_status": "complete",
          *               "missing_count": 0,
+         *               "missing_examples": [],
          *               "fixed_width": 3,
          *               "calendar_timestamp": false,
          *               "top_values": [
@@ -4214,8 +4230,10 @@ export interface components {
          *               "same_as_field": null,
          *               "distinct": 10,
          *               "distinct_more_than": null,
-         *               "range_status": "incomplete",
-         *               "missing_count": 8991,
+         *               "distinct_numbers": null,
+         *               "range_status": null,
+         *               "missing_count": null,
+         *               "missing_examples": [],
          *               "fixed_width": 5,
          *               "calendar_timestamp": false,
          *               "top_values": [
@@ -4258,6 +4276,8 @@ export interface components {
          *             "unsized_files": 0,
          *             "unmeasured_entries": 0
          *           },
+         *           "combination_count": null,
+         *           "possible_combination_count": null,
          *           "fields": [
          *             {
          *               "placeholder": 1,
@@ -4269,8 +4289,10 @@ export interface components {
          *               "same_as_field": null,
          *               "distinct": 8,
          *               "distinct_more_than": null,
+         *               "distinct_numbers": null,
          *               "range_status": "complete",
          *               "missing_count": 0,
+         *               "missing_examples": [],
          *               "fixed_width": 4,
          *               "calendar_timestamp": false,
          *               "top_values": [
@@ -4319,6 +4341,8 @@ export interface components {
          *         "unmeasured_entries": 0
          *       },
          *       "outside_unnamed_count": 0,
+         *       "outside_folder_marker_count": 0,
+         *       "outside_skipped_count": 0,
          *       "outside_examples": [
          *         {
          *           "path": "README.md",
@@ -4387,6 +4411,7 @@ export interface components {
          *         }
          *       ],
          *       "uncovered_branches": [],
+         *       "next_folder": null,
          *       "largest_files": [
          *         {
          *           "path": "runs/run-001/checkpoints/step-01000.safetensors",
@@ -4415,7 +4440,7 @@ export interface components {
             storage_id: components["schemas"]["StorageID"];
             /** @description Present when a read asked for with `read_large` stopped early: the answer summarizes the objects it read, the first under the path in the order of their keys, and `coverage` is `truncated`. Absent otherwise. */
             read_stopped?: components["schemas"]["PathPatternReadStopped"];
-            /** @description Present, and true, when the answer is a stored one whose `algorithm_version` is not this release's: an analysis of another release found its rows. Its counts and sizes are of the inventory in use all the same. An analysis (`analyzeInventory`) finds the rows again. Absent otherwise. */
+            /** @description Present, and true, when the answer is a stored one whose `algorithm_version` is not this release's: an analysis of another release found its rows. Its counts and sizes are of the inventory in use all the same. It says nothing of gaps and combinations: each `range_status`, `missing_count` and `possible_combination_count` is null. An analysis (`analyzeInventory`) finds the rows again. Absent otherwise. */
             outdated_algorithm?: boolean;
         } & components["schemas"]["PathPatternFields"];
         /**
@@ -4430,6 +4455,8 @@ export interface components {
          *         "unsized_files": 0,
          *         "unmeasured_entries": 0
          *       },
+         *       "combination_count": 300,
+         *       "possible_combination_count": 300,
          *       "fields": [
          *         {
          *           "placeholder": 1,
@@ -4441,8 +4468,10 @@ export interface components {
          *           "same_as_field": null,
          *           "distinct": 30,
          *           "distinct_more_than": null,
+         *           "distinct_numbers": null,
          *           "range_status": "complete",
          *           "missing_count": 0,
+         *           "missing_examples": [],
          *           "fixed_width": 3,
          *           "calendar_timestamp": false,
          *           "top_values": [
@@ -4478,8 +4507,10 @@ export interface components {
          *           "same_as_field": null,
          *           "distinct": 10,
          *           "distinct_more_than": null,
-         *           "range_status": "incomplete",
-         *           "missing_count": 8991,
+         *           "distinct_numbers": null,
+         *           "range_status": null,
+         *           "missing_count": null,
+         *           "missing_examples": [],
          *           "fixed_width": 5,
          *           "calendar_timestamp": false,
          *           "top_values": [
@@ -4514,7 +4545,7 @@ export interface components {
          *     }
          */
         PathPatternRow: {
-            /** @description The form of the names, relative to the summary's `path`: the text they share as it is, and each part that varies as a placeholder `{1}`, `{2}` and so on, numbered from 1 and from the left without a gap. An extension is never a placeholder, and the key of a component `key=value` stays as it is, with its value the placeholder (`day={1}`). In a repeated-folder row, the last placeholder is a `relative_path` field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with `css/jquery.js` for `{3}`). See *Repeated folders* in spec/api/getPathPatterns.md. A name that itself has a `{` or a `}` takes no part in the rows, so a brace in a pattern is always a placeholder's. */
+            /** @description The form of the names, relative to the summary's `path`: the text they share as it is, and each part that varies as a placeholder `{1}`, `{2}` and so on, numbered from 1 and from the left without a gap. An extension is never a placeholder, and the key of a component `key=value` stays as it is, with its value the placeholder (`day={1}`). In a repeated-folder row, the last placeholder is a `relative_path` field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with `css/jquery.js` for `{3}`). See *Repeated folders* in spec/api/getPathPatterns.md. The names' own text is escaped, so that a brace with no backslash before it is always a placeholder's: `item-\{{1}\}.bin` stands for `item-{01}.bin`. See *Escaped names* in spec/api/schemas/PathPatterns.md. */
             pattern: string;
             /** @description The group the row is shown in. Rows of one group, four at most, have patterns that differ only in an ending of the name (`.bam`, `.bam.bai` and `.bam.bas`), and a client may show them as one line. Groups are numbered from 1 in the order of their first rows, without a gap; a row alone in its group has a number of its own. */
             group: number;
@@ -4525,6 +4556,16 @@ export interface components {
              * @description Given in an `estimate` alone: the estimated share of the files under the path that match the pattern. No share of bytes is estimated.
              */
             estimated_file_share?: number;
+            /**
+             * Format: int64
+             * @description How many different combinations of its fields' values the row's files have. A name the listing has twice counts once, so it can be less than `matched.file_count`. Null where `possible_combination_count` is null, and where there are more than 65,536 of them, which are not counted: there are then at most `matched.file_count`.
+             */
+            combination_count: number | null;
+            /**
+             * Format: int64
+             * @description How many files the row would have if every value of each field came with every value of the others: the product of `distinct` over the fields that repeat no other (`same_as_field`). The files are a full grid where `combination_count` equals it. Null for a row with fewer than two fields that vary on their own or with a field of more than 256 values, for repeated folders with files named after their own folder, in an `estimate`, and where `outdated_algorithm` is true.
+             */
+            possible_combination_count: number | null;
             /** @description One item for each placeholder of the pattern, in the order of the placeholders. */
             fields: components["schemas"]["PathPatternField"][];
             /** @description Paths of files the row counts, relative to the summary's `path`: the first three in the order of their bytes, or all of them when the row has fewer. */
@@ -4595,8 +4636,10 @@ export interface components {
          *       "same_as_field": null,
          *       "distinct": 30,
          *       "distinct_more_than": null,
+         *       "distinct_numbers": null,
          *       "range_status": "complete",
          *       "missing_count": 0,
+         *       "missing_examples": [],
          *       "fixed_width": 3,
          *       "calendar_timestamp": false,
          *       "top_values": [
@@ -4637,7 +4680,7 @@ export interface components {
              *     | `counter` | digits |
              *     | `year` | four digits that read as a year, 1900 to 2199 |
              *     | `date_iso` | a date `YYYY-MM-DD` |
-             *     | `date_compact` | a date `YYYYMMDD` |
+             *     | `date_compact` | a date `YYYYMMDD`; a number of 8 digits whose every value is a date is one wherever it is in the name |
              *     | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
              *     | `local_timestamp` | a date and a time of day with no zone |
              *     | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
@@ -4663,27 +4706,34 @@ export interface components {
             distinct: number | null;
             /** @description 256 when more than 256 different values were seen, past which they are not counted; otherwise null. */
             distinct_more_than: number | null;
+            /** @description How many different whole numbers the `distinct` spellings stand for, where that is fewer: `1` and `01` are two spellings of one number. Null otherwise, and where `outdated_algorithm` is true and that release did not count them. */
+            distinct_numbers: number | null;
             /**
-             * @description Whether every whole number from `min` to `max` was seen,
-             *     for a field whose values are whole numbers: one of the
-             *     type `counter`, `year` or `date_compact` whose `min` is
-             *     not null. Null for every other field, of which nothing of
-             *     the kind is said. A client must accept a word it does not
+             * @description Whether every whole number from `min` to `max` was seen, for a
+             *     `counter` or a `year`, or every calendar date, for a `date_iso` or
+             *     a `date_compact`. It is given only where the values form a
+             *     sequence: they fill at least four fifths of that range. Null for
+             *     every other field, such as one of run IDs, versions, weekly dates
+             *     or working days, where a hole in the range is no missing file; and
+             *     where `outdated_algorithm` is true, as another release may have
+             *     meant something else by it. A client must accept a word it does not
              *     know, and reads one as it reads `unchecked`.
              *
              *     | Status | What it says |
              *     |---|---|
-             *     | `complete` | Every whole number from `min` to `max` was seen |
+             *     | `complete` | Every number or date from `min` to `max` was seen |
              *     | `incomplete` | At least one was not seen |
-             *     | `unchecked` | None was found missing, but there were too many numbers from `min` to `max` to check them all |
+             *     | `unchecked` | There were too many numbers from `min` to `max` to check them |
              * @enum {string|null}
              */
             range_status: "complete" | "incomplete" | "unchecked" | null;
             /**
              * Format: int64
-             * @description How many whole numbers from `min` to `max` were not seen, counted exactly, two spellings of one number such as `01` and `1` being one: 0 where `range_status` is `complete`. Where it is `incomplete`, null when the count is not known, which can be only where `distinct` is null, or more than 9,223,372,036,854,775,807. Null for any other `range_status`.
+             * @description How many whole numbers, or calendar dates, from `min` to `max` were not seen, counted exactly, two spellings of one number such as `01` and `1` being one: 0 where `range_status` is `complete`. Null where `range_status` is neither `complete` nor `incomplete`.
              */
             missing_count: number | null;
+            /** @description The first five of the numbers or dates that `missing_count` counts, in order and spelled as the names spell theirs: all of them where it is five or less. Empty where it is 0 or null. */
+            missing_examples: string[];
             /** @description The length of every value, in bytes, when all the values have one length; otherwise null. */
             fixed_width: number | null;
             /** @description True for a `counter` whose every value has 14 digits that read as a date and a time of day, `YYYYMMDDhhmmss`, so that a client may show its `min` and `max` as times; otherwise false. */

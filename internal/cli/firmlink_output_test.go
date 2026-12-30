@@ -71,7 +71,7 @@ func TestFirmlinkFolderSpelling(t *testing.T) {
   "registered": []
 }
 `},
-		{path: "Users", args: []string{"patterns", "mac:/Users", "-o", "tsv"}, want: "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n"},
+		{path: "Users", args: []string{"patterns", "mac:/Users", "-o", "tsv"}, want: "pattern\tdisplay_pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\tabstained\tcoverage\n"},
 		{path: "Users", args: []string{"patterns", "mac:/Users", "-o", "json"}, want: `{
   "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0",
   "path": "Users",
@@ -103,6 +103,7 @@ func TestFirmlinkFolderSpelling(t *testing.T) {
   "candidate_count": 0,
   "caps": [],
   "rows": [],
+  "algorithm_version": "sample-frozen-22",
   "abstained": false
 }
 `},
@@ -147,7 +148,7 @@ func firmlinkFolderStandIn(t *testing.T, path string) func(args ...string) comma
 		"subtree": {"file_count": 0, "size_bytes": 0, "allocated_bytes": 0}, "children": [], "classes": [], "registered": []}`
 	}
 	summary := `{"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "path": "Users", "observed_at": "` + listed + `", "coverage": "full", "subtree": ` + measure + `, "direct": ` + measure + `, "covered": {"file_count": 0, "size_bytes": 0}, "outside": {"file_count": 0, "size_bytes": 0},
-		"descriptors": {"file_count": 0, "size_bytes": 0}, "sampled_file_count": 0, "candidate_count": 0, "caps": [], "rows": [], "abstained": false}`
+		"descriptors": {"file_count": 0, "size_bytes": 0}, "sampled_file_count": 0, "candidate_count": 0, "caps": [], "rows": [], "algorithm_version": "sample-frozen-22", "abstained": false}`
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/record":                               {ok(`{"own_machine": ` + machine + `}`)},
 		"GET /api/v1/machines":                             {ok(`{"items": [` + machine + `], "total": 1, "next_cursor": null}`)},

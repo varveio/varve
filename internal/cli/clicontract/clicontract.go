@@ -24,7 +24,6 @@ type Contract struct {
 	Commands      []Command         `yaml:"commands"`
 	Hidden        []string          `yaml:"hidden"`
 	Reserved      Reserved          `yaml:"reserved"`
-	Aliases       []string          `yaml:"aliases"`
 	Groups        []Group           `yaml:"groups"`
 	StartHere     []StartLine       `yaml:"start_here"`
 	RootHelp      string            `yaml:"root_help"`

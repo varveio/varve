@@ -2,7 +2,7 @@ type: object
 description: >-
   One row of a summary: a path pattern, and the
   files whose names have its form.
-required: [pattern, group, matched, fields, examples]
+required: [pattern, group, matched, combination_count, possible_combination_count, fields, examples]
 properties:
   pattern:
     type: string
@@ -17,9 +17,10 @@ properties:
       field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with
       `css/jquery.js` for `{3}`). See *Repeated folders* in
       spec/api/getPathPatterns.md.
-      A name that itself has a `{` or a `}` takes no
-      part in the rows, so a brace in a pattern is always a
-      placeholder's.
+      The names' own text is escaped, so that a brace with no
+      backslash before it is always a placeholder's: `item-\{{1}\}.bin`
+      stands for `item-{01}.bin`. See *Escaped names* in
+      spec/api/schemas/PathPatterns.md.
   group:
     type: integer
     minimum: 1
@@ -47,6 +48,31 @@ properties:
       Given in an `estimate` alone: the estimated share of the files
       under the path that match the pattern. No share of bytes is
       estimated.
+  combination_count:
+    type: integer
+    format: int64
+    minimum: 1
+    nullable: true
+    description: >-
+      How many different combinations of its fields' values the row's
+      files have. A name the listing has twice counts once, so it can be
+      less than `matched.file_count`. Null where
+      `possible_combination_count` is null, and where there are more than
+      65,536 of them, which are not counted: there are then at most
+      `matched.file_count`.
+  possible_combination_count:
+    type: integer
+    format: int64
+    minimum: 1
+    nullable: true
+    description: >-
+      How many files the row would have if every value of each field came
+      with every value of the others: the product of `distinct` over the
+      fields that repeat no other (`same_as_field`). The files are a full
+      grid where `combination_count` equals it. Null for a row with fewer
+      than two fields that vary on their own or with a field of more than
+      256 values, for repeated folders with files named after their own
+      folder, in an `estimate`, and where `outdated_algorithm` is true.
   fields:
     type: array
     maxItems: 16
@@ -72,6 +98,8 @@ example:
     allocated_bytes: null
     unsized_files: 0
     unmeasured_entries: 0
+  combination_count: 300
+  possible_combination_count: 300
   fields:
     - placeholder: 1
       name: null
@@ -82,8 +110,10 @@ example:
       same_as_field: null
       distinct: 30
       distinct_more_than: null
+      distinct_numbers: null
       range_status: complete
       missing_count: 0
+      missing_examples: []
       fixed_width: 3
       calendar_timestamp: false
       top_values:
@@ -106,8 +136,10 @@ example:
       same_as_field: null
       distinct: 10
       distinct_more_than: null
-      range_status: incomplete
-      missing_count: 8991
+      distinct_numbers: null
+      range_status: null
+      missing_count: null
+      missing_examples: []
       fixed_width: 5
       calendar_timestamp: false
       top_values:

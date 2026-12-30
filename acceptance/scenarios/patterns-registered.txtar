@@ -26,7 +26,7 @@ varve patterns kept:
 stdin stdout
 exec sed -E '1s/ · [0-9]+s ago$//'
 cp stdout report.txt
-varve patterns kept: --all
+varve patterns kept: --full
 stdin stdout
 exec sed -E '1s/ · [0-9]+s ago$//'
 cp stdout full-report.txt
@@ -42,7 +42,7 @@ varve patterns kept:
 stdin stdout
 exec sed -E '1s/ · [0-9]+s ago$//'
 cmp stdout report.txt
-varve patterns kept: --all
+varve patterns kept: --full
 stdin stdout
 exec sed -E '1s/ · [0-9]+s ago$//'
 cmp stdout full-report.txt

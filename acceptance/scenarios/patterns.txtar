@@ -4,7 +4,7 @@
 # rows cover, and what is outside them. A range that was seen whole
 # prints bare, part of one prints its ends and a count, a few values print
 # as themselves, and a field spelled as an earlier one refers to it by a
-# letter. --all prints every line; a URI names the same prefix.
+# letter. --full prints every line; a URI names the same prefix.
 #
 # provider.py is an S3 endpoint that lists example-patterns, 156 objects:
 #
@@ -45,7 +45,7 @@ capture MODELS stdout '^ +20 +80\.2 KiB  (models/\{(?:[a-z]+ · )?20 values\}/we
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/root.txt STAMP MODELS AGE
 
-varve patterns kept: --all
+varve patterns kept: --full
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/root-full.txt STAMP AGE
 
@@ -59,29 +59,30 @@ absent asked
 Inventory as of @STAMP@ · @AGE@
 kept:  156 files · 403.2 MiB
   5 patterns hold 147 files (94%) · 117.1 MiB (29%) · from 156 sampled names
-      FILES        SIZE  PATTERN
+      FILES        SIZE  PATTERN (largest first)
          60   114.8 MiB  runs/run-{001..012}/checkpoints/step-{00001..00005}.safetensors
                          e.g. runs/run-001/checkpoints/step-00001.safetensors
          40     1.9 MiB  logs/shard-{00..09}/part-{0000,0001,0002,0003}.log.gz
          24   165.1 KiB  cohort/sample-{A=0003..0052 · 8 values}/sample-{=A}.chrom{11,20,22}.vcf.gz
-         20    80.2 KiB  @MODELS@
           3    87.9 KiB  misc/scans/page-{01,02,03}.tif
+         20    80.2 KiB  @MODELS@
   Outside all 5 patterns: 9 files · 286.1 MiB
   One file is 71% of the bytes: full_dump.tar (286.1 MiB)
+  Key: {A=…} and {=A} = the same text in both places; {name · N values} = N different names
 -- want/root-full.txt --
 Inventory as of @STAMP@ · @AGE@
 kept:  156 files · 403.2 MiB
   5 patterns hold 147 files (94%) · 117.1 MiB (29%) · from 156 sampled names
   Ranges show the smallest and largest values seen. A name with letters in place of a numeric range, such as chrX among chr1 to chr22, is in another row or outside the rows.
-  A shared letter means the two fields have the same spelling on every path in that row.
-      FILES        SIZE  PATTERN
+      FILES        SIZE  PATTERN (largest first)
          60   114.8 MiB  runs/run-{001..012}/checkpoints/step-{00001..00005}.safetensors
                          e.g. runs/run-001/checkpoints/step-00001.safetensors
          40     1.9 MiB  logs/shard-{00..09}/part-{0000,0001,0002,0003}.log.gz
          24   165.1 KiB  cohort/sample-{A=0003..0052 · 8 values}/sample-{=A}.chrom{11,20,22}.vcf.gz
-         20    80.2 KiB  models/{name · 20 values}/weights.bin
           3    87.9 KiB  misc/scans/page-{01,02,03}.tif
+         20    80.2 KiB  models/{name · 20 values}/weights.bin
   Outside all 5 patterns: 9 files · 286.1 MiB
   Outside, e.g. README.md (1.2 KiB), runs/run-007/manifest.json (320 B), full_dump.tar (286.1 MiB), misc/top.txt (50 B), notes/todo.txt (64 B), misc/docs/guide.pdf (3.9 KiB), misc/docs/plan.txt (900 B), misc/img/cover.png (2.4 KiB)
   One file is 71% of the bytes: full_dump.tar (286.1 MiB)
   README, LICENSE and similar files, in the patterns or outside them · 2 files · 1.5 KiB · e.g. README.md, runs/run-007/manifest.json
+  Key: {A=…} and {=A} = the same text in both places; {name · N values} = N different names

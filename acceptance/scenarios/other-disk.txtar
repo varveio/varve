@@ -1,0 +1,46 @@
+# du, patterns and ls refuse a path on another disk than its Filesystem's:
+# exit 1 and no figure, with the folder at the top of that disk and the
+# command that adds it. Linux mounts /dev/shm inside /dev, itself another
+# disk than /, where the listing of / stops: the disk named is the one that
+# holds the path, and not the first on the way to it. With -o json the
+# refusal is the operation's.
+
+[!linux] skip 'only Linux has /dev/shm, a disk mounted inside another'
+
+varve storage add / --slug root
+
+! varve patterns root:dev/shm/varve-none/a --live
+status 1
+empty stdout
+cmp stderr want/below.txt
+! varve ls root:dev/shm/varve-none/a --live
+status 1
+cmp stderr want/below.txt
+! varve du root:dev/shm/varve-none/a --live
+status 1
+cmp stderr want/below.txt
+
+! varve patterns /dev/shm --live
+status 1
+empty stdout
+cmp stderr want/top.txt
+
+! varve patterns root:dev/varve-none --live
+status 1
+cmp stderr want/outer.txt
+
+! varve patterns root:dev/shm --live -o json
+status 1
+stderr '"code": "INVALID_PATH"'
+stderr '"reason": "nested_mount"'
+stderr '"path": "dev/shm"'
+
+-- want/below.txt --
+error: root:dev/shm/varve-none/a is on another disk, mounted at root:dev/shm, which is not recorded
+  to add that disk: varve storage add /dev/shm --mount-only
+-- want/top.txt --
+error: root:dev/shm is on another disk, which is not recorded
+  to add that disk: varve storage add /dev/shm --mount-only
+-- want/outer.txt --
+error: root:dev/varve-none is on another disk, mounted at root:dev, which is not recorded
+  to add that disk: varve storage add /dev --mount-only

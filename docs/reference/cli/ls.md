@@ -46,6 +46,8 @@ varve ls [TARGET]
 | `--sort FIELD` | Sort by name, kind, size, on_disk, file_size, files, modified, registered, issue or tags. One of `name`, `kind`, `size`, `on_disk`, `file_size`, `files`, `modified`, `registered`, `issue` or `tags`. |
 
 - `--anonymous` and `--refresh` cannot be used together.
+- `--live` and `--refresh` cannot be used together.
+- `--max-duration` and `--refresh` cannot be used together.
 - `--limit` and `--all` cannot be used together.
 
 ## Global flags

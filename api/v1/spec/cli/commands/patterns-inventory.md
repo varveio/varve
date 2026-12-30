@@ -26,7 +26,7 @@ In both patterns and folders, the size column has the heading `ON DISK` in place
 Two refusals are a Filesystem's own, each exit 1 with nothing on standard output.
 
 A read of patterns from a selected listing of names alone fails with `NOT_IMPLEMENTED`.
-Print the operation's message, which says that a summary is not supported for a listing of names alone.
+Print the operation's message, which says that patterns are not supported for a listing of names alone.
 This refusal has no step.
 
 A folder with more files with several names than a read remembers is `INVENTORY_NOT_USABLE` with the reason `multi_name_limit`.
@@ -44,6 +44,8 @@ Without `--live`, an unreadable inventory in use gives `INVENTORY_NOT_USABLE`, w
 Where an answer for a Filesystem from the inventory in use counts no file, read `getUsage` of TARGET at depth 0, waiting at most 35 seconds for it as for the patterns, and refuse TARGET as `du` does ([*The note of `kind`*](du.md#the-note-of-kind)) when that answer is from the same inventory.
 A file, another entry that is no folder, a folder on another disk and a path that a complete listing does not have each fail with exit 1, `du`'s sentence and step, and nothing on standard output; with `-o json`, the error is printed as JSON on standard error and the answer of `getPathPatterns` is not printed, the exception that [*A failure in JSON*](../output-formats.md#a-failure-in-json) names.
 Where `getUsage` answers from another inventory, which another client put in use in between, or fails for any reason but the end of the command, print the report as answered.
+A live read refuses a TARGET that is no folder as `INVALID_PATH`. In `table` and `tsv`, read `getUsage` of TARGET at depth 0 with `source=live` and refuse it in the same way, naming its parent folder with `--live`.
+A path below a folder on another disk is refused as [other disks](../output-coverage.md#other-disks) has it, from the inventory and live.
 A folder, and a path that an incomplete listing does not have, get a report, as does a Bucket prefix with nothing under it ([`getPathPatterns`](../../api/getPathPatterns.md), *Which files*).
 
 ## Check an imported listing of one prefix
@@ -97,9 +99,9 @@ usage mistake, exit 2: `--read-large reads the inventory in use`. It
 waits as any read of an inventory does. A read that the time limit ends is
 `PATH_PATTERNS_TIME_LIMIT`, reported as above.
 
-On a Filesystem, `--refresh --read-large` is `INVALID_REQUEST` (`field`
-is `read_large`, exit 1), refused before the refresh: `--read-large reads
-the inventory of a Bucket alone`.
+On a Filesystem, `--read-large` is `INVALID_REQUEST` (`field`
+is `read_large`, exit 1), refused before any read or refresh: `--read-large
+reads the inventory of a Bucket alone`.
 
 A read that stopped early has `read_stopped`, and exit 0. Its figures are
 lower bounds, printed as for a [truncated listing](#print-figures-for-a-truncated-listing),
@@ -122,7 +124,7 @@ See [Lower bounds](../output-human.md#lower-bounds).
 | Files and size of each ending under a suffix group | As cells. |
 | Size in round brackets of a folder named on the line of what is outside | As a cell. |
 | Header, pattern totals, smaller patterns or folders, totals on the line of what is outside, and files directly in the folder | As lines. |
-| With `--all`, the line of each folder of `uncovered_branches` and the line of README and similar files | As lines. |
+| With `--full`, the line of each folder of `uncovered_branches` and the line of README and similar files | As lines. |
 | With `--outside`, the line of each name in `descriptor_files` | As lines. |
 
 For example, the header reads `archive:  at least 129 files · at least 402.9 MiB`.

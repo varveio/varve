@@ -32,6 +32,8 @@ type storedSummary struct {
 	Top               []storedRow         `json:"rows"`
 	Outside           storedMeasure       `json:"outside,omitzero"`
 	Unnamed           int64               `json:"outside_unnamed_count,omitempty"`
+	FolderMarkers     int64               `json:"outside_folder_marker_count,omitempty"`
+	Skipped           int64               `json:"outside_skipped_count,omitempty"`
 	OutsideSample     []storedExample     `json:"outside_examples,omitempty"`
 	Descriptors       storedMeasure       `json:"descriptors,omitzero"`
 	DescriptorFiles   []storedNamed       `json:"descriptor_files,omitempty"`
@@ -40,6 +42,7 @@ type storedSummary struct {
 	FoldersCapped     bool                `json:"immediate_folders_capped,omitempty"`
 	FolderLayouts     map[string]bool     `json:"folder_layouts_confirmed,omitempty"`
 	UncoveredBranches []storedBranch      `json:"uncovered_branches,omitempty"`
+	NextPrefix        string              `json:"next_prefix,omitempty"`
 }
 
 type storedMeasure struct {
@@ -68,6 +71,9 @@ type storedRow struct {
 	ByteShare *float64             `json:"estimated_byte_share,omitempty"`
 	Fields    []pathshape.Evidence `json:"fields"`
 	Examples  []string             `json:"examples"`
+
+	Combinations         int64 `json:"combination_count,omitempty"`
+	PossibleCombinations int64 `json:"possible_combination_count,omitempty"`
 }
 
 type storedBranch struct {
@@ -138,6 +144,8 @@ func EncodeStoredPatterns(s pathshape.Summary) ([]byte, error) {
 		Top:               make([]storedRow, len(s.Top)),
 		Outside:           toStoredMeasure(s.Outside.Measure),
 		Unnamed:           s.Outside.Unnamed,
+		FolderMarkers:     s.Outside.FolderMarkers,
+		Skipped:           s.Outside.Skipped,
 		OutsideSample:     toStoredExamples(s.Outside.Sample),
 		Descriptors:       toStoredMeasure(s.Descriptors),
 		DescriptorFiles:   toStoredNames(s.DescriptorFiles),
@@ -146,9 +154,10 @@ func EncodeStoredPatterns(s pathshape.Summary) ([]byte, error) {
 		FoldersCapped:     s.FoldersCapped,
 		FolderLayouts:     s.FolderLayouts,
 		UncoveredBranches: []storedBranch{},
+		NextPrefix:        s.NextPrefix,
 	}
 	for i, row := range s.Top {
-		x.Top[i] = storedRow{row.Template, row.Group, toStoredMeasure(row.Measure), row.Share, row.ByteShare, row.Fields, row.Examples}
+		x.Top[i] = storedRow{row.Template, row.Group, toStoredMeasure(row.Measure), row.Share, row.ByteShare, row.Fields, row.Examples, row.Combinations, row.PossibleCombinations}
 	}
 	for _, b := range s.UncoveredBranches {
 		x.UncoveredBranches = append(x.UncoveredBranches, storedBranch{b.Name, toStoredMeasure(b.Total), toStoredMeasure(b.Covered), b.UnexplainedBytes, b.ByteShare})
@@ -158,7 +167,7 @@ func EncodeStoredPatterns(s pathshape.Summary) ([]byte, error) {
 
 // DecodeStoredPatterns loads a summary that EncodeStoredPatterns encoded: what
 // an answer gives of it, which renders and answers as the summary did. It
-// refuses another format.
+// refuses another format, and a summary that names no version.
 func DecodeStoredPatterns(data []byte) (pathshape.Summary, error) {
 	var x storedSummary
 	if err := json.Unmarshal(data, &x); err != nil {
@@ -167,9 +176,8 @@ func DecodeStoredPatterns(data []byte) (pathshape.Summary, error) {
 	if x.Format != StoredPatternsFormat {
 		return pathshape.Summary{}, fmt.Errorf("a stored summary of format %d, not %d", x.Format, StoredPatternsFormat)
 	}
-	s := pathshape.Summary{
+	s, err := pathshape.RestoreSummary(x.Version, pathshape.Summary{
 		Scope:         "subtree",
-		Version:       x.Version,
 		Inference:     x.Inference,
 		Total:         x.Total.measure(),
 		Direct:        x.Direct.measure(),
@@ -177,16 +185,20 @@ func DecodeStoredPatterns(data []byte) (pathshape.Summary, error) {
 		Distinct:      x.Distinct,
 		Abstain:       x.Abstain,
 		Top:           make([]pathshape.Row, len(x.Top)),
-		Outside:       pathshape.OutsideSummary{Measure: x.Outside.measure(), Unnamed: x.Unnamed, Sample: loadStoredExamples(x.OutsideSample)},
+		Outside:       pathshape.OutsideSummary{Measure: x.Outside.measure(), Unnamed: x.Unnamed, FolderMarkers: x.FolderMarkers, Skipped: x.Skipped, Sample: loadStoredExamples(x.OutsideSample)},
 		Descriptors:   x.Descriptors.measure(),
 		Largest:       loadStoredExamples(x.Largest),
 		Folders:       loadStoredNames(x.Folders, "folder"),
 		FoldersCapped: x.FoldersCapped,
 		FolderLayouts: x.FolderLayouts,
+		NextPrefix:    x.NextPrefix,
+	})
+	if err != nil {
+		return pathshape.Summary{}, err
 	}
 	s.DescriptorFiles = loadStoredNames(x.DescriptorFiles, "descriptor")
 	for i, row := range x.Top {
-		s.Top[i] = pathshape.Row{Template: row.Template, Group: row.Group, Measure: row.Measure.measure(), Share: row.Share, ByteShare: row.ByteShare, Fields: slices.Clone(row.Fields), Examples: row.Examples}
+		s.Top[i] = pathshape.Row{Template: row.Template, Group: row.Group, Measure: row.Measure.measure(), Share: row.Share, ByteShare: row.ByteShare, Fields: slices.Clone(row.Fields), Examples: row.Examples, Combinations: row.Combinations, PossibleCombinations: row.PossibleCombinations}
 		if s.Top[i].Fields == nil {
 			s.Top[i].Fields = []pathshape.Evidence{}
 		}

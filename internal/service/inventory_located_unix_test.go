@@ -16,7 +16,7 @@ import (
 
 // TestLocatedListingIsTruncatedOnlyWhereAPlaceLies lists an inventory
 // that could not read data/sub/locked and records where it lies: a page,
-// a usage report and a registered path read from it are truncated, with
+// a usage report, the patterns of a path and a registered path read from it are truncated, with
 // that one entry, only where the place lies at or under them, and the
 // locked folder's own row says why. A sibling folder has exact figures
 // and no warning. A group stays truncated for the whole inventory: a
@@ -50,6 +50,8 @@ func TestLocatedListingIsTruncatedOnlyWhereAPlaceLies(t *testing.T) {
 
 	swathtest.AssertUnreadCoverage(t, folder.ListerRecord.Get(t, "/api/v1/storage/work/usage?path=data/sub/open"), "full", 0)
 	swathtest.AssertUnreadCoverage(t, folder.ListerRecord.Get(t, "/api/v1/storage/work/usage?path=data"), "truncated", 1)
+	swathtest.AssertUnreadCoverage(t, folder.ListerRecord.Get(t, "/api/v1/storage/work/path-patterns?path=data/sub/open"), "full", 0)
+	swathtest.AssertUnreadCoverage(t, folder.ListerRecord.Get(t, "/api/v1/storage/work/path-patterns?path=data"), "truncated", 1)
 	swathtest.AssertUnreadCoverage(t, folder.Observation(t, "data/sub/open"), "full", 0)
 	swathtest.AssertUnreadCoverage(t, folder.Observation(t, "data"), "truncated", 1)
 

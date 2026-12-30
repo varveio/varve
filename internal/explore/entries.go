@@ -509,9 +509,10 @@ func entryPathError(path string, err error) error {
 	switch failure.Code() {
 	case apierr.CodeInvalidPath, apierr.CodeNotAContainer, apierr.CodeNoMeaningfulResult:
 		details := map[string]any{"path": path}
-		if failure.Code() == apierr.CodeNotAContainer && failure.Details()["reason"] == "not_a_folder" {
-			details["reason"] = "not_a_folder"
-		} else if errors.Is(err, ErrNotInInventory) {
+		switch reason := failure.Details()["reason"]; {
+		case reason == storage.ReasonNotAFolder, reason == storage.ReasonNestedMount:
+			details["reason"] = reason
+		case errors.Is(err, ErrNotInInventory):
 			details["reason"] = "not_in_inventory"
 		}
 		return apierr.Wrap(apierr.CodeInvalidPath, failure.Message(), details, err)
