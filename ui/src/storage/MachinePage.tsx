@@ -20,7 +20,7 @@ import { pathRecordQuery, type PathRow } from "../explorer/legacyRows";
 import { FilesView, type StorageResource, useRefresh } from "../explorer/StorageExplorer";
 import { INVENTORY_DETAILS_ID, InventoryChipDetails, InventoryStrip } from "../inventories/InventoryBar";
 import { invalidateAfterUse } from "../inventories/InventoryPanel";
-import { formatElapsed } from "../inventories/ScanProgress";
+import { elapsedSeconds, formatElapsed } from "../inventories/ScanProgress";
 import { LocationTab, TabCount } from "../location/LocationPage";
 import { machineHref, parseRecordSearch, pathsState, recordHref, type RecordSearch, resourceHref } from "../navigation";
 import { MeasureSwitch, StorageOverview } from "../overview/StorageOverview";
@@ -32,11 +32,12 @@ import { relativeTime } from "../paths/RelativeTime";
 import { RecordPage } from "../record/RecordPage";
 import { scopeCountQuery } from "../record/reads";
 import { comparePaths, filesystemPageAddress } from "./addresses";
-import { count, followListing, hasFailed, listedSoFar, refusalSentence, RunRow, RunStrip, type RunState } from "./ListingRun";
+import { followListing, hasFailed, listedSoFar, refusalSentence, RunRow, RunStrip, type RunState } from "./ListingRun";
 import { machineFilesystems, storageResource, useRecordMachine } from "./machines";
 import { MachineDescription, MachineTags } from "./MachineEditor";
 import { ScanNotice } from "./ScanNotice";
 import { useSeen, useUnfailed } from "./volumes";
+import { countOf } from "../lib/count";
 
 /** filesystemsHref addresses the list of a machine's Filesystems. */
 function filesystemsHref(slug: string) {
@@ -228,14 +229,14 @@ function RunResult({ entries, run }: { entries: { state?: RunState }[]; run: Run
   const failed = entries.filter(hasFailed).length;
   const done = entries.length - failed;
   const skipped = run.skipped.length;
-  const heading = done > 0 ? `Varve refreshed ${count(done, "place")} in ${formatElapsed(((run.ended ?? run.started) - run.started) / 1000)}.`
+  const heading = done > 0 ? `Varve refreshed ${countOf(done, "place")} in ${formatElapsed(elapsedSeconds(run))}.`
     : entries.length > 0 ? `Varve could not refresh ${entries.length === 1 ? "the place" : `any of the ${entries.length} places`}.`
     : undefined;
 
   return <div className="setup-result-summary" role="status">
     {heading && <p className="setup-result-heading">{heading}</p>}
     {done > 0 && failed > 0 && <p className="secondary">{failed.toLocaleString()} could not be refreshed.</p>}
-    {skipped > 0 && <p className="secondary">{count(skipped, "filesystem")} {skipped === 1 ? "is" : "are"} on another machine and {skipped === 1 ? "was" : "were"} not read.</p>}
+    {skipped > 0 && <p className="secondary">{countOf(skipped, "filesystem")} {skipped === 1 ? "is" : "are"} on another machine and {skipped === 1 ? "was" : "were"} not read.</p>}
   </div>;
 }
 

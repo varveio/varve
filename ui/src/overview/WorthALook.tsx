@@ -5,7 +5,7 @@ import { LoadingRegion } from "../components/ui/region";
 import { apparentSizeFact, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
 import { RelativeTime } from "../paths/RelativeTime";
 import { exactCount } from "./charts";
-import { descending, sizeLabel } from "./cost";
+import { descending, sizeLabel, bytesOf } from "./cost";
 import { type Folder, folderEntry, levelFoldersQuery } from "./levelFolders";
 import { printablePath } from "../lib/printable";
 
@@ -34,11 +34,6 @@ type Candidate = Folder & { path: string; subtree: NonNullable<Folder["subtree"]
 /** Addressed is a folder here that has a path; one whose name is not valid UTF-8 has none (`UsageAddress`). */
 type Addressed = PathUsage["children"][number] & { path: string };
 
-/** displayedBytes is the size basis for the storage. */
-function displayedBytes(sizeBasis: SizeBasis, subtree: Pick<NonNullable<Folder["subtree"]>, "allocated_bytes" | "size_bytes">) {
-  return (sizeBasis === "allocated" ? subtree.allocated_bytes : subtree.size_bytes) ?? undefined;
-}
-
 /**
  * inspected are the folders here the lists look inside: the largest by size, and the largest by
  * files, among those that have a path. A folder with none cannot be read, so it is left out, and a
@@ -46,7 +41,7 @@ function displayedBytes(sizeBasis: SizeBasis, subtree: Pick<NonNullable<Folder["
  */
 function inspected(sizeBasis: SizeBasis, children: PathUsage["children"]) {
   const addressed = children.filter((child): child is Addressed => child.path !== null);
-  const bySize = [...addressed].sort((left, right) => descending(displayedBytes(sizeBasis, left.subtree), displayedBytes(sizeBasis, right.subtree)));
+  const bySize = [...addressed].sort((left, right) => descending(bytesOf(left.subtree, sizeBasis) ?? undefined, bytesOf(right.subtree, sizeBasis) ?? undefined));
   const byFiles = [...addressed].sort((left, right) => descending(left.subtree.file_count ?? undefined, right.subtree.file_count ?? undefined));
 
   return [...new Set([...bySize.slice(0, INSPECTED), ...byFiles.slice(0, INSPECTED)])];
@@ -108,7 +103,7 @@ function pick(sizeBasis: SizeBasis, list: FolderList, candidates: Candidate[], o
   const cutoff = Date.parse(observedAt) - QUIET;
   const quiet = candidates.filter(({ subtree }) => subtree.last_modified_at !== null && Date.parse(subtree.last_modified_at) <= cutoff);
   const unknown = candidates.some(({ subtree }) => subtree.last_modified_at === null);
-  quiet.sort((left, right) => descending(displayedBytes(sizeBasis, left.subtree), displayedBytes(sizeBasis, right.subtree)));
+  quiet.sort((left, right) => descending(bytesOf(left.subtree, sizeBasis) ?? undefined, bytesOf(right.subtree, sizeBasis) ?? undefined));
 
   return { folders: quiet.slice(0, FOLDER_ROWS), unknown };
 }
@@ -152,7 +147,7 @@ export function FolderLists({ href, kind, list, name, overview, sizeBasis: given
               <LocationLink className="overview-path font-mono" href={href(path)} title={printablePath(path)}>{printablePath(name(path))}</LocationLink>
               {basis === "allocated" && <div className="overview-mobile-facts">{apparentSizeFact(sizeLabel(subtree.size_bytes, sizeBound))}</div>}
             </td>
-            <td className="overview-number" title={sizeFacts(basis, sizeLabel(subtree.size_bytes, sizeBound), sizeLabel(subtree.allocated_bytes, sizeBound))}>{sizeLabel(displayedBytes(basis, subtree) ?? null, sizeBound)}</td>
+            <td className="overview-number" title={sizeFacts(basis, sizeLabel(subtree.size_bytes, sizeBound), sizeLabel(subtree.allocated_bytes, sizeBound))}>{sizeLabel(bytesOf(subtree, basis) ?? null, sizeBound)}</td>
             <td className="overview-number">{exactCount(subtree.file_count) ?? "—"}</td>
             <td className="overview-number">{subtree.last_modified_at ? <RelativeTime value={subtree.last_modified_at} /> : <span className="overview-dim">—</span>}</td>
           </tr>)}

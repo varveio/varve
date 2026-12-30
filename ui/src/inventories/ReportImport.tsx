@@ -6,6 +6,7 @@ import { APIFailure } from "../api/v1/request";
 import type { Storage } from "../api/v1/storage";
 import { AppError, isUnreachable } from "../app/App";
 import { CommandLineOnly } from "../components/CommandLineOnly";
+import type { Command } from "../lib/command";
 import { Button } from "../components/ui/button";
 import { LabeledInput } from "../components/ui/field";
 import { Notice } from "../components/ui/region";
@@ -48,7 +49,7 @@ type ReportImportFieldsProps = {
   /** Whether the selected format and target support server conversion before user input overrides. */
   baseEligible: boolean;
   /** Precomputed CLI command for `mode.mode === "cli"`, omitted when `deferCliCommand` or `hideCliCommand` is set. */
-  cliCommand?: string;
+  cliCommand?: Command;
   /** When true, explain that the CLI command appears after saving the storage rather than guessing its slug. */
   deferCliCommand?: boolean;
   disabled?: boolean;
@@ -72,7 +73,7 @@ type ReportImportFieldsProps = {
  */
 export function ReportImportFields({
   baseEligible,
-  cliCommand = "",
+  cliCommand,
   deferCliCommand = false,
   disabled = false,
   draft,
@@ -178,7 +179,7 @@ export function ReportImportFields({
           <Notice kind="info">
             {reportCliExplanation(format, mode.reason, target.kind, { deferred: true })}
           </Notice>
-        ) : (
+        ) : cliCommand && (
           <CommandLineOnly command={cliCommand}>
             {reportCliExplanation(format, mode.reason, target.kind)}
           </CommandLineOnly>
@@ -281,7 +282,7 @@ function ReportOptionField({
  * ReportImportError presents failures from `createInventory({ report })`, highlighting 409
  * `INVENTORY_IN_PROGRESS` and 503 `tool_unavailable` (with a CLI fallback command) clearly.
  */
-export function ReportImportError({ command, error, format }: { command: string; error: unknown; format?: ReportFormat }) {
+export function ReportImportError({ command, error, format }: { command: Command; error: unknown; format?: ReportFormat }) {
   if (error instanceof APIFailure && error.code === "INVENTORY_IN_PROGRESS") {
     const activeID = typeof error.body.details.inventory_id === "string" ? error.body.details.inventory_id : undefined;
     return <Notice kind="error">

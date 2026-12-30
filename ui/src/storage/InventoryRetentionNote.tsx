@@ -1,8 +1,9 @@
 import type { Storage } from "../api/v1/storage";
+import { varveCommand } from "../lib/command";
 
 /** retentionCommand is the command that changes how many inventories a storage keeps. */
 export function retentionCommand(storageRef: string) {
-  return `varve storage edit ${storageRef} --inventory-retention RETENTION`;
+  return varveCommand(["storage", "edit", storageRef, "--inventory-retention", "RETENTION"]).full;
 }
 
 const RETENTION_WORDS: Record<string, string> = { latest: "the latest inventory only", two: "the two latest inventories", all: "every inventory" };

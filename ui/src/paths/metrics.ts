@@ -42,14 +42,41 @@ export function formatSize(stats: Stats | null) {
   return formatBytes(stats.bytes);
 }
 
-export function formatBytes(bytes: number | null) {
-  if (bytes === null) return "—";
-  if (bytes < 1024) return `${bytes.toLocaleString()} B`;
-  const units = ["KiB", "MiB", "GiB", "TiB", "PiB"];
-  let value = bytes;
-  let unit = "B";
-  for (const candidate of units) { value /= 1024; unit = candidate; if (value < 1024) break; }
-  return `${value.toFixed(value >= 10 ? 0 : 1)} ${unit}`;
+const UNIT_PREFIXES = "KMGTPE";
+
+/**
+ * formatBytes writes a size as the command line does (`formatBytes` in internal/cli, and *Read a
+ * byte figure* in api/v1/spec/cli/output-human.md): powers of 1024, one decimal, the next unit
+ * where rounding reaches 1024, and no thousands separator. An unknown size is `unknown`.
+ */
+export function formatBytes(bytes: number | null, unknown = "—") {
+  if (bytes === null) return unknown;
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+
+  let value = bytes / 1024;
+  let exponent = 0;
+  for (; value >= 1024 && exponent < UNIT_PREFIXES.length - 1; exponent++) value /= 1024;
+  value = Math.round(value * 10) / 10;
+  if (value === 1024 && exponent < UNIT_PREFIXES.length - 1) {
+    value = 1;
+    exponent++;
+  }
+
+  return `${value.toFixed(1)} ${UNIT_PREFIXES[exponent]}iB`;
+}
+
+/**
+ * shareLabel writes part of a whole as a whole percentage (*Format figures in the table report* in
+ * api/v1/spec/cli/commands/patterns-report.md): one that rounds to 100% and is not all of it is
+ * `>99%`, one above nothing that rounds to 0% is `<1%`. Without a whole above zero it is `unknown`.
+ */
+export function shareLabel(part: number | null, whole: number | null, unknown = "—") {
+  if (part === null || whole === null || whole <= 0 || part < 0) return unknown;
+
+  const percent = Math.round((100 * part) / whole);
+  if (part < whole && percent === 100) return ">99%";
+  if (part > 0 && percent === 0) return "<1%";
+  return `${percent}%`;
 }
 
 /**

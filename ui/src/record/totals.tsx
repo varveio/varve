@@ -4,7 +4,7 @@ import type { components } from "../api/v1.gen";
 import { formatAttribute, naturalOp, TOTAL_OP_WORDS, type TotalOp } from "../attributes/format";
 import type { RowColumns } from "../components/PathList";
 import { Skeleton } from "../components/ui/skeleton";
-import { sizeLabel } from "../overview/cost";
+import { sizeLabel, bytesOf } from "../overview/cost";
 import type { Field } from "./fields";
 import type { SizeBasis } from "../paths/metrics";
 import { insideFilter, type PathSummary, type RecordFilters, type RecordRow, rowDisplaySize, rowFiles } from "./model";
@@ -64,7 +64,7 @@ export function AllRow({ basis, columns, filters, total }: {
   const keys = columns.fields.filter((field) => field.kind === "attribute").map((field) => field.key);
   const totals = useQuery({ ...totalsQuery(filters, keys), placeholderData: (previous) => previous });
   const value = totals.data?.value;
-  const size = !value || !basis ? null : basis === "allocated" ? value.allocated_bytes : value.size_bytes;
+  const size = !value || !basis ? null : bytesOf(value, basis);
   const unmeasured = value ? Math.max(value.truncated_count, value.size_unknown_count) : 0;
   const bound = unmeasured > 0;
   const sizeTitle = !basis ? "Some storage here shows space on disk and some shows size, so they are not added together"

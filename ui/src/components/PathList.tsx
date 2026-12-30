@@ -8,7 +8,7 @@ import { registeredAutomatically, type PathRow } from "../explorer/legacyRows";
 import { resourceHref, type RecordSearch, type StorageAddress } from "../navigation";
 import { sizeLabel } from "../overview/cost";
 import { APPARENT_SIZE, apparentSizeFact, formatBytes, onDiskText, savedSizeBound, type SizeBasis, sizeFacts, sizeHeading, swathRunSuffix } from "../paths/metrics";
-import { compactAge, utcTime } from "../paths/RelativeTime";
+import { compactAge, relativeTime, utcTime } from "../paths/RelativeTime";
 import { factLabel, formatAttribute, type LinkResolver } from "../attributes/format";
 import { ValueLink } from "../attributes/AttributeValue";
 import { keyLeaf, type Field } from "../record/fields";
@@ -372,21 +372,21 @@ type RowAge = { column: string; details?: string; label: string; phrase: string;
 
 function registeredAge(row: PathListRowData): RowAge | null {
   if (!row.registered_at) return null;
-  const age = compactAge(row.registered_at);
-  return { column: "Registered", label: `registered ${age} ago`, phrase: `registered ${age} ago`, text: age, value: row.registered_at };
+  const phrase = `registered ${relativeTime(row.registered_at)}`;
+  return { column: "Registered", label: phrase, phrase, text: compactAge(row.registered_at), value: row.registered_at };
 }
 
 function modifiedAge(row: PathListRowData): RowAge | null {
   const value = rowModifiedAt(row);
   if (!value) return null;
-  const refreshed = row.observed_at ? `, as observed ${compactAge(row.observed_at)} ago` : "";
-  const text = compactAge(value);
+  const refreshed = row.observed_at ? `, as observed ${relativeTime(row.observed_at)}` : "";
+  const phrase = `modified ${relativeTime(value)}`;
   return {
     column: "Modified",
     details: `Newest file or object${refreshed}`,
-    label: `modified ${text} ago${refreshed}`,
-    phrase: `modified ${text} ago`,
-    text,
+    label: `${phrase}${refreshed}`,
+    phrase,
+    text: compactAge(value),
     value,
   };
 }
@@ -394,7 +394,7 @@ function modifiedAge(row: PathListRowData): RowAge | null {
 function observedAge(row: PathListRowData): RowAge | null {
   if (!row.observed_at) return null;
   const age = compactAge(row.observed_at);
-  const observed = `refreshed ${age} ago${swathRunSuffix(row.observation_source)}`;
+  const observed = `refreshed ${relativeTime(row.observed_at)}${swathRunSuffix(row.observation_source)}`;
   return {
     column: "Refreshed",
     details: row.observation_source === "inventory" ? vocabulary["inventory-date"].sentence : undefined,

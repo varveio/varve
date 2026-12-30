@@ -16,6 +16,7 @@ import { readGaps } from "../paths/coverage";
 import { apparentSizeFact, formatBytes } from "../paths/metrics";
 import { ReadGaps } from "../paths/Observation";
 import { useFilesystemHref } from "./addresses";
+import { countOf } from "../lib/count";
 
 /**
  * A listing run is one Filesystem brought up to date the way first run scans it and a Refresh
@@ -176,10 +177,6 @@ const refusals: Partial<Record<ErrorBody["code"], string>> = {
   UNAVAILABLE: "The server is unavailable.",
 };
 
-export function count(value: number, one: string, many = `${one}s`) {
-  return `${value.toLocaleString()} ${value === 1 ? one : many}`;
-}
-
 /** RunEntry is anything with a run's state, which is all the counts below read. */
 type RunEntry = { state?: RunState };
 
@@ -227,7 +224,7 @@ export function RunStrip({ details, label, noun, rows, startedAt }: {
     bytes = (bytes ?? 0) + state.listedBytes;
     allocated = allocated === null || state.listedAllocated === null ? null : allocated + state.listedAllocated;
   }
-  const line = [`${done.toLocaleString()} of ${count(rows.length, "place")} done`, ...(problems > 0 ? [count(problems, "problem")] : [])].join(" · ");
+  const line = [`${done.toLocaleString()} of ${countOf(rows.length, "place")} done`, ...(problems > 0 ? [countOf(problems, "problem")] : [])].join(" · ");
 
   return <section aria-label={label} className="setup-strip">
     <ScanProgress details={details} done={done / rows.length} entries={entries} label={line} noun={noun} rateNoun="items" running={running} size={bytes === null ? null : sizeInLine(allocated)} sizeTitle={bytes === null ? undefined : filesystemSize(bytes, allocated).title} phoneFacts={bytes === null ? undefined : apparentSizeFact(formatBytes(bytes))} startedAt={startedAt} />
@@ -274,7 +271,7 @@ export function RunRow({ action, added, members, name, own, state, title }: {
   title: ReactNode;
 }) {
   const [open, toggle] = useOpen(members.filter(hasFailed).length);
-  const facts = [...(own ? [] : [`${count(members.length, "scan")} inside`]), ...insideCounts(members)];
+  const facts = [...(own ? [] : [`${countOf(members.length, "scan")} inside`]), ...insideCounts(members)];
 
   return <>
     <div className="setup-row">
@@ -336,7 +333,7 @@ function RunFacts({ added, here = false, state }: { added: boolean; here?: boole
 function ReadingLine({ state }: { state: Extract<RunState, { step: "listing" }> }) {
   const now = useNow();
   const figures: string[] = [];
-  if (state.entries !== null) figures.push(count(state.entries, "item"));
+  if (state.entries !== null) figures.push(countOf(state.entries, "item"));
   if (state.entries !== null && state.listedBytes !== null) figures.push(`${sizeInLine(state.listedAllocated)} so far`);
   figures.push(formatClock((now - state.since) / 1000));
 
@@ -354,7 +351,7 @@ function formatClock(seconds: number) {
 
 /** listedLine says a finished listing has no total yet, and how many entries its root's observation could not open. */
 export function listedLine(state: Extract<RunState, { step: "listed" }>) {
-  const unread = state.unread > 0 ? [`its listing could not read ${count(state.unread, "entry", "entries")}`] : [];
+  const unread = state.unread > 0 ? [`its listing could not read ${countOf(state.unread, "entry", "entries")}`] : [];
   return ["Listed", "no total yet", ...unread].join(" · ");
 }
 
@@ -363,7 +360,7 @@ export function listedLine(state: Extract<RunState, { step: "listed" }>) {
  * labeled *here* when runs inside it are shown with it.
  */
 export function sizeLine(state: Extract<RunState, { step: "measured" }>, here = false) {
-  return `${count(state.count, "file")}${here ? " here" : ""} · ${sizeInLine(state.allocated)}`;
+  return `${countOf(state.count, "file")}${here ? " here" : ""} · ${sizeInLine(state.allocated)}`;
 }
 
 /** AddedLink says an entry is a Filesystem, as a link to it. */

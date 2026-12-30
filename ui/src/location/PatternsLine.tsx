@@ -2,8 +2,9 @@ import { Shapes } from "lucide-react";
 import type { components } from "../api/v1.gen";
 import { LocationLink } from "../components/LocationLink";
 import { patternMap } from "../overview/patternMap";
-import { share, sizeText, summaryView } from "../overview/patternNotation";
+import { summaryView } from "../overview/patternNotation";
 import { aboutShare, Pieces } from "./PatternMap";
+import { formatBytes, shareLabel } from "../paths/metrics";
 
 type Summary = components["schemas"]["PathPatterns"];
 
@@ -37,8 +38,8 @@ export function PatternsLine({ href, large = false, onDisk, pending, summary }: 
   const branch = view.branches[0];
   return <LocationLink className="patterns-line" href={href}>
     <Shapes aria-hidden />
-    {only ? <span>{view.outside.files === 0 ? "Every file" : `${share(view.covered.files, view.total.files)} of the files`} {view.outside.files === 0 ? "is" : "are"} named <code><Pieces pieces={only.name} /></code></span>
-      : <span><strong>{view.count === 1 ? "1 pattern" : `${view.count} patterns`}</strong> {view.count === 1 ? "matches" : "match"} {sized ? `${share(view.covered.bytes, view.total.bytes)} of the size` : `${share(view.covered.files, view.total.files)} of the files`}
-        {branch && <span className="patterns-line-rest"> · {sizeText(branch.bytes)} unmatched in <code>{branch.name}/</code></span>}</span>}
+    {only ? <span>{view.outside.files === 0 ? "Every file" : `${shareLabel(view.covered.files, view.total.files, "n/a")} of the files`} {view.outside.files === 0 ? "is" : "are"} named <code><Pieces pieces={only.name} /></code></span>
+      : <span><strong>{view.count === 1 ? "1 pattern" : `${view.count} patterns`}</strong> {view.count === 1 ? "matches" : "match"} {sized ? `${shareLabel(view.covered.bytes, view.total.bytes, "n/a")} of the size` : `${shareLabel(view.covered.files, view.total.files, "n/a")} of the files`}
+        {branch && <span className="patterns-line-rest"> · {formatBytes(branch.bytes, "unknown")} unmatched in <code>{branch.name}/</code></span>}</span>}
   </LocationLink>;
 }

@@ -260,7 +260,7 @@ it("opens a bare address on the Overview of its Filesystem at /, with every othe
   // No total of the machine is made: the strip is the root Filesystem's own, the volume excluded.
   expect(screen.getByRole("region", { name: "Totals" }).textContent).toBe("—on disk12files");
   // The totals lead with the space on disk, unknown here; the length is the figure's hover.
-  expect(screen.getByRole("region", { name: "Totals" }).querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: unavailable · Apparent size: 12 KiB");
+  expect(screen.getByRole("region", { name: "Totals" }).querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: unavailable · Apparent size: 12.0 KiB");
   expect(screen.getByText("Separate volume · excluded from this total")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Open filesystem bulk" }).getAttribute("href")).toBe("/s/bulk");
   expect(screen.getByText("a volume inside")).toBeTruthy();

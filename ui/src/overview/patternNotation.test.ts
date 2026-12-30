@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import type { components } from "../api/v1.gen";
-import { fieldDisplay, fieldLines, filesText, patternGroups, plainWords, rowDisplay, share, sizeText, summaryView, titleParts } from "./patternNotation";
+import { fieldDisplay, fieldLines, filesText, patternGroups, plainWords, rowDisplay, summaryView, titleParts } from "./patternNotation";
+import { formatBytes, shareLabel } from "../paths/metrics";
 
 type Summary = components["schemas"]["PathPatterns"];
 type Row = components["schemas"]["PathPatternRow"];
@@ -156,13 +157,6 @@ it("does not describe missing integers as gaps between dates or timestamps", () 
   expect(lines.map((line) => line.detail)).toEqual(["6 values, 20261230..20270104", "6 values, 20261230235958..20261231000003"]);
 });
 
-it("writes sizes and shares as the command does", () => {
-  expect([0, 1023, 1024, 113629008989, 10139744960530].map(sizeText)).toEqual(["0 B", "1023 B", "1.0 KiB", "105.8 GiB", "9.2 TiB"]);
-  expect(sizeText(1024 * 1024 - 1)).toBe("1.0 MiB");
-  expect(sizeText(null)).toBe("unknown");
-  expect([share(38501, 63657), share(1, 1000), share(999, 1000), share(1000, 1000), share(0, 10), share(1, 0)]).toEqual(["60%", "<1%", ">99%", "100%", "0%", "n/a"]);
-});
-
 it("shows the patterns where those of 1% or more hold half the files and a quarter of the bytes", () => {
   const counter = () => field(1, "counter", { min: "001", max: "400", distinct_more_than: 256, range_status: "complete" });
   const answer = report([
@@ -255,22 +249,22 @@ it("shows the pattern of empty files, though their folders' own blocks take spac
 function linesOf(view: ReturnType<typeof summaryView>): string[] {
   const size = view.onDisk ? "ON DISK" : "SIZE";
   if (view.view === "empty") return ["No files here."];
-  const dominant = view.view === "patterns" && view.dominant ? [`One file is ${share(view.dominant.bytes, view.total.bytes)} of the bytes: ${view.dominant.path} (${sizeText(view.dominant.bytes)})`] : [];
+  const dominant = view.view === "patterns" && view.dominant ? [`One file is ${shareLabel(view.dominant.bytes, view.total.bytes, "n/a")} of the bytes: ${view.dominant.path} (${formatBytes(view.dominant.bytes, "unknown")})`] : [];
   if (view.view === "folders") {
     return [
-      view.found === 0 ? "No pattern repeats here." : `${view.found === 1 ? "1 pattern holds" : `${view.found} patterns hold`} ${share(view.covered.files, view.total.files)} of the files · ${share(view.covered.bytes, view.total.bytes)} of the bytes, too few to sum it up`,
-      view.allDirect ? `All ${filesText(view.direct!.files)} are directly in this folder, in no folder under it.` : `${filesText(view.direct!.files)} directly in this folder · ${sizeText(view.direct!.bytes)}`,
-      `Largest files: ${view.largest.map((file) => `${file.path} (${sizeText(file.bytes)})`).join(", ")}`,
+      view.found === 0 ? "No pattern repeats here." : `${view.found === 1 ? "1 pattern holds" : `${view.found} patterns hold`} ${shareLabel(view.covered.files, view.total.files, "n/a")} of the files · ${shareLabel(view.covered.bytes, view.total.bytes, "n/a")} of the bytes, too few to sum it up`,
+      view.allDirect ? `All ${filesText(view.direct!.files)} are directly in this folder, in no folder under it.` : `${filesText(view.direct!.files)} directly in this folder · ${formatBytes(view.direct!.bytes, "unknown")}`,
+      `Largest files: ${view.largest.map((file) => `${file.path} (${formatBytes(file.bytes, "unknown")})`).join(", ")}`,
     ];
   }
   return [
-    `${view.count} patterns hold ${filesText(view.covered.files)} (${share(view.covered.files, view.total.files)}) · ${sizeText(view.covered.bytes)} (${share(view.covered.bytes, view.total.bytes)}) · from ${view.sampled} sampled names`,
+    `${view.count} patterns hold ${filesText(view.covered.files)} (${shareLabel(view.covered.files, view.total.files, "n/a")}) · ${formatBytes(view.covered.bytes, "unknown")} (${shareLabel(view.covered.bytes, view.total.bytes, "n/a")}) · from ${view.sampled} sampled names`,
     `FILES ${size} PATTERN`,
     ...view.shown.flatMap((group) => [
-      `${group.amount.files} ${sizeText(group.amount.bytes)} ${group.title}`,
-      ...(group.members.length > 0 ? [group.members.map((member) => `${member.suffix} ${filesText(member.amount.files)} · ${sizeText(member.amount.bytes)}`).join(" | ")] : []),
+      `${group.amount.files} ${formatBytes(group.amount.bytes, "unknown")} ${group.title}`,
+      ...(group.members.length > 0 ? [group.members.map((member) => `${member.suffix} ${filesText(member.amount.files)} · ${formatBytes(member.amount.bytes, "unknown")}`).join(" | ")] : []),
     ]),
-    `Outside all ${view.count} patterns: ${filesText(view.outside.files)} · ${sizeText(view.outside.bytes)}${view.branches.length > 0 ? ` · largest share in ${view.branches.map((branch) => `${branch.name}/ (${sizeText(branch.bytes)})`).join(", ")}` : ""}`,
+    `Outside all ${view.count} patterns: ${filesText(view.outside.files)} · ${formatBytes(view.outside.bytes, "unknown")}${view.branches.length > 0 ? ` · largest share in ${view.branches.map((branch) => `${branch.name}/ (${formatBytes(branch.bytes, "unknown")})`).join(", ")}` : ""}`,
     ...dominant,
     `e.g. ${view.example}`,
   ];
@@ -294,7 +288,7 @@ it.each(Object.keys(answers).map((file) => file.replace(/\.json$/, "")))("writes
     return !folders && !(patterns >= 0 && index >= patterns && index < heads) && !line.startsWith("Next: ");
   });
 
-  expect(header).toMatch(new RegExp(` ${filesText(view.total.files)} · ${sizeText(view.total.bytes)} on disk$`));
+  expect(header).toMatch(new RegExp(` ${filesText(view.total.files)} · ${formatBytes(view.total.bytes, "unknown")} on disk$`));
   expect(linesOf(view)).toEqual(kept);
 });
 

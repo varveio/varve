@@ -16,8 +16,9 @@ import { recordKeys, tagKeysQuery } from "../record/reads";
 import { linkAddress } from "../storage/addresses";
 import { useStorageDisplay } from "../views/model";
 import { Panel } from "./charts";
-import { bounded, costFact, descending, filesLabel, micros, type OverviewMeasure, sizeLabel, tagsTitle, UsdText } from "./cost";
+import { bounded, costFact, descending, filesLabel, type OverviewMeasure, sizeLabel, tagsTitle, UsdText, amountOf, bytesOf } from "./cost";
 import { sentence } from "../lib/utils";
+import { countOf } from "../lib/count";
 
 type PathQueryResult = Awaited<ReturnType<typeof queryPaths>>;
 type PathGroup = NonNullable<PathQueryResult["groups"]>[string];
@@ -38,22 +39,10 @@ const TAG_ROWS = 3;
 /** KEYS_PER_READ is the most keys one grouped query asks (`group_by`). */
 const KEYS_PER_READ = 16;
 
-/** groupBytes is the size used by the storage's SizeBasis. */
-function groupBytes(value: PathGroupValue, sizeBasis: SizeBasis) {
-  return (sizeBasis === "allocated" ? value.allocated_bytes : value.size_bytes) ?? null;
-}
-
-/** amount is a value's figure in the measure, or undefined where it has none. */
-function amount(value: PathGroupValue, measure: OverviewMeasure, sizeBasis: SizeBasis) {
-  if (measure === "cost") return micros(value.estimated_storage_cost);
-
-  return (measure === "bytes" ? groupBytes(value, sizeBasis) : value.file_count) ?? undefined;
-}
-
 /** AmountText is a value's figure in the measure, "≥" before a lower bound and a dash where it has none. */
 function AmountText({ measure, sizeBasis, value }: { measure: OverviewMeasure; sizeBasis: SizeBasis; value: PathGroupValue }) {
   if (measure === "cost") return <UsdText bounded={costBounded(value)} cost={value.estimated_storage_cost} />;
-  if (measure === "bytes") return <>{sizeLabel(groupBytes(value, sizeBasis), value.truncated_count > 0)}</>;
+  if (measure === "bytes") return <>{sizeLabel(bytesOf(value, sizeBasis), value.truncated_count > 0)}</>;
 
   return <>{value.file_count === null ? "—" : `${value.truncated_count > 0 ? "≥" : ""}${value.file_count.toLocaleString()}`}</>;
 }
@@ -63,21 +52,16 @@ function costBounded(value: PathGroupValue) {
   return bounded(value.estimated_storage_cost, value.truncated_count > 0 || value.cost_unknown_count > 0);
 }
 
-/** count writes a number of things in words. */
-function count(value: number, one: string) {
-  return `${value.toLocaleString()} ${one}${value === 1 ? "" : "s"}`;
-}
-
 /** valueTitle is a value's hover: its registered paths, its other figures and what they leave out. */
 function valueTitle(value: PathGroupValue, sizeBasis: SizeBasis) {
   return [
-    count(value.path_count, "registered path"),
-    sizeLabel(groupBytes(value, sizeBasis), value.truncated_count > 0),
+    countOf(value.path_count, "registered path"),
+    sizeLabel(bytesOf(value, sizeBasis), value.truncated_count > 0),
     value.file_count === null ? undefined : filesLabel(value.file_count, value.truncated_count > 0),
     costFact(value.estimated_storage_cost, costBounded(value)),
-    value.unobserved_count > 0 ? `${count(value.unobserved_count, "path")} without stored totals of their own` : undefined,
-    value.truncated_count > 0 ? `${count(value.truncated_count, "path")} partly counted` : undefined,
-    value.cost_unknown_count > 0 ? `${count(value.cost_unknown_count, "path")} with no known cost` : undefined,
+    value.unobserved_count > 0 ? `${countOf(value.unobserved_count, "path")} without stored totals of their own` : undefined,
+    value.truncated_count > 0 ? `${countOf(value.truncated_count, "path")} partly counted` : undefined,
+    value.cost_unknown_count > 0 ? `${countOf(value.cost_unknown_count, "path")} with no known cost` : undefined,
   ].filter((fact) => fact !== undefined).join(" · ");
 }
 
@@ -93,7 +77,7 @@ type Hrefs = { paths: string; value(key: string, value: string | null): string; 
  * Files or Cost a key with more values than it returned is ordered among those only.
  */
 function TagBlock({ group, hrefs, measure, sizeBasis, tagKey }: { group: TagGroup; hrefs: Hrefs; measure: OverviewMeasure; sizeBasis: SizeBasis; tagKey: string }) {
-  const values = group.values.filter((value) => value.value !== null).sort((left, right) => descending(amount(left, measure, sizeBasis), amount(right, measure, sizeBasis)));
+  const values = group.values.filter((value) => value.value !== null).sort((left, right) => descending((amountOf(left, measure, sizeBasis, left.estimated_storage_cost) ?? undefined), (amountOf(right, measure, sizeBasis, right.estimated_storage_cost) ?? undefined)));
   const none = group.values.find((value) => value.value === null);
   const more = group.total_values - (none ? 1 : 0) - TAG_ROWS;
   const shortlist = (measure !== "bytes" || sizeBasis === "allocated") && (group.unresolved || group.values.length < group.total_values);
@@ -108,7 +92,7 @@ function TagBlock({ group, hrefs, measure, sizeBasis, tagKey }: { group: TagGrou
       </li>)}
     </ul>
     {(more > 0 || none) && <p className="overview-note">
-      {more > 0 && <><LocationLink className="overview-link" href={hrefs.group(tagKey)}>{`${group.unresolved ? "at least " : ""}${count(more, "more value")}`}</LocationLink>{shortlist ? `, ordered among the ${group.values.length.toLocaleString()} largest` : ""}</>}
+      {more > 0 && <><LocationLink className="overview-link" href={hrefs.group(tagKey)}>{`${group.unresolved ? "at least " : ""}${countOf(more, "more value")}`}</LocationLink>{shortlist ? `, ordered among the ${group.values.length.toLocaleString()} largest` : ""}</>}
       {more > 0 && none && " · "}
       {none && <LocationLink className="overview-link" href={hrefs.value(tagKey, null)} title={valueTitle(none, sizeBasis)}>No value: <AmountText measure={measure} sizeBasis={sizeBasis} value={none} /></LocationLink>}
     </p>}
@@ -242,7 +226,7 @@ export function TagsPanel({ kind, measure, path, resource, scope, search, sizeBa
   return <Panel id="overview-tags" title={tagsTitle(measure)}>
     {shown.map(({ group, key }) => <TagBlock group={group} hrefs={hrefs} key={key} measure={measure} sizeBasis={basis} tagKey={key} />)}
     {hidden > 0 && <button className="overview-more" onClick={() => setExpanded(!expanded)} type="button">
-      {expanded ? "Show fewer" : `Show ${count(hidden, "more tag")}`}
+      {expanded ? "Show fewer" : `Show ${countOf(hidden, "more tag")}`}
     </button>}
     {uniform.length > 0 && <p className="overview-every">
       Every registered path below here: {uniform.map(({ group, key }, index) => {

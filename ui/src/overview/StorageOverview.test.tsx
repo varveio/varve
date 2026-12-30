@@ -283,22 +283,22 @@ it("opens a Filesystem's Overview with its totals strip: size, files and the vol
     [`/api/v1/storage/${work.id}/usage`]: analysisOf(overview, { space }),
   }, { kind: "filesystem", resource: workResource });
 
-  await waitFor(async () => expect(await totalsCells()).toEqual(["—on disk", "1,261,692files", "60 GiB available6% of 926 GiB"]));
+  await waitFor(async () => expect(await totalsCells()).toEqual(["—on disk", "1,261,692files", "60.0 GiB available6% of 926.0 GiB"]));
   // The size leads with the space on disk, which this listing does not know; the apparent size is its hover.
-  expect(screen.getByRole("region", { name: "Totals" }).querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: unavailable · Apparent size: 116 GiB");
+  expect(screen.getByRole("region", { name: "Totals" }).querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: unavailable · Apparent size: 116.0 GiB");
   expect(screen.getByRole("region", { name: "Totals" }).getAttribute("data-cells")).toBe("3");
   // One analysis read of the path the page shows.
   expect(analysisCalls(fetcher).map((url) => included(url))).toEqual([`${initialBigParts},space`]);
   const disk = screen.getByRole("region", { name: "Totals" }).querySelectorAll(".overview-total")[2];
-  // In use is total less free: the 10 GiB free but not available is reserved, not used, and each
+  // In use is total less free: the 10.0 GiB free but not available is reserved, not used, and each
   // of the three takes its own share of the bar.
-  const bar = within(disk as HTMLElement).getByRole("img", { name: "856 GiB in use, 60 GiB available, 10 GiB reserved for the system, of 926 GiB" });
+  const bar = within(disk as HTMLElement).getByRole("img", { name: "856.0 GiB in use, 60.0 GiB available, 10.0 GiB reserved for the system, of 926.0 GiB" });
   expect([...bar.children].map((part) => [part.getAttribute("title"), Number((part as HTMLElement).style.flexGrow)])).toEqual([
-    ["In use: 856 GiB", 856 * GiB],
-    ["Reserved for the system: 10 GiB", 10 * GiB],
-    ["Available: 60 GiB", 60 * GiB],
+    ["In use: 856.0 GiB", 856 * GiB],
+    ["Reserved for the system: 10.0 GiB", 10 * GiB],
+    ["Available: 60.0 GiB", 60 * GiB],
   ]);
-  expect(disk.getAttribute("title")).toContain("856 GiB in use, 60 GiB available, 10 GiB reserved for the system, of 926 GiB");
+  expect(disk.getAttribute("title")).toContain("856.0 GiB in use, 60.0 GiB available, 10.0 GiB reserved for the system, of 926.0 GiB");
   expect(disk.getAttribute("title")).toContain("counts a hard-linked file once and each clone in full");
   // On a phone a figure wraps rather than being cut.
   const value = await cssRule(".overview-total-value");
@@ -408,7 +408,7 @@ it("keeps a volume's reported figures with no bar where they do not divide its t
   const disk = screen.getByRole("region", { name: "Totals" }).querySelectorAll(".overview-total")[2] as HTMLElement;
   expect(disk.textContent).toBe("50 B available50% of 100 B");
   expect(disk.querySelector(".overview-strip")).toBeNull();
-  expect(disk.getAttribute("title")).toContain("50 B available, 1,000 B free, of 100 B");
+  expect(disk.getAttribute("title")).toContain("50 B available, 1000 B free, of 100 B");
 });
 
 it("gives a Bucket one size and no disk cell, even where its analysis answers with a volume", async () => {
@@ -472,7 +472,7 @@ it("gives every Filesystem strip cell a large figure with a small unit and one q
   expect(await totalsParts()).toEqual([
     ["2.0 KiB", "on disk"],
     ["10", "files · typical 100 B apparent size"],
-    ["44 GiB available", "5% of 926 GiB"],
+    ["44.0 GiB available", "5% of 926.0 GiB"],
     ["25%", "modified in the last 30 days"],
   ]);
   const cells = screen.getByRole("region", { name: "Totals" }).querySelectorAll(".overview-total");
@@ -480,7 +480,7 @@ it("gives every Filesystem strip cell a large figure with a small unit and one q
   expect([...cells].map((cell) => [...cell.querySelectorAll(".overview-total-value .meta")].map((unit) => unit.textContent))).toEqual([["KiB"], [], ["GiB", " available"], []]);
   expect(cells[0].getAttribute("title")).toBe("On disk: 2.0 KiB · Apparent size: 3.9 KiB");
   expect(cells[3].getAttribute("title")).toBe("512 B on disk of 2.0 KiB, files modified in the 30 days before the listing");
-  expect(cells[2].getAttribute("title")).toContain("872 GiB in use, 44 GiB available, 10 GiB reserved for the system, of 926 GiB");
+  expect(cells[2].getAttribute("title")).toContain("872.0 GiB in use, 44.0 GiB available, 10.0 GiB reserved for the system, of 926.0 GiB");
 
   // Filtered, the size says so on its one line.
   cleanup();
@@ -530,9 +530,9 @@ it("gives every Bucket strip cell one figure and one quiet line, the last 30 day
     return totalsParts();
   };
 
-  expect(await strip({ ages, median_bytes: 100 })).toEqual([["1,000 B", "size"], ["10", "files · typical 100 B"], ["40%", "modified in the last 30 days"]]);
+  expect(await strip({ ages, median_bytes: 100 })).toEqual([["1000 B", "size"], ["10", "files · typical 100 B"], ["40%", "modified in the last 30 days"]]);
   expect(screen.getByRole("region", { name: "Totals" }).getAttribute("data-cells")).toBe("3");
-  expect(screen.getByRole("region", { name: "Totals" }).querySelectorAll(".overview-total")[2].getAttribute("title")).toBe("400 B of 1,000 B, files modified in the 30 days before the listing");
+  expect(screen.getByRole("region", { name: "Totals" }).querySelectorAll(".overview-total")[2].getAttribute("title")).toBe("400 B of 1000 B, files modified in the 30 days before the listing");
   expect((await strip({ ages, median_bytes: 100 }, { measure: "files" }))[2]).toEqual(["40%", "of files modified in 30 days"]);
   expect((await strip({ ages: [band("0-7 days", 0, 0), band("7-30 days", 0, 0), band("30-90 days", 10, 1000)] }))[2]).toEqual(["Nothing modified", "in the last 30 days"]);
   // Recent empty files are activity, by size too.
@@ -571,7 +571,7 @@ it("draws a Filesystem's Last modified on disk, and on the length, named so, whe
   const columns = modified.getAllByRole("link").filter((link) => link.classList.contains("overview-column"));
   // The taller bar is the day with more space on disk, though it holds less length.
   expect(columns.map((column) => (column.firstElementChild as HTMLElement).style.height)).toEqual(["33.33333333333333%", "100%"]);
-  expect(columns[1].getAttribute("title")).toMatch(/: On disk: 1\.5 KiB · Apparent size: 1,000 B · 4 files$/);
+  expect(columns[1].getAttribute("title")).toMatch(/: On disk: 1\.5 KiB · Apparent size: 1000 B · 4 files$/);
   expect(modified.getByText(/^On disk by day/)).toBeTruthy();
   expect(modified.getByRole("link", { name: /older files/ }).textContent).toMatch(/^2 older files \(4\.0 KiB\) before /);
 
@@ -598,7 +598,7 @@ it("gives a Filesystem's File size bytes on disk, the bands still classed by len
   renderSpaced({ size_bands: bands(() => null), median_bytes: 100 });
   sizes = within(await screen.findByRole("region", { name: "File size" }));
   expect(screen.getByRole("region", { name: "File size" }).querySelector(".overview-legend")?.textContent).toBe("files apparent size");
-  expect(sizes.getByLabelText("1,000 B apparent size").textContent).toBe("25%");
+  expect(sizes.getByLabelText("1000 B apparent size").textContent).toBe("25%");
   expect(sizes.getByLabelText("2.9 KiB apparent size").textContent).toBe("75%");
 });
 
@@ -612,7 +612,7 @@ it("ranks a Filesystem's types by their share on disk, and by length without it"
   renderSpaced({ types: rollup((n) => n) });
   expect(await shares()).toEqual([["b.log", "75%"], ["a.bin", "25%"]]);
   expect(within(screen.getByRole("region", { name: "What the files are" })).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Type", "On disk", "Files"]);
-  expect(within(await screen.findByRole("region", { name: "What the files are" })).getByText("b.log").closest("tr")?.getAttribute("title")).toBe("On disk: 1.5 KiB · Apparent size: 1,000 B · 8 files");
+  expect(within(await screen.findByRole("region", { name: "What the files are" })).getByText("b.log").closest("tr")?.getAttribute("title")).toBe("On disk: 1.5 KiB · Apparent size: 1000 B · 8 files");
 
   cleanup();
   renderSpaced({ types: rollup(() => null) });
@@ -665,7 +665,7 @@ it.each([undefined, 1])("marks the types, sizes, timeline and tag amounts of a t
   const what = within(await screen.findByRole("region", { name: "What the files are" }));
   const log = what.getByText("b.log").closest("tr")!;
   expect(log.querySelectorAll("td")[3].textContent).toBe(`${mark}8`);
-  expect(log.getAttribute("title")).toBe(`On disk: ${mark}1.5 KiB · Apparent size: ${mark}1,000 B · ${mark}8 files`);
+  expect(log.getAttribute("title")).toBe(`On disk: ${mark}1.5 KiB · Apparent size: ${mark}1000 B · ${mark}8 files`);
 
   const sizes = within(await screen.findByRole("region", { name: "File size" }));
   expect(sizes.getByLabelText(`${mark}1.5 KiB on disk`).textContent).toBe("75%");
@@ -745,7 +745,7 @@ it("marks the totals, folders and registered rows of a truncated Overview as du 
     const totals = await screen.findByRole("region", { name: "Totals" });
     const look = await screen.findByRole("region", { name: "Own size of registered paths" });
     // A lower bound rounds down, so it stays one.
-    const [mark, size] = unread ? ["", "7.7 GiB"] : ["≥", "≥7.6 GiB"];
+    const [mark, size] = unread ? ["", "7.7 GiB"] : ["≥", "≥7.7 GiB"];
     expect(totals.querySelectorAll(".overview-total-value")[0].textContent).toBe(size);
     expect(totals.querySelectorAll(".overview-total-value")[1].textContent).toBe(`${mark}323`);
     expect(rows("Folders")[0][2]).toBe(size);
@@ -762,8 +762,8 @@ it("marks the totals, folders and registered rows of a truncated Overview as du 
 it.each([
   { label: "mount only", path: "", coverage: "full", unread: 0, unreadOnly: undefined, unknown: false, size: "7.7 GiB", files: "323" },
   { label: "mount with counted unread entries only", path: "", coverage: "truncated", unread: 1, unreadOnly: 1, unknown: false, size: "7.7 GiB", files: "323" },
-  { label: "a path spanning a mount with unread and unknown device", path: "scope", coverage: "truncated", unread: 1, unreadOnly: undefined, unknown: true, size: "≥7.6 GiB", files: "≥323" },
-  { label: "unknown device only", path: "", coverage: "truncated", unread: 0, unreadOnly: undefined, unknown: true, size: "≥7.6 GiB", files: "≥323" },
+  { label: "a path spanning a mount with unread and unknown device", path: "scope", coverage: "truncated", unread: 1, unreadOnly: undefined, unknown: true, size: "≥7.7 GiB", files: "≥323" },
+  { label: "unknown device only", path: "", coverage: "truncated", unread: 0, unreadOnly: undefined, unknown: true, size: "≥7.7 GiB", files: "≥323" },
 ] as const)("uses the answer's verdict for $label", async ({ label, path, coverage, unread, unreadOnly, unknown, size, files }) => {
   const mountCount = label === "unknown device only" ? 0 : 2;
   const below = (name: string) => path ? `${path}/${name}` : name;
@@ -1031,7 +1031,7 @@ it("says when nothing is here, and keeps the folders listed", async () => {
   renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: empty }, { relativePath: "atlas/" });
 
   expect(await screen.findByText("No files here.")).toBeTruthy();
-  expect(rows("Folders")).toEqual([["empty/", "", "0 B", "0%", "—"]]);
+  expect(rows("Folders")).toEqual([["empty/", "", "0 B", "—", "—"]]);
   expect(screen.queryByRole("region", { name: "Totals" })).toBeNull();
 });
 
@@ -1106,7 +1106,7 @@ it("sizes a volume inside a folder, and a pinned volume with no inventory, from 
   expect(bulk.querySelector(".overview-fill")).toBeNull();
   const folder = screen.getByRole("link", { name: "mnt" }).closest("tr")!;
   expect(within(folder).getByText("a volume inside")).toBeTruthy();
-  await waitFor(() => expect(within(folder).getByText("a volume inside").getAttribute("title")).toContain("On disk: 150 GiB · Apparent size: 157 GiB · From the filesystem work"));
+  await waitFor(() => expect(within(folder).getByText("a volume inside").getAttribute("title")).toContain("On disk: 150.0 GiB · Apparent size: 157.0 GiB · From the filesystem work"));
   expect(folder.querySelector("details")).toBeNull();
 });
 
@@ -1237,11 +1237,11 @@ it("drops a folder's, a pinned volume's and the direct files' exact file count f
     [`/api/v1/storage/${data.id}/usage`]: { ...workUsage, storage_id: data.id, subtree: measure(huge, 2048, 16384) },
   }, { kind: "filesystem", resource: devrootResource });
 
-  await waitFor(() => expect(rows("Folders")[0]).toEqual(["data", "", "16 KiB", "", ""]));
-  await waitFor(() => expect(screen.getByRole("link", { name: "Open filesystem bulk" }).closest("tr")?.querySelector(".overview-number [title]")?.getAttribute("title")).toMatch(/^From the filesystem bulk · observed [^·]+ · On disk: 16 KiB · Apparent size: 2\.0 KiB$/));
+  await waitFor(() => expect(rows("Folders")[0]).toEqual(["data", "", "16.0 KiB", "", ""]));
+  await waitFor(() => expect(screen.getByRole("link", { name: "Open filesystem bulk" }).closest("tr")?.querySelector(".overview-number [title]")?.getAttribute("title")).toMatch(/^From the filesystem bulk · observed [^·]+ · On disk: 16.0 KiB · Apparent size: 2\.0 KiB$/));
   expect(screen.getByRole("link", { name: "home" }).closest("tr")?.getAttribute("title")).toBe("On disk: 8.0 KiB · Apparent size: 2.9 KiB");
   expect(screen.getByRole("link", { name: "home" }).closest("tr")?.textContent).not.toContain(huge.toLocaleString());
-  expect(screen.getByRole("link", { name: "srv" }).closest("tr")?.getAttribute("title")).toBe("On disk: 4.0 KiB · Apparent size: 1,000 B · 3 files");
+  expect(screen.getByRole("link", { name: "srv" }).closest("tr")?.getAttribute("title")).toBe("On disk: 4.0 KiB · Apparent size: 1000 B · 3 files");
   const direct = screen.getByText("Files directly here", { exact: false }).closest("tr");
   expect(direct?.getAttribute("title")).toBe("On disk: unavailable · Apparent size: 96 B");
   expect(direct?.textContent).not.toContain(huge.toLocaleString());
@@ -1316,7 +1316,7 @@ it("measures the storage classes by cost: amounts and shares of the estimate, or
     ["Standard", "", "$3$3.00", "24%"],
     ["No value", "", "—", "—"],
   ]);
-  expect(within(what).getByText("Glacier").closest("tr")?.getAttribute("title")).toBe("191 MiB · 300 files");
+  expect(within(what).getByText("Glacier").closest("tr")?.getAttribute("title")).toBe("190.7 MiB · 300 files");
   expect(within(what).getByText("Estimated storage per month, at list price. A dash marks files with no list price.")).toBeTruthy();
 });
 
@@ -1432,19 +1432,19 @@ it.each([
   expect(within(totals).getByTitle("$0.40").textContent).toBe("<$1$0.40");
 });
 
-it("marks the figures of a truncated listing as lower bounds, rounded down", async () => {
+it("marks the figures of a truncated listing as lower bounds, rounded as the command line rounds", async () => {
   const truncated = { ...pricedAtlas, coverage: "truncated", unread_entries: 0, estimated_storage_cost: usd("0.004000", { unpriced_objects: 2, unpriced_bytes: 1100 }) } satisfies PathUsage;
   const answers = { [`/api/v1/storage/${archive.id}/usage`]: truncated };
   renderOverview(answers, { relativePath: "atlas/" });
 
   expect(await within(await screen.findByRole("region", { name: "Totals" })).findByTitle("at least $0.00")).toBeTruthy();
-  expect(screen.getByText(/^Estimated at \d+ \w{3} \d{4} /).textContent).toContain("≥2 files, ≥1.0 KiB have no price.");
-  expect(within(screen.getByRole("region", { name: "Folders" })).getByRole("link", { name: "2026/" }).closest("tr")?.getAttribute("title")).toBe("Size: ≥7.6 GiB · ≥310 files · at least $2.39 / month");
+  expect(screen.getByText(/^Estimated at \d+ \w{3} \d{4} /).textContent).toContain("≥2 files, ≥1.1 KiB have no price.");
+  expect(within(screen.getByRole("region", { name: "Folders" })).getByRole("link", { name: "2026/" }).closest("tr")?.getAttribute("title")).toBe("Size: ≥7.7 GiB · ≥310 files · at least $2.39 / month");
   cleanup();
 
   renderOverview(answers, { relativePath: "atlas/", search: { measure: "cost" } });
   expect(await within(await screen.findByRole("region", { name: "Folders" })).findByRole("columnheader", { name: "Per month" })).toBeTruthy();
-  expect(within(screen.getByRole("region", { name: "Folders" })).getByRole("link", { name: "2026/" }).closest("tr")?.getAttribute("title")).toBe("Size: ≥7.6 GiB · ≥310 files");
+  expect(within(screen.getByRole("region", { name: "Folders" })).getByRole("link", { name: "2026/" }).closest("tr")?.getAttribute("title")).toBe("Size: ≥7.7 GiB · ≥310 files");
 });
 
 /** groupValue is one value of a grouped tag key, holding `size` bytes in one path. */
@@ -1490,9 +1490,9 @@ it("groups the registered paths here by tag in one read, linking each value to R
     { filter: { storage_ids: [archive.id], under_path: "atlas/" }, include: ["groups", "items"], sort: "path", direction: "asc", limit: 1, group_by: ["lifecycle", "project", "owner"] },
   ]);
 
-  expect(within(project).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["beta4.9 KiB", "atlas≥1.0 KiB"]);
+  expect(within(project).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["beta4.9 KiB", "atlas≥1.1 KiB"]);
   expect(within(project).getByRole("link", { name: "atlas" }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths&q=project%3Aatlas");
-  expect(within(project).getByRole("link", { name: "atlas" }).closest("li")?.getAttribute("title")).toBe("2 registered paths · ≥1.0 KiB · ≥10 files · at least $1.59 / month · 1 path partly counted · 1 path with no known cost");
+  expect(within(project).getByRole("link", { name: "atlas" }).closest("li")?.getAttribute("title")).toBe("2 registered paths · ≥1.1 KiB · ≥10 files · at least $1.59 / month · 1 path partly counted · 1 path with no known cost");
   expect(within(project).getByRole("link", { name: /^No value/ }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths&q=-project%3A*");
   // A key every registered path here has with one value folds into a line; a key no path here has is left out.
   expect(within(tags).getByRole("link", { name: "lifecycle keep" }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths&q=lifecycle%3Akeep");
@@ -1657,7 +1657,7 @@ it("offers to tag a registered path when none here has a tag", async () => {
   expect(screen.queryByRole("link", { name: "Tag a registered path" })).toBeNull();
 });
 
-/** tenFiles is atlas/ holding ten files, 1,000 B, with no storage class recorded. */
+/** tenFiles is atlas/ holding ten files, 1000 B, with no storage class recorded. */
 const tenFiles = { ...atlasUsage, subtree: measure(10, 1000), classes: [] } satisfies PathUsage;
 
 /** amountOf is some of the files a tag key divides, unpriced as in a Bucket with no price line. */
@@ -2273,14 +2273,14 @@ it("says no matching file has a tag, rather than offering one, under a filter", 
 });
 
 it("says filtered in the strip under a filter, with the filtered totals", async () => {
-  // The filtered answer's totals differ from the ordinary read's 10 files and 1,000 B.
+  // The filtered answer's totals differ from the ordinary read's 10 files and 1000 B.
   renderAnalyzed({ unfiltered: measure(100, 10000) }, { "o.q": "kind:dataset" }, { ...tenFiles, subtree: measure(4, 400) });
   expect((await totalsCells()).slice(0, 2)).toEqual(["400 Bsize · filtered", "4files · typical 100 B"]);
 
   cleanup();
   renderAnalyzed({ unfiltered: measure(100, 10000) });
   await waitFor(async () => expect((await totalsCells())[1]).toBe("10files · typical 100 B"));
-  expect((await totalsCells())[0]).toBe("1,000 Bsize");
+  expect((await totalsCells())[0]).toBe("1000 Bsize");
 });
 
 const machinePage = { address: "/s/devbox", kind: "filesystem", machine: devbox.id, resource: devrootResource } as const;
@@ -2344,8 +2344,8 @@ it("draws machine panels and totals from the same analysis and links inspected f
   const dataRow = folders.getByRole("link", { name: "data" }).closest("tr")!;
   expect(within(dataRow).getByText("dataset")).toBeTruthy();
   expect(dataRow.querySelector(".overview-number")?.textContent).toBe("4.0 KiB");
-  expect(dataRow.getAttribute("title")).toBe("On disk: 4.0 KiB · Apparent size: 1,000 B · 10 files");
-  expect(dataRow.querySelector(".overview-mobile-facts")?.textContent).toMatch(/^Apparent size: 1,000 B · 10 files/);
+  expect(dataRow.getAttribute("title")).toBe("On disk: 4.0 KiB · Apparent size: 1000 B · 10 files");
+  expect(dataRow.querySelector(".overview-mobile-facts")?.textContent).toMatch(/^Apparent size: 1000 B · 10 files/);
   expect(dataRow.querySelector("details")).toBeNull();
   const look = within(screen.getByRole("region", { name: "Worth a look" }));
   expect(look.getByText("data/big.bin")).toBeTruthy();
@@ -2385,7 +2385,7 @@ it("says about for both machine estimates, preserving zero and leaving null empt
     const takeaways = [...document.querySelectorAll(".overview-takeaway")].map((node) => node.textContent);
     expect(takeaways.filter((text) => /Typical file|largest 1%/.test(text ?? ""))).toEqual(estimate === null ? [] : [
       `Typical file about ${estimate} B apparent size`,
-      `The largest 1% of files hold about ${estimate / 10}% of the apparent size.`,
+      ...(estimate > 0 ? [`The largest 1% of files hold about ${estimate / 10}% of the apparent size.`] : []),
     ]);
     expect(screen.queryByText(/^files · typical about /)?.textContent ?? null).toBe(estimate === null ? null : `files · typical about ${estimate} B apparent size`);
     cleanup();
@@ -2398,8 +2398,8 @@ it("keeps a filtered Overview on a machine's page, and clears its filters there"
   }, { ...machinePage, search: { view: "overview", "o.q": "stage:active team:ml", "o.res": "day" } });
 
   // A machine's files are a Filesystem's: the filtered size is their space on disk, their apparent size its hover.
-  expect((await totalsCells())[0]).toBe("16 KiBon disk · filtered");
-  expect(screen.getByRole("region", { name: "Totals" }).querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: 16 KiB · Apparent size: 400 B");
+  expect((await totalsCells())[0]).toBe("16.0 KiBon disk · filtered");
+  expect(screen.getByRole("region", { name: "Totals" }).querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: 16.0 KiB · Apparent size: 400 B");
   expect(analysisCalls(fetcher).map((url) => url.search)).toEqual([`?${parts}&query=stage%3Aactive+team%3Aml&resolution=day`]);
   expect((await screen.findByRole("link", { name: "dataset" })).getAttribute("href")).toBe("/s/devbox?view=overview&o.q=stage%3Aactive+team%3Aml+kind%3Adataset&o.res=day");
   await userEvent.click(screen.getByRole("button", { name: "Clear the filter" }));
@@ -2476,7 +2476,7 @@ it("measures a Filesystem's totals, filter share, file tags and described size b
 
   const totals = await screen.findByRole("region", { name: "Totals" });
   expect(totals.querySelector(".overview-total")?.textContent).toBe("3.9 KiBon disk · filtered");
-  expect(totals.querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: 3.9 KiB · Apparent size: 1,000 B");
+  expect(totals.querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: 3.9 KiB · Apparent size: 1000 B");
   expect(screen.getByTestId("scope-strip").textContent).toContain("(50%)");
 
   const tag = await screen.findByRole("region", { name: "Tag kind" });
@@ -2503,7 +2503,7 @@ it("says in Worth a look how much the largest 1% of files hold, and in the recor
   cleanup();
   renderAnalyzed({ described: measure(10, 1000), inspection: { no_description: [], no_recent_writes: [], many_small_files: [], capped: false } });
   const described = await screen.findByRole("region", { name: "Under a description" });
-  expect(within(described).getByText("All 1,000 B here is under a description")).toBeTruthy();
+  expect(within(described).getByText("All 1000 B here is under a description")).toBeTruthy();
   expect(within(described).queryByRole("table")).toBeNull();
   expect(within(described).queryByText(/None of the folders/)).toBeNull();
 });
@@ -2707,9 +2707,9 @@ it("keeps Own on disk and With children as separate single-figure cells", async 
   expect(cells[2].textContent).toBe("3.1 MiB");
   expect(cells[2].title).toBe("On disk: 3.1 MiB · Apparent size: 9.6 MiB · 2 files");
   expect(cells[4].textContent).toBe("6.2 MiB");
-  expect(cells[4].title).toMatch(/^On disk: 6\.2 MiB · Apparent size: 19 MiB · /);
+  expect(cells[4].title).toMatch(/^On disk: 6\.2 MiB · Apparent size: 19\.3 MiB · /);
   expect(cells[0].querySelector("details")).toBeNull();
-  expect(cells[0].querySelector(".overview-mobile-facts")?.textContent).toBe("Apparent size: 9.6 MiB own · 19 MiB with children");
+  expect(cells[0].querySelector(".overview-mobile-facts")?.textContent).toBe("Apparent size: 9.6 MiB own · 19.3 MiB with children");
 });
 
 it("shows a Filesystem's largest files by their space on disk, with the apparent size in hover", async () => {
@@ -2721,8 +2721,8 @@ it("shows a Filesystem's largest files by their space on disk, with the apparent
   }, { kind: "filesystem", resource: workResource, address: "/s/work" });
 
   const panel = await screen.findByRole("region", { name: "Worth a look" });
-  await waitFor(() => expect(rows("Worth a look").map((row) => row.slice(0, 2))).toEqual([["vm/disk.img", "12 MiB"]]));
-  expect(panel.querySelector("tbody tr")?.querySelectorAll("td")[1].getAttribute("title")).toBe("On disk: 12 MiB · Apparent size: 300 MiB");
+  await waitFor(() => expect(rows("Worth a look").map((row) => row.slice(0, 2))).toEqual([["vm/disk.img", "12.0 MiB"]]));
+  expect(panel.querySelector("tbody tr")?.querySelectorAll("td")[1].getAttribute("title")).toBe("On disk: 12.0 MiB · Apparent size: 300.0 MiB");
 });
 
 it.each([undefined, 1])("uses allocation and coverage in Filesystem inspection rows and preserves file length in hover (%s)", async (unread) => {
@@ -2750,8 +2750,8 @@ it.each([undefined, 1])("uses allocation and coverage in Filesystem inspection r
   const hovers = [...panel.querySelectorAll("tbody tr")].map((row) => row.querySelectorAll("td")[1].getAttribute("title"));
   expect(hovers).toEqual([
     `On disk: ${mark}8.0 KiB · Apparent size: ${mark}1.0 KiB`,
-    `On disk: ${mark}4.0 KiB · Apparent size: ${mark}16 KiB`,
-    `On disk: unavailable · Apparent size: ${mark}32 KiB`,
+    `On disk: ${mark}4.0 KiB · Apparent size: ${mark}16.0 KiB`,
+    `On disk: unavailable · Apparent size: ${mark}32.0 KiB`,
   ]);
 });
 
@@ -2776,7 +2776,7 @@ it("lists a Filesystem's inspected folders by their length, under an Apparent si
 
   cleanup();
   render(() => null);
-  expect(await quiet()).toEqual({ header: "Apparent size", rows: [["long", "16 KiB"], ["short", "1.0 KiB"]] });
+  expect(await quiet()).toEqual({ header: "Apparent size", rows: [["long", "16.0 KiB"], ["short", "1.0 KiB"]] });
 });
 
 it("ranks Filesystem tag groups by allocation and bounds each group by its own coverage", async () => {
@@ -2817,9 +2817,9 @@ it("uses logical size_bytes instead of allocated_bytes for remote filesystems", 
   }, { kind: "filesystem", resource: remoteResource, address: "/s/work" });
 
   const totals = await screen.findByRole("region", { name: "Totals" });
-  expect(totals.textContent).toContain("35 KiB");
+  expect(totals.textContent).toContain("35.0 KiB");
   expect(totals.textContent).not.toContain("on disk");
   const folderRows = rows("Folders");
-  expect(folderRows[0]).toEqual(["a", "", "20 KiB", "57%", "—"]);
+  expect(folderRows[0]).toEqual(["a", "", "20.0 KiB", "57%", "—"]);
   expect(folderRows[1]).toEqual(["implicit", "", "5.0 KiB", "14%", "—"]);
 });

@@ -27,5 +27,5 @@ it.each([
   ["work:it's\\a\n\t\r", "$'work:it\\'s\\\\a\\n\\t\\r'"],
   ["work:a b", "'work:a b'"],
 ])("quotes a word of a command so that it hides nothing and still names %j", (word, quoted) => {
-  expect(shellWord(word)).toBe(quoted);
+  expect(shellWord(word, "posix")).toBe(quoted);
 });

@@ -21,6 +21,7 @@ import { parseSort, PATH_SORT, sortKey, sortOn, sortParam, type Sort } from "./s
 import { ADD_STORAGE_HREF, recordHref, resourceHref, validRFC3339Instant, withoutFilters, withQuery, type RecordSearch, type StorageAddress } from "../navigation";
 import { PathInspector } from "../paths/PathInspector";
 import { copyText } from "../lib/clipboard";
+import { varveCommand } from "../lib/command";
 import { useMediaQuery } from "../lib/use-mobile";
 import { useOverflowsX, useStickyBar } from "../lib/sticky";
 import { compareDisplaySize, RECORD_PAGE, rowFields, type RecordFilters, type RecordQuerySort, type RecordRow, type RowFields } from "./model";
@@ -41,7 +42,8 @@ import { NestControl, NestedRow, NestLine } from "./Nested";
 import { BUCKETS, machineFilesystems, OTHER_FILESYSTEMS, storageResource, THIS_MACHINE, useRecordMachine } from "../storage/machines";
 
 const LAST_VISIT_KEY = "varve.record.lastVisitAt";
-const FIRST_FILESYSTEM_COMMAND = "varve storage add /explicit/path";
+/** firstFilesystemCommand is the command an empty record offers. */
+const firstFilesystemCommand = () => varveCommand(["storage", "add", "/explicit/path"]).full;
 
 function rowKey(row: RowFields) {
   return `${row.storage_id}:${row.path}`;
@@ -194,13 +196,13 @@ function EmptyRecordGuidance({ canAdd }: { canAdd: boolean }) {
   const [copied, setCopied] = useState(false);
 
   function copyCommand() {
-    copyText(FIRST_FILESYSTEM_COMMAND).then(() => setCopied(true), () => undefined);
+    copyText(firstFilesystemCommand()).then(() => setCopied(true), () => undefined);
   }
 
   return <section aria-label="Empty record guidance" className="max-w-xl space-y-4 py-4">
     <p className="secondary">The record holds machines, storage, cloud accounts, inventories, and registered paths with what was written about them and what their last refresh found.</p>
     {canAdd && <>
-      <div className="panel flex items-center gap-4 p-4"><code className="min-w-0 break-all">{FIRST_FILESYSTEM_COMMAND}</code><Button aria-label="Copy command" variant="ghost" onClick={copyCommand}>{copied ? "Copied" : "Copy"}</Button></div>
+      <div className="panel flex items-center gap-4 p-4"><code className="min-w-0 break-all">{firstFilesystemCommand()}</code><Button aria-label="Copy command" variant="ghost" onClick={copyCommand}>{copied ? "Copied" : "Copy"}</Button></div>
       <p className="secondary">Or <LocationLink href={ADD_STORAGE_HREF}>add storage</LocationLink> here in the browser.</p>
       <p className="secondary">Or ask an agent to register meaningful output.</p>
       <p className="secondary">Or use the varve-survey skill to map an existing full machine.</p>
@@ -516,7 +518,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   // What the list and a grouped table say of a scope or filters that hold no path.
   const empty = hasAnyFilters
     ? <NoMatch onClear={clearFilters} query={query} searchAll={scope && recordHref({ q: query }, "/")} />
-    : listMessage(<><p>{scope ? "Nothing is registered under this path." : "No registered paths yet."}</p>{!scope && storage.data?.length === 0 && <p>Run <code>{FIRST_FILESYSTEM_COMMAND}</code>, ask your agent to register meaningful output, or use the varve-survey skill for an existing full machine.</p>}</>);
+    : listMessage(<><p>{scope ? "Nothing is registered under this path." : "No registered paths yet."}</p>{!scope && storage.data?.length === 0 && <p>Run <code>{firstFilesystemCommand()}</code>, ask your agent to register meaningful output, or use the varve-survey skill for an existing full machine.</p>}</>);
   const failed = listMessage(<>The registered record could not be loaded. <Button variant="ghost" onClick={retryRecord}>Retry</Button></>, true);
   // A grouped page shows one of these in the table's place, or the table, with placeholder rows while it is read.
   const view = groupedView({

@@ -71,6 +71,9 @@ export function useNow() {
   return now;
 }
 
+/** elapsedSeconds is how long a run took, in seconds; none while it has no end. */
+export const elapsedSeconds = ({ ended, started }: { ended?: number; started: number }) => ((ended ?? started) - started) / 1000;
+
 /** formatElapsed writes a duration as swath does: `2.0s` under a minute, then `3m 05s`, `1h 02m`. */
 export function formatElapsed(seconds: number) {
   if (seconds < 60) return `${seconds < 10 ? seconds.toFixed(1) : Math.floor(seconds)}s`;
