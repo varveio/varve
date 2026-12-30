@@ -19,10 +19,55 @@ var signedParameter = regexp.MustCompile(`(?i)[?#&;]\s*(?:` +
 
 // SignedAddress reports whether a typed address has the query of a signed URL,
 // after ? or #, percent-encoded or not
-// (api/v1/spec/cli/targets-uris.md#refuse-a-signature-in-a-typed-address). Swath
-// refuses such an address by the same parameters.
+// (api/v1/spec/cli/targets-uris.md#refuse-a-signature-in-a-typed-address). An &
+// or a ; before the first of these is of the key. Swath refuses such an address
+// by the same parameters.
 func SignedAddress(address string) bool {
-	return signedParameter.MatchString(unescaped(address))
+	plain := unescaped(address)
+	query := strings.IndexAny(plain, "?#")
+	return query >= 0 && signedParameter.MatchString(plain[query:])
+}
+
+// addressStart is a scheme, its colon and the slashes after it: two, or as many
+// as were typed.
+var addressStart = regexp.MustCompile(`(?i)^\s*([a-z][a-z0-9+.-]*):([/\\]*)`)
+
+// RedactAddress is a typed word as a message or a detail prints it, with what
+// may be a credential masked, and how many of its bytes precede the mask: all of
+// them where nothing is masked. In a word that begins with a scheme and ://, it
+// masks the user information, or, where that has no @ to end it
+// (HidesCredential), all that follows the scheme. A scheme that no storage's slug
+// can be (ReservedSlug) counts with any other number of slashes too, as in
+// s3:/USER:SECRET@BUCKET; with another word there, or file, the word is a target
+// or a path, whose name may have an @. So may the path of an hdfs address without
+// an authority, unless a colon is before the @.
+func RedactAddress(word string) (shown string, kept int) {
+	match := addressStart.FindStringSubmatchIndex(word)
+	if match == nil {
+		return word, len(word)
+	}
+	scheme, slashes, start := strings.ToLower(word[match[2]:match[3]]), word[match[4]:match[5]], match[1]
+	if slashes != "//" && (scheme == "file" || !strings.HasPrefix(slashes, "//") && (len(scheme) == 1 || !ReservedSlug(scheme))) {
+		return word, len(word)
+	}
+
+	rest := word[start:]
+	authority := rest
+	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+		authority = rest[:end]
+	}
+	at := strings.LastIndexByte(authority, '@')
+	if scheme == "hdfs" && len(slashes) > len("//") && (at < 0 || !strings.Contains(authority[:at], ":")) {
+		return word, len(word)
+	}
+	if at >= 0 {
+		return word[:start] + "[redacted]" + rest[at:], start
+	}
+	if HidesCredential(scheme, authority) {
+		return word[:start] + "[redacted]", start
+	}
+
+	return word, len(word)
 }
 
 // HidesCredential reports whether what is before the first / of an address of

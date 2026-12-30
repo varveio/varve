@@ -148,7 +148,10 @@ func storageUnreachable(failure *apierr.Error, err error) error {
 	}, err)
 }
 
+// storageNotFound is STORAGE_NOT_FOUND for the storage a request named. An address
+// given in place of a name prints without its credential.
 func storageNotFound(storageParam string) error {
+	storageParam, _ = storage.RedactAddress(storageParam)
 	return apierr.New(apierr.CodeStorageNotFound, fmt.Sprintf(`no Filesystem or Bucket is called "%s"`, storageParam), map[string]any{"storage": storageParam})
 }
 

@@ -17,6 +17,17 @@ stderr '^error: Remove the signature query from the address and try again\.$'
 ! varve ls --live 's3://photos/2026?design=EXAMPLE'
 stderr '^error: s3://photos/2026\?design=EXAMPLE names no Bucket of this record$'
 
+# So is an & or a ; with no ? or # before it.
+! varve ls --live 's3://photos/tok/clip&sr=44100.wav'
+stderr '^error: s3://photos/tok/clip&sr=44100\.wav names no Bucket of this record$'
+
+# A key that has such text of its own is named by its storage.
+varve storage add s3://photos --slug photos --s3-region us-east-1
+varve register 'photos:report?token=x' --no-refresh
+varve show 'photos:report?token=x'
+stdout 'photos:report\?token=x'
+
 -- want/ls.txt --
 error: Remove the signature query from the address and try again.
+  to name a key that holds this text: type STORAGE:KEY, as in archive:report?token=x
   see: varve ls --help

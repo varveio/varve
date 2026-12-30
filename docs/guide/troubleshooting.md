@@ -306,6 +306,7 @@ changes the record. This address uses a dummy signature.
 ```console
 $ varve register 's3://example-archive/runs/42/out.dat?X-Amz-Signature=example'
 stderr> error: Remove the signature query from the address and try again.
+stderr>   to name a key that holds this text: type STORAGE:KEY, as in archive:report?token=x
 stderr>   see: varve register --help
 ```
 

@@ -72,8 +72,13 @@ func TestRefuseTypedSignature(t *testing.T) {
 			if command == "storage" || command == "inventory" {
 				command += " " + tc.args[1]
 			}
+			// Only what takes a TARGET can name the key by its storage.
+			step := "  to name a key that holds this text: type STORAGE:KEY, as in archive:report?token=x\n"
+			if strings.HasPrefix(command, "storage ") || strings.HasPrefix(command, "inventory ") {
+				step = ""
+			}
 			runAgainstInput(t, server, "", args...).check(t, commandRun{
-				stderr: "error: " + signatureRefusal + "\n  see: varve " + command + " --help\n",
+				stderr: "error: " + signatureRefusal + "\n" + step + "  see: varve " + command + " --help\n",
 				exit:   exitUsage,
 			})
 			machine := runAgainstInput(t, server, "", append(args, "-o", "json")...)
@@ -96,6 +101,8 @@ func TestSignatureLikePathNames(t *testing.T) {
 		"s3://fixture-bucket/report?designature=x",
 		"s3://fixture-bucket/report#fragment?design=x",
 		"s3://fixture-bucket/report%3Fdesign=x",
+		"s3://fixture-bucket/tok/clip&sr=44100.wav",
+		"s3://fixture-bucket/tok;token=x/clip%26sig=x",
 		"sample:report?sig=x",
 	} {
 		t.Run(word, func(t *testing.T) {

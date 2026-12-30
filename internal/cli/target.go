@@ -80,7 +80,7 @@ func (g grammar) read(word string) (typedTarget, error) {
 }
 
 func (g grammar) readOperand(word string, writing bool) (typedTarget, error) {
-	if err := g.refuseSignature(word); err != nil {
+	if err := g.refuseSignedTarget(word); err != nil {
 		return typedTarget{}, err
 	}
 
@@ -154,6 +154,16 @@ func (g grammar) refuseSignature(word string) error {
 	return nil
 }
 
+// refuseSignedTarget is refuseSignature for a TARGET, which can name a key that
+// has such text of its own by its storage.
+func (g grammar) refuseSignedTarget(word string) error {
+	err := g.refuseSignature(word)
+	if usage, ok := errors.AsType[*usageError](err); ok {
+		usage.steps = []step{{"to name a key that holds this text", "type STORAGE:KEY, as in archive:report?token=x"}}
+	}
+	return err
+}
+
 // scheme reads the leading URI scheme, leaving a Windows drive for path parsing.
 func (g grammar) scheme(word string) (string, error) {
 	prefix := schemePrefix.FindString(word)
@@ -172,36 +182,18 @@ func (g grammar) scheme(word string) (string, error) {
 	return "", mistakef("%s has a scheme Varve does not read", displayWord(word))
 }
 
-// displayWord is an operand as a message, a detail or a step prints it:
-// user information masked in a word that begins with a scheme of any case and ://,
-// and any other word as it was typed.
+// displayWord is an operand as a message, a detail or a step prints it: with
+// what may be a credential in an address masked (storage.RedactAddress), and any
+// other word as it was typed.
 func displayWord(word string) string {
 	shown, _ := redacted(word)
 	return shown
 }
 
-// redacted masks what may be a credential in the authority of a scheme word: its
-// user information, or, where one has no @ to end it (storage.HidesCredential),
-// all that follows the scheme.
+// redacted is storage.RedactAddress: how word prints, and how much of it precedes
+// a mask.
 func redacted(word string) (shown string, kept int) {
-	if !uriShape.MatchString(word) {
-		return word, len(word)
-	}
-
-	scheme, rest, _ := strings.Cut(word, "://")
-	start := len(scheme) + len("://")
-	authority := rest
-	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
-		authority = rest[:end]
-	}
-	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
-		return word[:start] + "[redacted]" + rest[at:], start
-	}
-	if storage.HidesCredential(scheme, authority) {
-		return word[:start] + "[redacted]", start
-	}
-
-	return word, len(word)
+	return storage.RedactAddress(word)
 }
 
 func (s *session) traceTarget(word, names string) {

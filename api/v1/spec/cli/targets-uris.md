@@ -22,7 +22,7 @@ Check a word only if it begins with a scheme, in any letter case, or with a [wor
 Check the word as typed, before cleaning, placement, tracing or sending. The check applies whether Varve reads the scheme or not.
 
 1. Undo the word's percent-encoding, however often it was applied, up to eight times. This is for the check alone.
-2. A parameter starts after a `?`, `#`, `&` or `;`. Its name ends before its `=`, or where the parameter does.
+2. A parameter starts after a `?` or `#`, or after an `&` or `;` that comes later than the first of these. Its name ends before its `=`, or where the parameter does.
 3. Compare the whole name, ignoring case, with `sig`, `X-Amz-Signature` and `X-Goog-Signature`. A matching name counts whatever its value, including none.
 4. For a parameter with an `=`, compare also with every name that begins `X-Amz-` or `X-Goog-`, and with `AWSAccessKeyId`, `GoogleAccessId`, `Key-Pair-Id`, `Signature`, `se`, `sp`, `sv`, `sr`, `token`, `access_token` and `delegation`.
 
@@ -30,11 +30,14 @@ If a name matches, the CLI reports a [command-line mistake](errors.md#command-li
 again.`
 It calls no operation and writes nothing.
 
+For a TARGET, a step says how to name a key that really holds such text: `to name a key that holds this text: type STORAGE:KEY, as in archive:report?token=x`.
+
 On this refusal the CLI never prints the word, including in the sentence, a step, `--verbose` output or the JSON error.
 
 | Spelling or source | Treatment |
 |---|---|
 | `s3://b/report?designature=x` | The parameter name has no exact match. |
+| `s3://b/tok/clip&sr=44100.wav` | No `?` or `#` is before the `&`: it is part of the key. |
 | `s3://b/report%3Fsig=x` or `s3://b/report#sig=x` | A match: a signed address can be pasted so. |
 | `HEAD:REST` or a path | `?` is a name character. To address an object with such a key, type `STORAGE:KEY`, as in `archive:report?sig=x`. |
 | A stored name or description containing signature text | Varve prints it as it is in every format. The check applies only to typed addresses. |

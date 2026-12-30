@@ -2873,7 +2873,7 @@ components:
         | `FORBIDDEN` | 403 | The credential does not allow this | |
         | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
         | `NOT_FOUND` | 404 | No such route | |
-        | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage` |
+        | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage`: as the request named it, but for what may be a credential in an address given in its place, which is `[redacted]` in the message too |
         | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
         | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
         | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it); `folder_path`, the key prefix a read would answer for, where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash (*A Bucket path without its final slash* in spec/api/wire-rules.md) |

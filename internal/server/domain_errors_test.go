@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // A code of the domain that the contract names otherwise reaches a client
@@ -22,5 +23,25 @@ func TestDomainErrorRenamesAFilesystemOnAnotherMachine(t *testing.T) {
 	}
 	if failure.Code() != apierr.CodeOnOtherMachine || failure.Message() != "the Filesystem is on another machine" || failure.Details()["machine_id"] != details["machine_id"] {
 		t.Errorf("mapped to %s %q %v, want %s with the domain's message and details", failure.Code(), failure.Message(), failure.Details(), apierr.CodeOnOtherMachine)
+	}
+}
+
+// A storage that no name is, given as an address, is not named with the
+// credential of that address, in the message or the details.
+func TestStorageNotFoundHidesACredential(t *testing.T) {
+	for named, want := range map[string]string{
+		"absent":                 "absent",
+		"s3://lake":              "s3://lake",
+		"s3://minio:SECRET@lake": "s3://[redacted]@lake",
+		"s3:/minio:SECRET@lake":  "s3:/[redacted]@lake",
+		"s3:minio:SECRET@lake":   "s3:[redacted]@lake",
+	} {
+		var failure *apierr.Error
+		if err := domainError(storage.ErrStorageNotFound, named); !errors.As(err, &failure) {
+			t.Fatalf("%s: mapped to %v, want an API error", named, err)
+		}
+		if message := `no Filesystem or Bucket is called "` + want + `"`; failure.Message() != message || failure.Details()["storage"] != want {
+			t.Errorf("%s: %q %v, want %q and the storage %s", named, failure.Message(), failure.Details(), message, want)
+		}
 	}
 }

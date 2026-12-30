@@ -419,7 +419,7 @@ func writeRemoteFilesystemAdd(body *apiv1.CreateStorageRequest, protocol storage
 		if len(without) > kept {
 			return mistakef("%s names a path", displayWord(word))
 		}
-		return mistakef("%s names a path; the Filesystem's URI is %s", word, without)
+		return mistakef("%s names a path; the Filesystem's URI is %s", displayWord(word), without)
 	}
 	uri := word
 	body.URI = &uri
@@ -446,7 +446,7 @@ func uriBucket(word, scheme string, parts int) (string, error) {
 		if len(without) > kept {
 			return "", mistakef("%s names a key", displayWord(word))
 		}
-		return "", mistakef("%s names a key; the Bucket's URI is %s", word, without)
+		return "", mistakef("%s names a key; the Bucket's URI is %s", displayWord(word), without)
 	}
 
 	return bucket, nil
@@ -481,6 +481,10 @@ func serverPath(h host, operand, word string) (string, error) {
 		return path, nil
 	case word == "":
 		return "", mistakef("%q is not a %s", displayWord(word), operand)
+	}
+	if shown, kept := redacted(word); kept != len(word) {
+		// An address with a slash too few is no path to look for or to send.
+		return "", mistakef("%q is not a %s", shown, operand)
 	}
 
 	return grammar.nativePath(word, true)
