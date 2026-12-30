@@ -508,7 +508,7 @@ func TestOpenReadInReadOnlyFolderRefusesOlderSchema(t *testing.T) {
 			if reader != nil || !exists {
 				t.Fatalf("OpenRead = (%v, %v, %v), want a refusal", reader, exists, err)
 			}
-			wantUnavailable(t, err, "v0.4 layout")
+			wantUnavailable(t, err, "a Varve 0.4 release candidate wrote this record")
 			requireFilesUnchanged(t, "refusal", before)
 		})
 	}

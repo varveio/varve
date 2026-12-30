@@ -68,7 +68,7 @@ origin `client` alone.
 |---|---|
 | `latest` | The newly selected listing. |
 | `two` (default) | That listing and the one it displaced, if any. |
-| `all` | Every listing. |
+| `all` | All of them. The cap below still applies to those of origin `client`. |
 
 A manual selection and a retention-setting edit do not themselves discard inventories. An
 import applies no retention, but
