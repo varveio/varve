@@ -96,12 +96,14 @@ type BucketChildrenRequest struct {
 	// BoundedSums sums an inventory page's child prefixes only where that
 	// is cheap, so that the page answers quickly however large the level
 	// is: a prefix that holds too many objects, or that the page's time
-	// for counts and sums does not reach, is NotSized, with no totals. It
-	// reads nothing under a prefix that Stored, when set, reports the
-	// caller has the totals of from the record, by the count of files
-	// those totals give.
+	// for counts and sums does not reach, is NotSized, with no totals.
 	BoundedSums bool
-	Stored      func(ctx context.Context, paths []string) (map[string]int64, error)
+
+	// Stored, when set, reports those of paths, child prefixes of the
+	// level, whose totals the caller has from the record, by the count of
+	// files those totals give: a page with BoundedSums, and
+	// ListSortableLevel, read nothing under them.
+	Stored func(ctx context.Context, paths []string) (map[string]int64, error)
 }
 
 // BucketChildrenResult is one completed or time-limited shallow Bucket listing.
@@ -150,12 +152,16 @@ type InventoryReader interface {
 	// totals the level was listed without.
 	TotalFilesystemInventoryDirectories(ctx context.Context, id extid.StorageID, filesystem storage.FilesystemRecord, handle storage.InventoryHandleRecord, path string, directories []storage.FilesystemInventoryDirectory) ([]storage.FilesystemEntry, error)
 
-	// CheckLevelSortable refuses, with SORT_READ_LIMIT, a Bucket level
-	// under prefix, read from its inventory, that has too many entries to
-	// order, or holds too many objects for every one of its child
-	// prefixes to be summed for a sort. It is asked before the level is
-	// read whole.
-	CheckLevelSortable(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, prefix string) error
+	// ListSortableLevel reads the whole Bucket level request asks for from
+	// the version of its inventory request.Handle names, which it reads
+	// alone (ErrInventoryMoved), for an order that needs every entry's
+	// figures: as the pages of ListBucketChildren joined, with Limit
+	// entries of the level read, and summed, at once. Before it sums any
+	// child prefix it refuses, with SORT_READ_LIMIT, a level that has too
+	// many entries to order, or holds too many objects for every one of its
+	// child prefixes to be summed. It sums no prefix that Stored, when set,
+	// reports the caller has the totals of.
+	ListSortableLevel(ctx context.Context, bucket storage.BucketRecord, request BucketChildrenRequest) (BucketChildrenResult, error)
 
 	// CheckInventoryListing checks again, before a level cached from the
 	// listing handle names is served, that the listing is still the one

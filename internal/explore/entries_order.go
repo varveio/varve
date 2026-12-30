@@ -183,15 +183,18 @@ var entryIssueOrder = map[storage.EntryIssue]int64{
 	storage.EntryIssueError:            4,
 }
 
+// orderedEntry is an entry of a level, which it does not own, and its place
+// in one order.
 type orderedEntry struct {
-	entry Entry
+	entry *Entry
 	key   entrySortKey
 }
 
 func sortEntries(entries []Entry, id extid.StorageID, field EntrySort, descending bool, tags storage.TagSortIndex) []orderedEntry {
 	ordered := make([]orderedEntry, len(entries))
-	for i, entry := range entries {
-		key := sortKey(entry, field)
+	for i := range entries {
+		entry := &entries[i]
+		key := sortKey(*entry, field)
 		if field == EntrySortTags && entry.Path != nil {
 			key.Tags = tags.Effective(id, *entry.Path)
 		}
@@ -308,7 +311,7 @@ func cutPage(entries []orderedEntry, position entryContinuation, request Entries
 	end := min(start+request.Limit, len(entries))
 	items := make([]Entry, end-start)
 	for i, entry := range entries[start:end] {
-		items[i] = entry.entry
+		items[i] = *entry.entry
 	}
 	if end == len(entries) {
 		return items, nil, nil

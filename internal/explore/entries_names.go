@@ -45,22 +45,8 @@ func (s *Service) bucketNamePage(ctx context.Context, id extid.StorageID, bucket
 	if position.token != "" {
 		token = &position.token
 	}
-	// One read of the record gives both the prefixes the reader leaves
-	// unsummed and the totals they are shown with, so a registration that
-	// changes during the page cannot leave a prefix with neither.
-	var known map[string]knownPrefix
-	stored := func(ctx context.Context, paths []string) (map[string]int64, error) {
-		var err error
-		known, err = s.knownPrefixes(ctx, id, path, handle, paths, cost)
-		files := make(map[string]int64, len(known))
-		for path, prefix := range known {
-			if !prefix.wantsSum(cost) {
-				files[path] = prefix.subtree.Files
-			}
-		}
-		return files, err
-	}
-	listed, err := s.bucketSource.ListBucketChildren(ctx, bucket, BucketChildrenRequest{ID: id, Scope: path, Limit: request.Limit, Cursor: token, Handle: &handle, RawKeys: true, Classes: cost.split(), BoundedSums: true, Stored: stored})
+	known := recordedPrefixes{}
+	listed, err := s.bucketSource.ListBucketChildren(ctx, bucket, BucketChildrenRequest{ID: id, Scope: path, Limit: request.Limit, Cursor: token, Handle: &handle, RawKeys: true, Classes: cost.split(), BoundedSums: true, Stored: known.reader(s, id, path, handle, cost)})
 	if err != nil {
 		return nil, nil, nil, 0, false, err
 	}
@@ -68,28 +54,14 @@ func (s *Service) bucketNamePage(ctx context.Context, id extid.StorageID, bucket
 		return nil, nil, nil, 0, false, apierr.New(apierr.CodeInternal, "the Bucket reader served another source than the one chosen", nil)
 	}
 
-	items := make([]Entry, 0, len(listed.Items))
-	for _, child := range listed.Items {
-		entry, err := bucketEntry(id, path, child)
-		if err != nil {
-			return nil, nil, nil, 0, false, err
-		}
-		if cost != nil {
-			entry.Cost, entry.ObjectsAtMinimum = cost.row(child.Classes)
-		}
-		items = append(items, entry)
+	items, err := bucketEntries(id, path, listed.Items, cost)
+	if err != nil {
+		return nil, nil, nil, 0, false, err
 	}
 	if _, err := s.joinRegistrations(ctx, id, items, request.IncludeAutomatic); err != nil {
 		return nil, nil, nil, 0, false, err
 	}
-	for index := range items {
-		item := &items[index]
-		folder := item.Kind == EntryKindPrefix || item.Kind == EntryKindObjectAndPrefix
-		if prefix, ok := known[string(item.Key)]; folder && item.Subtree == nil && ok {
-			item.Subtree, item.NotSized = &prefix.subtree, false
-			item.Cost, item.ObjectsAtMinimum = prefix.cost, prefix.atMinimum
-		}
-	}
+	known.fill(items)
 
 	if listed.NextCursor == nil {
 		if position.after != nil {
@@ -116,6 +88,43 @@ func (s *Service) bucketNamePage(ctx context.Context, id extid.StorageID, bucket
 	return items, &next, total, listed.UnreadEntries, listed.Incomplete, nil
 }
 
+// recordedPrefixes are the totals the record holds of the child prefixes of
+// one level that is read (knownPrefixes), by path. One read of the record
+// gives both the prefixes the reader leaves unsummed and the totals they are
+// shown with, so a registration that changes during the read cannot leave a
+// prefix with neither.
+type recordedPrefixes map[string]knownPrefix
+
+// reader reads into known, and is the BucketChildrenRequest.Stored of a
+// read of level: it leaves out each prefix that a sum would give an estimate
+// the record does not hold (knownPrefix.wantsSum).
+func (known recordedPrefixes) reader(s *Service, id extid.StorageID, level string, handle storage.InventoryHandleRecord, cost *storageCost) func(context.Context, []string) (map[string]int64, error) {
+	return func(ctx context.Context, paths []string) (map[string]int64, error) {
+		prefixes, err := s.knownPrefixes(ctx, id, level, handle, paths, cost)
+		files := make(map[string]int64, len(prefixes))
+		for path, prefix := range prefixes {
+			known[path] = prefix
+			if !prefix.wantsSum(cost) {
+				files[path] = prefix.subtree.Files
+			}
+		}
+		return files, err
+	}
+}
+
+// fill gives each folder of items that the read left without totals those
+// that are known.
+func (known recordedPrefixes) fill(items []Entry) {
+	for index := range items {
+		item := &items[index]
+		folder := item.Kind == EntryKindPrefix || item.Kind == EntryKindObjectAndPrefix
+		if prefix, ok := known[string(item.Key)]; folder && item.Subtree == nil && ok {
+			item.Subtree, item.NotSized = &prefix.subtree, false
+			item.Cost, item.ObjectsAtMinimum = prefix.cost, prefix.atMinimum
+		}
+	}
+}
+
 // knownPrefix is a child prefix's totals as the record holds them, with
 // their estimate where the record splits them by storage class at the
 // page's class minimums.
@@ -131,6 +140,12 @@ type knownPrefix struct {
 // needs to give one. Where the sum is not made, the record's totals stand.
 func (prefix knownPrefix) wantsSum(cost *storageCost) bool {
 	return cost != nil && prefix.cost == nil && prefix.subtree.UnsizedFiles == 0
+}
+
+// orderable reports whether the totals give the prefix a time, and a length
+// unless an object of it has none: a sum gives no more.
+func (prefix knownPrefix) orderable() bool {
+	return prefix.subtree.ModifiedAt != nil && (prefix.subtree.SizeBytes != nil || prefix.subtree.UnsizedFiles > 0)
 }
 
 // knownPrefixes are the totals the record holds, in one read of it, for

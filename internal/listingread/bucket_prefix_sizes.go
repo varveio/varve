@@ -15,7 +15,6 @@ import (
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/explore"
-	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 )
@@ -202,54 +201,143 @@ const (
 	sortLimitFiles = "files"
 )
 
-// CheckLevelSortable refuses with SORT_READ_LIMIT a level under prefix
-// that a sort by anything but name cannot order: one that holds more than
-// UsageLimits().Rows rows of the inventory, counted from where its
-// keys lie (prefixRows), every one of which the sums of its child prefixes
-// read, as a usage report of the level reads them; or one with more than
-// sortEntries entries directly in it, counted by paging the level up to
-// that many. A level whose rows the key index does not place has its
-// entries counted alone. A refusal names prefix in details.path.
-func (source *listingSource) CheckLevelSortable(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, prefix string) error {
-	var count, entries int64
-	rowLimit := source.UsageLimits().Rows
-	read := func(_, limited context.Context, inventory swathsource.Inventory, _ reader.Metadata, _ rootDevice, rows prefixRows) (bool, error) {
-		counts, err := rows(limited, [][]byte{[]byte(prefix)})
-		switch {
-		case errors.Is(err, errRowsNotPlaced):
-			count = -1
-		case err != nil:
-			return false, err
-		default:
-			count = counts[0]
-		}
-		if count > rowLimit || count >= 0 && count <= source.sortEntries {
-			return false, nil
-		}
-		request := listing.PageRequest{Prefix: []byte(prefix), Limit: 1024}
-		for {
-			page, err := inventory.Page(limited, request)
-			if err != nil {
-				return false, err
-			}
-			entries += int64(len(page.Entries))
-			if entries > source.sortEntries || page.Next == "" {
-				return false, nil
-			}
-			request.Token = page.Next
-		}
-	}
-	if _, err := source.readInventory(ctx, recordInventorySource(bucket), id, handle, 0, read); err != nil {
+// ListSortableLevel is the level at request.Scope of the inventory version
+// request.Handle names, whole, for a sort by anything but name ascending.
+// Its names are read once and held, and it is refused with SORT_READ_LIMIT
+// before any child prefix is summed where a sort cannot order it: where it
+// holds more than UsageLimits().Rows rows of the inventory, counted from
+// where its keys lie (prefixRows), every one of which the sums of its child
+// prefixes can read, as a usage report of the level reads them; or has more
+// than sortEntries entries directly in it. A level whose rows the key index
+// does not place is bounded by its entries alone. A refusal names the scope
+// in details.path. Then request.Limit entries at a time are summed, each in
+// an admitted read of its own that checks the version again, but for the
+// prefixes request.Stored reports the caller has the totals of.
+func (source *listingSource) ListSortableLevel(ctx context.Context, bucket storage.BucketRecord, request explore.BucketChildrenRequest) (explore.BucketChildrenResult, error) {
+	handle := *request.Handle
+	result := explore.BucketChildrenResult{Items: []explore.BucketChild{}, ObservedAt: handle.PublishedAt, Source: storage.EntrySourceInventory}
+	readVersion := func(read inventoryRead) error {
+		_, err := source.readInventoryVersion(ctx, recordInventorySource(bucket), request.ID, handle, 0, true, read)
 		return err
 	}
 
-	switch {
-	case count > rowLimit:
-		message := fmt.Sprintf("the level holds %d objects, more than the %d a request reads to size its entries for a sort; sort by name", count, rowLimit)
-		return apierr.New(apierr.CodeSortReadLimit, message, map[string]any{"field": "sort", "path": prefix, "limit_files": rowLimit, "reason": sortLimitFiles})
-	case entries > source.sortEntries:
-		message := fmt.Sprintf("the level has more than %d entries, more than a sort by anything but name orders; sort by name", source.sortEntries)
-		return apierr.New(apierr.CodeSortReadLimit, message, map[string]any{"field": "sort", "path": prefix, "limit_entries": source.sortEntries, "reason": sortLimitEntries})
+	var pages [][]listing.Entry
+	if err := readVersion(func(_, limited context.Context, inventory swathsource.Inventory, _ reader.Metadata, _ rootDevice, rows prefixRows) (bool, error) {
+		var err error
+		pages, err = source.sortableNames(limited, inventory, rows, request, &result)
+		return false, err
+	}); err != nil {
+		return explore.BucketChildrenResult{}, err
 	}
-	return nil
+
+	var stored map[string]int64
+	if request.Stored != nil {
+		var paths []string
+		for _, entries := range pages {
+			for _, entry := range entries {
+				if entry.Kind == listing.KindPrefix {
+					paths = append(paths, string(entry.Key))
+				}
+			}
+		}
+		if len(paths) > 0 {
+			var err error
+			if stored, err = request.Stored(ctx, paths); err != nil {
+				return explore.BucketChildrenResult{}, err
+			}
+		}
+	}
+
+	for index, entries := range pages {
+		pages[index] = nil // held once, as entries or as rows
+		if err := readVersion(func(ctx, limited context.Context, inventory swathsource.Inventory, _ reader.Metadata, _ rootDevice, _ prefixRows) (bool, error) {
+			objects, err := prefixObjects(limited, inventory, entries)
+			if err != nil {
+				return false, err
+			}
+			summaries, single, err := unstoredSummaries(ctx, limited, inventory, request, entries, stored)
+			if err != nil {
+				return false, err
+			}
+			items, err := bucketInventoryChildren(request, entries, objects, summaries, single, nil)
+			result.Items = append(result.Items, items...)
+			return false, err
+		}); err != nil {
+			return explore.BucketChildrenResult{}, err
+		}
+	}
+	return result, nil
+}
+
+// sortableNames are the entries of request's level, in pages of
+// request.Limit, once neither of ListSortableLevel's limits refuses it. What
+// the level's evidence says the inventory may lack goes to result.
+func (source *listingSource) sortableNames(ctx context.Context, inventory swathsource.Inventory, rows prefixRows, request explore.BucketChildrenRequest, result *explore.BucketChildrenResult) ([][]listing.Entry, error) {
+	rowLimit := source.UsageLimits().Rows
+	counts, err := rows(ctx, [][]byte{[]byte(request.Scope)})
+	switch {
+	case errors.Is(err, errRowsNotPlaced):
+	case err != nil:
+		return nil, err
+	case counts[0] > rowLimit:
+		message := fmt.Sprintf("the level holds %d objects, more than the %d a request reads to size its entries for a sort; sort by name", counts[0], rowLimit)
+		return nil, apierr.New(apierr.CodeSortReadLimit, message, map[string]any{"field": "sort", "path": request.Scope, "limit_files": rowLimit, "reason": sortLimitFiles})
+	}
+
+	var pages [][]listing.Entry
+	var entries int64
+	next := listing.PageRequest{Prefix: []byte(request.Scope), Limit: request.Limit}
+	for {
+		page, err := inventory.Page(ctx, next)
+		if err != nil {
+			return nil, err
+		}
+		if request.Scope != "" && next.Token == "" && page.Self == nil && len(page.Entries) == 0 && page.Next == "" {
+			return nil, missingPath()
+		}
+		result.UnreadEntries = 0
+		if unlocated := page.Evidence.Unlocated; unlocated != nil {
+			result.UnreadEntries = *unlocated
+		} else {
+			result.Incomplete = true
+		}
+		entries += int64(len(page.Entries))
+		if entries > source.sortEntries {
+			message := fmt.Sprintf("the level has more than %d entries, more than a sort by anything but name orders; sort by name", source.sortEntries)
+			return nil, apierr.New(apierr.CodeSortReadLimit, message, map[string]any{"field": "sort", "path": request.Scope, "limit_entries": source.sortEntries, "reason": sortLimitEntries})
+		}
+		pages = append(pages, page.Entries)
+		if page.Next == "" {
+			return pages, nil
+		}
+		next.Token = page.Next
+	}
+}
+
+// unstoredSummaries count a page's child prefixes as folderSummaries do,
+// but for those stored has the files of: single has the ones of those that
+// hold one object alone (bucketInventoryChildren).
+func unstoredSummaries(ctx, limited context.Context, inventory swathsource.Inventory, request explore.BucketChildrenRequest, entries []listing.Entry, stored map[string]int64) (summaries []*listing.TargetSummary, single map[string]bool, err error) {
+	single = make(map[string]bool)
+	var unstored []listing.Entry
+	var at []int
+	for index, entry := range entries {
+		if entry.Kind != listing.KindPrefix {
+			continue
+		}
+		if files, ok := stored[string(entry.Key)]; ok {
+			single[string(entry.Key)] = files == 1
+			continue
+		}
+		unstored, at = append(unstored, entry), append(at, index)
+	}
+	found, err := folderSummaries(ctx, limited, inventory, unstored, objectSummary(request.Classes))
+	if err != nil {
+		return nil, nil, err
+	}
+	summaries = make([]*listing.TargetSummary, len(entries))
+	for index, summary := range found {
+		summaries[at[index]] = summary
+	}
+	return summaries, single, nil
 }

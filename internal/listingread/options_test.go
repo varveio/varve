@@ -276,7 +276,10 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 			// holds says the read returns a source that holds its
 			// admission until it is closed.
 			holds bool
-			read  func(ctx context.Context) (io.Closer, error)
+			// admissions is how many reads one call makes, each admitted;
+			// 0 is one.
+			admissions int32
+			read       func(ctx context.Context) (io.Closer, error)
 		}{
 			"contents of a Bucket": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
 				_, err := reads.ListBucketChildren(ctx, bucketRecord, explore.BucketChildrenRequest{ID: bucketID, Limit: 10, Handle: &handle})
@@ -290,8 +293,10 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 				_, err := reads.InventoryBucketFolder(ctx, bucketID, bucketRecord, "a", handle, true)
 				return done(err)
 			}},
-			"a level to sort": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
-				return done(reads.CheckLevelSortable(ctx, bucketRecord, bucketID, handle, ""))
+			// Its names, and its one batch of entries.
+			"a level to sort": {holds: false, admissions: 2, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := reads.ListSortableLevel(ctx, bucketRecord, explore.BucketChildrenRequest{ID: bucketID, Limit: 10, Handle: &handle})
+				return done(err)
 			}},
 			"an inventory checked again": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
 				return done(reads.CheckInventoryListing(ctx, bucketID, handle))
@@ -377,8 +382,12 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 			admit.leave = leave
 			closer, err := read.read(readCtx)
 			leave(nil)
-			if got := asked.Load() - askedBefore; got != 1 {
-				t.Errorf("%s asked for %d admissions, want one", name, got)
+			want := max(read.admissions, 1)
+			if mode != "admits" {
+				want = 1
+			}
+			if got := asked.Load() - askedBefore; got != want {
+				t.Errorf("%s asked for %d admissions, want %d", name, got, want)
 			}
 			var reported *apierr.Error
 			switch mode {
@@ -407,8 +416,8 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 			if read.holds {
 				outstanding = 1
 			}
-			if got := released.Load() - releasedBefore; got != 1-outstanding {
-				t.Errorf("%s released %d admissions as it returned, want %d", name, got, 1-outstanding)
+			if got := released.Load() - releasedBefore; got != want-outstanding {
+				t.Errorf("%s released %d admissions as it returned, want %d", name, got, want-outstanding)
 			}
 			if !read.holds {
 				continue

@@ -211,7 +211,7 @@ type level struct {
 // such bound. A Bucket level from its inventory in ascending name order is
 // the exception: only its page is read (bucketNamePage), and any other
 // order of a level too large to sum whole is SORT_READ_LIMIT
-// (InventoryReader.CheckLevelSortable). It never follows a symbolic link
+// (InventoryReader.ListSortableLevel). It never follows a symbolic link
 // and writes nothing.
 func (s *Service) ListEntries(ctx context.Context, id extid.StorageID, path string, request EntriesRequest) (EntryPage, error) {
 	request.entryCursorKey = s.entryCursorKey[:]
@@ -295,20 +295,16 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 	if !namesFirst && position.token != "" {
 		return EntryPage{}, invalidEntryCursor()
 	}
-	if bucket != nil && source == storage.EntrySourceInventory && !namesFirst && s.bucketSource != nil {
-		if err := s.bucketSource.CheckLevelSortable(ctx, *bucket, id, *handle, path); err != nil {
-			return EntryPage{}, entryPathError(path, err)
-		}
-	}
 
+	held := &cachedInventoryLevel{}
 	pageTotals := !aboveScope && s.bucketSource != nil && source == storage.EntrySourceInventory && id.Type == extid.Filesystem && byName
 	if source == storage.EntrySourceLive && bucket != nil {
 		read, err = s.bucketLevel(ctx, id, *bucket, path, request.MaxDuration, nil, request.Anonymous, cost)
 	} else if source == storage.EntrySourceLive {
 		read, err = s.liveFilesystemLevel(ctx, id, path, request.MaxDuration)
 	} else if !namesFirst {
-		read, err = s.inventoryFolderLevel(ctx, id, path, handle, bucket, cost, pageTotals)
-		read.entries = slices.Clone(read.entries)
+		held, err = s.inventoryFolderLevel(ctx, id, path, handle, bucket, cost, pageTotals)
+		read = held.read
 	}
 	if err != nil {
 		return EntryPage{}, entryPathError(path, err)
@@ -362,6 +358,7 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 	var sortTags storage.TagSortIndex
 	joinBeforeSort := request.Sort == EntrySortRegistered || request.Sort == EntrySortTags
 	if joinBeforeSort {
+		read.entries = slices.Clone(read.entries) // the held level has no registration
 		tags, err := s.joinRegistrations(ctx, id, read.entries, request.IncludeAutomatic)
 		if err != nil {
 			return EntryPage{}, err
@@ -381,7 +378,12 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 			order = EntrySortFileSize
 		}
 	}
-	ordered := sortEntries(read.entries, id, order, request.Descending, sortTags)
+	var ordered []orderedEntry
+	if source == storage.EntrySourceInventory && (order == EntrySortSize || order == EntrySortFileSize || order == EntrySortModified) {
+		ordered = s.heldOrder(held, id, order, request.Descending)
+	} else {
+		ordered = sortEntries(read.entries, id, order, request.Descending, sortTags)
+	}
 	items, next, err := cutPage(ordered, position, request, id, path, source, handle)
 	if err != nil {
 		return EntryPage{}, err
@@ -627,15 +629,41 @@ type inventoryFolderKey struct {
 	path        string
 }
 
+// cachedInventoryLevel is a level as it was read, which nothing changes, and
+// the last order it was asked in by size or time (heldOrder).
 type cachedInventoryLevel struct {
 	key  inventoryFolderKey
 	read level
+
+	field      EntrySort
+	descending bool
+	ordered    []orderedEntry
+}
+
+// heldOrder is held's entries ordered by a field of the level alone, no
+// registration's: the order they were last put in when it is the one asked,
+// so that the pages of one walk sort the level once.
+func (s *Service) heldOrder(held *cachedInventoryLevel, id extid.StorageID, field EntrySort, descending bool) []orderedEntry {
+	cache := &s.inventoryFolder
+	cache.mu.Lock()
+	ordered, same := held.ordered, held.field == field && held.descending == descending
+	cache.mu.Unlock()
+	if same {
+		return ordered
+	}
+
+	ordered = sortEntries(held.read.entries, id, field, descending, nil)
+	cache.mu.Lock()
+	held.field, held.descending, held.ordered = field, descending, ordered
+	cache.mu.Unlock()
+	return ordered
 }
 
 // Each version of a published inventory is immutable, and selecting
 // another inventory or version changes the key. The stored level is
-// read-only and has no registration data.
-func (s *Service) inventoryFolderLevel(ctx context.Context, id extid.StorageID, path string, handle *storage.InventoryHandleRecord, bucket *storage.BucketRecord, cost *storageCost, deferTotals bool) (level, error) {
+// read-only and has no registration data. A level held is checked again
+// (CheckInventoryListing) before it is served, and reads nothing else.
+func (s *Service) inventoryFolderLevel(ctx context.Context, id extid.StorageID, path string, handle *storage.InventoryHandleRecord, bucket *storage.BucketRecord, cost *storageCost, deferTotals bool) (*cachedInventoryLevel, error) {
 	key := inventoryFolderKey{deferTotals: deferTotals, storage: id, inventory: inventoryIdentity(handle), manifest: handle.ManifestSHA256, path: path, pricing: cost.identity()}
 	cache := &s.inventoryFolder
 	cache.mu.Lock()
@@ -649,27 +677,60 @@ func (s *Service) inventoryFolderLevel(ctx context.Context, id extid.StorageID, 
 					cache.last = nil
 				}
 				cache.mu.Unlock()
-				return level{}, err
+				return &cachedInventoryLevel{}, err
 			}
 		}
-		return last.read, ctx.Err()
+		return last, ctx.Err()
 	}
 
-	var read level
+	held := &cachedInventoryLevel{key: key}
 	var err error
 	if bucket == nil {
-		read, err = s.readInventoryLevel(ctx, id, path, *handle, storage.FilesystemContentsRequest{DeferTotals: deferTotals})
+		held.read, err = s.readInventoryLevel(ctx, id, path, *handle, storage.FilesystemContentsRequest{DeferTotals: deferTotals})
 	} else {
-		read, err = s.bucketLevel(ctx, id, *bucket, path, 0, handle, false, cost)
+		held.read, err = s.sortableBucketLevel(ctx, id, *bucket, path, *handle, cost)
 	}
-	if err == nil && !read.truncated {
+	if err == nil && !held.read.truncated {
 		cache.mu.Lock()
 		if ctx.Err() == nil {
-			cache.last = &cachedInventoryLevel{key: key, read: read}
+			cache.last = held
 		}
 		cache.mu.Unlock()
 	}
-	return read, err
+	return held, err
+}
+
+// sortableBucketLevel reads a whole Bucket level from the version of its
+// inventory handle names, or refuses one too large to sort
+// (InventoryReader.ListSortableLevel). A child prefix has the totals the
+// record holds for that version (knownPrefixes) where they have every figure
+// an order needs, and every other one, and one that a sum gives the
+// estimate of, is summed.
+func (s *Service) sortableBucketLevel(ctx context.Context, id extid.StorageID, bucket storage.BucketRecord, path string, handle storage.InventoryHandleRecord, cost *storageCost) (level, error) {
+	if s.bucketSource == nil {
+		return level{}, apierr.New(apierr.CodeUnavailable, "no reader of a Bucket is available", nil)
+	}
+	known := recordedPrefixes{}
+	read := known.reader(s, id, path, handle, cost)
+	stored := func(ctx context.Context, paths []string) (map[string]int64, error) {
+		files, err := read(ctx, paths)
+		maps.DeleteFunc(files, func(path string, _ int64) bool { return !known[path].orderable() })
+		return files, err
+	}
+	listed, err := s.bucketSource.ListSortableLevel(ctx, bucket, BucketChildrenRequest{ID: id, Scope: path, Limit: childrenSortPageSize, Handle: &handle, RawKeys: true, Classes: cost.split(), Stored: stored})
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return level{}, ctxErr
+	}
+	if err != nil {
+		return level{}, err
+	}
+
+	result := level{observedAt: storage.Instant(listed.ObservedAt), unreadEntries: listed.UnreadEntries, excludedBelow: listed.Incomplete}
+	if result.entries, err = bucketEntries(id, path, listed.Items, cost); err != nil {
+		return level{}, err
+	}
+	known.fill(result.entries)
+	return result, nil
 }
 
 // inventoryLevel reads one level of a Filesystem from the version of its
@@ -800,16 +861,11 @@ func (s *Service) bucketLevel(ctx context.Context, id extid.StorageID, bucket st
 			result.truncated = true
 			return result, nil
 		}
-		for _, child := range listed.Items {
-			entry, err := bucketEntry(id, path, child)
-			if err != nil {
-				return level{}, err
-			}
-			if cost != nil {
-				entry.Cost, entry.ObjectsAtMinimum = cost.row(child.Classes)
-			}
-			result.entries = append(result.entries, entry)
+		entries, err := bucketEntries(id, path, listed.Items, cost)
+		if err != nil {
+			return level{}, err
 		}
+		result.entries = append(result.entries, entries...)
 
 		if listed.NextCursor == nil {
 			return result, nil
@@ -889,6 +945,23 @@ func filesystemEntryKind(kind string) EntryKind {
 	default:
 		return EntryKindOther
 	}
+}
+
+// bucketEntries are the entries of a Bucket level at scope that children
+// are, each priced by cost when there is one.
+func bucketEntries(id extid.StorageID, scope string, children []BucketChild, cost *storageCost) ([]Entry, error) {
+	entries := make([]Entry, 0, len(children))
+	for _, child := range children {
+		entry, err := bucketEntry(id, scope, child)
+		if err != nil {
+			return nil, err
+		}
+		if cost != nil {
+			entry.Cost, entry.ObjectsAtMinimum = cost.row(child.Classes)
+		}
+		entries = append(entries, entry)
+	}
+	return entries, nil
 }
 
 // bucketEntry is one listed object or key prefix. Its figures are lengths;

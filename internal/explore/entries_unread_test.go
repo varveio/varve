@@ -25,6 +25,10 @@ func (p *unreadInventory) ListBucketChildren(ctx context.Context, bucket storage
 	return result, err
 }
 
+func (p *unreadInventory) ListSortableLevel(ctx context.Context, bucket storage.BucketRecord, req BucketChildrenRequest) (BucketChildrenResult, error) {
+	return p.ListBucketChildren(ctx, bucket, req)
+}
+
 // A page of a Bucket level from an inventory that may lack entries says
 // so, in name order, which reads the page alone, and in any other order,
 // which reads the level whole: with the count where the listing has one.

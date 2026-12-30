@@ -24,6 +24,7 @@ type pageInventory struct {
 	inventory *extid.Payload
 	manifest  string
 	reads     int
+	checks    int
 	stop      func() error
 	records   []storage.PathRecord
 }
@@ -32,13 +33,14 @@ func (p *pageInventory) GetInventoryHandle(context.Context, extid.StorageID) (st
 	return storage.InventoryHandleRecord{InventoryID: p.inventory, ManifestSHA256: p.manifest}, true, nil
 }
 
-// CheckLevelSortable and CheckInventoryListing admit every level: the
-// fake's listing is small and never changes.
-func (*pageInventory) CheckLevelSortable(context.Context, storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord, string) error {
-	return nil
+// ListSortableLevel admits every level, and CheckInventoryListing every
+// listing: the fake's is small and never changes.
+func (p *pageInventory) ListSortableLevel(ctx context.Context, bucket storage.BucketRecord, req BucketChildrenRequest) (BucketChildrenResult, error) {
+	return p.ListBucketChildren(ctx, bucket, req)
 }
 
-func (*pageInventory) CheckInventoryListing(context.Context, extid.StorageID, storage.InventoryHandleRecord) error {
+func (p *pageInventory) CheckInventoryListing(context.Context, extid.StorageID, storage.InventoryHandleRecord) error {
+	p.checks++
 	return nil
 }
 
@@ -104,8 +106,8 @@ func TestInventoryFolderCache(t *testing.T) {
 	if len(second.Items) != 1 || second.Items[0].Registration == nil || second.Items[0].Registration.Path != "b" {
 		t.Errorf("second page did not show the new registration: %+v", second.Items)
 	}
-	if p.reads != 1 {
-		t.Errorf("two pages read the folder %d times, want 1", p.reads)
+	if p.reads != 1 || p.checks != 1 {
+		t.Errorf("two pages read the folder %d times and checked it %d, want 1 and 1", p.reads, p.checks)
 	}
 
 	for _, sort := range []EntrySort{EntrySortName, EntrySortKind, EntrySortFileSize, EntrySortFiles, EntrySortModified} {
@@ -166,6 +168,113 @@ func TestEntriesCursorKeepsToItsInventoryVersion(t *testing.T) {
 	var failure *apierr.Error
 	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidCursor {
 		t.Fatalf("continuation at another version = %v, want INVALID_CURSOR", err)
+	}
+}
+
+// sizedLevel is a Bucket priced in region whose level has folders with an
+// object under each, and what one read of it took from the record.
+type sizedLevel struct {
+	pageInventory
+	region  string
+	figures storage.LevelFigures
+	stored  map[string]int64
+}
+
+func (l *sizedLevel) GetBucketByID(context.Context, extid.Payload) (storage.BucketRecord, error) {
+	return storage.BucketRecord{Provider: storage.BucketProviderS3, Options: map[string]string{"region": l.region}}, nil
+}
+
+func (l *sizedLevel) LevelFigures(context.Context, extid.StorageID, string, []string) (storage.LevelFigures, error) {
+	return l.figures, nil
+}
+
+func (l *sizedLevel) ListSortableLevel(ctx context.Context, _ storage.BucketRecord, req BucketChildrenRequest) (BucketChildrenResult, error) {
+	l.reads++
+	var err error
+	if l.stored, err = req.Stored(ctx, []string{"a/", "b/", "c/", "d/"}); err != nil {
+		return BucketChildrenResult{}, err
+	}
+	result := BucketChildrenResult{Source: storage.EntrySourceInventory}
+	for index, path := range []string{"a/", "b/", "c/", "d/"} {
+		child := BucketChild{Path: path, Type: EntryKindPrefix, Navigable: true}
+		if _, ok := l.stored[path]; !ok {
+			child.ListingStats = &storage.ListingStats{Count: 1, Bytes: new(int64(10 * (index + 1))), ModifiedAt: new(time.Unix(int64(index), 0))}
+			child.Classes = []ClassBand{{Class: "STANDARD", Objects: 1, Bytes: int64(10 * (index + 1))}}
+		}
+		result.Items = append(result.Items, child)
+	}
+	// Two objects of no length or time.
+	for _, path := range []string{"e", "f"} {
+		result.Items = append(result.Items, BucketChild{Path: path, Type: EntryKindObject})
+	}
+	return result, nil
+}
+
+// A sorted level takes a folder's totals from the record only where they
+// have every figure an order needs and nothing that a sum would add, and
+// orders entries with no figure last. It is read again at other prices.
+func TestSortedLevelTakesWholeStoredFigures(t *testing.T) {
+	inventory := extid.Payload{7}
+	at := time.Unix(100, 0).UTC()
+	registration := func(path string, stats storage.StatsRecord) storage.PathRecord {
+		return storage.PathRecord{Path: path, Observation: &storage.ObservationRecord{Source: storage.ObservationSourceInventory, InventoryID: &inventory, Run: "first", Stats: &stats}}
+	}
+	unsized := storage.LeftOut{UnsizedFiles: 1}
+	l := &sizedLevel{pageInventory: pageInventory{inventory: &inventory, manifest: "first"}, region: "us-east-1", figures: storage.LevelFigures{Registrations: []storage.PathRecord{
+		registration("a/", storage.StatsRecord{Count: 5, SizeBytes: new(int64(500)), ModifiedAt: &at}),
+		registration("b/", storage.StatsRecord{Count: 6, SizeBytes: new(int64(600)), LeftOut: unsized}),
+		registration("c/", storage.StatsRecord{Count: 7, ModifiedAt: &at, LeftOut: unsized}),
+	}}}
+	s := newTestService(l, Readers{Buckets: l}, nil)
+	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
+	list := func(request EntriesRequest) (names []string, last EntryPage) {
+		t.Helper()
+		for {
+			page, err := s.ListEntries(t.Context(), id, "", request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, item := range page.Items {
+				names = append(names, string(item.Name))
+			}
+			if request.Cursor = page.NextCursor; page.NextCursor == nil {
+				return names, page
+			}
+		}
+	}
+
+	// a/ has no estimate in the record, b/ no time; c/ has an object of no
+	// length, of which a sum gives neither size nor estimate.
+	for _, test := range []struct {
+		request EntriesRequest
+		want    []string
+	}{
+		{EntriesRequest{Sort: EntrySortSize, Limit: 1}, []string{"a/", "b/", "d/", "c/", "e", "f"}},
+		{EntriesRequest{Sort: EntrySortSize, Descending: true, Limit: 2}, []string{"d/", "b/", "a/", "c/", "e", "f"}},
+		{EntriesRequest{Sort: EntrySortModified, Limit: 4}, []string{"a/", "b/", "d/", "c/", "e", "f"}},
+		{EntriesRequest{Sort: EntrySortModified, Descending: true, Limit: 5}, []string{"c/", "d/", "b/", "a/", "e", "f"}},
+	} {
+		if got, _ := list(test.request); !reflect.DeepEqual(got, test.want) {
+			t.Errorf("%+v = %q, want %q", test.request, got, test.want)
+		}
+	}
+	if want := map[string]int64{"c/": 7}; l.reads != 1 || !reflect.DeepEqual(l.stored, want) {
+		t.Errorf("%d reads took %v from the record, want one and %v", l.reads, l.stored, want)
+	}
+
+	request := EntriesRequest{Sort: EntrySortSize, Limit: 1}
+	first, err := s.ListEntries(t.Context(), id, "", request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.region = "us-west-2"
+	request.Cursor = first.NextCursor
+	var failure *apierr.Error
+	if _, err := s.ListEntries(t.Context(), id, "", request); !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidCursor {
+		t.Errorf("a cursor of other prices = %v, want INVALID_CURSOR", err)
+	}
+	if _, page := list(EntriesRequest{Sort: EntrySortSize, Limit: 6}); page.Pricing.Region != "us-west-2" || l.reads != 2 {
+		t.Errorf("at other prices the level is priced by %+v after %d reads, want a second", page.Pricing, l.reads)
 	}
 }
 
