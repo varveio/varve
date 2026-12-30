@@ -65,8 +65,8 @@ for line in open("trace", encoding="utf-8"):
         print(sent[1] + "STORAGE" + sent[2])
 -- upload.txt --
 POST /api/v1/storage/STORAGE/drop-offs
-PUT /api/v1/storage/STORAGE/drop-offs/HANDLE/files
-PUT /api/v1/storage/STORAGE/drop-offs/HANDLE/files
+PUT /api/v1/storage/STORAGE/drop-offs/[redacted]/files
+PUT /api/v1/storage/STORAGE/drop-offs/[redacted]/files
 POST /api/v1/storage/STORAGE/inventories/commit
 -- written.txt --
 POST /api/v1/storage/STORAGE/drop-offs
