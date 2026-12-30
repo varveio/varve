@@ -71,7 +71,7 @@ func TestFirmlinkFolderSpelling(t *testing.T) {
   "registered": []
 }
 `},
-		{path: "Users", args: []string{"patterns", "mac:/Users", "-o", "tsv"}, want: "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n"},
+		{path: "Users", args: []string{"patterns", "mac:/Users", "-o", "tsv"}, want: "pattern\tdisplay_pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\tabstained\tcoverage\n"},
 		{path: "Users", args: []string{"patterns", "mac:/Users", "-o", "json"}, want: `{
   "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0",
   "path": "Users",

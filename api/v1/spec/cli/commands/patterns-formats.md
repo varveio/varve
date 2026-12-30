@@ -7,18 +7,21 @@
 `-o json` prints the answer of `getPathPatterns` whole ([*JSON is the wire shape*](../output-formats.md#json-is-the-wire-shape)).
 A Filesystem TARGET that is no folder is refused instead, with nothing on standard output and the failure on standard error ([*Refuse a TARGET that is no folder*](patterns-inventory.md#refuse-a-target-that-is-no-folder)).
 It includes `rows` when `abstained` is true.
-It includes every field of every row with its field details, with `--fields` and without it.
+It includes every field of every row with its field details, which `--values` shows in the table.
 Its patterns keep their numbered placeholders, `{1}` and `{2}`.
 The report works out what to print in braces from the fields.
 
 ## Read TSV rows
 
-`-o tsv` prints a header row of the names `pattern`, `file_count`, `size_bytes`, `example`, `unsized_files` and `allocated_bytes`, in that order ([*TSV*](../output-columns.md#tsv)).
+`-o tsv` prints a header row of the names `pattern`, `display_pattern`, `file_count`, `size_bytes`, `example`, `unsized_files`, `allocated_bytes`, `abstained` and `coverage`, in that order ([*TSV*](../output-columns.md#tsv)).
 `--no-header` leaves that header row out.
 
-When `abstained` is false, print one row for each of the answer's `rows`, a row of a group among them as any other.
-When it is true, print no data rows.
-For an `estimate`, whose `abstained` is null, print one row for each of its `rows` with `\N` in every column but `pattern` and `example`.
+Print one row for each of the answer's `rows`, whatever `abstained` is, a row of a group among them as any other.
+`pattern` is the row's `pattern`, with its numbered placeholders.
+`display_pattern` is the same pattern [as the table displays it](patterns-rows.md#display-a-field-in-a-pattern) at full width.
+`abstained` and `coverage` are the answer's, the same on every row.
+A TARGET with no pattern prints no data row.
+For an `estimate`, whose `abstained` is null, print `\N` in every column but `pattern`, `display_pattern`, `example` and `coverage`.
 
 ## Print an estimate
 
@@ -32,7 +35,8 @@ Then, except on a read-only server and for a public Bucket, the step `To count t
 ## Print the report at full width
 
 `patterns` has no `wide`, and so does not take `--no-truncate`.
-`--all` prints the report with no line cut.
+`--full` prints the report with no line cut.
+The table keeps its column heads: `--no-header` with it is a usage mistake, exit 2.
 
 ## Report missing sizes
 

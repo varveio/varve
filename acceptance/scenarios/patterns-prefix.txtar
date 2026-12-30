@@ -27,7 +27,7 @@ varve patterns kept:runs/
 empty stderr
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/runs.txt STAMP AGE
-varve patterns kept:runs/ --all
+varve patterns kept:runs/ --full
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/runs-full.txt STAMP AGE
 

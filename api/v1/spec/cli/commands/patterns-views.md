@@ -4,11 +4,11 @@ The patterns view accounts for groups and the files outside them. The folders vi
 
 ## Account for groups and files outside the patterns
 
-After the pattern rows, if groups were not selected, print `+ N smaller patterns · M files · SIZE · --all shows them`.
+After the pattern rows, if groups were not selected, print `+ N smaller patterns · M files · SIZE · --full shows them`.
 N counts the unselected groups, with `1 smaller pattern` for one. M and SIZE sum their figures.
-On this line, insert ` · more past the limit of 15` before ` · --all shows them` when `caps` has `model_limit` and the answer has 15 groups.
+On this line, insert ` · more past the limit of 15` before ` · --full shows them` when `caps` has `model_limit` and the answer has 15 groups.
 Every group counts on its own line or on the smaller-patterns line.
-With `--all`, print each on its own.
+With `--full`, print each on its own.
 
 Then print `Outside all G patterns: N files · SIZE`. G counts every group in the answer, including those on the smaller-patterns line.
 For one group, print `Outside the pattern: N files · SIZE`.
@@ -24,7 +24,7 @@ No folder is named when `abstained` is true: the branches of an abstained answer
 
 ## Add outside details in the full patterns report
 
-In the full patterns report (`--all`), print every group whole and cut no line. Also print the figures the report leaves out to fit.
+In the full patterns report (`--full`), print every group whole and cut no line. Also print the figures the report leaves out to fit.
 The full report names no folder on the outside line.
 When `caps` has `model_limit` and the answer has 15 groups, end that line with ` · more past the limit of 15`.
 
@@ -43,7 +43,7 @@ On these lines, X is the folder's `unexplained_bytes`. P is the share of its siz
 ## Report other entries and a dominant file in the patterns view
 
 For a Filesystem, print `Folders and other entries: SIZE on disk` when its `other_entries` has `allocated_bytes` or `unmeasured_entries` above 0.
-Take SIZE from `other_entries`. This line follows the outside line and any lines that `--all` adds to it.
+Take SIZE from `other_entries`. This line follows the outside line and any lines that `--full` adds to it.
 
 Next, print `One file is P of the bytes: PATH (SIZE)` when all of the following hold.
 
@@ -70,12 +70,12 @@ In that folder listing, print the largest files last.
 Print the line of `{#}` when the braces were shortened.
 Then, when `uncovered_branches` has a folder of more than one file, print `Next: ` and the command for the first such folder.
 In the full report, `Next:` follows its extra details. In the full report, every other uncovered folder has its own command on its line.
-The full report (`--all`) prints every figure in the answer that the report without it prints or counts, and `--fields` the fields of every row.
+The full report (`--full`) prints every figure in the answer that the report without it prints or counts, and `--values` the fields of every row.
 
 ## Open the folders view
 
 First print `N patterns hold P of the files · Q of the bytes` (with `1 pattern holds` for one).
-Append `, too few to sum it up` unless patterns would have been shown and `--folders` chose folders instead.
+Append `, too few to sum it up`.
 N counts the groups of rows.
 P and Q are the shares of `subtree` that `covered` is; when `subtree` has more unsized files than `covered`, print `(SIZE of known bytes; N unsized files)` in place of ` · Q of the bytes`, SIZE the known size of `covered`.
 A line wider than the terminal continues on the next at a word, after the same two spaces.
@@ -83,19 +83,18 @@ When `covered.file_count` is 0, print `No pattern repeats here.` instead.
 
 ## Print the largest patterns above the folders
 
-Where the report chose the folders itself and `covered.file_count` is above 0, print the three largest groups next, or every group where there are fewer. With `--folders`, print none.
+Where `covered.file_count` is above 0, print the three largest groups next, or every group where there are fewer.
 Rank the groups by size where `subtree.size_bytes` is known and above 0, and by files otherwise and between equal sizes. Keep the answer's order between equals.
 A group needs no 1% of the files or bytes to be one of them.
-Print them as the patterns view does: the column heads, each group's line and endings, the example under the first and, with `--fields`, the field lines ([*Print the pattern rows*](patterns-rows.md#print-the-pattern-rows)).
+Print them as the patterns view does: the column heads, each group's line and endings, the example under the first and, with `--values`, the field lines ([*Print the pattern rows*](patterns-rows.md#print-the-pattern-rows)).
 
-For the other groups, print `+ N smaller patterns · M files · SIZE · --all shows them`, with `1 smaller pattern` for one.
+For the other groups, print `+ N smaller patterns · M files · SIZE · --full shows them`, with `1 smaller pattern` for one.
 Print the line of `{#}` last when the braces were shortened.
 
 ## Select folders without the folder limit
 
 Take the folders of `immediate_folders` from largest to smallest by `subtree.size_bytes`, breaking ties by name.
 In the ordinary report, show the first 16 that hold at least 1% of the files or of the bytes of `subtree`.
-With `--all` and `--folders`, print every folder and no line of smaller folders.
 
 ## Print the folder rows
 
@@ -115,10 +114,10 @@ For one file in that case, use `All 1 file is directly in this folder, in no fol
 
 When `caps` has `folder_limit`, `immediate_folders` has 32 of the folders directly under the path: the first 32 by name in a read, and in a stored answer counted from a sample that holds every file; 32 of the 256 largest in a stored answer counted exactly (`PathPatterns`, `folder_limit`).
 
-| Folders view with the folder limit | Folders to print | Column head |
+| Report with the folder limit | Folders to print | Column head |
 |---|---|---|
-| Without the full report | Every folder of `uncovered_branches`, from largest to smallest by `subtree.size_bytes` | `FOLDER (each holds 5% of the bytes or more)` |
-| With `--all` | All the folders of `immediate_folders` | `FOLDER (32 of more than 32)` |
+| The folders view | Every folder of `uncovered_branches`, from largest to smallest by `subtree.size_bytes` | `FOLDER (each holds 5% of the bytes or more)` |
+| The folders of the full report (`--full`) | All the folders of `immediate_folders` | `FOLDER (32 of more than 32)` |
 
 In either case, the answer names too few folders for the smaller-folders line: print instead `+ other folders · M files · SIZE` for what `subtree` holds beyond the printed folders and `direct`, then the direct-files line as without the folder limit, so that the table adds up to `subtree`, and then `More than 32 folders here. To list them by size: ` and the command of `varve du`.
 Leave out the `+ other folders` and direct-files lines where `subtree` or `direct` has files of unknown size, or the listing is incomplete or truncated, whose lower bounds give no difference.

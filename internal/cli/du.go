@@ -39,7 +39,7 @@ func (a *app) newDu() *cobra.Command {
 	stringFlag(command, &queryText, "query", "q", "QUERY", "Count only the files that meet a query: ext:bam modified:<now-90d")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		if err := (rules{needs: [][2]string{{"s3-region", "anonymous"}}, excludes: [][2]string{{"anonymous", "refresh"}, {"by", "depth"}}}).check(command); err != nil {
+		if err := (rules{needs: [][2]string{{"s3-region", "anonymous"}}, excludes: append([][2]string{{"by", "depth"}}, refreshExcludes...)}).check(command); err != nil {
 			return err
 		}
 		levels := 1
@@ -340,11 +340,17 @@ func (s *session) duRefusal(ctx context.Context, at resolved, usage apiv1.PathUs
 	above := spell(duParent(at.storage.Kind, usage.Path))
 
 	if usage.Issue != nil && *usage.Issue == apiv1.EntryIssueNestedMount {
-		return s.nestedMountRefusal(ctx, at, usage.Path, target)
+		return s.nestedMountRefusal(ctx, at, usage.Path, usage.Path, target)
 	}
 
 	source := folderListFlags(s.command)
 	if usage.Kind == nil {
+		// A live read of a path below a mount is refused before this answer.
+		if usage.InventoryID != nil {
+			if top, below := s.mountAbove(ctx, at, usage.Path, nil); below {
+				return s.nestedMountRefusal(ctx, at, top, usage.Path, target)
+			}
+		}
 		if usage.Coverage == apiv1.CoverageTruncated {
 			return nil
 		}
@@ -383,17 +389,51 @@ func (s *session) duRefusal(ctx context.Context, at resolved, usage apiv1.PathUs
 	return nil
 }
 
-// nestedMountRefusal refuses du of path, a folder of at's storage on another
-// disk. Its step adds that disk to the storage's machine, or says that machine
-// must add it.
-func (s *session) nestedMountRefusal(ctx context.Context, at resolved, path, target string) error {
+// mountAbove is the nearest folder above path, a path of the Filesystem at,
+// that is the top of another disk, read from the inventory in use, or from
+// source when given. It is false where the nearest folder that is there is on
+// at's own disk, or cannot be read. Each folder is read alone, and only after
+// a read of path found nothing there or refused it as on another disk.
+func (s *session) mountAbove(ctx context.Context, at resolved, path string, source *apiv1.Source) (string, bool) {
+	if at.storage.Kind != apiv1.StorageKindFilesystem {
+		return "", false
+	}
+	for above := duParent(at.storage.Kind, path); above != ""; above = duParent(at.storage.Kind, above) {
+		response, err := s.duUsage(ctx, at, apiv1.GetUsageParams{Path: &above, Depth: new(0), Source: source})
+		switch {
+		case err != nil && !isCode(err, apierr.CodeInvalidPath):
+			return "", false
+		case err != nil:
+		case response.JSON200.Issue != nil && *response.JSON200.Issue == apiv1.EntryIssueNestedMount:
+			return above, true
+		case response.JSON200.Kind != nil:
+			return "", false
+		}
+	}
+	return "", false
+}
+
+// nestedMountRefusal refuses a read of path, a path of at's storage printed as
+// target, that is on another disk, whose top is the folder mount: path or a
+// folder above it. Its step reads the path in the Filesystem of the record
+// that holds that disk, adds that disk to the storage's machine, or says that
+// machine must add it.
+func (s *session) nestedMountRefusal(ctx context.Context, at resolved, mount, path, target string) error {
 	sentence := target + " is on another disk"
+	if mount != path {
+		sentence += ", mounted at " + printableTarget(at.shown(mount))
+	}
 	label := "to add that disk"
 	settings := at.storage.Filesystem
 	if settings == nil {
-		return newFailure(apierr.CodeInvalidPath, nil, sentence, step{label, s.app.commandLine(programName+" storage add", path)})
+		return newFailure(apierr.CodeInvalidPath, nil, sentence, step{label, s.app.commandLine(programName+" storage add", mount)})
 	}
-	top := joinMachinePath(settings.Path, path)
+	top := joinMachinePath(settings.Path, mount)
+	if other, found := s.recordedDisk(ctx, at, joinMachinePath(settings.Path, path)); found {
+		words := append(summaryReadFlags(s.command, s.command.Flags().Changed("live")), other.address())
+		return newFailure(apierr.CodeInvalidPath, nil, sentence, step{"to read it on that disk", s.app.commandLine(programName+" "+s.command.Name(), words...)})
+	}
+	sentence += ", which is not recorded"
 	machine := func() string { return s.machineSlug(ctx, string(settings.MachineID)) }
 	here := s.namedHere(ctx).holds(settings.MachineID)
 	flags, ok := s.addTopFlags(ctx, settings.MachineID, here, machine)
@@ -406,6 +446,23 @@ func (s *session) nestedMountRefusal(ctx context.Context, at resolved, path, tar
 	default:
 		return newFailure(apierr.CodeInvalidPath, nil, sentence)
 	}
+}
+
+// recordedDisk is the machine's path in the recorded Filesystem that holds it
+// deepest, and whether that is another Filesystem than at's.
+func (s *session) recordedDisk(ctx context.Context, at resolved, path string) (resolved, bool) {
+	machine := &apiv1.Machine{ID: at.storage.Filesystem.MachineID}
+	found, err := s.placements(ctx, location{machine: machine, machinePath: path})
+	if err != nil {
+		return resolved{}, false
+	}
+	best := bestPlacement(found)
+	if best == nil || best.storage.ID == at.storage.ID {
+		return resolved{}, false
+	}
+	other := s.rooted(ctx, *best.storage)
+	other.path = best.path
+	return other, true
 }
 
 // missingPathText says that target is not where, and lists parent, the folder

@@ -12,9 +12,8 @@ Omit Q and its brackets when the size of `covered` is not known; when `subtree` 
 Append ` · from N sampled names`, using `sampled_file_count` for this N.
 For example, `  9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names`.
 
-With `--all`, a zero byte total is shown as `0 B of 0 B` and an unknown share is named.
+With `--full`, a zero byte total is shown as `0 B of 0 B` and an unknown share is named.
 Nonempty full reports that show patterns explain ranges and, when two fields share a letter, what the link means.
-For an abstaining answer, `--patterns` also explains these when it shows patterns.
 When the answer abstained, print `Patterns do not sum this prefix up.` after the line for what the patterns hold.
 
 ## Print the pattern rows
@@ -22,7 +21,7 @@ When the answer abstained, print `Patterns do not sum this prefix up.` after the
 Then print the column heads. Start with two spaces and `FILES` right-aligned in 9 columns.
 Follow with two spaces and `SIZE` right-aligned in 10 columns, then two spaces and `PATTERN`.
 
-Print one line for each selected group, or for every group with `--all`.
+Print one line for each selected group, or for every group with `--full`.
 Under the heads print two spaces, its files, two spaces, its size, two spaces and its displayed pattern.
 For example, `     24,192     5.5 GiB  logs/{2024,2025,2026}/{01..12}/{01..28}/app-{00..23}.log.gz`.
 A row that counts one file and has one example shows that path in place of a pattern. One name makes no pattern.
@@ -34,10 +33,10 @@ Each row has the counts its braces show.
 Under the suffix group, indent 16 spaces. For each row print its ending, a space, its files, ` · ` and its size.
 Join these entries with ` | ` (`                .cram 2,504 files · 37.6 TiB | .cram.crai 2,504 files · 3.2 GiB`).
 If an ending does not fit, start a line for it after the same 16 spaces.
-These lines come before those of `--fields`.
+These lines come before those of `--values`.
 
 Under the last line of the first group printed, when its first row has an `examples` entry, indent to the start of the `PATTERN` column (25 spaces).
-Print `e.g. ` and the first of the `examples` of that row, cut to the width as any line is and whole with `--all`, which cuts no line (`                         e.g. logs/2024/01/01/app-00.log.gz`).
+Print `e.g. ` and the first of the `examples` of that row, cut to the width as any line is and whole with `--full`, which cuts no line (`                         e.g. logs/2024/01/01/app-00.log.gz`).
 No other group has an example line.
 
 ## Display a field in a pattern
@@ -78,7 +77,7 @@ A name with letters in place of a number of a range, such as chrX among chr1 to 
    When shortening those patterns, set aside a leading letter and `=` in each brace. Shorten a brace if the remaining words exceed 12 characters or contain ` · `.
    For a brace that needs shortening, print `{#}` if those words begin with a digit or `>` or contain `..`. Print `{*}` otherwise.
    Keep other braces (`{HG,NA}`, `{1..22}`), letters (`{A=#}`, `{=A}`) and the endings of a suffix group.
-   Then print `{#} a number · {*} a name · --fields shows ranges and counts` as the last line of the patterns view, before `Next:`.
+   Then print `{#} a number · {*} a name · --values shows ranges and counts` as the last line of the patterns view, before `Next:`.
 
 2. Then fit a pattern still wider than the width less 24. Keep its first and last components and replace whole components from its middle with one `…`.
    Remove the middle component of those left first, then another until it fits (`phase3/data/…/{ERR,SRR}{#}_{1,2}.filt.fastq.gz`).

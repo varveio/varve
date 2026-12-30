@@ -44,10 +44,24 @@ type ListingStats struct {
 	LeftOut    `json:"-"`
 }
 
+// The reasons in the details of an INVALID_PATH that say what is at the path
+// (api/v1/spec/api/listEntries.md, *Error details*).
+const (
+	ReasonNotAFolder  = "not_a_folder"
+	ReasonNestedMount = string(EntryIssueNestedMount)
+)
+
 // NotAFolder reports a lister's refusal when the selected path is a file
 // or object and has no contents to list.
 func NotAFolder() error {
-	return apierr.New(apierr.CodeNotAContainer, "selected path is not a container", map[string]any{"reason": "not_a_folder"})
+	return apierr.New(apierr.CodeNotAContainer, "selected path is not a container", map[string]any{"reason": ReasonNotAFolder})
+}
+
+// OnAnotherFilesystem refuses a live read of a path of a Filesystem that is
+// at or below the top of another filesystem mounted in it.
+func OnAnotherFilesystem() error {
+	return apierr.New(apierr.CodeInvalidPath, "the path is on another filesystem mounted inside this one, whose files are not part of it",
+		map[string]any{"reason": ReasonNestedMount})
 }
 
 // FilesystemInventoryDirectory keeps the listing fields needed to total a

@@ -529,7 +529,7 @@ type heldFilesystemPatterns struct {
 	held chan struct{}
 }
 
-func (source heldFilesystemPatterns) FilesystemPatterns(ctx context.Context, _ storage.FilesystemRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathshape.Summary, int64, bool, error) {
+func (source heldFilesystemPatterns) FilesystemPatterns(ctx context.Context, _ storage.FilesystemRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathshape.Summary, explore.FilesystemPatternsGaps, error) {
 	var entriesRead int64
 	summary, err := pathshape.ComputeFilesystem(ctx, func(_ bool, visit func(string, int64, int64) error) (pathshape.ScopeFigures, error) {
 		var entries int64
@@ -558,7 +558,7 @@ func (source heldFilesystemPatterns) FilesystemPatterns(ctx context.Context, _ s
 		close(source.held)
 		<-ctx.Done()
 	}
-	return summary, 0, false, err
+	return summary, explore.FilesystemPatternsGaps{}, err
 }
 
 func heldSummaryBackend(t *testing.T, source heldPatterns) Backend {

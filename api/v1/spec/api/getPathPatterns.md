@@ -30,6 +30,7 @@ With `source=live`, list the folder of a reachable Filesystem on the server's ow
 For a live request, apply the rules for a Filesystem to that temporary inventory and remove it on every exit.
 For a Bucket with live listing enabled, list the requested prefix once and reuse its rows for both passes.
 A live answer has a null `inventory_id`.
+A live request for a path of a Filesystem that is no folder, or that is at or below a folder on another filesystem, is refused with `INVALID_PATH`, whose `reason` is `not_a_folder` or `nested_mount`.
 
 ## The checks
 
@@ -100,7 +101,7 @@ Every step that compares, ranks or shares bytes uses space on disk and never len
 A file with several names takes its space once, under the name that counts it.
 
 A listing of names alone records no length and does not identify which names are one file.
-It cannot serve the read. The request returns `NOT_IMPLEMENTED` with a message saying that a summary is not supported for a listing of names alone.
+It cannot serve the read. The request returns `NOT_IMPLEMENTED` with a message saying that patterns are not supported for a listing of names alone.
 Its `details` has `storage_id` and `kind`, which is `filesystem`.
 
 ## How the rows are made

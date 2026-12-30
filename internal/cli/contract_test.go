@@ -144,15 +144,11 @@ func TestContractAliasesAndKeptWords(t *testing.T) {
 	spec := loadContract(t)
 	root := contractTree(io.Discard)
 
-	var aliases []string
+	var found []string
 	for _, command := range treeCommands(root) {
-		if !cobraAdditions["command "+commandName(command)] {
-			aliases = append(aliases, command.Aliases...)
+		if !cobraAdditions["command "+commandName(command)] && len(command.Aliases) > 0 {
+			found = append(found, "aliases: varve "+commandName(command)+" has another name: "+strings.Join(command.Aliases, ", "))
 		}
-	}
-	found := compareSets("aliases", "the alias ", aliases, spec.Aliases)
-
-	for _, command := range treeCommands(root) {
 		words := append([]string{command.Name()}, command.Aliases...)
 		for _, word := range words {
 			if slices.Contains(spec.Reserved.Commands, word) {
@@ -452,9 +448,6 @@ func checkHelpTarget(root, command *cobra.Command, args []string) error {
 	}
 
 	name := strings.Join(args, " ")
-	if name == patternsAlias {
-		name = patternsCommand
-	}
 	if _, ok := helpPages[name]; ok || name == "" {
 		return nil
 	}

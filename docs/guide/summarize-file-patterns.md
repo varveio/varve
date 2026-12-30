@@ -2,7 +2,6 @@
 
 Use `varve patterns` to see what fills an S3 prefix or local folder.
 Varve discovers recurring file-name and path patterns, reporting file counts, total sizes, and outlier files with no regex needed.
-`varve summary`, the earlier name of this command, still works.
 
 ## Before you begin
 
@@ -40,7 +39,7 @@ stderr> …
 
 Nine patterns cover 6,624 of the 6,659 files in this prefix and pair companion suffixes such as `.cram` with `.cram.crai`.
 The remaining 35 files appear on the `Outside` line.
-When the patterns cover too little, Varve shows at most three of the largest, then immediate folders and largest files; pass `--patterns` or `--folders` for one of the two alone.
+When the patterns cover too little, Varve shows at most three of the largest, then immediate folders and largest files, and a `Next:` line with the command for a folder worth reading alone.
 
 ## 2. Query offline and get machine output
 
@@ -53,14 +52,16 @@ varve storage add s3://1000genomes --s3-region us-east-1 --anonymous
 varve inventory create 1000genomes
 ```
 
-Use `--all` to print every returned pattern at full width, `--fields` for value ranges, or `-o tsv` and `-o json` for scripts and agents.
-In TSV output, paired suffixes appear as separate rows with numbered placeholders (`{1}`, `{2}`, `{3}`).
+Use `--full` to print every returned pattern at full width, `--values` for the values and ranges of each varying part, or `-o tsv` and `-o json` for scripts and agents.
+Both flags change the table only, and are refused with `-o tsv` or `-o json`.
+In TSV output, paired suffixes appear as separate rows. `pattern` has numbered placeholders (`{1}`, `{2}`, `{3}`), and `display_pattern` the values or ranges the table shows.
+Every row repeats `abstained`, which is `true` when the patterns cover too little to describe the folder, and `coverage`, which is `truncated` when the figures are lower bounds.
 
 <!-- example: continue -->
 ```console
 $ varve patterns 1000genomes:1000G_2504_high_coverage/ -o tsv
-pattern	file_count	size_bytes	example	unsized_files	allocated_bytes
-data/ERR{1}/{2}{3}.final.cram	2504	…	data/ERR3239276/NA06985.final.cram	0	\N
+pattern	display_pattern	file_count	size_bytes	example	unsized_files	allocated_bytes	abstained	coverage
+data/ERR{1}/{2}{3}.final.cram	data/ERR{3239276..3243163 · >256 values}/{HG,NA}{00096..21144 · >256 values}.final.cram	2504	…	data/ERR3239276/NA06985.final.cram	0	\N	false	full
 …
 ```
 
@@ -83,7 +84,7 @@ varve storage add ./photos
 
 <!-- example: continue -->
 ```console
-$ varve patterns ./photos --all
+$ varve patterns ./photos --full
 Listed live at …
 …/photos  6 files · 24.0 KiB on disk
   1 pattern holds 6 files (100%) · 24.0 KiB (100%) · from 6 sampled names
@@ -102,7 +103,7 @@ Add the covered file count and the `Outside` file count: together they match the
 Rounded table sizes may differ slightly; use `-o json` for exact byte totals, and check for lower-bound marks on incomplete listings.
 
 Discovery samples up to 65,536 names (reserving up to 32 slots for the largest files above that cap).
-Varve then recounts every file in the folder and keeps up to 15 pattern groups per request, including with `--all`.
+Varve then recounts every file in the folder and keeps up to 15 pattern groups per request, including with `--full`.
 Patterns describe observed names and are not selection globs; see [How Varve finds file patterns](../internals/file-patterns.md).
 To run the same pattern-inference engine standalone or embed it as a Go library without Varve's record, see [Pathshape](https://github.com/varveio/pathshape).
 

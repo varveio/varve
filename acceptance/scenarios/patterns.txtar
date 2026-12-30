@@ -4,7 +4,7 @@
 # rows cover, and what is outside them. A range that was seen whole
 # prints bare, part of one prints its ends and a count, a few values print
 # as themselves, and a field spelled as an earlier one refers to it by a
-# letter. --all prints every line; a URI names the same prefix.
+# letter. --full prints every line; a URI names the same prefix.
 #
 # provider.py is an S3 endpoint that lists example-patterns, 156 objects:
 #
@@ -45,7 +45,7 @@ capture MODELS stdout '^ +20 +80\.2 KiB  (models/\{(?:[a-z]+ · )?20 values\}/we
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/root.txt STAMP MODELS AGE
 
-varve patterns kept: --all
+varve patterns kept: --full
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/root-full.txt STAMP AGE
 

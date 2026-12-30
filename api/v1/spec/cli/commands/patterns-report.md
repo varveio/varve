@@ -4,9 +4,9 @@ The command reports path patterns using the [CLI source selection rules](../the-
 
 ## Choose the output
 
-The flags `--fields`, `--all`, `--patterns`, `--folders` and `--outside` change what `table` prints and nothing else.
+The flags `--values`, `--full` and `--outside` change what `table` prints and nothing else.
 They send nothing. The answer is the same with them and without.
-`--patterns` and `--folders` cannot be used together.
+With `-o json` or `-o tsv` each is a usage mistake, exit 2, refused before the record is opened: `--values applies to the table and cannot be used with -o json`.
 
 With `table`, standard output is a report of lines and no table of columns.
 One renderer prints every line from the answer and the width of the terminal alone.
@@ -39,9 +39,9 @@ The exact figures are what `-o json` and `-o tsv` print.
 ## Fit the report to a terminal
 
 When standard output is a terminal of known width, each character counts as one column.
-Fit the report to that width except with `--all`. Elsewhere, and in the full report, cut no line. See [fitting a terminal](../output-terminal.md#fitting-a-terminal).
+Fit the report to that width except with `--full`. Elsewhere, and in the full report, cut no line. See [fitting a terminal](../output-terminal.md#fitting-a-terminal).
 The report aims at 24 lines whatever the height of the terminal. The rules below select what it shows, so one command prints the same report in every window.
-The largest patterns above the folders and the requested `--fields`, `--all` and `--outside` output add lines past that target.
+The largest patterns above the folders and the requested `--values`, `--full` and `--outside` output add lines past that target.
 `--outside` prints its paths at full width without cutting lines.
 
 ## Group and select the rows
@@ -56,7 +56,7 @@ The groups selected are those that hold at least 1% of `subtree.file_count` or, 
 
 ## Choose patterns or folders
 
-An answer with an `estimate`, whose `abstained` is null, prints the estimate report of [patterns-formats](patterns-formats.md#print-an-estimate), whatever `--patterns`, `--folders`, `--all` and `--outside` say; what follows chooses for every other answer.
+An answer with an `estimate`, whose `abstained` is null, prints the estimate report of [patterns-formats](patterns-formats.md#print-an-estimate), whatever `--full` and `--outside` say; what follows chooses for every other answer.
 
 The default shows patterns when all of the following hold.
 
@@ -65,11 +65,10 @@ The default shows patterns when all of the following hold.
 - If `subtree.size_bytes` is known and the files hold bytes, the selected groups together hold at least a quarter of it. The files hold bytes where `subtree` holds more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`); an absent `other_entries` holds none.
 
 Otherwise show the folders, below at most three of the largest patterns ([*Print the largest patterns above the folders*](patterns-views.md#print-the-largest-patterns-above-the-folders)).
-`--patterns` shows the patterns alone and `--folders` the folders alone, whatever the answer holds.
-The full report (`--all`) shows the patterns unless `--folders` is given.
+The full report (`--full`) shows the patterns, whatever the answer holds.
 
 When `subtree.file_count` is 0 and TARGET is not refused ([*Refuse a TARGET that is no folder*](patterns-inventory.md#refuse-a-target-that-is-no-folder)), `No files here.` follows the header for full coverage.
 With truncated coverage, print `No files observed.` instead.
-With `--all`, `0 names sampled · 0 pattern groups shown` comes before it in that empty report.
+With `--full`, `0 names sampled · 0 pattern groups shown` comes before it in that empty report.
 
 Varve judges whether to show a pattern for the selected prefix as a whole, so changing the prefix can change which families appear as rows.

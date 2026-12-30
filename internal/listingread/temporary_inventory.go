@@ -109,7 +109,7 @@ func (source *liveReads) temporaryPatterns(ctx context.Context, id extid.Storage
 		}
 	}
 
-	progress.Phase = "summarizing"
+	progress.Phase = "finding patterns"
 	storage.ReportLiveProgress(ctx, progress)
 	discovery := patternDiscovery{rows: source.limits.summaryRowLimit()}
 	read := filesystemPatternRead{oneFilesystem: true, root: rootFacts.Device, rootBlocks: rootFacts.AllocatedBytes, limit: source.limits.linkedFileLimit()}

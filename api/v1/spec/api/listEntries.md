@@ -118,8 +118,9 @@ A client can tell from it that it is the inventory that lacks the path, which th
 For an inventory of one prefix, see [which paths it can answer](#an-imported-listing-of-one-prefix-in-use).
 
 **Live listings.** A live listing of a Filesystem that finds nothing at the path is refused with `INVALID_PATH` and no `reason`, and a live listing of a Bucket answers an empty level for a key prefix no key begins with.
+A live listing of a Filesystem at or below a folder that is on another filesystem is refused with `INVALID_PATH` and the `reason` `nested_mount`: what is there is no part of this Filesystem.
 
-**Error details.** No `INVALID_PATH` of this operation has a `reason` but these two, `not_a_folder` and `not_in_inventory`.
+**Error details.** No `INVALID_PATH` of this operation has a `reason` but these three, `not_a_folder`, `not_in_inventory` and `nested_mount`.
 
 **A cursor with a key.** A cursor given with a Bucket path that names a key, and not a key prefix, is refused with `INVALID_CURSOR`: no page of a key is issued, so the cursor was issued for the key prefix that path once named ([*A Bucket path without its final slash*](wire-rules.md#a-bucket-path-without-its-final-slash)).
 

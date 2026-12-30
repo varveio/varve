@@ -321,7 +321,7 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 				return done(err)
 			}},
 			"patterns of a Filesystem": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
-				_, _, _, err := reads.FilesystemPatterns(ctx, work, workID, listed, "", 0)
+				_, _, err := reads.FilesystemPatterns(ctx, work, workID, listed, "", 0)
 				return done(err)
 			}},
 			"usage of a Filesystem": {holds: false, read: func(ctx context.Context) (io.Closer, error) {

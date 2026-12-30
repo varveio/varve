@@ -64,7 +64,7 @@ func TestTemporaryInventoryCleanup(t *testing.T) {
 			held, release, finished := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 			defer close(release)
 			ctx = storage.WithLiveProgress(ctx, func(update storage.LiveProgress) {
-				if update.Phase == "summarizing" {
+				if update.Phase == "finding patterns" {
 					close(held)
 					<-release
 				}

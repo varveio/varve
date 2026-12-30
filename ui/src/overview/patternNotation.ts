@@ -309,7 +309,7 @@ export function plainWords(title: string): string | undefined {
   return `${names[1] ? "More than " : ""}${Number(names[2]).toLocaleString("en-US")} different names at this level, with ${many} across them${tail}`;
 }
 
-/** FieldLine is one varying part as `--fields` details it: its brace, its kind, how many values, and the commonest. */
+/** FieldLine is one varying part as `--values` details it: its brace, its kind, how many values, and the commonest. */
 export type FieldLine = { brace: string; kind: string; detail: string; values: { value: string; files: number }[] };
 
 /** missingText is what a field's line says of the whole numbers of its range no file has: none, how many, some, or that they were not checked. */

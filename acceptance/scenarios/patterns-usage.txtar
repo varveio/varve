@@ -1,13 +1,12 @@
 # patterns help describes the report. Invalid command lines
 # exit 2 before opening a record. --live reads the local folder.
-# summary, the earlier name of the command, still runs it, and says so in
-# the table format alone.
+# The command has one name, and the flags of its table have one name each.
 
 varve patterns --help
 cmp stdout want/help.txt
 empty stderr
-varve help summary
-cmp stdout want/help.txt
+! varve help summary
+status 2
 
 ! varve patterns
 status 2
@@ -18,10 +17,29 @@ cmp stderr want/needs-target.txt
 status 2
 stderr '^error: varve patterns has no -o wide$'
 
-! varve patterns kept: --patterns --folders
+! varve patterns kept: --folders
 status 2
 empty stdout
-stderr '^error: --patterns and --folders cannot be used together$'
+stderr '^error: unknown flag --folders$'
+
+! varve patterns kept: --live --refresh
+status 2
+empty stdout
+stderr '^error: --live and --refresh cannot be used together$'
+
+! varve patterns kept: --anonymous --read-large
+status 2
+empty stdout
+stderr '^error: --read-large and --anonymous cannot be used together: --read-large reads an inventory, which an unrecorded Bucket does not have$'
+
+! varve patterns kept: --no-header
+status 2
+empty stdout
+stderr '^error: --no-header applies to -o tsv: the table of varve patterns keeps its column heads$'
+
+! varve summary kept:
+status 2
+stderr '^error: unknown command "summary"$'
 
 absent .varve-home
 
@@ -30,14 +48,19 @@ varve patterns lab --live
 stdout '^Listed live at [0-9]{2}:[0-9]{2} UTC$'
 stdout '1 file'
 empty stderr
-varve summary lab --live
-stdout '^Listed live at [0-9]{2}:[0-9]{2} UTC$'
-stdout '1 file'
-stderr -count=1 '^note: varve summary is now varve patterns$'
-varve summary lab --live -o tsv
-empty stderr
-varve summary lab --live -o json
-empty stderr
+
+# A file is named as one, with the command that lists its folder.
+! varve patterns lab/a.txt --live
+status 1
+empty stdout
+stderr '^error: work:\S*lab/a\.txt is a file \([^)]* on disk\), not a folder$'
+stderr '^  to see it in its folder: varve ls --live work:\S*lab$'
+! varve patterns lab --live --read-large
+status 2
+! varve patterns lab --refresh --read-large
+status 1
+empty stdout
+stderr '^error: --read-large reads the inventory of a Bucket alone$'
 
 -- lab/a.txt --
 file
@@ -53,7 +76,8 @@ When the patterns cover too little, the report shows at most three
 of the largest, then immediate folders and the largest files.
 
 Varve reads the inventory in use, even for an unregistered path,
-and writes nothing to the record. With no inventory in use, Varve reads storage live.
+and writes nothing to the record unless --refresh is given.
+With no inventory in use, Varve reads storage live.
 Reading a remote listing can incur charges for its host.
 
 Sampling names can miss or split patterns. An incomplete listing
@@ -72,8 +96,6 @@ is not read: Varve says how to store its patterns. --read-large
 reads it within 30 seconds, and may cover only the first
 objects by name.
 
-varve summary, the earlier name of this command, still works.
-
 Usage:
   varve patterns TARGET
 
@@ -83,17 +105,15 @@ Examples:
   varve patterns archive:atlas/2026/ -o json
 
 Flags:
-      --all                    Show every pattern in the result and keep lines at full width
       --anonymous              Read this public Bucket live without credentials
-      --fields                 Show field values, ranges and file counts under each displayed pattern
-      --folders                Show the immediate folders instead of patterns
+      --full                   In the table, show every pattern in the result and keep lines at full width
       --live                   Answer from storage now and save nothing
       --max-duration DURATION  Stop a live listing after this long, at least 1s
-      --outside                Show up to 32 files outside the patterns, and README, LICENSE and similar files by name
-      --patterns               Show patterns without the folders, even if they cover few files or bytes
+      --outside                In the table, show up to 32 files outside the patterns, and README, LICENSE and similar files by name
       --read-large             Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds
       --refresh                Refresh TARGET in the inventory in use, then read it
       --s3-region REGION       Use this AWS region for an unrecorded public S3 Bucket
+      --values                 In the table, show the values, ranges and file counts of each varying part under each displayed pattern
 
 Global flags:
       --allow-http-host HOST   Let a plain http:// endpoint name HOST, which is not loopback (repeatable)

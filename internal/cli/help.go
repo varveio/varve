@@ -103,9 +103,6 @@ func helpOrTopic(h host, args []string) (string, error) {
 	if name == "" {
 		return rootHelp, nil
 	}
-	if name == patternsAlias {
-		name = patternsCommand
-	}
 	if page, ok := commandHelp(h, name); ok {
 		return page, nil
 	}

@@ -4,7 +4,7 @@ The patterns report can print a command for a folder and show the fields of a pa
 
 ## Build the command for a folder
 
-The command of `Next:` is `varve patterns`, the read flags below and one target word.
+The command of `Next:` is `varve patterns`, the read flags below, those of `--values`, `--full` and `--outside` that were typed, and one target word.
 Include the connection flags typed to `patterns` after `varve` as a [step](../errors.md#command-steps) has them, with no token value (`varve --endpoint URL patterns archive:raw/`).
 Start the word with TARGET as it was typed, or the `HEAD:REST` that a local path was mapped to ([local path resolution](../targets-local.md#resolve-a-local-path)).
 Then append the folder's name and a `/`.
@@ -20,7 +20,7 @@ Write a word with a control character as `varve patterns "$(printf '\NNN…')"`,
 A word that has a NUL can be no argument of any command. In the command's place the line then has `This folder contains NUL and cannot be passed as a command-line argument.`
 
 The command of `varve du` is `varve du ` and TARGET as it was typed, or the `HEAD:REST` that a local path was mapped to.
-Use the same connection and read flags and print the word as a step prints a word it was given.
+Use the same connection and read flags, without the flags of the table, and print the word as a step prints a word it was given.
 
 Both commands preserve a live read, including an implicit one. Before the target,
 include `--live` or, for a public Bucket, `--anonymous` and any explicit
@@ -28,11 +28,11 @@ include `--live` or, for a public Bucket, `--anonymous` and any explicit
 Use `--` before a target starting with a hyphen. Never repeat a refresh.
 
 The line `Next:` is never cut, so that what it prints can be pasted.
-Where it is wider than the terminal it is left out, and `--all`, which cuts no line, prints it.
+Where it is wider than the terminal it is left out, and `--full`, which cuts no line, prints it.
 
 ## Show fields under a pattern
 
-With `--fields` alone, print field lines under each pattern for each row of its group.
+With `--values` alone, print field lines under each pattern for each row of its group.
 Give one line for each field of that row that prints in braces, in their order, and none for a field that has a `same_as_field`.
 The flag adds these lines and changes no other. Folders have none.
 
@@ -73,7 +73,7 @@ A line wider than the terminal leaves out its commonest values from the last, an
 
 ## Show every field under a pattern
 
-With `--all --fields`, each row shows every field, including a literal field or a field linked to another.
+With `--full --values`, each row shows every field, including a literal field or a field linked to another.
 Under each row, or each ending of its suffix group, the line is `Field N · TYPE · D distinct · range MIN..MAX (STATUS) · top values VALUES`.
 N is the placeholder. TYPE is its type in capitals.
 D is its distinct count or `more than 256` when capped.

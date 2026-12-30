@@ -65,6 +65,8 @@
       - {use_flag: all}
     excludes:
       - [anonymous, refresh]
+      - [live, refresh]
+      - [max-duration, refresh]
       - [limit, all]
     columns:
       contents:

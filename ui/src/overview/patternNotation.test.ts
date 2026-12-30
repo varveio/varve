@@ -125,7 +125,7 @@ it("distinguishes zero bytes from unknown sizes for both suffix groups and small
   expect(view.view === "patterns" && view.smallerAmount).toEqual({ files: 2, bytes: null });
 });
 
-it("describes a row's varying parts as --fields does", () => {
+it("describes a row's varying parts as --values does", () => {
   const lines = fieldLines(row("run-{1}/{2}/step-{3}.bin", 1, 60, 10, [
     field(1, "counter", { min: "01", max: "03", distinct: 3, range_status: "complete", top_values: top(["01", 20], ["02", 20], ["03", 20]) }),
     field(2, "var", { distinct: 12, top_values: top(["alpha", 30], ["beta", 10]) }),
@@ -141,7 +141,7 @@ it("describes a row's varying parts as --fields does", () => {
     .toEqual([{ brace: "{01..30}", kind: "number", detail: "30 values, 01..30, none missing · 2 files each", values: [] }]);
 });
 
-it("says what a range misses as --fields does", () => {
+it("says what a range misses as --values does", () => {
   const detail = (given: Partial<Field>) => fieldLines(row("chunk-{1}.json", 1, 6, 6, [field(1, "counter", { min: "1", max: "13", top_values: top(["1", 1], ["2", 2]), ...given })]))[0].detail;
   expect(detail({ distinct: 6, range_status: "incomplete", missing_count: 7 })).toBe("6 values, 1..13, 7 missing");
   expect(detail({ distinct_more_than: 256, range_status: "incomplete", missing_count: 12345 })).toBe("more than 256 values, 1..13, 12,345 missing");

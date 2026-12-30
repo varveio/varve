@@ -1,11 +1,12 @@
 # patterns -o tsv is one row for each row of the report, with the pattern
-# as the answer has it, its placeholders numbered, and the exact count and
-# bytes; where the patterns do not sum the prefix up, tsv is its header
-# alone, though the report shows the largest of them. JSON
+# as the answer has it, its placeholders numbered, and as the report shows
+# it, and the exact count and bytes. Each row says whether the patterns do
+# not sum the prefix up (abstained) and whether the listing was complete
+# (coverage), so that no answer with patterns looks like an empty prefix. JSON
 # is the answer whole: rows, what they cover and what is outside them,
 # descriptors, folders and largest files, nothing rounded, naming the
-# Bucket, its inventory in use and when that listing ended. --fields
-# changes nothing in it.
+# Bucket, its inventory in use and when that listing ended. Neither
+# takes a flag of the table.
 #
 # provider.py lists example-patterns: see the scenario patterns.
 
@@ -32,6 +33,8 @@ varve patterns kept: -o tsv
 cmp stdout want/root.tsv
 varve patterns kept:misc/ -o tsv
 cmp stdout want/misc.tsv
+varve patterns kept:none/ -o tsv
+cmp stdout want/none.tsv
 
 varve patterns kept: -o json
 empty stderr
@@ -52,11 +55,16 @@ varve patterns kept:cohort/ -o json
 cp stdout out.json
 exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq out.json
 cmp stdout want/cohort.json
-varve patterns kept:cohort/ -o json --fields
-cmp stdout out.json
+! varve patterns kept:cohort/ -o json --values
+status 2
+empty stdout
+stderr '"message": "--values applies to the table and cannot be used with -o json"'
+! varve patterns kept:cohort/ -o tsv --full
+status 2
+empty stdout
+stderr '^error: --full applies to the table and cannot be used with -o tsv$'
 
-# With patterns too few, the answer says so and keeps the row that tsv
-# left out; each folder says whether a pattern was confirmed in it.
+# With patterns too few, the answer says so and keeps the row; each folder says whether a pattern was confirmed in it.
 varve patterns kept:misc/ -o json
 stdin stdout
 exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq
@@ -65,14 +73,17 @@ cmp stdout want/misc.json
 absent asked
 
 -- want/root.tsv --
-pattern	file_count	size_bytes	example	unsized_files	allocated_bytes
-runs/run-{1}/checkpoints/step-{2}.safetensors	60	120390180	runs/run-001/checkpoints/step-00001.safetensors	0	\N
-logs/shard-{1}/part-{2}.log.gz	40	2018060	logs/shard-00/part-0000.log.gz	0	\N
-cohort/sample-{1}/sample-{2}.chrom{3}.vcf.gz	24	169084	cohort/sample-0003/sample-0003.chrom11.vcf.gz	0	\N
-models/{1}/weights.bin	20	82110	models/amber/weights.bin	0	\N
-misc/scans/page-{1}.tif	3	90006	misc/scans/page-01.tif	0	\N
+pattern	display_pattern	file_count	size_bytes	example	unsized_files	allocated_bytes	abstained	coverage
+runs/run-{1}/checkpoints/step-{2}.safetensors	runs/run-{001..012}/checkpoints/step-{00001..00005}.safetensors	60	120390180	runs/run-001/checkpoints/step-00001.safetensors	0	\N	false	full
+logs/shard-{1}/part-{2}.log.gz	logs/shard-{00..09}/part-{0000,0001,0002,0003}.log.gz	40	2018060	logs/shard-00/part-0000.log.gz	0	\N	false	full
+cohort/sample-{1}/sample-{2}.chrom{3}.vcf.gz	cohort/sample-{A=0003..0052 · 8 values}/sample-{=A}.chrom{11,20,22}.vcf.gz	24	169084	cohort/sample-0003/sample-0003.chrom11.vcf.gz	0	\N	false	full
+models/{1}/weights.bin	models/{name · 20 values}/weights.bin	20	82110	models/amber/weights.bin	0	\N	false	full
+misc/scans/page-{1}.tif	misc/scans/page-{01,02,03}.tif	3	90006	misc/scans/page-01.tif	0	\N	false	full
 -- want/misc.tsv --
-pattern	file_count	size_bytes	example	unsized_files	allocated_bytes
+pattern	display_pattern	file_count	size_bytes	example	unsized_files	allocated_bytes	abstained	coverage
+scans/page-{1}.tif	scans/page-{01,02,03}.tif	3	90006	scans/page-01.tif	0	\N	true	full
+-- want/none.tsv --
+pattern	display_pattern	file_count	size_bytes	example	unsized_files	allocated_bytes	abstained	coverage
 -- want/root.json --
 {"abstained":false,"caps":[],"coverage":"full","covered":[147,122749440,null],"descriptor_files":[["README.md","README.md",[1,1200,null]],["manifest.json","runs/run-007/manifest.json",[1,320,null]]],"descriptors":[2,1520,null],"ids":[true,true,true],"immediate_folders":[["runs",[61,120390500,null],null],["logs",[40,2018060,null],null],["cohort",[24,169084,null],null],["models",[20,82110,null],null],["misc",[8,98176,null],null],["notes",[1,64,null],null]],"largest_files":[["full_dump.tar",300000000,null],["runs/run-012/checkpoints/step-00005.safetensors",2012005,null],["runs/run-012/checkpoints/step-00004.safetensors",2012004,null],["runs/run-012/checkpoints/step-00003.safetensors",2012003,null]],"made":[true,5],"outside":[9,300009754,null],"outside_examples":[["README.md",1200,null],["runs/run-007/manifest.json",320,null],["full_dump.tar",300000000,null],["misc/top.txt",50,null],["notes/todo.txt",64,null],["misc/docs/guide.pdf",4000,null],["misc/docs/plan.txt",900,null],["misc/img/cover.png",2500,null],["misc/img/logo.svg",720,null]],"outside_unnamed_count":0,"path":"","rows":[{"examples":["runs/run-001/checkpoints/step-00001.safetensors","runs/run-001/checkpoints/step-00002.safetensors","runs/run-001/checkpoints/step-00003.safetensors"],"fields":[{"distinct":[12,null],"field":[1,null,"counter"],"range":["001","012","complete",0],"same_as_field":null,"top":[["001",5],["002",5],["003",5],["004",5],["005",5]],"values":null,"width":[3,false]},{"distinct":[5,null],"field":[2,null,"counter"],"range":["00001","00005","complete",0],"same_as_field":null,"top":[["00001",12],["00002",12],["00003",12],["00004",12],["00005",12]],"values":null,"width":[5,false]}],"group":1,"matched":[60,120390180,null],"pattern":"runs/run-{1}/checkpoints/step-{2}.safetensors"},{"examples":["logs/shard-00/part-0000.log.gz","logs/shard-00/part-0001.log.gz","logs/shard-00/part-0002.log.gz"],"fields":[{"distinct":[10,null],"field":[1,null,"counter"],"range":["00","09","complete",0],"same_as_field":null,"top":[["00",4],["01",4],["02",4],["03",4],["04",4]],"values":null,"width":[2,false]},{"distinct":[4,null],"field":[2,null,"counter"],"range":["0000","0003","complete",0],"same_as_field":null,"top":[["0000",10],["0001",10],["0002",10],["0003",10]],"values":null,"width":[4,false]}],"group":2,"matched":[40,2018060,null],"pattern":"logs/shard-{1}/part-{2}.log.gz"},{"examples":["cohort/sample-0003/sample-0003.chrom11.vcf.gz","cohort/sample-0003/sample-0003.chrom20.vcf.gz","cohort/sample-0003/sample-0003.chrom22.vcf.gz"],"fields":[{"distinct":[8,null],"field":[1,null,"counter"],"range":["0003","0052","incomplete",42],"same_as_field":null,"top":[["0003",3],["0010",3],["0017",3],["0024",3],["0031",3]],"values":null,"width":[4,false]},{"distinct":[8,null],"field":[2,null,"counter"],"range":["0003","0052","incomplete",42],"same_as_field":1,"top":[["0003",3],["0010",3],["0017",3],["0024",3],["0031",3]],"values":null,"width":[4,false]},{"distinct":[3,null],"field":[3,null,"counter"],"range":["11","22","incomplete",9],"same_as_field":null,"top":[["11",8],["20",8],["22",8]],"values":null,"width":[2,false]}],"group":3,"matched":[24,169084,null],"pattern":"cohort/sample-{1}/sample-{2}.chrom{3}.vcf.gz"},{"examples":["models/amber/weights.bin","models/basalt/weights.bin","models/cedar/weights.bin"],"fields":[{"distinct":[20,null],"field":[1,null,"categorical"],"range":["amber","tundra",null,null],"same_as_field":null,"top":[["amber",1],["basalt",1],["cedar",1],["delta",1],["ember",1]],"values":null,"width":[null,false]}],"group":4,"matched":[20,82110,null],"pattern":"models/{1}/weights.bin"},{"examples":["misc/scans/page-01.tif","misc/scans/page-02.tif","misc/scans/page-03.tif"],"fields":[{"distinct":[3,null],"field":[1,null,"counter"],"range":["01","03","complete",0],"same_as_field":null,"top":[["01",1],["02",1],["03",1]],"values":null,"width":[2,false]}],"group":5,"matched":[3,90006,null],"pattern":"misc/scans/page-{1}.tif"}],"sampled_file_count":156,"subtree":[156,422759194,null],"uncovered_branches":[]}
 -- want/runs.json --
