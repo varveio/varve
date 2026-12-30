@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
-import { archiveExternal, archiveFailed, archiveInUse, workNamesRefused } from "../test/v1-inventories";
+import { archiveExternal, archiveFailed, archiveInterrupted, archiveInUse, workNamesRefused } from "../test/v1-inventories";
 import { inventoryState, isActive, listsFromHere, refreshPlan } from "./model";
+import { rememberReport } from "./startedReports";
 
 it("offers Retry use and List again for a names-only import, with the reason it was refused", () => {
   const state = inventoryState(workNamesRefused);
@@ -11,6 +12,16 @@ it("offers Retry use and List again for a names-only import, with the reason it 
   expect(state.startLabel).toBe("List again");
   expect(state.shown).toBe("Varve could not put this inventory in use.");
   expect(state.detail).toBe("This listing cannot be used as it is. Try another listing for this storage.");
+});
+
+it("says why the import of a report was interrupted, and offers the import again", () => {
+  rememberReport(archiveInterrupted.id, { format: "s3-inventory", location: "s3://reports/manifest.json" });
+  const state = inventoryState({ ...archiveInterrupted, interruption_reason: "network" });
+  window.sessionStorage.clear();
+
+  expect(state.shown).toBe("The import of the report at s3://reports/manifest.json stopped before it finished.");
+  expect(state.detail).toBe("It could not reach the storage over the network.");
+  expect(state.actions).toEqual(["import"]);
 });
 
 it("names the code of a refused use whose reason it has no sentence for", () => {
@@ -39,6 +50,11 @@ it("has a sentence for every reason the contract gives a failed listing, and sho
 
   const setting = { ...archiveFailed, error: { ...archiveFailed.error, details: { reason: "configuration", setting: "VARVE_HDFS_NAMENODES" } } };
   expect(inventoryState(setting).shown).toBe("VARVE_HDFS_NAMENODES is not set for the Varve server, or does not give the listing what it needs.");
+});
+
+it("does not call a missing report missing storage where it cannot tell which a failed inventory read", () => {
+  const missing = { ...archiveFailed, error: { ...archiveFailed.error, details: { reason: "not_found" } } };
+  expect(inventoryState(missing).shown).toBe("The storage to list was not found. For a report import, it is the report that was not found.");
 });
 
 it("says a refused listing without credentials was made without them", () => {

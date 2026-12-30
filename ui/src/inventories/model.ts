@@ -2,6 +2,7 @@ import { vocabulary } from "../api/vocabulary.gen";
 import { ACTIVE_STATUSES, type Inventory } from "../api/v1/inventories";
 import type { components } from "../api/v1.gen";
 import { formatBytes, ON_DISK, onDiskText, sizeFacts } from "../paths/metrics";
+import { type ReportRequest, startedReport } from "./startedReports";
 
 /** StorageKind is the kind of resource an inventory lists. */
 export type StorageKind = "filesystem" | "bucket";
@@ -57,8 +58,11 @@ export function isActive(status: string) {
   return activeStatuses.has(status);
 }
 
-/** InventoryAction is one action the panel offers; `use` is Use this one or Retry use. */
-export type InventoryAction = "start" | "stop" | "resume" | "browse" | "use";
+/**
+ * InventoryAction is one action the panel offers; `use` is Use this one or Retry use, and `import`
+ * asks again for the report the inventory was started from.
+ */
+export type InventoryAction = "start" | "stop" | "resume" | "browse" | "use" | "import";
 
 /** InventoryTone is the status badge's variant; it always rides with the status word. */
 export type InventoryTone = "neutral" | "success" | "warning" | "destructive";
@@ -73,8 +77,8 @@ export type InventoryState = {
   /** A second line: why an inventory was not put in use, or the code of a failure this page has no sentence for. */
   detail: string | null;
   actions: InventoryAction[];
-  /** The visible label of `start`: Start, Start again, or List again after a completed listing. */
-  startLabel: "Start" | "Start again" | "List again";
+  /** The visible label of `start`, which always lists the storage itself: Start, or List again after any other inventory. */
+  startLabel: "Start" | "List again";
   /** The visible label of `use`. */
   useLabel: "Use this one" | "Retry use";
   /** Set when Stop cannot stop the process and only records the wish to stop. */
@@ -105,7 +109,8 @@ type InventoryPhase = components["schemas"]["InventoryProgress"]["phase"];
 const failureReasons: Record<string, string> = {
   access_denied: vocabulary["listing-failed-access-denied"].sentence,
   configuration: vocabulary["listing-failed-configuration"].sentence,
-  not_found: vocabulary["listing-failed-not-found"].sentence,
+  // The API does not say which of the two a failed inventory was reading.
+  not_found: `${vocabulary["listing-failed-not-found"].sentence} For a report import, it is the report that was not found.`,
   network: vocabulary["listing-failed-network"].sentence,
   timeout: "The listing took too long and was stopped.",
   disk: "The listing ran out of disk space.",
@@ -169,10 +174,39 @@ function failedState(error: ErrorBody | null, anonymous: boolean): Pick<Inventor
   return sentence ? { shown: sentence, detail: null } : { shown: "The listing failed.", detail: code };
 }
 
+/** reportReasons say why a report import failed where the reason is about the report it read. */
+const reportReasons: Record<string, string> = {
+  access_denied: "The report could not be read: access was refused, or no credentials were found on the server.",
+  not_found: "The report was not found.",
+  incomplete: "The import ended without covering the storage.",
+  network: "The import failed with a network error.",
+  timeout: "The import took too long and was stopped.",
+  disk: "The import ran out of disk space.",
+  memory: "The import ran out of memory.",
+  configuration: "The import is not configured correctly.",
+  unknown: "The import failed for a reason Varve could not classify.",
+};
+
+/**
+ * importState is a report import that ended without a result: it names the report, says why the
+ * import failed or was interrupted, and offers the same import again, never a listing of the storage in its place.
+ */
+function importState(state: InventoryState, inventory: Inventory, report: ReportRequest): InventoryState {
+  const again = { ...state, actions: ["import" as const] };
+  if (inventory.status !== "failed") {
+    return { ...again, shown: `The import of the report at ${report.location} stopped before it finished.`, detail: state.detail };
+  }
+
+  const reason = inventory.error?.code === "LISTING_FAILED" ? inventory.error.details.reason : undefined;
+  const why = typeof reason === "string" ? reportReasons[reason] : undefined;
+  const listing = failedState(inventory.error, false);
+  return { ...again, shown: `Varve could not import the report at ${report.location}.`, detail: why ?? listing.detail ?? listing.shown };
+}
+
 // The fields most states share; each state overrides what it shows and offers.
 const settled: Omit<InventoryState, "status" | "tone" | "shown" | "actions"> = {
   detail: null,
-  startLabel: "Start again",
+  startLabel: "List again",
   useLabel: "Use this one",
   stopNote: null,
   showProgress: false,
@@ -181,12 +215,16 @@ const settled: Omit<InventoryState, "status" | "tone" | "shown" | "actions"> = {
 /**
  * inventoryState maps one inventory to the panel's states and actions table. A pending inventory
  * says where it is by its `stage`, and a running one that publishes its result says so by its
- * progress `phase`; whether a varve process supervises it changes only what Stop can do.
+ * progress `phase`; whether a varve process supervises it changes only what Stop can do. One this
+ * browser tab started from a report, and that ended without a result, is a failed import.
  */
 export function inventoryState(inventory: Inventory | null): InventoryState {
   if (!inventory) return { ...settled, status: null, tone: "neutral", shown: null, actions: ["start"], startLabel: "Start" };
 
   const state = statusState(inventory);
+  const report = state.actions.includes("start") && inventory.status !== "completed" ? startedReport(inventory.id) : null;
+  if (report) return importState(state, inventory, report);
+
   return (inventory.supervised ?? null) === false ? unsupervisedState(state, inventory) : state;
 }
 

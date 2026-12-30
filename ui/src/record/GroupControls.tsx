@@ -6,7 +6,7 @@ import { useState } from "react";
 import { naturalOp, TOTAL_OP_WORDS, type TotalOp } from "../attributes/format";
 import { Button } from "../components/ui/button";
 import { BELOW_TRIGGER, Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
-import { type Grouping, groupingLabel, type Measure, measureLabel, parseMeasure } from "./group";
+import { type Grouping, groupingLabel, type ListBasis, type Measure, measureLabel, parseMeasure } from "./group";
 import { keyLeaf } from "./fields";
 import { KeyPicker } from "./KeyPicker";
 import type { RecordFilters } from "./model";
@@ -96,13 +96,13 @@ function ChoiceSelect({ fixed, groups, label, note, onChange, shown, value }: { 
  * MeasureSelect chooses what a grouped table measures: the objects under the paths (size, files,
  * cost), the paths, or one attribute's numbers on them, added up by the operation beside it.
  */
-export function MeasureSelect({ filters, measure, onChange }: { filters: RecordFilters; measure: Measure; onChange(next: Measure): void }) {
+export function MeasureSelect({ basis, filters, measure, onChange }: { /** The one size the paths' storages show, which the size measure names. */ basis: ListBasis; filters: RecordFilters; measure: Measure; onChange(next: Measure): void }) {
   const keys = useKeys(filters);
   const attribute = measure.kind === "attribute" ? measure : undefined;
   const numeric = keys.attributes.filter((entry) => (entry.numbers ?? 0) > 0).map((entry) => entry.key);
   if (attribute && !numeric.includes(attribute.key)) numeric.unshift(attribute.key);
   const groups: ChoiceGroup[] = [
-    { label: "Objects under the paths", items: (["size", "files", "cost"] as const).map((kind) => ({ value: kind, label: measureLabel({ kind }) })) },
+    { label: "Objects under the paths", items: (["size", "files", "cost"] as const).map((each) => ({ value: each, label: measureLabel({ kind: each }, basis) })) },
     { label: "Registered paths", items: [{ value: "paths", label: "Paths" }, ...numeric.map((key) => ({ value: `a:${key}`, label: key }))] },
   ];
   const value = attribute ? `a:${attribute.key}` : measure.kind;

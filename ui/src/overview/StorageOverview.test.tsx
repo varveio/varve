@@ -132,6 +132,8 @@ it("reads a Bucket prefix's Overview and shows its totals, its folders by size w
   // The folders' descriptions and last writes come from one page of the same inventory's entries.
   await waitFor(() => expect(fetcher.mock.calls.map((call) => String(call[0]))).toEqual([
     `/api/v1/storage/${archive.id}/usage?path=atlas%2F`,
+    // The registered paths here, one of which may have been measured since.
+    `/api/v1/storage/${archive.id}/paths?under_path=atlas%2F&nearest_descendants=true&include_automatic=true&limit=1000`,
     `/api/v1/storage/${archive.id}/entries?path=atlas%2F&source=inventory&sort=kind&direction=desc&limit=1000`,
     `/api/v1/storage/${archive.id}/path?path=`,
     // The Tags panel reads the Bucket root's featured keys.
@@ -152,6 +154,36 @@ it("reads a Bucket prefix's Overview and shows its totals, its folders by size w
   const folder = within(screen.getByRole("region", { name: "Folders" })).getByRole("link", { name: "2026/" });
   expect(folder.getAttribute("href")).toBe("/s/archive/atlas/2026/?view=overview");
   expect(folder.closest("tr")?.getAttribute("title")).toBe("Size: 7.7 GiB · 310 files");
+});
+
+it("notes a registered path here measured after the inventory, as Inside does, and none that is not", async () => {
+  const measured = (path: string, through: string, inventory: string | null = null) => ({ ...archiveRoot, path, observation: { ...archiveRoot.observation, observed_at: through, current_through: through, inventory_id: inventory } });
+  const usage = { ...atlasUsage, observed_at: "2026-11-24T03:10:00Z", current_through: "2026-11-24T03:10:00Z" } satisfies PathUsage;
+  const older = measured("atlas/2025/", "2026-11-24T03:10:00Z");
+  // A refresh written into the inventory in use is one of its figures.
+  const written = measured("atlas/2024/", "2026-11-25T09:00:00Z", usage.inventory_id);
+  const newer = measured("atlas/2026/", "2026-11-25T09:00:00Z");
+  const answers = (paths: unknown[]) => ({ [`/api/v1/storage/${archive.id}/usage`]: usage, [`/api/v1/storage/${archive.id}/paths`]: page(paths) });
+
+  renderOverview(answers([older, written, newer]), { relativePath: "atlas/" });
+  const note = await screen.findByRole("link", { name: "Newer refresh inside: 2026" });
+  expect(note.getAttribute("href")).toBe("/s/archive/atlas/2026/");
+
+  cleanup();
+  const { client } = renderOverview(answers([older, written]), { relativePath: "atlas/" });
+  await screen.findByRole("region", { name: "Totals" });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(screen.queryByText(/Newer refresh/)).toBeNull();
+});
+
+it.each([
+  [{}, "varve du archive:atlas/"],
+  [{ "o.q": "ext:bam file_size:>=1GiB" }, "varve du archive:atlas/ -q 'ext:bam file_size:>=1GiB'"],
+])("prints the du command of what the Overview counts, its filter %j included", async (search, command) => {
+  renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: atlasUsage }, { asks: true, relativePath: "atlas/", search });
+
+  const folders = await screen.findByRole("region", { name: "Folders" });
+  expect(folders.querySelector(".overview-command")?.getAttribute("title")).toBe(command);
 });
 
 it("says a folder counted whole from the stored totals above it lists no folders, and reads no entries for them", async () => {
@@ -309,8 +341,8 @@ function byInclude(plain: unknown, parts: unknown) {
   return (url: URL) => url.searchParams.has("include") ? parts : plain;
 }
 
-it("shows no disk cell and no error where the parts read has no measured volume, is not built, or fails", async () => {
-  for (const answer of [analysisOf(workUsage), new Failure(501, "NOT_IMPLEMENTED"), new Failure(500, "INTERNAL")]) {
+it("shows no disk cell and no error where the parts read has no measured volume or is not built", async () => {
+  for (const answer of [analysisOf(workUsage), new Failure(501, "NOT_IMPLEMENTED")]) {
     cleanup();
     const { client } = renderOverview({
       [`/api/v1/storage/${work.id}/usage`]: byInclude(workUsage, answer),
@@ -320,9 +352,27 @@ it("shows no disk cell and no error where the parts read has no measured volume,
     await waitFor(() => expect(client.getQueryCache().find({ queryKey: key, exact: false, type: "active" })?.state.status).toBe(answer instanceof Failure ? "error" : "success"));
     expect(await totalsCells()).toEqual(["—on disk", "40files"]);
     expect(screen.getByRole("region", { name: "Totals" }).getAttribute("data-cells")).toBeNull();
-    expect(screen.queryByText(/NOT_IMPLEMENTED|INTERNAL/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("region", { name: "Folders" })).toBeTruthy();
   }
+});
+
+it("says in place that the panels' read failed, keeps the figures it has, and reads again on request", async () => {
+  let failing = true;
+  renderOverview({
+    [`/api/v1/storage/${work.id}/usage`]: (url: URL) => !url.searchParams.has("include") ? workUsage : failing ? new Failure(500, "INTERNAL") : analysisOf(workUsage, { size_bands: [band("<4 KiB", 40, 0)] }),
+  }, { kind: "filesystem", resource: workResource });
+
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("The ages, sizes and types of the files could not be read: ");
+  expect(await totalsCells()).toEqual(["—on disk", "40files"]);
+  expect(screen.getByRole("region", { name: "Folders" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "File size" })).toBeNull();
+
+  failing = false;
+  await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("region", { name: "File size" })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("drops the disk cell when a refresh of the parts read fails after a read that measured the volume", async () => {
@@ -395,10 +445,10 @@ async function totalsParts() {
 const spacedOverview = { ...workUsage, subtree: measure(10, 4000, 2048) } satisfies PathUsage;
 
 /** renderSpaced renders spacedOverview's Overview with the analysis panels given. */
-function renderSpaced(panels: Record<string, unknown>, search: Record<string, string> = {}) {
+function renderSpaced(panels: Record<string, unknown>, search: Record<string, string> = {}, asks = false) {
   return renderOverview({
     [`/api/v1/storage/${work.id}/usage`]: analysisOf(spacedOverview, panels),
-  }, { kind: "filesystem", resource: workResource, search });
+  }, { asks, kind: "filesystem", resource: workResource, search });
 }
 
 it("works a Filesystem root's shares from its bands' space on disk when the root has no total on disk", async () => {
@@ -421,7 +471,7 @@ it("gives every Filesystem strip cell a large figure with a small unit and one q
   await waitFor(async () => expect(await totalsParts()).toHaveLength(4));
   expect(await totalsParts()).toEqual([
     ["2.0 KiB", "on disk"],
-    ["10", "files · typical 100 B"],
+    ["10", "files · typical 100 B apparent size"],
     ["44 GiB available", "5% of 926 GiB"],
     ["25%", "modified in the last 30 days"],
   ]);
@@ -542,7 +592,7 @@ it("gives a Filesystem's File size bytes on disk, the bands still classed by len
   expect(screen.getByRole("region", { name: "File size" }).querySelector(".overview-legend")?.textContent).toBe("files on disk");
   expect(sizes.getByLabelText("1.5 KiB on disk").textContent).toBe("75%");
   expect(sizes.getByLabelText("512 B on disk").textContent).toBe("25%");
-  expect(sizes.getByText("Typical file ≈100 B")).toBeTruthy();
+  expect(sizes.getByText("Typical file ≈100 B apparent size")).toBeTruthy();
 
   cleanup();
   renderSpaced({ size_bands: bands(() => null), median_bytes: 100 });
@@ -556,11 +606,12 @@ it("ranks a Filesystem's types by their share on disk, and by length without it"
   const rollup = (allocated: (n: number) => number | null) => ({ top: [band("a.bin", 2, 3000, allocated(512)), band("b.log", 8, 1000, allocated(1536))], other: measure(0, 0, allocated(0)), distinct: 2, capped: false });
   const shares = async () => {
     const what = await screen.findByRole("region", { name: "What the files are" });
-    return within(within(what).getByRole("table")).getAllByRole("row").map((row) => [row.querySelector(".overview-path")?.textContent, row.querySelectorAll("td")[2].textContent]);
+    return within(within(what).getByRole("table")).getAllByRole("row").slice(1).map((row) => [row.querySelector(".overview-path")?.textContent, row.querySelectorAll("td")[2].textContent]);
   };
 
   renderSpaced({ types: rollup((n) => n) });
-  expect(await shares()).toEqual([["a.bin", "25%"], ["b.log", "75%"]]);
+  expect(await shares()).toEqual([["b.log", "75%"], ["a.bin", "25%"]]);
+  expect(within(screen.getByRole("region", { name: "What the files are" })).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Type", "On disk", "Files"]);
   expect(within(await screen.findByRole("region", { name: "What the files are" })).getByText("b.log").closest("tr")?.getAttribute("title")).toBe("On disk: 1.5 KiB · Apparent size: 1,000 B · 8 files");
 
   cleanup();
@@ -573,6 +624,23 @@ it("ranks a Filesystem's types by their share on disk, and by length without it"
   renderSpaced({ types: rollup((n) => n === 512 ? null : n) });
   expect(await shares()).toEqual([["a.bin", "75%"], ["b.log", "25%"]]);
   expect(screen.getByRole("region", { name: "What the files are" }).textContent).toContain("Shares are of the apparent size: the analysis does not give space on disk for all of these files.");
+});
+
+it("sums the types up on a folded panel by the shares its table gives, and names what they are of", async () => {
+  // By length a.bin leads; on disk b.log does.
+  const rollup = (allocated: (n: number) => number | null) => ({ top: [band("a.bin", 2, 3000, allocated(512)), band("b.log", 8, 1000, allocated(1536))], other: measure(0, 0, allocated(0)), distinct: 2, capped: false });
+  const fold = async (name: string) => (await screen.findByRole("button", { name: new RegExp(`^${name}`) })).querySelector(".overview-fold-summary")?.textContent;
+  const largest = [{ path: "a.bin", raw_key: null, display_name: "a.bin", size_bytes: 3000, allocated_bytes: 512, last_modified_at: null }];
+
+  renderSpaced({ median_bytes: 1500, size_bands: [band("<4 KiB", 10, 4000, 2048)], types: rollup((n) => n), largest_files: largest as unknown as PathUsage["largest_files"] }, {}, true);
+  await waitFor(async () => expect(await fold("What the files are")).toBe("on disk: b.log 75% · a.bin 25%"));
+  // A typical file is a length, the largest one a space on disk: each says which.
+  expect(await fold("File size")).toBe("typical file 1.5 KiB apparent size");
+  expect(await fold("Worth a look")).toBe("largest file 512 B on disk · no recent writes · many small files");
+
+  cleanup();
+  renderSpaced({ types: rollup(() => null) }, {}, true);
+  await waitFor(async () => expect(await fold("What the files are")).toBe("apparent size: a.bin 75% · b.log 25%"));
 });
 
 it.each([undefined, 1])("marks the types, sizes, timeline and tag amounts of a truncated Overview as lower bounds, and keeps them bare for unread entries alone (%s)", async (unread) => {
@@ -2316,10 +2384,10 @@ it("says about for both machine estimates, preserving zero and leaving null empt
     await screen.findByRole("region", { name: "File size" });
     const takeaways = [...document.querySelectorAll(".overview-takeaway")].map((node) => node.textContent);
     expect(takeaways.filter((text) => /Typical file|largest 1%/.test(text ?? ""))).toEqual(estimate === null ? [] : [
-      `Typical file about ${estimate} B`,
-      `The largest 1% of files hold about ${estimate / 10}% of the size.`,
+      `Typical file about ${estimate} B apparent size`,
+      `The largest 1% of files hold about ${estimate / 10}% of the apparent size.`,
     ]);
-    expect(screen.queryByText(/^files · typical about /)?.textContent ?? null).toBe(estimate === null ? null : `files · typical about ${estimate} B`);
+    expect(screen.queryByText(/^files · typical about /)?.textContent ?? null).toBe(estimate === null ? null : `files · typical about ${estimate} B apparent size`);
     cleanup();
   }
 });

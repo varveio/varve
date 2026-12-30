@@ -7,6 +7,7 @@ import { RelativeTime } from "../paths/RelativeTime";
 import { exactCount } from "./charts";
 import { descending, sizeLabel } from "./cost";
 import { type Folder, folderEntry, levelFoldersQuery } from "./levelFolders";
+import { printablePath } from "../lib/printable";
 
 /** FOLDER_ROWS is how many folders a list shows. */
 const FOLDER_ROWS = 8;
@@ -148,7 +149,7 @@ export function FolderLists({ href, kind, list, name, overview, sizeBasis: given
         <tbody>
           {folders.map(({ path, subtree, sizeBound }) => <tr key={path}>
             <td className="overview-name">
-              <LocationLink className="overview-path font-mono" href={href(path)} title={path}>{name(path)}</LocationLink>
+              <LocationLink className="overview-path font-mono" href={href(path)} title={printablePath(path)}>{printablePath(name(path))}</LocationLink>
               {basis === "allocated" && <div className="overview-mobile-facts">{apparentSizeFact(sizeLabel(subtree.size_bytes, sizeBound))}</div>}
             </td>
             <td className="overview-number" title={sizeFacts(basis, sizeLabel(subtree.size_bytes, sizeBound), sizeLabel(subtree.allocated_bytes, sizeBound))}>{sizeLabel(displayedBytes(basis, subtree) ?? null, sizeBound)}</td>

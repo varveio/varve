@@ -167,7 +167,7 @@ describe("adding a Bucket at a named store", () => {
     await userEvent.click(await screen.findByRole("textbox", { name: "Bucket" }));
 
     await userEvent.paste("t3://logs");
-    expect((screen.getByRole("radio", { name: "Amazon S3 or compatible" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("radio", { name: "Tigris" }) as HTMLInputElement).checked).toBe(true);
     expect((text("Bucket") as HTMLInputElement).value).toBe("logs");
     expect((text("Endpoint URL") as HTMLInputElement).value).toBe("https://t3.storage.dev");
     expect((text("Region") as HTMLInputElement).value).toBe("auto");
@@ -185,6 +185,7 @@ describe("adding a Bucket at a named store", () => {
     await userEvent.clear(text("Bucket"));
     await userEvent.paste("b2://archive");
     expect((text("Bucket") as HTMLInputElement).value).toBe("archive");
+    expect((screen.getByRole("radio", { name: "Backblaze B2" }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText(/b2:\/\/ still needs an endpoint or region here/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
     expect(commands()).toEqual([
@@ -196,6 +197,7 @@ describe("adding a Bucket at a named store", () => {
     await userEvent.paste("r2://media");
     expect((text("Bucket") as HTMLInputElement).value).toBe("media");
     expect((text("Region") as HTMLInputElement).value).toBe("auto");
+    expect((screen.getByRole("radio", { name: "Cloudflare R2" }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText(/r2:\/\/ still needs an endpoint here/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
     expect(commands()).toEqual([
@@ -204,6 +206,19 @@ describe("adding a Bucket at a named store", () => {
     ]);
 
     expect(posts).toEqual([]);
+  });
+
+  it.each([
+    { field: "uri", message: `"uri" names a path inside a Bucket; give the Bucket's own address`, shown: "The address names a path inside a Bucket; give the Bucket's own address" },
+    { field: "slug", message: `"slug" "Bad Slug!" is invalid`, shown: `Slug "Bad Slug!" is invalid` },
+    { field: "options.region", message: `"options.region" is not valid`, shown: "Region is not valid" },
+    { field: "reader", message: `"reader" is client or server`, shown: `"reader" is client or server` },
+  ])("names the form's own field in a refusal of $field", async ({ field, message, shown }) => {
+    renderAdd({ "/storage": [{ status: 400, body: { error: { code: "INVALID_REQUEST", message, details: { field }, request_id: null } } }] });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
+    await userEvent.type(text("Region"), "eu-west-1");
+    await press("Add");
+    expect((await screen.findByTitle("INVALID_REQUEST")).textContent).toBe(shown);
   });
 
   it("clears alias options when a canonical URI of the same protocol is pasted", async () => {
@@ -219,6 +234,7 @@ describe("adding a Bucket at a named store", () => {
     await userEvent.paste("s3://other");
     expect((text("Bucket") as HTMLInputElement).value).toBe("other");
     expect((text("Region") as HTMLInputElement).value).toBe("");
+    expect((screen.getByRole("radio", { name: "Amazon S3 or compatible" }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
 
     await userEvent.type(text("Region"), "us-east-1");
@@ -265,6 +281,7 @@ describe("adding a Bucket at a named store", () => {
     await userEvent.paste("customs3://datasets");
     expect((text("Bucket") as HTMLInputElement).value).toBe("datasets");
     expect((text("Region") as HTMLInputElement).value).toBe("eu-central-1");
+    expect((screen.getByRole("radio", { name: "Amazon S3 or compatible" }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText(/customs3:\/\/ still needs an endpoint here/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
     expect(commands()).toEqual([

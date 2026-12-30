@@ -324,7 +324,7 @@ describe("InventoryStrip", () => {
     const shown = await strip();
     expect(shown.textContent).toContain("Failed");
     expect(within(shown).getByText("The provider refused access or no credentials were found on the server.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Start again" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "List again" })).toBeTruthy();
   });
 
   it("raises a refused use with its reason, and offers List again", async () => {

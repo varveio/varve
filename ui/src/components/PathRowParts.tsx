@@ -2,23 +2,25 @@ import { Check, Copy } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { PathRow } from "../explorer/legacyRows";
 import { copyText } from "../lib/clipboard";
+import { printable, printablePart, printablePath } from "../lib/printable";
 import { machineAddressPath, type StorageAddress } from "../navigation";
 import { Button } from "./ui/button";
 
-/** locationName is a location's visible title: its final component, a folder's with its slash, or the storage's name at the root. */
+/** locationName is a location's visible title: its final component as printablePath writes it, a folder's with its slash, or the storage's name at the root. */
 export function locationName(relativePath: string, storage: string) {
   if (!relativePath) return storage;
 
   const trimmed = relativePath.endsWith("/") ? relativePath.slice(0, -1) : relativePath;
-  const name = trimmed.split("/").at(-1) || "/";
+  const name = printablePath(trimmed.split("/").at(-1) || "/");
   return relativePath.endsWith("/") && name !== "/" ? `${name}/` : name;
 }
 
 /**
- * PathText styles the parent and final component without changing text or highlight ranges.
+ * PathText styles the parent and final component, and writes what would hide or reorder the name
+ * as the command line does (printablePath); highlight ranges are of the path as stored.
  * In a list row the path is one line: the dim parent part gives way first, cut at its end, so
- * the final component stays whole unless it alone is wider than the cell. The text, its copy
- * and its accessible name stay the exact path.
+ * the final component stays whole unless it alone is wider than the cell. The copy buttons and
+ * the accessible name give the exact path.
  */
 export function PathText({ value, ranges = [] }: { value: string; ranges?: [number, number][] }) {
   const trimmedLength = value.replace(/\/+$/, "").length;
@@ -33,11 +35,11 @@ export function PathText({ value, ranges = [] }: { value: string; ranges?: [numb
       const markStart = Math.max(rangeStart, start);
       const markEnd = Math.min(rangeEnd, end);
       if (markStart >= markEnd) continue;
-      if (cursor < markStart) parts.push(value.slice(cursor, markStart));
-      parts.push(<mark key={markStart}>{value.slice(markStart, markEnd)}</mark>);
+      if (cursor < markStart) parts.push(printablePart(value, cursor, markStart));
+      parts.push(<mark key={markStart}>{printablePart(value, markStart, markEnd)}</mark>);
       cursor = markEnd;
     }
-    if (cursor < end) parts.push(value.slice(cursor, end));
+    if (cursor < end) parts.push(printablePart(value, cursor, end));
 
     return <span key={start} className={start < finalStart ? "path-parent" : "path-final"}>{parts}</span>;
   }
@@ -109,7 +111,7 @@ export function pathSelector(kind: "filesystem" | "bucket", address: StorageAddr
 export function CopySelector({ label, value }: { label?: string; value: string }) {
   const [copied, setCopied] = useState(false);
   const name = label ?? `Copy ${value}`;
-  return <Button variant="ghost" size="icon-xs" className="copy-selector" data-copied={copied || undefined} aria-label={name} title={copied ? "Copied" : name} onBlur={() => setCopied(false)} onClick={() => { void copyText(value).then(() => setCopied(true), () => undefined); }}>
+  return <Button variant="ghost" size="icon-xs" className="copy-selector" data-copied={copied || undefined} aria-label={name} title={copied ? "Copied" : printable(name)} onBlur={() => setCopied(false)} onClick={() => { void copyText(value).then(() => setCopied(true), () => undefined); }}>
     {copied ? <Check /> : <Copy />}
   </Button>;
 }

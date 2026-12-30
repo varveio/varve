@@ -107,7 +107,7 @@ it("says in its scope strip where it looks, how many registered paths there are 
   renderRecord();
   await recordList();
   const strip = screen.getByTestId("scope-strip");
-  await waitFor(() => expect(strip.textContent).toMatch(/ · 4 registered paths · from the record, each as last refreshed$/));
+  await waitFor(() => expect(strip.textContent).toMatch(/ · 4 registered paths · from the record, each as last refreshed · Size is on disk for Filesystems$/));
   // The record's Machine control sits after its where, and nowhere in the toolbar.
   expect(strip.firstElementChild?.textContent).toBe("In all storage");
   expect(within(strip).getByRole("button", { name: "Filter by machine" })).toBeTruthy();
@@ -911,6 +911,33 @@ it("shows the size of the files, never space on disk, for a Filesystem of no mac
   await recordList();
   expect(rowNames()).toEqual(["events", "local", "object/"]);
   expect(sizes()).toEqual(["200 B", "150 B", "100 B"]);
+});
+
+it("groups by the size of the files, named Size, for a Filesystem of no machine, and by the apparent size beside a machine's", async () => {
+  const observation = directory(4096, 1);
+  const paths = [registered(analytics, "events", { tags: { owner: "data" }, observation: { ...observation, subtree: { ...observation.subtree!, allocated_bytes: null } } })];
+  const total = () => screen.getByRole("rowheader", { name: "data" }).closest("tr")!.querySelector(".group-total")!.textContent;
+  const grouped = (queries: Array<{ group_by?: string[] | null; group_sort?: string | null }>) => queries.filter((query) => query.group_by?.includes("owner")).map((query) => query.group_sort);
+  const alone = renderRecord({ paths, search: { group: "t:owner", measure: "size" }, storage: [analytics, archive] });
+
+  await screen.findByRole("rowheader", { name: "data" });
+  expect(total()).toBe("4.0 KiB");
+  expect(screen.getByRole("button", { name: /^Sort by size/ })).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "Measure" }).textContent).toContain("Size");
+  expect(grouped(alone.queries)).toEqual(["size"]);
+
+  cleanup();
+  const mixed = renderRecord({ paths, search: { group: "t:owner", measure: "size" }, storage: [analytics, work] });
+  await screen.findByRole("rowheader", { name: "data" });
+  expect(total()).toBe("4.0 KiB");
+  expect(screen.getByRole("button", { name: /^Sort by apparent size/ })).toBeTruthy();
+  expect(grouped(mixed.queries)).toEqual(["file_size"]);
+});
+
+it("says which rows show space on disk where a Filesystem of no machine is listed too", async () => {
+  renderRecord({ paths: [registered(analytics, "events"), registered(work, "local")], storage: [analytics, work] });
+  await recordList();
+  await waitFor(() => expect(screen.getByTestId("scope-strip").textContent).toMatch(/ · Size is on disk for Filesystems of a machine$/));
 });
 
 it("orders Filesystem picker values by allocated size and shows each group's own bound", async () => {

@@ -1,8 +1,33 @@
 import { basePath } from "../basePath";
+import { isPlain } from "./printable";
 
-/** shellWord is a word as a POSIX shell reads it back: itself where it is plain, else in single quotes. */
+/**
+ * shellWord is a word as a POSIX shell reads it back: itself where it is plain, else in single
+ * quotes. One with a character that printable replaces is a `$'…'` word, as the command line's
+ * own Type as, so the command shown hides nothing and still names the path.
+ */
 export function shellWord(word: string) {
+  if (!isPlain(word)) return dollarWord(word);
+
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
+/**
+ * dollarWord writes a path as one $'…' word of a POSIX shell, as the command line does: a backslash,
+ * a single quote, a line feed, a tab and a carriage return by their short escapes, every other
+ * hostile character as the octal escapes of its UTF-8 bytes, and every other character as it is.
+ */
+export function dollarWord(path: string) {
+  const short: Record<string, string> = { "\\": "\\\\", "'": "\\'", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
+  let word = "";
+  for (const character of path) {
+    if (short[character]) word += short[character];
+    else if (!isPlain(character)) {
+      for (const byte of new TextEncoder().encode(character)) word += `\\${byte.toString(8).padStart(3, "0")}`;
+    } else word += character;
+  }
+
+  return `$'${word}'`;
 }
 
 /** serverEndpoint is the address a client gives `--endpoint` to reach the server of this page: its origin and base path. */

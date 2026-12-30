@@ -17,6 +17,7 @@ import { linkAddress, rowAddress } from "../storage/addresses";
 import type { SavedView } from "../views/model";
 import { FactsLine } from "./FactsLine";
 import { RelatedPaths } from "./RelatedPaths";
+import { printablePath } from "../lib/printable";
 
 /** VIEW_CARDS is how many saved views stand as small cards in one row; the others are one press away. */
 const VIEW_CARDS = 3;
@@ -67,7 +68,7 @@ export function SavedViews({ base, kind, resource, views }: { base: string; kind
       <p className="saved-label">Saved view · <LocationLink href={recordHref(viewSearch(first.query), base)} title={first.note}>{first.title}</LocationLink></p>
       <article className="saved-path panel">
         <div className="saved-path-head">
-          <LocationLink className="saved-path-link font-mono" href={resourceHref(kind, linkAddress(resource, path), path)}>{path}</LocationLink>
+          <LocationLink className="saved-path-link font-mono" href={resourceHref(kind, linkAddress(resource, path), path)}>{printablePath(path)}</LocationLink>
           <span className="saved-path-figures">{size != null && <SizeText value={formatBytes(size)} />}{row.stats?.count != null && <>{size != null && " · "}{row.stats.count.toLocaleString()} {row.stats.count === 1 ? "file" : "files"}</>}</span>
         </div>
         <FactsLine attributes={row.attributes} limit={4} storageID={resource.id} />

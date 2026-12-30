@@ -4,6 +4,7 @@ import type { components } from "../api/v1.gen";
 import { formatAttribute, TOTAL_OP_WORDS, type TotalOp } from "../attributes/format";
 import { micros, sizeLabel, usdCell } from "../overview/cost";
 import { withQuery, type RecordSearch } from "../navigation";
+import { APPARENT_SIZE, type SizeBasis, sizeHeading } from "../paths/metrics";
 import { KEY, keyLeaf } from "./fields";
 import { insideFilter, type PathFigures, type PathSummary, type RecordFilters } from "./model";
 import { tagField, withFieldValues, withMissing } from "./query";
@@ -79,18 +80,26 @@ export function groupingLabel(group: Pick<Grouping, "rows" | "columns">) {
   return [group.rows, group.columns].filter(Boolean).map((key) => keyLeaf(key!)).join(" × ");
 }
 
-/** measureLabel names a measure in the Measure menu and a header. */
-export function measureLabel(measure: Measure) {
+/** ListBasis is the one size a list's storages show, undefined where they show both. */
+export type ListBasis = SizeBasis | undefined;
+
+/**
+ * measureLabel names a measure in the Measure menu and a header. A size is named for the figure the
+ * table adds up (groupBasis): a machine's Filesystem's space on disk, the size of a Bucket or of a
+ * Filesystem that records no space on disk, and the apparent size over both, where the list's own "Size" is each path's own of the two.
+ */
+export function measureLabel(measure: Measure, listBasis: ListBasis) {
   if (measure.kind === "attribute") return `${TOTAL_OP_WORDS[measure.op]} of ${measure.key}`;
-  return { size: "Size", files: "Files", cost: "Cost / month", paths: "Paths" }[measure.kind];
+  return { size: listBasis === undefined ? APPARENT_SIZE : sizeHeading(listBasis), files: "Files", cost: "Cost / month", paths: "Paths" }[measure.kind];
 }
 
 /**
  * groupQuery is the one read of a table: the rows' values, each with its columns, the columns'
  * totals and the summary of every matching path. A record measure reads the record alone, which
- * answers in well under a second; a storage measure reads the inventory, seconds when cold.
+ * answers in well under a second; a storage measure reads the inventory, seconds when cold. Over
+ * storages of both sizes the values are ordered by the length, which is what the table shows of them.
  */
-export function groupQuery(filters: RecordFilters, group: Grouping): PathQuery | null {
+export function groupQuery(filters: RecordFilters, group: Grouping, listBasis: ListBasis): PathQuery | null {
   const filter = insideFilter(filters);
   if (!filter) return null;
 
@@ -101,7 +110,7 @@ export function groupQuery(filters: RecordFilters, group: Grouping): PathQuery |
     group_by: group.columns ? [group.rows, group.columns] : [group.rows],
     ...(group.columns ? { group_columns: group.columns } : {}),
     group_figures: storageMeasure(measure) ? "all" : "record",
-    group_sort: measure.kind === "size" ? "size" : measure.kind === "files" ? "files" : "paths",
+    group_sort: measure.kind === "size" ? listBasis === undefined ? "file_size" : "size" : measure.kind === "files" ? "files" : "paths",
     group_limit: GROUP_ROWS,
     ...(measure.kind === "attribute" ? { group_attributes: [measure.key] } : {}),
   };
@@ -118,8 +127,8 @@ export type GroupAnswer = {
  * groupTableQuery reads a table, keeping the previous one up while another is read. Without a
  * table it asks nothing.
  */
-export function groupTableQuery(filters: RecordFilters, group: Grouping | undefined) {
-  const query = group ? groupQuery(filters, group) : null;
+export function groupTableQuery(filters: RecordFilters, group: Grouping | undefined, listBasis: ListBasis) {
+  const query = group ? groupQuery(filters, group, listBasis) : null;
   return queryOptions({
     queryKey: [...recordKeys.all, "group-table", query] as const,
     queryFn: async ({ signal }): Promise<GroupAnswer | null> => {
@@ -162,8 +171,13 @@ export function groupedView({ unreadable, listsFailed, failed, reading, hasGroup
   return reading ? "loading" : "empty";
 }
 
-/** Basis is the size a table shows: a Filesystem's space on disk, else the length of the files. */
+/** Basis is the size a table shows: space on disk, or the length of the files. */
 export type Basis = "allocated" | "length";
+
+/** groupBasis is the size a table of a list adds up: space on disk where every storage shows it, else the length, the one size every storage has. */
+export function groupBasis(listBasis: ListBasis): Basis {
+  return listBasis === "allocated" ? "allocated" : "length";
+}
 
 /** measureValue is a value's figure in a measure, for bars and order; null where it is not known (never 0). */
 export function measureValue(value: PathFigures | undefined, measure: Measure, basis: Basis): number | null {

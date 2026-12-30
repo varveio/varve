@@ -1,6 +1,6 @@
 import { costWords } from "../overview/cost";
 import { utcDate } from "../paths/RelativeTime";
-import { type GroupAnswer, groupCostBounded, type Grouping, measureLabel, type PathGroup, storageMeasure } from "./group";
+import { type GroupAnswer, groupCostBounded, type Grouping, type ListBasis, measureLabel, type PathGroup, storageMeasure } from "./group";
 import type { PathFigures } from "./model";
 
 /**
@@ -86,10 +86,10 @@ export function groupCostNotes(answer: GroupAnswer) {
  * that adds no figure of its own, and under costs, what the amounts are and leave out. It says
  * nothing where the figures are whole.
  */
-export function GroupNotes({ answer, group }: { answer: GroupAnswer; group: Grouping }) {
+export function GroupNotes({ answer, basis, group }: { answer: GroupAnswer; basis: ListBasis; group: Grouping }) {
   if (!storageMeasure(group.measure)) return null;
 
-  const notes = answer.summary ? figureNotes(answer.summary, measureLabel(group.measure), listedNothing(answer.rows)) : [];
+  const notes = answer.summary ? figureNotes(answer.summary, measureLabel(group.measure, basis), listedNothing(answer.rows)) : [];
   const costs = group.measure.kind === "cost" ? groupCostNotes(answer) : [];
   if (notes.length === 0 && costs.length === 0) return null;
 
