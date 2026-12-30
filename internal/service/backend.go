@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -312,6 +313,7 @@ func composeOverOptions(store *sqlite.Store, repository compose.Record, machine 
 		FilesystemAdded: func(svc *storage.Service) func(context.Context, extid.StorageID) {
 			return newOwnFolders(home, svc, nil).FilesystemAdded
 		},
+		ToolAvailable: lookPathTool,
 	})
 	if err != nil {
 		panic(err) // a composition of this package states all Build requires
@@ -347,7 +349,15 @@ func newInventoryLister(store storage.InventoryListStore, support storage.Listin
 	// A root check produces no observation, so its source has no producer
 	// version.
 	roots := rootCheck{roots: localfs.NewSource("")}
-	return lister.PuttingInUse(refresher, string(root)).CheckingSource(roots)
+	return lister.PuttingInUse(refresher, string(root)).CheckingSource(roots).CheckingTools(lookPathTool)
+}
+
+func lookPathTool(name string) bool {
+	if name == "" {
+		return false
+	}
+	_, err := exec.LookPath(name)
+	return err == nil
 }
 
 // newListingRunner is the runner of the record's listings, written from

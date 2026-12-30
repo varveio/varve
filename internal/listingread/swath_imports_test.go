@@ -35,6 +35,7 @@ var swathSurface = map[string]bool{
 	"github.com/varveio/swath/objfile/remote":   true,
 	"github.com/varveio/swath/objfile/spsource": true,
 	"github.com/varveio/swath/command":          true,
+	"github.com/varveio/swath/report":           true,
 }
 
 // TestSwathImportSurface fails when any Go file in the module imports a

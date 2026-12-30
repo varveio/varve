@@ -18,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	swath "github.com/varveio/swath/command"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -54,6 +55,10 @@ type Runners struct {
 	// ArmPatch arms a live observer to write a client refresh patch into dir.
 	// When nil, client path refreshes publish observations alone.
 	ArmPatch ArmPatch
+
+	// ImportReport converts a provider report on the client via swath.Import.
+	// When nil, swath.Import is called directly.
+	ImportReport func(context.Context, swath.ImportOptions) (swath.ImportResult, error)
 }
 
 // OpenBucket opens the live observer of the Bucket id that binding names. Its
@@ -90,9 +95,10 @@ type app struct {
 	// userAgent is the User-Agent of every request to an endpoint.
 	userAgent string
 
-	openBucket  OpenBucket
-	checkBucket CheckBucket
-	armPatch    ArmPatch
+	openBucket   OpenBucket
+	checkBucket  CheckBucket
+	armPatch     ArmPatch
+	importReport func(context.Context, swath.ImportOptions) (swath.ImportResult, error)
 
 	// machineVariable is parseMachineVariable, read once a run.
 	machineVariable func() (string, error)
@@ -136,7 +142,7 @@ func NewWith(read, write Connect, stdout, stderr io.Writer, build BuildInfo, run
 // newRoot is New on the machine h.
 func newRoot(h host, read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners) *cobra.Command {
 	shown := shownVersion(h, build)
-	a := &app{host: h, read: read, write: write, format: formatTable, screen: h.readScreen(stdout, stderr), userAgent: userAgent(shown), openBucket: runners.OpenBucket, checkBucket: runners.CheckBucket, armPatch: runners.ArmPatch}
+	a := &app{host: h, read: read, write: write, format: formatTable, screen: h.readScreen(stdout, stderr), userAgent: userAgent(shown), openBucket: runners.OpenBucket, checkBucket: runners.CheckBucket, armPatch: runners.ArmPatch, importReport: runners.ImportReport}
 	version := versionLines(shown)
 
 	root := &cobra.Command{

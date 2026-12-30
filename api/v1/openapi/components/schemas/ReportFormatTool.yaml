@@ -1,0 +1,22 @@
+type: object
+description: >-
+  External command-line tool that a report format may or must invoke
+  during conversion.
+required: [name, requirement, note]
+properties:
+  name:
+    type: string
+    nullable: true
+    description: Executable name (such as `duckdb`), or null when `requirement` is `none`.
+  requirement:
+    type: string
+    enum: [none, optional, required]
+    description: Whether conversion never, optionally, or always needs the tool.
+  note:
+    type: string
+    nullable: true
+    description: When the tool is used, or null when `requirement` is `none`.
+example:
+  name: duckdb
+  requirement: optional
+  note: Required for ORC reports (with the orc extension) and for range-sorting heavily disordered inputs.

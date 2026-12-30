@@ -88,6 +88,8 @@ paths:
 
   /protocols: {$ref: paths/protocols.yaml}
 
+  /report-formats: {$ref: paths/report-formats.yaml}
+
   /storage/{storage}/marker: {$ref: paths/storage-by-storage-marker.yaml}
 
   # ── The record and its machines ──────────────────────────────────────────
@@ -418,6 +420,12 @@ components:
     InventoryReport: {$ref: components/schemas/InventoryReport.yaml}
     InventoryResult: {$ref: components/schemas/InventoryResult.yaml}
     InventoryPage: {$ref: components/schemas/InventoryPage.yaml}
+    ReportFormat: {$ref: components/schemas/ReportFormat.yaml}
+    ReportFormatLocation: {$ref: components/schemas/ReportFormatLocation.yaml}
+    ReportFormatOption: {$ref: components/schemas/ReportFormatOption.yaml}
+    ReportFormatTool: {$ref: components/schemas/ReportFormatTool.yaml}
+    ReportFormatPage: {$ref: components/schemas/ReportFormatPage.yaml}
+    CreateInventoryReportRequest: {$ref: components/schemas/CreateInventoryReportRequest.yaml}
     CreateInventoryRequest: {$ref: components/schemas/CreateInventoryRequest.yaml}
     CreateInventoryResult: {$ref: components/schemas/CreateInventoryResult.yaml}
     InventoryChangeResult: {$ref: components/schemas/InventoryChangeResult.yaml}

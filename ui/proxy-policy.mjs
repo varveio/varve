@@ -100,6 +100,7 @@ export const v1Routes = [
     emptyBody: true,
   },
   { method: "GET", pattern: "/protocols" },
+  { method: "GET", pattern: "/report-formats" },
   { method: "GET", pattern: "/cloud-accounts", optional: ["limit", "cursor"] },
   { method: "GET", pattern: "/tag-keys", optional: ["include_varve", "limit", "cursor"] },
   {

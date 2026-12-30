@@ -99,6 +99,8 @@ func (listing *listingProcess) clearForAnew(attempt int64) error {
 // STORAGE_EMULATOR_HOST of environment, the child's, names.
 func (listing *listingProcess) listingDocument(target storage.ListingTarget, attempt int64, environment []string) (swathlist.Listing, error) {
 	switch {
+	case target.Report != nil:
+		return swathlist.ReportConversionListing(target.Report.Format, target.Report.Source, target.Report.Options), nil
 	case attempt > 1 && listing.carriesOn:
 		return swathlist.ResumeListing(target.Anonymous), nil
 	case target.RemoteFilesystem != nil:

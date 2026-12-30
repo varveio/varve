@@ -710,6 +710,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/report-formats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the native provider report formats Varve can convert
+         * @description Answers the provider report formats supported by this build, their source location rules, options, external tool requirements, and whether this server can run conversions of each format.
+         */
+        get: operations["listReportFormats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage/{storage}/marker": {
         parameters: {
             query?: never;
@@ -1412,9 +1432,10 @@ export interface components {
          *     | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
          *     | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
          *     | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, resuming another, or making `client` the `reader` of a Bucket the server reads (*A new reader* in spec/api/updateStorage.md) | `storage_id`, `inventory_id` (the one that is active) |
+         *     | `INVENTORY_IN_PROGRESS` | 409 | `createInventory` cannot join the storage's active inventory because a live listing conflicts with a report conversion, an unpinned report conversion is already active, or another report conversion request is active | `storage_id`, `inventory_id` (the one that is active) |
          *     | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
          *     | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit that recorded the inventory ended before it was put in use; *Record it, then put it in use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md) |
-         *     | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
+         *     | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, whose folder is gone, or that is a report conversion | `inventory_id`, `status`, `reason`: `status`, `workspace_missing` or `report_conversion` |
          *     | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
          *     | `PATH_REFRESH_CONFLICT` | 409 | `reserveDropOff` (with `plan_token`) or `completePathRefresh` cannot use its refresh plan, and the client may refresh again from a new plan (`beginPathRefresh`): a path was registered at or under the path named after the refresh began and the request did not say `allow_new_registrations` (`path_registered`), the plan has expired (`expired`), a completion holds or used the plan already (`plan_used`), this handler does not know the plan (`plan_unknown`), or the inventory in use is no longer the plan's base (`inventory_changed`) (*The order of the checks* in spec/api/completePathRefresh.md) | `storage_id`, `path` (null on `reserveDropOff`), `reason`: `path_registered`, `expired`, `plan_used`, `plan_unknown` or `inventory_changed` |
          *     | `STORAGE_NOT_LISTABLE` | 409 | A client would send a listing of a Bucket this server cannot take one of (`reserveDropOff` and `commitInventory`, *Who may send a listing* in spec/api/reserveDropOff.md). Or the operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account does not say whether its namespace is flat or hierarchical, without the option `assume_flat` (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
@@ -1457,7 +1478,7 @@ export interface components {
          * @example PATH_NOT_REGISTERED
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "FILESYSTEM_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "MACHINE_CONFLICT" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "PATH_REFRESH_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "PATH_PATTERNS_TIME_LIMIT" | "PATH_PATTERNS_READ_LIMIT" | "USAGE_READ_LIMIT" | "SORT_READ_LIMIT" | "REGISTRATION_LIMIT" | "LISTING_FAILED" | "CANCELED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "FILESYSTEM_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "MACHINE_CONFLICT" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_PROGRESS" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "PATH_REFRESH_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "PATH_PATTERNS_TIME_LIMIT" | "PATH_PATTERNS_READ_LIMIT" | "USAGE_READ_LIMIT" | "SORT_READ_LIMIT" | "REGISTRATION_LIMIT" | "LISTING_FAILED" | "CANCELED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
         /**
          * Format: date-time
          * @description An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
@@ -6493,7 +6514,7 @@ export interface components {
             finished_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             /** @description When `cancelInventory` first asked the listing to stop; null when it never did. */
             cancel_requested_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
-            /** @description True when `resumeInventory` would be accepted for this inventory itself: it is `interrupted`, and its folder is there. Another attempt needs no more: it carries on from a checkpoint when the folder holds one it can use, and lists from the beginning otherwise (`createInventory`, *Attempts* in spec/api/createInventory.md). */
+            /** @description True when `resumeInventory` would be accepted for this inventory itself: it is an `interrupted` direct listing (never a managed report conversion), and its folder is there. Another attempt needs no more: it carries on from a checkpoint when the folder holds one it can use, and lists from the beginning otherwise (`createInventory`, *Attempts* in spec/api/createInventory.md). */
             resumable: boolean;
             /** @description How far the current attempt has got, while the inventory is `running` or `canceling`; null before its first report and in every other status. */
             progress: (components["schemas"]["InventoryProgress"] | components["schemas"]["NullValue"]) | null;
@@ -6512,7 +6533,7 @@ export interface components {
             stage?: (components["schemas"]["InventoryStage"] | components["schemas"]["NullValue"]) | null;
             /** @description While the inventory is active, whether a server is watching its lister and will settle the inventory when the lister stops. The member is left out when that is not known and in every other status: the server never sends it null. */
             supervised?: boolean | null;
-            /** @description For an `interrupted` inventory, what `resumeInventory` would do: `checkpoint_available`, carry on from the lister's checkpoint; `not_started`, list from the beginning, as nothing was listed; `restart_required`, list from the beginning, as the checkpoint cannot be used; `workspace_missing`, refuse, as the inventory's folder is gone. The member is left out in every other status: the server never sends it null. */
+            /** @description For an `interrupted` direct listing (omitted for managed report conversions, which cannot be resumed), what `resumeInventory` would do: `checkpoint_available`, carry on from the lister's checkpoint; `not_started`, list from the beginning, as nothing was listed; `restart_required`, list from the beginning, as the checkpoint cannot be used; `workspace_missing`, refuse, as the inventory's folder is gone. The member is left out in every other status: the server never sends it null. */
             resume_reason?: (components["schemas"]["InventoryResumeReason"] | components["schemas"]["NullValue"]) | null;
             /** @description For an `interrupted` inventory, why its listing stopped: one word of a closed list (`InventoryInterruptionReason`), never a message. It is recorded with the status when the attempt is settled (`createInventory`, *How it ends* in spec/api/createInventory.md), and is that of the latest attempt. The member is left out in every other status, so from the moment `resumeInventory` makes the inventory `pending` again: the server never sends it null. A `failed` inventory says why in `error`, and has no such member. */
             interruption_reason?: (components["schemas"]["InventoryInterruptionReason"] | components["schemas"]["NullValue"]) | null;
@@ -6702,13 +6723,189 @@ export interface components {
             total: number;
             next_cursor: string | null;
         };
-        /** @description How to list a storage. Every member is optional, and so is the body. */
+        /**
+         * @description One native provider report format that Varve can convert and import into
+         *     an inventory, with its source location rules, options, external tool
+         *     requirement, and server conversion availability.
+         * @example {
+         *       "name": "s3-inventory",
+         *       "label": "Amazon S3 Inventory",
+         *       "summary": "an AWS S3 Inventory report (CSV, Parquet or ORC)",
+         *       "target_protocol": "s3",
+         *       "schema": "s3-objects/v1",
+         *       "location": {
+         *         "schemes": [
+         *           "s3"
+         *         ],
+         *         "accepts_local_path": true,
+         *         "local_only": false,
+         *         "label": "Manifest or directory",
+         *         "placeholder": "s3://bucket/path/manifest.json",
+         *         "help": "An S3 Inventory manifest.json (or its directory), local or s3://BUCKET/PATH"
+         *       },
+         *       "options": [],
+         *       "tool": {
+         *         "name": "duckdb",
+         *         "requirement": "optional",
+         *         "note": "Required for ORC reports (with the orc extension) and for range-sorting heavily disordered inputs."
+         *       },
+         *       "server_supported": true,
+         *       "server_available": true
+         *     }
+         */
+        ReportFormat: {
+            /** @description Format identifier accepted by `createInventory` (`report.format`) and `varve inventory import --format`. */
+            name: string;
+            /** @description Its name for people. */
+            label: string;
+            /** @description Short description of the provider report. */
+            summary: string;
+            /** @description Protocol of the storage this report describes (`s3`, `gcs`, `hdfs`), or null for an external listing (`listing`). */
+            target_protocol: string | null;
+            /** @description Swath dataset schema written by this format (for example `s3-objects/v1`). */
+            schema: string;
+            location: components["schemas"]["ReportFormatLocation"];
+            /** @description Format-specific options, excluding versioned-output options, in name order. */
+            options: components["schemas"]["ReportFormatOption"][];
+            tool: components["schemas"]["ReportFormatTool"];
+            /** @description Whether this format supports server-side conversion (`createInventory` with `report`): true when not local-only and targeting a protocol. */
+            server_supported: boolean;
+            /** @description Whether this server can run conversions of this format now: `server_supported` and, when `tool.requirement` is `required`, that tool is available on the server. */
+            server_available: boolean;
+        };
+        /**
+         * @description What forms of source location a report format accepts.
+         * @example {
+         *       "schemes": [
+         *         "s3"
+         *       ],
+         *       "accepts_local_path": true,
+         *       "local_only": false,
+         *       "label": "Manifest or directory",
+         *       "placeholder": "s3://bucket/path/manifest.json",
+         *       "help": "An S3 Inventory manifest.json (or its directory), local or s3://BUCKET/PATH"
+         *     }
+         */
+        ReportFormatLocation: {
+            /** @description Remote URI schemes the format accepts, without `://`, such as `s3`, `gs` or `bq`; empty for local-only formats. */
+            schemes: string[];
+            /** @description Whether the format accepts a local filesystem path. */
+            accepts_local_path: boolean;
+            /** @description Whether the format accepts only local filesystem paths. */
+            local_only: boolean;
+            /** @description Its name for people. */
+            label: string;
+            /** @description An example location for input fields. */
+            placeholder: string;
+            /** @description What location to give, in one sentence. */
+            help: string;
+        };
+        /**
+         * @description One format-specific option of a native report format.
+         * @example {
+         *       "name": "s3_region",
+         *       "flag": "s3-region",
+         *       "type": "string",
+         *       "label": "S3 region",
+         *       "help": "The region of an s3:// source bucket",
+         *       "class": "plain",
+         *       "required": false,
+         *       "destination": true,
+         *       "costs": false,
+         *       "writes_staging": false,
+         *       "server_settable": true,
+         *       "derived_from_storage": false
+         *     }
+         */
+        ReportFormatOption: {
+            /** @description Stable snake_case option name. */
+            name: string;
+            /** @description The `swath import` CLI flag name without leading dashes. */
+            flag: string;
+            /**
+             * @description An `enum` is a string among `values`.
+             * @enum {string}
+             */
+            type: "string" | "bool" | "enum";
+            /** @description The accepted values of an `enum`; absent for another type. */
+            values?: string[];
+            /** @description The option's default value as typed; absent when there is none. */
+            default?: string;
+            /** @description Its name for people. */
+            label: string;
+            /** @description What it does, in one sentence. */
+            help: string;
+            /** @description What its value is: `plain`, `local`, `endpoint`, or `credential_ref`. */
+            class: string;
+            /** @description Whether every conversion of this format requires it. */
+            required: boolean;
+            /** @description Whether setting it can change the remote host or destination contacted. */
+            destination: boolean;
+            /** @description Whether setting it can direct or cap cloud query or request charges. */
+            costs: boolean;
+            /** @description Whether setting it writes temporary files to a remote staging prefix. */
+            writes_staging: boolean;
+            /** @description Whether a server-side conversion (`createInventory` with `report`) accepts this option under the fail-closed server policy. */
+            server_settable: boolean;
+            /** @description Whether Varve automatically derives this option from the target storage (such as `bucket` for `gcs-insights`, `hdfs_nameservice` for `hdfs-fsimage`, and `source_uri` for `listing`). */
+            derived_from_storage: boolean;
+        };
+        /**
+         * @description External command-line tool that a report format may or must invoke during conversion.
+         * @example {
+         *       "name": "duckdb",
+         *       "requirement": "optional",
+         *       "note": "Required for ORC reports (with the orc extension) and for range-sorting heavily disordered inputs."
+         *     }
+         */
+        ReportFormatTool: {
+            /** @description Executable name (such as `duckdb`), or null when `requirement` is `none`. */
+            name: string | null;
+            /**
+             * @description Whether conversion never, optionally, or always needs the tool.
+             * @enum {string}
+             */
+            requirement: "none" | "optional" | "required";
+            /** @description When the tool is used, or null when `requirement` is `none`. */
+            note: string | null;
+        };
+        /**
+         * @description Every native provider report format this server knows.
+         * @example {
+         *       "items": []
+         *     }
+         */
+        ReportFormatPage: {
+            items: components["schemas"]["ReportFormat"][];
+        };
+        /**
+         * @description Convert a remote provider report into a managed inventory on the server. Mutually exclusive with `anonymous`.
+         * @example {
+         *       "format": "s3-inventory",
+         *       "location": "s3://example-inventories/archive/2026-11-20/manifest.json",
+         *       "options": {
+         *         "s3_region": "us-east-1"
+         *       }
+         *     }
+         */
+        CreateInventoryReportRequest: {
+            /** @description Report format name from `listReportFormats` (for example `s3-inventory`, `s3-metadata`, `gcs-insights`, `gcs-inventory`). */
+            format: string;
+            /** @description Remote report source URI accepted by `format` and permitted by the server's `--allow-import-from` configuration. */
+            location: string;
+            /** @description Format-specific options permitted under the fail-closed server policy (strings or booleans). Storage-implied options are derived from the target storage; conflicting caller values are refused. */
+            options?: {
+                [key: string]: string | boolean;
+            };
+        };
+        /** @description How to create a managed inventory of a storage: either list the storage live (with optional `anonymous`) or convert a remote provider report (`report`). Every member is optional, and so is the body. `anonymous` and `report` are mutually exclusive. */
         CreateInventoryRequest: {
             /**
-             * @description List a Bucket without credentials, as a public bucket allows. A Bucket whose `Storage.anonymous` is true is listed so without it. Refused for a Filesystem, whichever value it has.
+             * @description List a Bucket without credentials, as a public bucket allows. A Bucket whose `Storage.anonymous` is true is listed so without it. Refused for a Filesystem, whichever value it has, and mutually exclusive with `report`.
              * @default false
              */
             anonymous?: boolean;
+            report?: components["schemas"]["CreateInventoryReportRequest"];
         };
         /**
          * @description An inventory, and whether this call recorded it. It is the answer of every call that starts or commits a listing.
@@ -9131,6 +9328,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProtocolList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listReportFormats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report formats, in deterministic order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportFormatPage"];
                 };
             };
             default: components["responses"]["Error"];

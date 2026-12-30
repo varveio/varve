@@ -13,13 +13,21 @@ import (
 	"github.com/varveio/varve/internal/extid"
 )
 
+// ReportConversionTarget describes a server-side report conversion attempt.
+type ReportConversionTarget struct {
+	Format  string
+	Source  string
+	Options map[string]string
+}
+
 // ListingTarget is what one attempt lists: the folder Root of a local
-// Filesystem, a RemoteFilesystem, or a Bucket, listed without credentials when
-// Anonymous.
+// Filesystem, a RemoteFilesystem, a Bucket (listed without credentials when
+// Anonymous), or a Report conversion.
 type ListingTarget struct {
 	Root             string
 	Bucket           *BucketRefreshBinding
 	RemoteFilesystem *RemoteFilesystemBinding
+	Report           *ReportConversionTarget
 	Anonymous        bool
 }
 
@@ -107,6 +115,9 @@ func (lister *InventoryLister) Resume(ctx context.Context, id extid.Payload) (In
 		}
 		if record.Ownership != InventoryManaged || record.Status != InventoryInterrupted {
 			return InventoryChange{}, inventoryNotResumable(record, "status")
+		}
+		if record.IsReport() {
+			return InventoryChange{}, inventoryNotResumable(record, "report_conversion")
 		}
 
 		resumed, err := lister.resumeInterrupted(ctx, record)
@@ -375,18 +386,32 @@ func (lister *InventoryLister) settledRecord(ctx context.Context, id extid.Paylo
 	return records[0], nil
 }
 
-// inventoryNotResumable refuses to resume record for reason: status, or
-// workspace_missing.
+// inventoryNotResumable refuses to resume record for reason: status,
+// workspace_missing, or report_conversion.
 func inventoryNotResumable(record InventoryRecord, reason string) error {
 	id := extid.NewInventoryID(record.ID).String()
 	message := fmt.Sprintf("%s is %s and cannot be resumed", id, record.Status)
-	if reason == "workspace_missing" {
+	switch reason {
+	case "workspace_missing":
 		message = fmt.Sprintf("the folder of %s is no longer there, so it cannot be resumed", id)
+	case "report_conversion":
+		message = fmt.Sprintf("%s is a report conversion and cannot be resumed", id)
 	}
 	return apierr.New(apierr.CodeInventoryNotResumable, message, map[string]any{
 		"inventory_id": id,
 		"status":       string(record.Status),
 		"reason":       reason,
+	})
+}
+
+// InventoryInProgress is INVENTORY_IN_PROGRESS: it refuses createInventory
+// when the storage already has an incompatible active inventory.
+func InventoryInProgress(active InventoryRecord) error {
+	id := extid.NewInventoryID(active.ID).String()
+	message := fmt.Sprintf("%s already has an inventory in progress (%s, %s); wait for it to finish or cancel it first", active.StorageID, id, active.Status)
+	return apierr.New(apierr.CodeInventoryInProgress, message, map[string]any{
+		"storage_id":   active.StorageID.String(),
+		"inventory_id": id,
 	})
 }
 

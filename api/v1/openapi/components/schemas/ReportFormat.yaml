@@ -1,0 +1,65 @@
+type: object
+description: |
+  One native provider report format that Varve can convert and import into
+  an inventory, with its source location rules, options, external tool
+  requirement, and server conversion availability.
+required: [name, label, summary, target_protocol, schema, location, options, tool, server_supported, server_available]
+properties:
+  name:
+    type: string
+    description: Format identifier accepted by `createInventory` (`report.format`) and `varve inventory import --format`.
+  label:
+    type: string
+    description: Its name for people.
+  summary:
+    type: string
+    description: Short description of the provider report.
+  target_protocol:
+    type: string
+    nullable: true
+    description: >-
+      Protocol of the storage this report describes (`s3`, `gcs`, `hdfs`),
+      or null for an external listing (`listing`).
+  schema:
+    type: string
+    description: Swath dataset schema written by this format (for example `s3-objects/v1`).
+  location:
+    $ref: 'ReportFormatLocation.yaml'
+  options:
+    type: array
+    description: Format-specific options, excluding versioned-output options, in name order.
+    items:
+      $ref: 'ReportFormatOption.yaml'
+  tool:
+    $ref: 'ReportFormatTool.yaml'
+  server_supported:
+    type: boolean
+    description: >-
+      Whether this format supports server-side conversion (`createInventory`
+      with `report`): true when not local-only and targeting a protocol.
+  server_available:
+    type: boolean
+    description: >-
+      Whether this server can run conversions of this format now:
+      `server_supported` and, when `tool.requirement` is `required`,
+      that tool is available on the server.
+example:
+  name: s3-inventory
+  label: Amazon S3 Inventory
+  summary: an AWS S3 Inventory report (CSV, Parquet or ORC)
+  target_protocol: s3
+  schema: s3-objects/v1
+  location:
+    schemes: [s3]
+    accepts_local_path: true
+    local_only: false
+    label: Manifest or directory
+    placeholder: s3://bucket/path/manifest.json
+    help: An S3 Inventory manifest.json (or its directory), local or s3://BUCKET/PATH
+  options: []
+  tool:
+    name: duckdb
+    requirement: optional
+    note: Required for ORC reports (with the orc extension) and for range-sorting heavily disordered inputs.
+  server_supported: true
+  server_available: true

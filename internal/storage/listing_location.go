@@ -5,11 +5,43 @@ package storage
 
 import (
 	"context"
+	"regexp"
 	"strings"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 )
+
+var (
+	bqProjectRe = regexp.MustCompile(`^([a-z0-9.-]+:)?[a-z][a-z0-9-]*[a-z0-9]$`)
+	bqDatasetRe = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+)
+
+// BQImportPrefix parses a BigQuery --allow-import-from prefix or source URI:
+// either bq://PROJECT (dataset == "") or bq://PROJECT.DATASET.
+func BQImportPrefix(raw string) (project, dataset string, ok bool) {
+	rest, found := strings.CutPrefix(raw, "bq://")
+	if !found || rest == "" || strings.ContainsAny(rest, "?#@/%") || strings.ContainsFunc(rest, func(r rune) bool { return r <= 0x20 || r == 0x7f }) {
+		return "", "", false
+	}
+	if bqProjectRe.MatchString(rest) {
+		return rest, "", true
+	}
+	if dot := strings.LastIndexByte(rest, '.'); dot > 0 && bqProjectRe.MatchString(rest[:dot]) && bqDatasetRe.MatchString(rest[dot+1:]) {
+		return rest[:dot], rest[dot+1:], true
+	}
+	return "", "", false
+}
+
+// ValidImportFromPrefix reports whether raw is a valid --allow-import-from
+// prefix: an s3://, gs:// or az:// prefix, or a bq://PROJECT[.DATASET] prefix.
+func ValidImportFromPrefix(raw string) bool {
+	if _, err := ListingLocation(raw); err == nil {
+		return true
+	}
+	_, _, ok := BQImportPrefix(raw)
+	return ok
+}
 
 // ListingLocation is the one form in which a listing's address in an object
 // store is stored and compared
@@ -60,6 +92,62 @@ func (placement Placement) checkNamed(location string) error {
 	}
 	return apierr.New(apierr.CodeInvalidRequest, `"location" is not one that this server lets a client name`, map[string]any{
 		"field":  "location",
+		"reason": ReasonLocationNotAllowed,
+	})
+}
+
+// isWholeBucketLocation reports whether canonical (from ListingLocation) names
+// a whole bucket with no key prefix (s3://BUCKET/ or gs://BUCKET/).
+func isWholeBucketLocation(canonical string) bool {
+	scheme, rest, found := strings.Cut(canonical, "://")
+	if !found || (scheme != "s3" && scheme != "gs") {
+		return false
+	}
+	bucket, prefix, found := strings.Cut(rest, "/")
+	return found && bucket != "" && prefix == ""
+}
+
+// checkReportLocation refuses a remote report location when the server's
+// clients may not name it under Placement.ImportFrom.
+//
+// Manifest-based formats (s3-inventory, gcs-inventory) reference data-file
+// shards across the report bucket, so --allow-import-from must authorize the
+// whole report bucket (s3://BUCKET or gs://BUCKET) rather than a sub-bucket
+// prefix.
+func (placement Placement) checkReportLocation(formatName, location string) error {
+	if placement.itsOwnClient() {
+		return nil
+	}
+	if strings.HasPrefix(location, "bq://") {
+		locProject, locDataset, locOK := BQImportPrefix(location)
+		fromProject, fromDataset, fromOK := BQImportPrefix(placement.ImportFrom)
+		if locOK && locDataset != "" && fromOK && locProject == fromProject && (fromDataset == "" || locDataset == fromDataset) {
+			return nil
+		}
+		return apierr.New(apierr.CodeInvalidRequest, `"report.location" is not one that this server lets a client name`, map[string]any{
+			"field":  "report.location",
+			"reason": ReasonLocationNotAllowed,
+		})
+	}
+	canonical, locErr := ListingLocation(location)
+	from, fromErr := ListingLocation(placement.ImportFrom)
+	if locErr == nil && fromErr == nil {
+		if formatName == "s3-inventory" || formatName == "gcs-inventory" {
+			if isWholeBucketLocation(from) && strings.HasPrefix(canonical, from) {
+				return nil
+			}
+			if strings.HasPrefix(canonical, from) && !isWholeBucketLocation(from) {
+				return apierr.New(apierr.CodeInvalidRequest, `"report.location" cannot be authorized by a sub-bucket --allow-import-from prefix because inventory manifests reference data files across the report bucket; authorize the whole report bucket instead`, map[string]any{
+					"field":  "report.location",
+					"reason": ReasonLocationNotAllowed,
+				})
+			}
+		} else if strings.HasPrefix(canonical, from) {
+			return nil
+		}
+	}
+	return apierr.New(apierr.CodeInvalidRequest, `"report.location" is not one that this server lets a client name`, map[string]any{
+		"field":  "report.location",
 		"reason": ReasonLocationNotAllowed,
 	})
 }

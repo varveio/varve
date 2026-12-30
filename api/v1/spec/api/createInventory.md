@@ -9,17 +9,26 @@ Apply these checks in order. The first failure decides the answer.
 
 1. Check the form of the body (`INVALID_REQUEST`). Follow [*The first checks of a body*](request-checks.md#the-first-checks-of-a-body).
    Check its size, then that it is JSON, then for a member given twice at any depth.
-   Last, check for a member the operation does not take and apply the rules of its schema.
+   Last, check for a member the operation does not take and apply the rules of its schema (`anonymous` and `report` are mutually exclusive).
 2. Look up the storage. If it does not exist, return `STORAGE_NOT_FOUND`.
 3. If the caller gives `anonymous` for a Filesystem, return `INVALID_REQUEST` with `anonymous` as `details.field`.
-4. Refuse a Filesystem on a machine other than the server's with `ON_OTHER_MACHINE`.
+   If the caller gives `report`:
+   - Look up `report.format` in `listReportFormats` and require it to be server-supported (not local-only) and compatible with the target storage (`s3` for S3 Buckets, `gcs` for GCS Buckets). Refuse any other format or mismatch with `INVALID_REQUEST` (`details.field`: `report.format`).
+   - Refuse a Bucket whose [`reader`](schemas/Storage.md#reader) is `client` with `INVALID_REQUEST` and `reason: client_reader`.
+   - Derive storage-implied options (`bucket` for `gcs-insights`), refusing any conflicting caller value with `INVALID_REQUEST`.
+   - Validate `report.location` and `report.options` under the fail-closed server policy (refusing local paths, `ClassLocal`, `ClassEndpoint`, `ClassCredentialRef`, `WritesStaging`, and versioned outputs).
+   - Authorize `report.location` against `--allow-import-from` (unless the server is its own client): manifest-based formats (`s3-inventory`, `gcs-inventory`) require `--allow-import-from` to authorize the whole report bucket (`s3://BUCKET` or `gs://BUCKET`) because inventory manifests reference data files across the report bucket; `s3-metadata` requires the bucket (`s3://BUCKET`); `gcs-insights` accepts `bq://PROJECT.DATASET` or project-wide `bq://PROJECT`. Also refuse reading an `s3://` or `gs://` report inside a `reader: client` Bucket (`reason: client_reader`).
+   - If the format requires an external command-line tool (`tool.requirement: required`, such as `duckdb` for `s3-metadata`) that is not installed on the server, return 503 `UNAVAILABLE` (`reason: tool_unavailable`).
+4. For a live listing (without `report`), refuse a Filesystem on a machine other than the server's with `ON_OTHER_MACHINE`.
    Refuse a Bucket whose [`reader`](schemas/Storage.md#reader) is `client` with `INVALID_REQUEST` and the reason `client_reader`: the client lists it and commits the listing ([`commitInventory`](commitInventory.md)).
    Refuse a Bucket whose protocol or any stored setting this server does not know with `STORAGE_NOT_LISTABLE`.
    See `refreshPath`, [*What the lister does not read*](refreshPath-buckets.md#what-the-lister-does-not-read).
    On any of these refusals, record nothing and start no listing.
 5. If this check would return an inventory whose listing process has ended, [settle it first](#who-carries-the-listing).
-   If the storage has an inventory `pending`, `running` or `canceling`, return 200 with that inventory and `created: false`.
-   Do not apply the request's settings to it.
+   If the storage has an inventory `pending`, `running` or `canceling`:
+   - Live listing + active live listing: return 200 with that inventory and `created: false`. Do not apply the request's settings to it.
+   - Pinned report conversion (`s3-inventory`, `gcs-inventory`, or `s3-metadata` with `snapshot`) + active pinned report conversion with the exact same canonical `(format, location, effective_options)` key: return 200 with that inventory and `created: false`.
+   - Every other combination (live listing vs active report conversion, report conversion vs active live listing, different pinned report conversion, or any unpinned report conversion such as `gcs-insights` or `s3-metadata` without `snapshot`): return 409 `INVENTORY_IN_PROGRESS` naming `storage_id` and `inventory_id`.
 6. If the server cannot reach a Filesystem, return `STORAGE_UNREACHABLE` with one of the reasons of [`UnreachableReason`](../../openapi/components/schemas/UnreachableReason.yaml).
 7. For a Filesystem, inspect the storage's root on disk. If a symbolic link has replaced the root, return `INVALID_PATH`.
    No listing follows a link. This one would list what the link names as the Filesystem.
@@ -61,8 +70,9 @@ For what an observation read from the listing then is, see [`InventoryResult.cov
 
 1. If the listing wrote its whole result, record `completed`, even when someone asked for a cancel meanwhile.
    A listing that reached the end of the storage is whole although it could not read some entry. Its `result.coverage` is then `truncated`.
+   For a managed report conversion, the converted listing must also carry recognized store-report provenance matching the requested `report.format`, with report-backed timestamps not more than 5 minutes ahead of the server's clock; otherwise the conversion fails instead of completing.
 2. Otherwise, if someone asked for a cancel, record `canceled`.
-3. Otherwise, if the listing stopped in a way another attempt can carry on from, record `interrupted` with `interruption_reason`. This includes the end of the process that made it.
+3. Otherwise, if the listing stopped in a way another attempt can carry on from, record `interrupted` with `interruption_reason`. This includes the end of the process that made it. Managed report conversions cannot be resumed (`resumable: false`).
 4. In every other case, record `failed` with `error`.
 
 ## One transaction settles it
@@ -75,6 +85,7 @@ No reader or other request ever sees a partial settlement. A reader never sees t
 
 1. Write its `result`.
 2. Put the completed inventory in use if possible, exactly as `updateStorage` with its `inventory_id` would ([`StoragePatch.inventory_id`](schemas/StoragePatch.md#inventory_id)).
+   A completed managed report conversion carries the 48-hour report lag on `current_through` and never displaces a fresher inventory already in use: when the inventory in use has a newer `current_through`, settlement leaves it in use, records no `use_error`, and skips step 3.
    Putting it in use applies the five publication rules of `refreshPath` to every registered path of the storage. See [*What a read publishes*](refreshPath-publication.md#what-a-read-publishes).
    Read the figures from the listing before the transaction begins. Read the figures of a path registered since then before the transaction commits.
    Take the paths, the checks and the inventory the storage has in use from the record inside the transaction.

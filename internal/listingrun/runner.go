@@ -515,16 +515,20 @@ type endedAttempt struct {
 // child's exit (swathlist.InventoryChild.ObservationErr) is joined to what
 // Run returns and changes nothing of the attempt's outcome (Outcome).
 func (listing *listingProcess) Run(ctx context.Context, target storage.ListingTarget, attempt int64) error {
-	if bucket := target.Bucket; bucket != nil && storage.IsDirectoryBucket(bucket.Provider, bucket.Name) {
-		listing.ended = &endedAttempt{attempt: attempt, notListable: true}
-		return nil
-	}
 	command := listing.start.command()
-	if host := unresolvedHost(ctx, target.Bucket, command.Env); host != "" {
-		listing.ended = &endedAttempt{attempt: attempt, unresolved: host}
-		return nil
+	if target.Report == nil {
+		if bucket := target.Bucket; bucket != nil && storage.IsDirectoryBucket(bucket.Provider, bucket.Name) {
+			listing.ended = &endedAttempt{attempt: attempt, notListable: true}
+			return nil
+		}
+		if host := unresolvedHost(ctx, target.Bucket, command.Env); host != "" {
+			listing.ended = &endedAttempt{attempt: attempt, unresolved: host}
+			return nil
+		}
+		listing.azure = target.Bucket != nil && target.Bucket.Provider == storage.BucketProviderAzure
+	} else {
+		listing.azure = false
 	}
-	listing.azure = target.Bucket != nil && target.Bucket.Provider == storage.BucketProviderAzure
 	if err := listing.clearForAnew(attempt); err != nil {
 		return fmt.Errorf("%w: %w", storage.ErrListerNotStarted, err)
 	}

@@ -73,14 +73,16 @@ func (store *Store) InsertPendingInventory(ctx context.Context, row storage.Pend
 		return storage.InventoryRecord{}, false, err
 	}
 	inserted, err := queries.InsertInventory(ctx, sqlcgen.InsertInventoryParams{
-		InventoryID:   row.ID[:],
-		StoragePk:     storagePK,
-		Status:        string(storage.InventoryPending),
-		Attempt:       sql.NullInt64{Int64: 1, Valid: true},
-		RequestedAt:   sql.NullString{String: formatTime(row.RequestedAt), Valid: true},
-		AuthMode:      sql.NullString{String: storage.InventoryAuthMode(row.Anonymous), Valid: true},
-		LaunchOptions: "[]",
-		Resupply:      "[]",
+		InventoryID:      row.ID[:],
+		StoragePk:        storagePK,
+		Status:           string(storage.InventoryPending),
+		Attempt:          sql.NullInt64{Int64: 1, Valid: true},
+		RequestedAt:      sql.NullString{String: formatTime(row.RequestedAt), Valid: true},
+		AuthMode:         sql.NullString{String: storage.InventoryAuthMode(row.Anonymous), Valid: true},
+		ReportFormat:     nullString(row.ReportFormat),
+		ReportRequestKey: nullString(row.ReportRequestKey),
+		LaunchOptions:    "[]",
+		Resupply:         "[]",
 	})
 	if isUniqueViolation(err) {
 		active, found, findErr := activeInventory(ctx, queries, storagePK)
@@ -314,6 +316,8 @@ func settleListingParams(settlement storage.ListingSettlement) (sqlcgen.SettleLi
 		params.UnsizedFiles = result.UnsizedFiles
 		params.UnmeasuredEntries = result.UnmeasuredEntries
 		params.ObservedThrough = sql.NullString{String: formatTime(result.ListingFinishedAt), Valid: true}
+		params.ReportFormat = nullString(result.ReportFormat)
+		params.StorageMatch = nullString(string(settlement.StorageMatch))
 		params.UnreadEntriesOnly = nullInt64(result.UnreadEntriesOnly)
 		params.ManifestSha256 = sql.NullString{String: result.ManifestSHA256, Valid: true}
 		params.HierarchicalNamespace = nullBool(result.HierarchicalNamespace)
