@@ -208,6 +208,19 @@ describe("adding a Bucket at a named store", () => {
     expect(posts).toEqual([]);
   });
 
+  it.each([
+    { field: "uri", message: `"uri" names a path inside a Bucket; give the Bucket's own address`, shown: "The address names a path inside a Bucket; give the Bucket's own address" },
+    { field: "slug", message: `"slug" "Bad Slug!" is invalid`, shown: `Slug "Bad Slug!" is invalid` },
+    { field: "options.region", message: `"options.region" is not valid`, shown: "Region is not valid" },
+    { field: "reader", message: `"reader" is client or server`, shown: `"reader" is client or server` },
+  ])("names the form's own field in a refusal of $field", async ({ field, message, shown }) => {
+    renderAdd({ "/storage": [{ status: 400, body: { error: { code: "INVALID_REQUEST", message, details: { field }, request_id: null } } }] });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
+    await userEvent.type(text("Region"), "eu-west-1");
+    await press("Add");
+    expect((await screen.findByTitle("INVALID_REQUEST")).textContent).toBe(shown);
+  });
+
   it("clears alias options when a canonical URI of the same protocol is pasted", async () => {
     const { posts } = renderAdd({ "/storage": [added] });
     await userEvent.click(await screen.findByRole("textbox", { name: "Bucket" }));

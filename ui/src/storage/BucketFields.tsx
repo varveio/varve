@@ -11,6 +11,7 @@ import { LabeledInput } from "../components/ui/field";
 import { Notice } from "../components/ui/region";
 import { addressPlaceholder, aliasGuidance, aliasOf, type BucketDraft, type BucketErrors, bucketRequest, bucketWords, hasAddress, needsCommandLine, offeredOptions, offersCloudAccount, onlyCommandLine, pastedAddressDraft, presetOf, typedAddress } from "./bucketDraft";
 import { Choice } from "./Choice";
+import { inFormWords } from "./formWords";
 
 type Props = { draft: BucketDraft; errors?: BucketErrors; onChange(change: Partial<BucketDraft>): void; protocol: Protocol; protocols: Protocol[] };
 
@@ -163,7 +164,7 @@ export function BucketCheck({ check, draft, onOptions, protocol, serverReads }: 
       {answer.reachable ? "The bucket can be read." : reasonWords(answer.reason, request.anonymous === true)}
       {suggested.length > 0 && <>{" "}<Button className="header-link" onClick={useSuggested} type="button" variant="link">Use {suggested.map(([name, value]) => `${optionLabel(protocol, name)} ${value}`).join(" and ")}</Button></>}
     </Notice>}
-    {current && check.error && !isUnreachable(check.error) && <AppError error={check.error} retry={false} />}
+    {current && check.error && !isUnreachable(check.error) && <AppError error={inFormWords(check.error, protocol)} retry={false} />}
   </div>;
 }
 
