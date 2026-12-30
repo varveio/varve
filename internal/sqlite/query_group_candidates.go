@@ -47,9 +47,9 @@ func queryGroupCandidates(ctx context.Context, tx *sql.Tx, resource selectedStor
   subtree_size_bytes,
   subtree_allocated_bytes,
   subtree_newest_modified_at,
-  evidence_started_at,
+  observed_from,
   observed_at,
-  current_through,
+  current_through_at,
   observation_version_stamp_sha256,
   observation_details`)
 	arguments := []any{}
@@ -97,9 +97,9 @@ func newGroupCandidateScan(extra ...any) *groupCandidateScan {
 		&row.SubtreeSizeBytes,
 		&row.SubtreeAllocatedBytes,
 		&row.SubtreeNewestModifiedAt,
-		&row.EvidenceStartedAt,
+		&row.ObservedFrom,
 		&row.ObservedAt,
-		&row.CurrentThrough,
+		&row.CurrentThroughAt,
 		&row.ObservationVersionStampSha256,
 		&row.ObservationDetails,
 	}, extra...)

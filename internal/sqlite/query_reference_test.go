@@ -349,7 +349,7 @@ SET
   subtree_allocated_bytes = ?,
   subtree_newest_modified_at = ?,
   observed_at = ?,
-  current_through = ?,
+  current_through_at = ?,
   observation_source = ?,
   registered_at = ?
 WHERE storage_pk = (SELECT storage_pk FROM storages WHERE storage_id = ?)
@@ -431,7 +431,7 @@ JOIN paths AS p
 		t.Fatal(err)
 	}
 
-	attributes, err := db.Query(`SELECT p.storage_pk, p.path, a.key, a.kind, a.value, a.num
+	attributes, err := db.Query(`SELECT p.storage_pk, p.path, a.key, a.kind, a.value, a.numeric_value
 FROM path_attributes AS a
 JOIN paths AS p
   ON p.path_pk = a.path_pk

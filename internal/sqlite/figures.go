@@ -71,14 +71,14 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 			}
 		}
 	}
-	if stampRow.ObjectCount.Valid {
-		source.Objects = &stampRow.ObjectCount.Int64
+	if stampRow.FileCount.Valid {
+		source.Objects = &stampRow.FileCount.Int64
 	}
 	if stampRow.ScopePrefix.Valid {
 		source.ScopePrefix = &stampRow.ScopePrefix.String
 	}
 
-	row, err := queries.GetInventoryHandle(ctx, storagePK)
+	row, err := queries.GetInventorySelection(ctx, storagePK)
 	if errors.Is(err, sql.ErrNoRows) {
 		return source, nil
 	}
@@ -169,7 +169,7 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 	if err := clearStorageFigures(ctx, queries, storagePK); err != nil {
 		return 0, err
 	}
-	err = queries.SetHandleProfiles(ctx, sqlcgen.SetHandleProfilesParams{ProfilesManifestSha256: storedDigest(publication.ManifestSHA256), StoragePk: storagePK})
+	err = queries.SetSelectionProfiles(ctx, sqlcgen.SetSelectionProfilesParams{ProfilesManifestSha256: storedDigest(publication.ManifestSHA256), StoragePk: storagePK})
 	if err != nil {
 		return 0, classify(err)
 	}
@@ -181,7 +181,7 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 	if err := writePatternRules(ctx, queries, storagePK, publication, encoded.rules); err != nil {
 		return 0, err
 	}
-	stamped, err := queries.SetHandleFigures(ctx, sqlcgen.SetHandleFiguresParams{
+	stamped, err := queries.SetSelectionFigures(ctx, sqlcgen.SetSelectionFiguresParams{
 		FiguresManifestSha256:         storedDigest(publication.ManifestSHA256),
 		FiguresRegistrationGeneration: sql.NullInt64{Int64: generation, Valid: true},
 		StoragePk:                     storagePK,
@@ -195,8 +195,8 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 
 	root := publication.Figures.Paths[""].Profile.Total
 	err = queries.FillInventoryTotals(ctx, sqlcgen.FillInventoryTotalsParams{
-		ObjectCount:    sql.NullInt64{Int64: root.Files, Valid: true},
-		TotalBytes:     nullInt64(storage.SummaryMeasure{Files: root.Files, SizeBytes: root.Bytes, UnsizedFiles: root.UnsizedFiles}.KnownSize()),
+		FileCount:      sql.NullInt64{Int64: root.Files, Valid: true},
+		SizeBytes:      nullInt64(storage.SummaryMeasure{Files: root.Files, SizeBytes: root.Bytes, UnsizedFiles: root.UnsizedFiles}.KnownSize()),
 		UnsizedFiles:   root.UnsizedFiles,
 		StoragePk:      storagePK,
 		InventoryID:    publication.InventoryID[:],
@@ -340,7 +340,7 @@ func writePathFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK i
 // insertEncodedProfile stores a path's profile and its patterns, nil for
 // none, both encoded, counted from the inventory at the manifest the
 // caller's transaction leaves the storage's profiles at
-// (inventory_handles.profiles_manifest_sha256).
+// (inventory_selections.profiles_manifest_sha256).
 func insertEncodedProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, profile, layouts []byte) error {
 	written, err := queries.InsertPathProfile(ctx, sqlcgen.InsertPathProfileParams{
 		StoragePk:      storagePK,
@@ -382,16 +382,16 @@ func writeOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK in
 	}
 
 	for _, class := range own.Classes {
-		err := queries.InsertPathOwnClass(ctx, sqlcgen.InsertPathOwnClassParams{
-			StoragePk:        storagePK,
-			Path:             path,
-			StorageClass:     class.Label,
-			ObjectCount:      class.Objects,
-			SizeBytes:        class.Bytes,
-			UnsizedObjects:   class.Unsized,
-			BillableBytes:    class.Billable,
-			ObjectsAtMinimum: class.AtMinimum,
-			MinimumBytes:     class.Minimum,
+		err := queries.InsertPathStorageClassTotal(ctx, sqlcgen.InsertPathStorageClassTotalParams{
+			StoragePk:         storagePK,
+			Path:              path,
+			StorageClass:      class.Label,
+			FileCount:         class.Objects,
+			SizeBytes:         class.Bytes,
+			UnsizedFiles:      class.Unsized,
+			BillableBytes:     class.Billable,
+			FilesAtMinimum:    class.AtMinimum,
+			ClassMinimumBytes: class.Minimum,
 		})
 		if err != nil {
 			return classify(err)
@@ -442,13 +442,13 @@ func clearStorageFigures(ctx context.Context, queries *sqlcgen.Queries, storageP
 	if err := queries.ClearStorageOwnFigures(ctx, storagePK); err != nil {
 		return classify(err)
 	}
-	if err := queries.DeleteStorageOwnClasses(ctx, storagePK); err != nil {
+	if err := queries.DeleteStorageClassTotals(ctx, storagePK); err != nil {
 		return classify(err)
 	}
 	if err := deleteProfiles(ctx, queries, storagePK); err != nil {
 		return err
 	}
-	return classify(queries.ClearHandleFigures(ctx, storagePK))
+	return classify(queries.ClearSelectionFigures(ctx, storagePK))
 }
 
 // deleteProfiles deletes every stored profile of a storage, and the
@@ -457,7 +457,7 @@ func deleteProfiles(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 	if err := queries.DeleteStorageProfiles(ctx, storagePK); err != nil {
 		return classify(err)
 	}
-	return classify(queries.SetHandleProfiles(ctx, sqlcgen.SetHandleProfilesParams{StoragePk: storagePK}))
+	return classify(queries.SetSelectionProfiles(ctx, sqlcgen.SetSelectionProfilesParams{StoragePk: storagePK}))
 }
 
 // clearReplacedRange clears what a new version of the inventory in use
@@ -473,7 +473,7 @@ func clearReplacedRange(ctx context.Context, queries *sqlcgen.Queries, storagePK
 	if err != nil {
 		return classify(err)
 	}
-	err = queries.DeleteOwnClassesAround(ctx, sqlcgen.DeleteOwnClassesAroundParams{StoragePk: storagePK, ReplacedPath: replaced})
+	err = queries.DeleteStorageClassTotalsAround(ctx, sqlcgen.DeleteStorageClassTotalsAroundParams{StoragePk: storagePK, ReplacedPath: replaced})
 	if err != nil {
 		return classify(err)
 	}
@@ -492,7 +492,7 @@ func clearReplacedRange(ctx context.Context, queries *sqlcgen.Queries, storagePK
 			return err
 		}
 	}
-	return classify(queries.ClearHandleFigures(ctx, storagePK))
+	return classify(queries.ClearSelectionFigures(ctx, storagePK))
 }
 
 // carryProfiles carries the stored profiles of the version update replaces

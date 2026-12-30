@@ -102,15 +102,15 @@ SELECT
   i.inventory_id,
   i.status,
   i.observed_from,
-  i.observed_through,
+  i.observed_at,
   i.report_format,
   i.coverage,
-  i.object_count,
-  i.total_bytes,
+  i.file_count,
+  i.size_bytes,
   i.allocated_bytes,
   i.unsized_files,
   i.unmeasured_entries
-FROM inventory_handles AS h
+FROM inventory_selections AS h
 JOIN inventories AS i
   ON i.inventory_pk = h.inventory_pk
 WHERE h.storage_pk = ?
@@ -120,11 +120,11 @@ type GetRefreshInventoryRow struct {
 	InventoryID       []byte         `db:"inventory_id"`
 	Status            string         `db:"status"`
 	ObservedFrom      sql.NullInt64  `db:"observed_from"`
-	ObservedThrough   sql.NullInt64  `db:"observed_through"`
+	ObservedAt        sql.NullInt64  `db:"observed_at"`
 	ReportFormat      sql.NullString `db:"report_format"`
 	Coverage          sql.NullString `db:"coverage"`
-	ObjectCount       sql.NullInt64  `db:"object_count"`
-	TotalBytes        sql.NullInt64  `db:"total_bytes"`
+	FileCount         sql.NullInt64  `db:"file_count"`
+	SizeBytes         sql.NullInt64  `db:"size_bytes"`
 	AllocatedBytes    sql.NullInt64  `db:"allocated_bytes"`
 	UnsizedFiles      int64          `db:"unsized_files"`
 	UnmeasuredEntries int64          `db:"unmeasured_entries"`
@@ -137,11 +137,11 @@ func (q *Queries) GetRefreshInventory(ctx context.Context, storagePk int64) (Get
 		&i.InventoryID,
 		&i.Status,
 		&i.ObservedFrom,
-		&i.ObservedThrough,
+		&i.ObservedAt,
 		&i.ReportFormat,
 		&i.Coverage,
-		&i.ObjectCount,
-		&i.TotalBytes,
+		&i.FileCount,
+		&i.SizeBytes,
 		&i.AllocatedBytes,
 		&i.UnsizedFiles,
 		&i.UnmeasuredEntries,
@@ -153,9 +153,9 @@ const listRefreshTargetPaths = `-- name: ListRefreshTargetPaths :many
 SELECT
   path_pk,
   path,
-  evidence_started_at,
+  observed_from,
   observed_at,
-  current_through,
+  current_through_at,
   observed_kind,
   observation_coverage,
   registered_at,
@@ -192,9 +192,9 @@ type ListRefreshTargetPathsParams struct {
 type ListRefreshTargetPathsRow struct {
 	PathPk                 int64         `db:"path_pk"`
 	Path                   string        `db:"path"`
-	EvidenceStartedAt      sql.NullInt64 `db:"evidence_started_at"`
+	ObservedFrom           sql.NullInt64 `db:"observed_from"`
 	ObservedAt             sql.NullInt64 `db:"observed_at"`
-	CurrentThrough         sql.NullInt64 `db:"current_through"`
+	CurrentThroughAt       sql.NullInt64 `db:"current_through_at"`
 	ObservedKind           interface{}   `db:"observed_kind"`
 	ObservationCoverage    interface{}   `db:"observation_coverage"`
 	RegisteredAt           int64         `db:"registered_at"`
@@ -216,9 +216,9 @@ func (q *Queries) ListRefreshTargetPaths(ctx context.Context, arg ListRefreshTar
 		if err := rows.Scan(
 			&i.PathPk,
 			&i.Path,
-			&i.EvidenceStartedAt,
+			&i.ObservedFrom,
 			&i.ObservedAt,
-			&i.CurrentThrough,
+			&i.CurrentThroughAt,
 			&i.ObservedKind,
 			&i.ObservationCoverage,
 			&i.RegisteredAt,
@@ -401,9 +401,9 @@ SET
   subtree_size_bytes = ?7,
   subtree_allocated_bytes = ?8,
   subtree_newest_modified_at = ?9,
-  evidence_started_at = ?10,
+  observed_from = ?10,
   observed_at = ?11,
-  current_through = ?12,
+  current_through_at = ?12,
   observation_source = ?13,
   observation_inventory_id = ?14,
   observation_version_stamp_sha256 = ?15,
@@ -428,9 +428,9 @@ type PublishFirstObservationParams struct {
 	SubtreeSizeBytes              interface{}   `db:"subtree_size_bytes"`
 	SubtreeAllocatedBytes         interface{}   `db:"subtree_allocated_bytes"`
 	SubtreeNewestModifiedAt       sql.NullInt64 `db:"subtree_newest_modified_at"`
-	EvidenceStartedAt             sql.NullInt64 `db:"evidence_started_at"`
+	ObservedFrom                  sql.NullInt64 `db:"observed_from"`
 	ObservedAt                    sql.NullInt64 `db:"observed_at"`
-	CurrentThrough                sql.NullInt64 `db:"current_through"`
+	CurrentThroughAt              sql.NullInt64 `db:"current_through_at"`
 	ObservationSource             interface{}   `db:"observation_source"`
 	ObservationInventoryID        interface{}   `db:"observation_inventory_id"`
 	ObservationVersionStampSha256 []byte        `db:"observation_version_stamp_sha256"`
@@ -452,9 +452,9 @@ func (q *Queries) PublishFirstObservation(ctx context.Context, arg PublishFirstO
 		arg.SubtreeSizeBytes,
 		arg.SubtreeAllocatedBytes,
 		arg.SubtreeNewestModifiedAt,
-		arg.EvidenceStartedAt,
+		arg.ObservedFrom,
 		arg.ObservedAt,
-		arg.CurrentThrough,
+		arg.CurrentThroughAt,
 		arg.ObservationSource,
 		arg.ObservationInventoryID,
 		arg.ObservationVersionStampSha256,
@@ -478,9 +478,9 @@ SET
   subtree_size_bytes = ?7,
   subtree_allocated_bytes = ?8,
   subtree_newest_modified_at = ?9,
-  evidence_started_at = ?10,
+  observed_from = ?10,
   observed_at = ?11,
-  current_through = ?12,
+  current_through_at = ?12,
   observation_source = ?13,
   observation_inventory_id = ?14,
   observation_version_stamp_sha256 = ?15,
@@ -503,9 +503,9 @@ type PublishPathObservationParams struct {
 	SubtreeSizeBytes              interface{}   `db:"subtree_size_bytes"`
 	SubtreeAllocatedBytes         interface{}   `db:"subtree_allocated_bytes"`
 	SubtreeNewestModifiedAt       sql.NullInt64 `db:"subtree_newest_modified_at"`
-	EvidenceStartedAt             sql.NullInt64 `db:"evidence_started_at"`
+	ObservedFrom                  sql.NullInt64 `db:"observed_from"`
 	ObservedAt                    sql.NullInt64 `db:"observed_at"`
-	CurrentThrough                sql.NullInt64 `db:"current_through"`
+	CurrentThroughAt              sql.NullInt64 `db:"current_through_at"`
 	ObservationSource             interface{}   `db:"observation_source"`
 	ObservationInventoryID        interface{}   `db:"observation_inventory_id"`
 	ObservationVersionStampSha256 []byte        `db:"observation_version_stamp_sha256"`
@@ -525,9 +525,9 @@ func (q *Queries) PublishPathObservation(ctx context.Context, arg PublishPathObs
 		arg.SubtreeSizeBytes,
 		arg.SubtreeAllocatedBytes,
 		arg.SubtreeNewestModifiedAt,
-		arg.EvidenceStartedAt,
+		arg.ObservedFrom,
 		arg.ObservedAt,
-		arg.CurrentThrough,
+		arg.CurrentThroughAt,
 		arg.ObservationSource,
 		arg.ObservationInventoryID,
 		arg.ObservationVersionStampSha256,
@@ -603,8 +603,8 @@ SET
   published_at = ?2,
   coverage = ?3,
   unread_entries_only = ?4,
-  object_count = ?5,
-  total_bytes = ?6,
+  file_count = ?5,
+  size_bytes = ?6,
   allocated_bytes = ?7,
   unsized_files = ?8,
   unmeasured_entries = ?9
@@ -617,8 +617,8 @@ type SetInventoryVersionParams struct {
 	PublishedAt       sql.NullInt64  `db:"published_at"`
 	Coverage          sql.NullString `db:"coverage"`
 	UnreadEntriesOnly sql.NullInt64  `db:"unread_entries_only"`
-	ObjectCount       sql.NullInt64  `db:"object_count"`
-	TotalBytes        sql.NullInt64  `db:"total_bytes"`
+	FileCount         sql.NullInt64  `db:"file_count"`
+	SizeBytes         sql.NullInt64  `db:"size_bytes"`
 	AllocatedBytes    sql.NullInt64  `db:"allocated_bytes"`
 	UnsizedFiles      int64          `db:"unsized_files"`
 	UnmeasuredEntries int64          `db:"unmeasured_entries"`
@@ -626,7 +626,7 @@ type SetInventoryVersionParams struct {
 	InventoryID       []byte         `db:"inventory_id"`
 }
 
-// Publishes a version of the inventory. The storage's inventory_handles row
+// Publishes a version of the inventory. The storage's inventory_selections row
 // that has it in use takes the new manifest with it, by its foreign key.
 func (q *Queries) SetInventoryVersion(ctx context.Context, arg SetInventoryVersionParams) error {
 	_, err := q.db.ExecContext(ctx, setInventoryVersion,
@@ -634,8 +634,8 @@ func (q *Queries) SetInventoryVersion(ctx context.Context, arg SetInventoryVersi
 		arg.PublishedAt,
 		arg.Coverage,
 		arg.UnreadEntriesOnly,
-		arg.ObjectCount,
-		arg.TotalBytes,
+		arg.FileCount,
+		arg.SizeBytes,
 		arg.AllocatedBytes,
 		arg.UnsizedFiles,
 		arg.UnmeasuredEntries,
@@ -646,7 +646,7 @@ func (q *Queries) SetInventoryVersion(ctx context.Context, arg SetInventoryVersi
 }
 
 const setObservationLineage = `-- name: SetObservationLineage :exec
-UPDATE inventory_handles
+UPDATE inventory_selections
 SET
   observation_lineage_sha256 = ?1
 WHERE storage_pk = ?2

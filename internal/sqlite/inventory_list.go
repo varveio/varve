@@ -77,7 +77,7 @@ func (store *Store) InsertPendingInventory(ctx context.Context, row storage.Pend
 		StoragePk:        storagePK,
 		Status:           string(storage.InventoryPending),
 		Attempt:          sql.NullInt64{Int64: 1, Valid: true},
-		RequestedAt:      sql.NullInt64{Int64: storedTime(row.RequestedAt), Valid: true},
+		CreatedAt:        storedTime(row.RequestedAt),
 		AuthMode:         sql.NullString{String: storage.InventoryAuthMode(row.Anonymous), Valid: true},
 		ReportFormat:     nullString(row.ReportFormat),
 		ReportRequestKey: storedDigest(row.ReportRequestKey),
@@ -299,7 +299,7 @@ func settleListingParams(settlement storage.ListingSettlement) (sqlcgen.SettleLi
 	params := sqlcgen.SettleListingParams{
 		InterruptionReason: sql.NullString{String: string(settlement.InterruptionReason), Valid: settlement.InterruptionReason != ""},
 		Status:             string(settlement.Status),
-		SettledAt:          sql.NullInt64{Int64: storedTime(settlement.FinishedAt), Valid: true},
+		FinishedAt:         sql.NullInt64{Int64: storedTime(settlement.FinishedAt), Valid: true},
 		InventoryID:        settlement.ID[:],
 		Attempt:            settlement.Attempt,
 	}
@@ -308,12 +308,12 @@ func settleListingParams(settlement storage.ListingSettlement) (sqlcgen.SettleLi
 	}
 	if result := settlement.Result; settlement.Status == storage.InventoryCompleted && result != nil {
 		params.Coverage = sql.NullString{String: string(result.Coverage), Valid: true}
-		params.ObjectCount = nullInt64(result.FileCount)
-		params.TotalBytes = nullInt64(result.SizeBytes)
+		params.FileCount = nullInt64(result.FileCount)
+		params.SizeBytes = nullInt64(result.SizeBytes)
 		params.AllocatedBytes = nullInt64(result.AllocatedBytes)
 		params.UnsizedFiles = result.UnsizedFiles
 		params.UnmeasuredEntries = result.UnmeasuredEntries
-		params.ObservedThrough = sql.NullInt64{Int64: storedTime(result.ListingFinishedAt), Valid: true}
+		params.ObservedAt = sql.NullInt64{Int64: storedTime(result.ListingFinishedAt), Valid: true}
 		params.ReportFormat = nullString(result.ReportFormat)
 		params.StorageMatch = nullString(string(settlement.StorageMatch))
 		params.UnreadEntriesOnly = nullInt64(result.UnreadEntriesOnly)

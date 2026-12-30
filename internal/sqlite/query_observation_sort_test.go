@@ -36,7 +36,7 @@ func TestQueryObservationSortsFollowKindWithNullsLastAcrossPages(t *testing.T) {
   subtree_size_bytes = ?,
   subtree_allocated_bytes = ?,
   observed_at = ?,
-  current_through = ?
+  current_through_at = ?
 WHERE path = ?`, kind, exactBytes, exactBytes, statsCount, statsBytes, statsBytes, storedTime(observedAt), storedTime(observedAt), path); err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +90,7 @@ func TestQueryObservedAtOrdersSubsecondTimesChronologically(t *testing.T) {
   subtree_size_bytes = 0,
   subtree_allocated_bytes = 0,
   observed_at = ?,
-  current_through = ?
+  current_through_at = ?
 WHERE path = ?`, storedTime(observedAt), storedTime(observedAt), path); err != nil {
 			t.Fatal(err)
 		}

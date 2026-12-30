@@ -211,11 +211,11 @@ FROM (
       AND h.figures_registration_generation = s.registration_generation AS analyzed
   FROM inventories AS i
   JOIN storages AS s USING (storage_pk)
-  LEFT JOIN inventory_handles AS h ON h.inventory_pk = i.inventory_pk
+  LEFT JOIN inventory_selections AS h ON h.inventory_pk = i.inventory_pk
 )
 UNION ALL
-SELECT 'class ' || storage_pk || ':' || path || ' ' || storage_class || ' ' || object_count
-FROM path_own_classes JOIN paths USING (path_pk)
+SELECT 'class ' || storage_pk || ':' || path || ' ' || storage_class || ' ' || file_count
+FROM path_storage_class_totals JOIN paths USING (path_pk)
 UNION ALL
 SELECT 'profile ' || storage_pk || ':' || path
 FROM path_profiles JOIN paths USING (path_pk)

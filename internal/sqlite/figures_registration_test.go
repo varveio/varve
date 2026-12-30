@@ -103,7 +103,7 @@ func TestRegistrationPublishesItsFiguresOrNone(t *testing.T) {
 			record.publish(t)
 			execAll(t, record.store.db,
 				"UPDATE paths SET own_file_count = 3, own_size_bytes = 30, own_newest_files = 2 WHERE path = 'a/b/'",
-				"UPDATE path_own_classes SET object_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'a/b/')")
+				"UPDATE path_storage_class_totals SET file_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'a/b/')")
 
 			figures := &storage.RegistrationFigures{
 				Path: test.path, InventoryID: record.inventory, ManifestSHA256: firstManifest, Coverage: storage.InventoryCoverageFull,
@@ -152,7 +152,7 @@ func TestPublishRegistrationFiguresOrNone(t *testing.T) {
 		{
 			name: "figures not complete",
 			before: func(t *testing.T, record figuresRecord) {
-				execAll(t, record.store.db, "UPDATE inventory_handles SET figures_registration_generation = figures_registration_generation - 1")
+				execAll(t, record.store.db, "UPDATE inventory_selections SET figures_registration_generation = figures_registration_generation - 1")
 			},
 			objects: 1,
 		},
@@ -173,7 +173,7 @@ func TestPublishRegistrationFiguresOrNone(t *testing.T) {
 			record.publish(t)
 			execAll(t, record.store.db,
 				"UPDATE paths SET own_file_count = 3, own_size_bytes = 30, own_newest_files = 2 WHERE path = 'a/b/'",
-				"UPDATE path_own_classes SET object_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'a/b/')")
+				"UPDATE path_storage_class_totals SET file_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'a/b/')")
 			if _, err := record.store.ApplyRegistrationsAtomically(t.Context(), record.id, []storage.RegistrationWrite{{Path: "a/b/d/"}}, record.listed); err != nil {
 				t.Fatal(err)
 			}
@@ -218,7 +218,7 @@ func TestPublishRegistrationFiguresOfOtherPathsIsNone(t *testing.T) {
 	record.publish(t)
 	execAll(t, record.store.db,
 		"UPDATE paths SET own_file_count = 3, own_size_bytes = 30, own_newest_files = 2 WHERE path = 'a/b/'",
-		"UPDATE path_own_classes SET object_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'a/b/')")
+		"UPDATE path_storage_class_totals SET file_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'a/b/')")
 	if _, err := record.store.ApplyRegistrationsAtomically(t.Context(), record.id, []storage.RegistrationWrite{{Path: "a/b/d/"}}, record.listed); err != nil {
 		t.Fatal(err)
 	}

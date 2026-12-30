@@ -72,7 +72,7 @@ func readPathBatch(ctx context.Context, queries *childsqlc.Queries, id extid.Sto
 		if _, ok := batch[attribute.Path]; !ok {
 			continue
 		}
-		num, err := nullableFloat64(attribute.Num)
+		num, err := nullableFloat64(attribute.NumericValue)
 		if err != nil {
 			return nil, err
 		}
@@ -110,9 +110,9 @@ func registrationRow(row childsqlc.ListRegistrationsForPathsRow) sqlcgen.GetRegi
 		SubtreeSizeBytes:              row.SubtreeSizeBytes,
 		SubtreeAllocatedBytes:         row.SubtreeAllocatedBytes,
 		SubtreeNewestModifiedAt:       row.SubtreeNewestModifiedAt,
-		EvidenceStartedAt:             row.EvidenceStartedAt,
+		ObservedFrom:                  row.ObservedFrom,
 		ObservedAt:                    row.ObservedAt,
-		CurrentThrough:                row.CurrentThrough,
+		CurrentThroughAt:              row.CurrentThroughAt,
 		ObservationSource:             row.ObservationSource,
 		ObservationInventoryID:        row.ObservationInventoryID,
 		ObservationVersionStampSha256: row.ObservationVersionStampSha256,

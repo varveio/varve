@@ -51,7 +51,7 @@ func queryLines(t *testing.T, db *sql.DB, query string) []string {
 // TestFreshRecordIsAtLatestVersion opens a new record and verifies the v0.5
 // baseline layout: application_id = VRV1, user_version = 3, schema version 1,
 // path_pk surrogate keying, Option C path_attributes, 16-column observations,
-// storages.attributes, and clean inventories/inventory_handles parity.
+// storages.attributes, and clean inventories/inventory_selections parity.
 func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	path := freshRecord(t)
 	assertSchemaVersion(t, path, latestSchemaVersion)
@@ -77,6 +77,12 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 			"progress_allocated_bytes",
 			"progress_as_of",
 			"dataset_bytes",
+			"object_count",
+			"total_bytes",
+			"settled_at",
+			"requested_at",
+			"imported_at",
+			"observed_through",
 		},
 		"paths": {
 			"registration_pk",
@@ -86,7 +92,8 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 			"subtree_last_modified_at",
 			"subtree_unsized_files",
 			"subtree_unmeasured_entries",
-			"observed_from",
+			"evidence_started_at",
+			"current_through",
 			"observation_from_report",
 			"permission_denied_count",
 			"nested_mount_count",
@@ -99,7 +106,7 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 			"version_manifest_sha256",
 		},
 		"path_tags":       {"storage_pk", "path"},
-		"path_attributes": {"storage_pk", "path", "value_json"},
+		"path_attributes": {"storage_pk", "path", "value_json", "num"},
 	}
 	for table, columns := range dropped {
 		for _, column := range columns {
@@ -115,9 +122,9 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	}
 
 	present := map[string][]string{
-		"storages":          {"kind", "resource_kind", "filesystem_uri", "protocol", "options", "reader", "attributes", "registration_generation"},
-		"inventories":       {"inventory_id", "origin", "commit_key", "committed_manifest_sha256", "imported_from", "report_format", "hierarchical_namespace", "unsized_files", "unmeasured_entries"},
-		"inventory_handles": {"inventory_pk", "figures_manifest_sha256", "figures_registration_generation", "profiles_manifest_sha256", "observation_lineage_sha256"},
+		"storages":             {"kind", "resource_kind", "filesystem_uri", "protocol", "options", "reader", "attributes", "registration_generation"},
+		"inventories":          {"inventory_id", "origin", "commit_key", "committed_manifest_sha256", "imported_from", "report_format", "hierarchical_namespace", "unsized_files", "unmeasured_entries"},
+		"inventory_selections": {"inventory_pk", "figures_manifest_sha256", "figures_registration_generation", "profiles_manifest_sha256", "observation_lineage_sha256"},
 		"paths": {
 			"path_pk",
 			"observed_kind",
@@ -129,16 +136,16 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 			"subtree_size_bytes",
 			"subtree_allocated_bytes",
 			"subtree_newest_modified_at",
-			"evidence_started_at",
+			"observed_from",
 			"observed_at",
-			"current_through",
+			"current_through_at",
 			"observation_source",
 			"observation_inventory_id",
 			"observation_version_stamp_sha256",
 			"observation_details",
 		},
 		"path_tags":       {"path_pk", "key", "value"},
-		"path_attributes": {"path_pk", "key", "kind", "value", "num"},
+		"path_attributes": {"path_pk", "key", "kind", "value", "numeric_value"},
 	}
 	for table, columns := range present {
 		for _, column := range columns {
@@ -153,20 +160,22 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	}
 
 	objects := map[string]string{
-		"storages":                       "table",
-		"storage_resources":              "",
-		"bucket_bindings":                "",
-		"remote_filesystem_bindings":     "",
-		"paths":                          "table",
-		"path_tags":                      "table",
-		"path_attributes":                "table",
-		"path_tags_key_value_idx":        "index",
-		"path_attributes_one_value":      "trigger",
-		"path_attributes_key_value_idx":  "index",
-		"path_attributes_key_num_idx":    "index",
-		"paths_automatic_idx":            "index",
-		"path_tags_key_storage_path_idx": "",
-		"path_attributes_inventory_idx":  "",
+		"storages":                        "table",
+		"storage_resources":               "",
+		"bucket_bindings":                 "",
+		"remote_filesystem_bindings":      "",
+		"inventory_handles":               "",
+		"path_own_classes":                "",
+		"paths":                           "table",
+		"path_tags":                       "table",
+		"path_attributes":                 "table",
+		"path_tags_key_value_idx":         "index",
+		"path_attributes_one_value":       "trigger",
+		"path_attributes_key_value_idx":   "index",
+		"path_attributes_key_numeric_idx": "index",
+		"paths_automatic_idx":             "index",
+		"path_tags_key_storage_path_idx":  "",
+		"path_attributes_inventory_idx":   "",
 	}
 	for name, want := range objects {
 		var kind string
@@ -209,13 +218,13 @@ WHERE list."unique" = 1
 
 // TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes verifies every
 // table is STRICT and checks constraints on inventories, path_attributes
-// (Option C), storages.attributes, and inventory_handles FK behavior.
+// (Option C), storages.attributes, and inventory_selections FK behavior.
 func TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes(t *testing.T) {
 	store := testStore(t)
 	id := testFilesystem(t, store)
 	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	registerTestPath(t, store, id, "runs/", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"owner": "ana"}}, now)
-	execAll(t, store.db, `INSERT INTO inventories (inventory_id, storage_pk, status, requested_at, attempt, auth_mode, ownership, settled_at, coverage, observed_through, manifest_sha256, artifact_state)
+	execAll(t, store.db, `INSERT INTO inventories (inventory_id, storage_pk, status, created_at, attempt, auth_mode, ownership, finished_at, coverage, observed_at, manifest_sha256, artifact_state)
 SELECT X'000000000000000000000001', storage_pk, 'completed', 0, 1, 'anonymous', 'managed', 0, 'full', 0, X'`+strings.Repeat("a", 64)+`', 'available'
 FROM storages`)
 
@@ -250,13 +259,13 @@ FROM storages`)
 	}{
 		{
 			name:      "object count",
-			statement: "UPDATE inventories SET object_count = %s",
+			statement: "UPDATE inventories SET file_count = %s",
 			good:      []string{"NULL", "0", "1"},
 			bad:       []string{"-1"},
 		},
 		{
 			name:      "total bytes",
-			statement: "UPDATE inventories SET total_bytes = %s",
+			statement: "UPDATE inventories SET size_bytes = %s",
 			good:      []string{"NULL", "0", "1"},
 			bad:       []string{"-1"},
 		},
@@ -276,19 +285,19 @@ FROM storages`)
 			name:      "attribute kind and num",
 			statement: "UPDATE path_attributes SET %s",
 			good: []string{
-				"kind = 's', value = '', num = NULL",
-				"kind = 'n', value = '1.5', num = 1.5",
-				"kind = 'b', value = 'true', num = NULL",
-				"kind = 'b', value = 'false', num = NULL",
-				"kind = 'm', value = 'tag1', num = NULL",
+				"kind = 's', value = '', numeric_value = NULL",
+				"kind = 'n', value = '1.5', numeric_value = 1.5",
+				"kind = 'b', value = 'true', numeric_value = NULL",
+				"kind = 'b', value = 'false', numeric_value = NULL",
+				"kind = 'm', value = 'tag1', numeric_value = NULL",
 			},
 			bad: []string{
-				"kind = 'x', value = 'a', num = NULL",
-				"kind = 'n', value = '1', num = NULL",
-				"kind = 's', value = '1', num = 1.0",
-				"kind = 'b', value = 'yes', num = NULL",
-				"kind = 'm', value = '', num = NULL",
-				"kind = 'm', value = '" + strings.Repeat("m", 1025) + "', num = NULL",
+				"kind = 'x', value = 'a', numeric_value = NULL",
+				"kind = 'n', value = '1', numeric_value = NULL",
+				"kind = 's', value = '1', numeric_value = 1.0",
+				"kind = 'b', value = 'yes', numeric_value = NULL",
+				"kind = 'm', value = '', numeric_value = NULL",
+				"kind = 'm', value = '" + strings.Repeat("m", 1025) + "', numeric_value = NULL",
 			},
 		},
 	}
@@ -314,14 +323,14 @@ FROM storages`)
 	}
 
 	// A trigger refuses two scalar rows for the same (path_pk, key).
-	if err := acceptedThenUndone(context.Background(), store, `INSERT INTO path_attributes (path_pk, key, kind, value, num)
+	if err := acceptedThenUndone(context.Background(), store, `INSERT INTO path_attributes (path_pk, key, kind, value, numeric_value)
 		SELECT path_pk, 'owner', 's', 'bob', NULL FROM paths WHERE path = 'runs/'`); err == nil || !isConstraint(err) {
 		t.Fatalf("duplicate scalar row err = %v, want constraint error", err)
 	}
 
 	// Deleting an in-use inventory fails (ON DELETE NO ACTION), while deleting
-	// the owning storage cascades both inventory_handles and inventories.
-	execAll(t, store.db, `INSERT INTO inventory_handles (storage_pk, inventory_pk, manifest_sha256, attached_at)
+	// the owning storage cascades both inventory_selections and inventories.
+	execAll(t, store.db, `INSERT INTO inventory_selections (storage_pk, inventory_pk, manifest_sha256, put_in_use_at)
 		SELECT storage_pk, inventory_pk, manifest_sha256, 0 FROM inventories`)
 	if err := acceptedThenUndone(context.Background(), store, `DELETE FROM inventories`); err == nil || !isConstraint(err) {
 		t.Fatalf("deleting in-use inventory err = %v, want FK constraint error", err)
@@ -436,7 +445,7 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 		{"inventory_attempt.sql", "SetInventoryFolderStatus", "USING COVERING INDEX path_attributes_key_value_idx (key=? AND value=? AND kind=?)"},
 		{"figures.sql", "ListOwnFiguresUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
 		{"figures.sql", "SumOwnFilesUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
-		{"figures.sql", "ListOwnClassesUnder", "SEARCH p USING COVERING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
+		{"figures.sql", "ListStorageClassTotalsUnder", "SEARCH p USING COVERING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
 		{"query_attributes.sql", "ListAttributesOfKeys", "SCAN member VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
 		{"query_attributes.sql", "CountAttributeKeys", "SCAN matched VIRTUAL TABLE INDEX 1:\nSEARCH p USING COVERING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path=?)\nSEARCH attribute USING PRIMARY KEY (path_pk=?)"},
 		{"figures.sql", "ListAutomaticPaths", "USING COVERING INDEX paths_automatic_idx (storage_pk=?)"},
@@ -1110,13 +1119,13 @@ func TestARepeatedRemoteFilesystemAddReturnsItsInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := store.db.ExecContext(ctx,
-		`INSERT INTO inventories (inventory_pk, inventory_id, storage_pk, status, imported_at, settled_at, published_at, ownership, location, manifest_sha256, artifact_state, coverage, observed_from, observed_through, origin) VALUES (1, ?1, ?2, 'completed', ?3, ?3, ?3, 'external', 'file:///tmp/hdfs-inv', ?4, 'available', 'full', ?3, ?3, 'imported')`,
+		`INSERT INTO inventories (inventory_pk, inventory_id, storage_pk, status, created_at, finished_at, published_at, ownership, location, manifest_sha256, artifact_state, coverage, observed_from, observed_at, origin) VALUES (1, ?1, ?2, 'completed', ?3, ?3, ?3, 'external', 'file:///tmp/hdfs-inv', ?4, 'available', 'full', ?3, ?3, 'imported')`,
 		invID[:], storagePK, now, storedDigest(manifest),
 	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.db.ExecContext(ctx,
-		`INSERT INTO inventory_handles (storage_pk, inventory_pk, manifest_sha256, attached_at) VALUES (?, 1, ?, ?)`,
+		`INSERT INTO inventory_selections (storage_pk, inventory_pk, manifest_sha256, put_in_use_at) VALUES (?, 1, ?, ?)`,
 		storagePK, storedDigest(manifest), now,
 	); err != nil {
 		t.Fatal(err)

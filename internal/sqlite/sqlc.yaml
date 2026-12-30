@@ -11,7 +11,7 @@ sql:
       - queries/paths.sql
       - queries/refresh.sql
       - queries/cloud_accounts.sql
-      - queries/inventory_handles.sql
+      - queries/inventory_selections.sql
       - queries/inventory_use.sql
       - queries/inventories.sql
       - queries/inventory_delete.sql

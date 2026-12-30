@@ -50,7 +50,7 @@ func (store *Store) ClaimRegistrationObservation(ctx context.Context, id extid.S
 		RegistrationKey: storage.RegistrationKey(row.PathPk),
 		Generation:      row.RefreshGeneration,
 	}
-	handle, err := queries.GetInventoryHandle(ctx, storagePK)
+	handle, err := queries.GetInventorySelection(ctx, storagePK)
 	if errors.Is(err, sql.ErrNoRows) {
 		return claim, nil
 	}
@@ -162,9 +162,9 @@ func existingObservationFromRow(row sqlcgen.GetRegisteredPathRow) (storage.Exist
 		return storage.ExistingObservation{}, err
 	}
 	existing := storage.ExistingObservation{
-		ObservedFrom:   nullTimeOf(row.EvidenceStartedAt),
+		ObservedFrom:   nullTimeOf(row.ObservedFrom),
 		ObservedAt:     nullTimeOf(row.ObservedAt),
-		CurrentThrough: nullTimeOf(row.CurrentThrough),
+		CurrentThrough: nullTimeOf(row.CurrentThroughAt),
 		InventoryID:    inventoryID,
 	}
 	if kind, ok := nullableString(row.ObservedKind); ok {
@@ -234,7 +234,7 @@ func requireClaimedRegistration(ctx context.Context, queries *sqlcgen.Queries, s
 // attached inventory of resource id, as read in listingHome, is still the
 // one claim selected against, or still none.
 func requireClaimedHandle(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, storagePK int64, claim storage.FirstObservationClaim, listingHome string) error {
-	row, err := queries.GetInventoryHandle(ctx, storagePK)
+	row, err := queries.GetInventorySelection(ctx, storagePK)
 	if errors.Is(err, sql.ErrNoRows) {
 		if !claim.MatchesHandle(nil) {
 			return storage.ErrInventoryHandleChanged
@@ -272,9 +272,9 @@ func firstObservationParams(storagePK int64, path string, generation int64, reco
 	params := sqlcgen.PublishFirstObservationParams{
 		ObservedKind:                  string(record.Kind),
 		ObservationCoverage:           string(record.Coverage),
-		EvidenceStartedAt:             storedNullTime(record.ObservedFrom),
+		ObservedFrom:                  storedNullTime(record.ObservedFrom),
 		ObservedAt:                    storedNullTime(&record.ObservedAt),
-		CurrentThrough:                storedNullTime(new(record.CurrentThrough())),
+		CurrentThroughAt:              storedNullTime(new(record.CurrentThrough())),
 		ObservationSource:             string(record.Source),
 		ObservationInventoryID:        obsInvID,
 		ObservationVersionStampSha256: obsStamp,

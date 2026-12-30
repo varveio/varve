@@ -43,8 +43,8 @@ CREATE TABLE inventories (
   scope_prefix TEXT,
   auth_mode TEXT CONSTRAINT inventories_auth_mode CHECK (auth_mode IN ('anonymous', 'signed')),
   attempt INTEGER CONSTRAINT inventories_attempt CHECK (attempt >= 1),
-  requested_at INTEGER CONSTRAINT inventories_requested_at CHECK (requested_at BETWEEN -62135596800000000 AND 253402300799999999),
-  imported_at INTEGER CONSTRAINT inventories_imported_at CHECK (imported_at BETWEEN -62135596800000000 AND 253402300799999999),
+  -- When the listing was requested or, of an imported one, recorded.
+  created_at INTEGER NOT NULL CONSTRAINT inventories_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
   ownership TEXT NOT NULL CONSTRAINT inventories_ownership CHECK (ownership IN ('managed', 'external', 'received')),
   location TEXT,
   snapshot BLOB NOT NULL DEFAULT X'',
@@ -55,7 +55,7 @@ CREATE TABLE inventories (
     OR (storage_match = 'name_only' AND (ownership IN ('external', 'received') OR report_format IS NOT NULL))
   ),
   attempt_started_at INTEGER CONSTRAINT inventories_attempt_started_at CHECK (attempt_started_at BETWEEN -62135596800000000 AND 253402300799999999),
-  settled_at INTEGER CONSTRAINT inventories_settled_at CHECK (settled_at BETWEEN -62135596800000000 AND 253402300799999999),
+  finished_at INTEGER CONSTRAINT inventories_finished_at CHECK (finished_at BETWEEN -62135596800000000 AND 253402300799999999),
   cancel_requested_at INTEGER CONSTRAINT inventories_cancel_requested_at CHECK (cancel_requested_at BETWEEN -62135596800000000 AND 253402300799999999),
   listing_error TEXT CONSTRAINT inventories_listing_error CHECK (
     CASE
@@ -65,8 +65,8 @@ CREATE TABLE inventories (
     END
   ),
   coverage TEXT CONSTRAINT inventories_coverage CHECK (coverage IN ('full', 'truncated')),
-  object_count INTEGER CONSTRAINT inventories_object_count CHECK (object_count >= 0),
-  total_bytes INTEGER CONSTRAINT inventories_total_bytes CHECK (total_bytes >= 0),
+  file_count INTEGER CONSTRAINT inventories_file_count CHECK (file_count >= 0),
+  size_bytes INTEGER CONSTRAINT inventories_size_bytes CHECK (size_bytes >= 0),
   allocated_bytes INTEGER CONSTRAINT inventories_allocated_bytes CHECK (
     allocated_bytes IS NULL
     OR (typeof(allocated_bytes) = 'integer' AND allocated_bytes >= 0)
@@ -76,7 +76,7 @@ CREATE TABLE inventories (
   unsized_files INTEGER NOT NULL DEFAULT 0 CONSTRAINT inventories_unsized_files CHECK (unsized_files >= 0),
   unmeasured_entries INTEGER NOT NULL DEFAULT 0 CONSTRAINT inventories_unmeasured_entries CHECK (unmeasured_entries >= 0),
   observed_from INTEGER CONSTRAINT inventories_observed_from CHECK (observed_from BETWEEN -62135596800000000 AND 253402300799999999),
-  observed_through INTEGER CONSTRAINT inventories_observed_through CHECK (observed_through BETWEEN -62135596800000000 AND 253402300799999999),
+  observed_at INTEGER CONSTRAINT inventories_observed_at CHECK (observed_at BETWEEN -62135596800000000 AND 253402300799999999),
   unread_entries_only INTEGER CONSTRAINT inventories_unread_entries_only CHECK (unread_entries_only IS NULL OR (unread_entries_only > 0 AND coverage IS 'truncated')),
   manifest_sha256 BLOB CONSTRAINT inventories_manifest_sha256 CHECK (manifest_sha256 IS NULL OR length(manifest_sha256) = 32),
   volume_id_kind TEXT,
@@ -114,7 +114,7 @@ CREATE TABLE inventories (
     OR (
       length(report_format) > 0
       AND origin IN ('server', 'imported')
-      AND (observed_through IS NULL OR observed_from IS observed_through)
+      AND (observed_at IS NULL OR observed_from IS observed_at)
     )
   ),
   -- Canonical SHA-256 key of a pinned managed report conversion request
@@ -140,21 +140,21 @@ CREATE TABLE inventories (
   filesystem_free_bytes INTEGER CONSTRAINT inventories_filesystem_free_bytes CHECK (filesystem_free_bytes >= 0),
   filesystem_available_bytes INTEGER CONSTRAINT inventories_filesystem_available_bytes CHECK (filesystem_available_bytes >= 0),
   filesystem_measured_at INTEGER CONSTRAINT inventories_filesystem_measured_at CHECK (filesystem_measured_at BETWEEN -62135596800000000 AND 253402300799999999),
-  -- What inventory_handles refers to: it can name no other version than the
+  -- What inventory_selections refers to: it can name no other version than the
   -- one here, nor an inventory without a manifest, one not completed.
   UNIQUE (storage_pk, inventory_pk, manifest_sha256),
   -- A completed inventory has a result, and no other has any part of one.
   CONSTRAINT inventories_completed_has_result CHECK (
     (status = 'completed') = (coverage IS NOT NULL)
     AND (status = 'completed') = (manifest_sha256 IS NOT NULL)
-    AND (status = 'completed') = (observed_through IS NOT NULL)
+    AND (status = 'completed') = (observed_at IS NOT NULL)
     AND (status = 'completed') = (artifact_state IS NOT NULL)
   ),
   CONSTRAINT inventories_result_when_completed CHECK (
     status = 'completed'
     OR (
-      object_count IS NULL
-      AND total_bytes IS NULL
+      file_count IS NULL
+      AND size_bytes IS NULL
       AND allocated_bytes IS NULL
       AND unsized_files = 0
       AND unmeasured_entries = 0
@@ -167,8 +167,8 @@ CREATE TABLE inventories (
   CONSTRAINT inventories_use_error_details_need_error CHECK (use_error_details IS NULL OR use_error IS NOT NULL),
   CONSTRAINT inventories_interruption CHECK (interruption_reason IS NULL OR status = 'interrupted'),
   CONSTRAINT inventories_failure CHECK ((status = 'failed') = (listing_error IS NOT NULL)),
-  CONSTRAINT inventories_settled CHECK (
-    (status IN ('pending', 'running', 'canceling')) = (settled_at IS NULL)
+  CONSTRAINT inventories_finished CHECK (
+    (status IN ('pending', 'running', 'canceling')) = (finished_at IS NULL)
   ),
   CONSTRAINT inventories_attempt_started CHECK (
     (status <> 'pending' OR attempt_started_at IS NULL)
@@ -183,13 +183,10 @@ CREATE TABLE inventories (
     AND (filesystem_total_bytes IS NULL) = (filesystem_available_bytes IS NULL)
     AND (filesystem_total_bytes IS NULL) = (filesystem_measured_at IS NULL)
   ),
+  -- Varve lists by attempts; an inventory without one was imported, complete.
   CONSTRAINT inventories_imported_or_attempted CHECK (
-    imported_at IS NOT NULL
-    OR (
-      requested_at IS NOT NULL
-      AND attempt IS NOT NULL
-      AND auth_mode IS NOT NULL
-    )
+    (attempt IS NULL) = (auth_mode IS NULL)
+    AND (attempt IS NOT NULL OR status = 'completed')
   ),
   -- An external inventory records where its listing is. A received one's
   -- files are in its folder of the home, which its IDs name, as a managed
@@ -197,7 +194,7 @@ CREATE TABLE inventories (
   CONSTRAINT inventories_kept_elsewhere CHECK (
     ownership = 'managed'
     OR (
-      imported_at IS NOT NULL
+      attempt IS NULL
       AND status = 'completed'
       AND (location IS NOT NULL) = (ownership = 'external')
     )
@@ -208,29 +205,29 @@ CREATE TABLE inventories (
   )
 ) STRICT;
 
-CREATE TABLE inventory_handles (
+CREATE TABLE inventory_selections (
   storage_pk INTEGER PRIMARY KEY REFERENCES storages(storage_pk) ON DELETE CASCADE,
   inventory_pk INTEGER NOT NULL,
-  manifest_sha256 BLOB NOT NULL CONSTRAINT inventory_handles_manifest_sha256 CHECK (length(manifest_sha256) = 32),
-  attached_at INTEGER NOT NULL CONSTRAINT inventory_handles_attached_at CHECK (attached_at BETWEEN -62135596800000000 AND 253402300799999999),
+  manifest_sha256 BLOB NOT NULL CONSTRAINT inventory_selections_manifest_sha256 CHECK (length(manifest_sha256) = 32),
+  put_in_use_at INTEGER NOT NULL CONSTRAINT inventory_selections_put_in_use_at CHECK (put_in_use_at BETWEEN -62135596800000000 AND 253402300799999999),
   -- The manifest and registration generation the stored totals of the
   -- storage were counted for; both or neither.
-  figures_manifest_sha256 BLOB CONSTRAINT inventory_handles_figures_manifest_sha256 CHECK (
+  figures_manifest_sha256 BLOB CONSTRAINT inventory_selections_figures_manifest_sha256 CHECK (
     figures_manifest_sha256 IS NULL
     OR length(figures_manifest_sha256) = 32
   ),
-  figures_registration_generation INTEGER CONSTRAINT inventory_handles_figures_stamp CHECK (
+  figures_registration_generation INTEGER CONSTRAINT inventory_selections_figures_stamp CHECK (
     (figures_registration_generation IS NULL) = (figures_manifest_sha256 IS NULL)
     AND (figures_registration_generation IS NULL OR figures_registration_generation >= 0)
   ),
   -- The manifest of the inventory in use whose keys the stored profiles hold.
-  profiles_manifest_sha256 BLOB CONSTRAINT inventory_handles_profiles_manifest_sha256 CHECK (
+  profiles_manifest_sha256 BLOB CONSTRAINT inventory_selections_profiles_manifest_sha256 CHECK (
     profiles_manifest_sha256 IS NULL
     OR length(profiles_manifest_sha256) = 32
   ),
   -- The manifest stamp written on path observations belonging to the current
   -- version of the storage's inventory in use.
-  observation_lineage_sha256 BLOB CONSTRAINT inventory_handles_observation_lineage_sha256 CHECK (
+  observation_lineage_sha256 BLOB CONSTRAINT inventory_selections_observation_lineage_sha256 CHECK (
     observation_lineage_sha256 IS NULL
     OR length(observation_lineage_sha256) = 32
   ),
@@ -259,26 +256,11 @@ CREATE TABLE path_attributes (
     octet_length(value) <= 2048
     AND instr(CAST(value AS BLOB), X'00') = 0
   ),
-  num REAL NULL CONSTRAINT path_attributes_num_finite CHECK (num IS NULL OR abs(num) <= 1.7976931348623157e308),
+  numeric_value REAL NULL CONSTRAINT path_attributes_numeric_value_finite CHECK (numeric_value IS NULL OR abs(numeric_value) <= 1.7976931348623157e308),
   PRIMARY KEY (path_pk, key, value),
-  CONSTRAINT path_attributes_num_kind CHECK ((kind = 'n') = (num IS NOT NULL)),
+  CONSTRAINT path_attributes_numeric_value_kind CHECK ((kind = 'n') = (numeric_value IS NOT NULL)),
   CONSTRAINT path_attributes_boolean CHECK (kind <> 'b' OR value IN ('true', 'false')),
   CONSTRAINT path_attributes_member CHECK (kind <> 'm' OR (value <> '' AND octet_length(value) <= 1024))
-) STRICT, WITHOUT ROWID;
-
-CREATE TABLE path_own_classes (
-  path_pk INTEGER NOT NULL REFERENCES paths(path_pk) ON DELETE CASCADE,
-  storage_class TEXT NOT NULL CONSTRAINT path_own_classes_storage_class CHECK (
-    octet_length(storage_class) <= 256
-    AND instr(CAST(storage_class AS BLOB), X'00') = 0
-  ),
-  object_count INTEGER NOT NULL CONSTRAINT path_own_classes_object_count CHECK (object_count > 0),
-  size_bytes INTEGER NOT NULL CONSTRAINT path_own_classes_size_bytes CHECK (size_bytes >= 0),
-  unsized_objects INTEGER NOT NULL CONSTRAINT path_own_classes_unsized_objects CHECK (unsized_objects >= 0 AND unsized_objects <= object_count),
-  billable_bytes INTEGER NOT NULL CONSTRAINT path_own_classes_billable_bytes CHECK (billable_bytes >= size_bytes),
-  objects_at_minimum INTEGER NOT NULL CONSTRAINT path_own_classes_objects_at_minimum CHECK (objects_at_minimum >= 0 AND objects_at_minimum <= object_count - unsized_objects),
-  minimum_bytes INTEGER NOT NULL CONSTRAINT path_own_classes_minimum_bytes CHECK (minimum_bytes >= 0),
-  PRIMARY KEY (path_pk, storage_class)
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE path_pattern_rules (
@@ -306,6 +288,21 @@ CREATE TABLE path_profiles (
     )
   )
 ) STRICT;
+
+CREATE TABLE path_storage_class_totals (
+  path_pk INTEGER NOT NULL REFERENCES paths(path_pk) ON DELETE CASCADE,
+  storage_class TEXT NOT NULL CONSTRAINT path_storage_class_totals_storage_class CHECK (
+    octet_length(storage_class) <= 256
+    AND instr(CAST(storage_class AS BLOB), X'00') = 0
+  ),
+  file_count INTEGER NOT NULL CONSTRAINT path_storage_class_totals_file_count CHECK (file_count > 0),
+  size_bytes INTEGER NOT NULL CONSTRAINT path_storage_class_totals_size_bytes CHECK (size_bytes >= 0),
+  unsized_files INTEGER NOT NULL CONSTRAINT path_storage_class_totals_unsized_files CHECK (unsized_files >= 0 AND unsized_files <= file_count),
+  billable_bytes INTEGER NOT NULL CONSTRAINT path_storage_class_totals_billable_bytes CHECK (billable_bytes >= size_bytes),
+  files_at_minimum INTEGER NOT NULL CONSTRAINT path_storage_class_totals_files_at_minimum CHECK (files_at_minimum >= 0 AND files_at_minimum <= file_count - unsized_files),
+  class_minimum_bytes INTEGER NOT NULL CONSTRAINT path_storage_class_totals_class_minimum_bytes CHECK (class_minimum_bytes >= 0),
+  PRIMARY KEY (path_pk, storage_class)
+) STRICT, WITHOUT ROWID;
 
 CREATE TABLE path_tags (
   path_pk INTEGER NOT NULL REFERENCES paths(path_pk) ON DELETE CASCADE,
@@ -364,9 +361,9 @@ CREATE TABLE paths (
   subtree_size_bytes INTEGER NULL CONSTRAINT paths_subtree_size_bytes CHECK (subtree_size_bytes >= 0),
   subtree_allocated_bytes INTEGER NULL CONSTRAINT paths_subtree_allocated_bytes CHECK (subtree_allocated_bytes >= 0),
   subtree_newest_modified_at INTEGER CONSTRAINT paths_subtree_newest_modified_at CHECK (subtree_newest_modified_at BETWEEN -62135596800000000 AND 253402300799999999),
-  evidence_started_at INTEGER CONSTRAINT paths_evidence_started_at CHECK (evidence_started_at BETWEEN -62135596800000000 AND 253402300799999999),
+  observed_from INTEGER CONSTRAINT paths_observed_from CHECK (observed_from BETWEEN -62135596800000000 AND 253402300799999999),
   observed_at INTEGER CONSTRAINT paths_observed_at CHECK (observed_at BETWEEN -62135596800000000 AND 253402300799999999),
-  current_through INTEGER CONSTRAINT paths_current_through CHECK (current_through BETWEEN -62135596800000000 AND 253402300799999999),
+  current_through_at INTEGER CONSTRAINT paths_current_through_at CHECK (current_through_at BETWEEN -62135596800000000 AND 253402300799999999),
   observation_source TEXT NULL CONSTRAINT paths_observation_source CHECK (observation_source IN ('live', 'inventory')),
   -- Historical provenance survives deletion of the inventory row.
   observation_inventory_id BLOB NULL CONSTRAINT paths_observation_inventory_id CHECK (
@@ -406,8 +403,8 @@ CREATE TABLE paths (
       AND observed_kind IS NULL
       AND observation_coverage IS NULL
       AND observation_source IS NULL
-      AND current_through IS NULL
-      AND evidence_started_at IS NULL
+      AND current_through_at IS NULL
+      AND observed_from IS NULL
       AND entry_size_bytes IS NULL
       AND entry_allocated_bytes IS NULL
       AND entry_modified_at IS NULL
@@ -424,7 +421,7 @@ CREATE TABLE paths (
       AND observed_kind IS NOT NULL
       AND observation_coverage IS NOT NULL
       AND observation_source IS NOT NULL
-      AND current_through IS NOT NULL
+      AND current_through_at IS NOT NULL
     )
   ),
   -- Asymmetric lineage nullability: inventory observations always carry a
@@ -539,7 +536,7 @@ ON inventories(storage_pk, commit_key)
 WHERE commit_key IS NOT NULL;
 
 CREATE INDEX inventories_created_idx
-ON inventories(coalesce(requested_at, imported_at) DESC, inventory_id DESC);
+ON inventories(created_at DESC, inventory_id DESC);
 
 CREATE UNIQUE INDEX inventories_live_idx
 ON inventories(storage_pk)
@@ -554,10 +551,10 @@ ON inventories(storage_pk, location, manifest_sha256)
 WHERE location IS NOT NULL;
 
 CREATE INDEX inventories_storage_created_idx
-ON inventories(storage_pk, coalesce(requested_at, imported_at) DESC, inventory_id DESC);
+ON inventories(storage_pk, created_at DESC, inventory_id DESC);
 
-CREATE INDEX path_attributes_key_num_idx
-ON path_attributes(key, num)
+CREATE INDEX path_attributes_key_numeric_idx
+ON path_attributes(key, numeric_value)
 WHERE kind = 'n';
 
 CREATE INDEX path_attributes_key_value_idx

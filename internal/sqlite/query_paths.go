@@ -271,7 +271,7 @@ func loadGroupAttributes(ctx context.Context, tx *sql.Tx, resource selectedStora
 	}
 	byMember := make(map[string][]storage.AttributeRow)
 	for _, row := range rows {
-		num, err := nullableFloat64(row.Num)
+		num, err := nullableFloat64(row.NumericValue)
 		if err != nil {
 			return fmt.Errorf("decode attribute %q of %q: %w", row.Key, row.Path, err)
 		}
@@ -496,7 +496,7 @@ func inventoryInUse(ctx context.Context, tx *sql.Tx, resources []selectedStorage
 			return nil, err
 		}
 		selection := storage.GroupInventory{Bucket: &bucket}
-		handleRow, err := queries.GetInventoryHandle(ctx, rowInUse.StoragePk)
+		handleRow, err := queries.GetInventorySelection(ctx, rowInUse.StoragePk)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			if selection.Handle.InventoryID, err = optionalInventoryID(rowInUse.InventoryID); err != nil {
@@ -533,7 +533,7 @@ func inventoryInUse(ctx context.Context, tx *sql.Tx, resources []selectedStorage
 // its binding and every path registered in the snapshot, each a possible
 // owner of a file; read false for one with no handle to read.
 func filesystemInUse(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, id extid.StorageID, listingHome string) (storage.GroupInventory, bool, error) {
-	row, err := queries.GetInventoryHandle(ctx, storagePK)
+	row, err := queries.GetInventorySelection(ctx, storagePK)
 	if errors.Is(err, sql.ErrNoRows) {
 		return storage.GroupInventory{}, false, nil
 	}

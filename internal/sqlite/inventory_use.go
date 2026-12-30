@@ -262,7 +262,7 @@ func ClearInventory(ctx context.Context, queries *sqlcgen.Queries, id extid.Stor
 	if err := clearStorageFigures(ctx, queries, storagePK); err != nil {
 		return nil, err
 	}
-	if err := queries.DeleteInventoryHandle(ctx, storagePK); err != nil {
+	if err := queries.DeleteInventorySelection(ctx, storagePK); err != nil {
 		return nil, classify(err)
 	}
 	if err := markInventoryFolders(ctx, queries, storagePK, nil); err != nil {

@@ -58,7 +58,7 @@ func keepFiguresComplete(ctx context.Context, queries *sqlcgen.Queries, storageP
 	if err != nil {
 		return classify(err)
 	}
-	stamped, err := queries.SetHandleFigures(ctx, sqlcgen.SetHandleFiguresParams{
+	stamped, err := queries.SetSelectionFigures(ctx, sqlcgen.SetSelectionFiguresParams{
 		FiguresManifestSha256:         storedDigest(manifest),
 		FiguresRegistrationGeneration: sql.NullInt64{Int64: stamp.RegistrationGeneration, Valid: true},
 		StoragePk:                     storagePK,
@@ -143,7 +143,7 @@ func (store *Store) PublishRegistrationFigures(ctx context.Context, id extid.Sto
 		return err
 	}
 	if change == usage.OwnInconsistent {
-		if err := queries.ClearHandleFigures(ctx, storagePK); err != nil {
+		if err := queries.ClearSelectionFigures(ctx, storagePK); err != nil {
 			return classify(err)
 		}
 	}
@@ -350,12 +350,12 @@ func readOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 		return usage.OwnFigures{}, false, nil
 	}
 	own := storedOwn(row.OwnFileCount, row.OwnSizeBytes, row.OwnUnsizedFiles, row.OwnNewestFiles, row.OwnLastModifiedAt)
-	classes, err := queries.ListPathOwnClasses(ctx, sqlcgen.ListPathOwnClassesParams{StoragePk: storagePK, Path: path})
+	classes, err := queries.ListPathStorageClassTotals(ctx, sqlcgen.ListPathStorageClassTotalsParams{StoragePk: storagePK, Path: path})
 	if err != nil {
 		return usage.OwnFigures{}, false, classify(err)
 	}
 	for _, class := range classes {
-		own.Classes = append(own.Classes, usage.NewOwnClass(class.StorageClass, class.ObjectCount, class.SizeBytes, class.UnsizedObjects, class.BillableBytes, class.ObjectsAtMinimum, class.MinimumBytes))
+		own.Classes = append(own.Classes, usage.NewOwnClass(class.StorageClass, class.FileCount, class.SizeBytes, class.UnsizedFiles, class.BillableBytes, class.FilesAtMinimum, class.ClassMinimumBytes))
 	}
 	return own, true, nil
 }
@@ -363,7 +363,7 @@ func readOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 // replaceOwnFigures stores a registered path's own totals and class rows
 // in place of those it has.
 func replaceOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, own usage.OwnFigures) error {
-	if err := queries.DeletePathOwnClasses(ctx, sqlcgen.DeletePathOwnClassesParams{StoragePk: storagePK, Path: path}); err != nil {
+	if err := queries.DeletePathStorageClassTotals(ctx, sqlcgen.DeletePathStorageClassTotalsParams{StoragePk: storagePK, Path: path}); err != nil {
 		return classify(err)
 	}
 	return writeOwnFigures(ctx, queries, storagePK, path, own)

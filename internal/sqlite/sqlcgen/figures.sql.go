@@ -12,7 +12,7 @@ import (
 )
 
 const carryProfilesToVersion = `-- name: CarryProfilesToVersion :execrows
-UPDATE inventory_handles
+UPDATE inventory_selections
 SET
   profiles_manifest_sha256 = ?1
 WHERE storage_pk = ?2
@@ -34,19 +34,6 @@ func (q *Queries) CarryProfilesToVersion(ctx context.Context, arg CarryProfilesT
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const clearHandleFigures = `-- name: ClearHandleFigures :exec
-UPDATE inventory_handles
-SET
-  figures_manifest_sha256 = NULL,
-  figures_registration_generation = NULL
-WHERE storage_pk = ?1
-`
-
-func (q *Queries) ClearHandleFigures(ctx context.Context, storagePk int64) error {
-	_, err := q.db.ExecContext(ctx, clearHandleFigures, storagePk)
-	return err
 }
 
 const clearOwnFiguresAround = `-- name: ClearOwnFiguresAround :exec
@@ -81,6 +68,19 @@ type ClearOwnFiguresAroundParams struct {
 // Filesystem's paths as they are.
 func (q *Queries) ClearOwnFiguresAround(ctx context.Context, arg ClearOwnFiguresAroundParams) error {
 	_, err := q.db.ExecContext(ctx, clearOwnFiguresAround, arg.StoragePk, arg.ReplacedPath)
+	return err
+}
+
+const clearSelectionFigures = `-- name: ClearSelectionFigures :exec
+UPDATE inventory_selections
+SET
+  figures_manifest_sha256 = NULL,
+  figures_registration_generation = NULL
+WHERE storage_pk = ?1
+`
+
+func (q *Queries) ClearSelectionFigures(ctx context.Context, storagePk int64) error {
+	_, err := q.db.ExecContext(ctx, clearSelectionFigures, storagePk)
 	return err
 }
 
@@ -125,54 +125,6 @@ func (q *Queries) DeleteAutomaticPath(ctx context.Context, arg DeleteAutomaticPa
 	return result.RowsAffected()
 }
 
-const deleteOwnClassesAround = `-- name: DeleteOwnClassesAround :exec
-DELETE FROM path_own_classes
-WHERE path_pk IN (
-  SELECT path_pk
-  FROM paths
-  WHERE storage_pk = ?1
-    AND (
-      path = ?2
-      OR path = ''
-      OR ?2 = ''
-      OR substr(?2, -1) = '/'
-        AND substr(path, 1, length(?2)) = ?2
-      OR substr(path, -1) = '/'
-        AND substr(?2, 1, length(path)) = path
-    )
-)
-`
-
-type DeleteOwnClassesAroundParams struct {
-	StoragePk    int64  `db:"storage_pk"`
-	ReplacedPath string `db:"replaced_path"`
-}
-
-func (q *Queries) DeleteOwnClassesAround(ctx context.Context, arg DeleteOwnClassesAroundParams) error {
-	_, err := q.db.ExecContext(ctx, deleteOwnClassesAround, arg.StoragePk, arg.ReplacedPath)
-	return err
-}
-
-const deletePathOwnClasses = `-- name: DeletePathOwnClasses :exec
-DELETE FROM path_own_classes
-WHERE path_pk = (
-  SELECT path_pk
-  FROM paths
-  WHERE storage_pk = ?1
-    AND path = ?2
-)
-`
-
-type DeletePathOwnClassesParams struct {
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
-}
-
-func (q *Queries) DeletePathOwnClasses(ctx context.Context, arg DeletePathOwnClassesParams) error {
-	_, err := q.db.ExecContext(ctx, deletePathOwnClasses, arg.StoragePk, arg.Path)
-	return err
-}
-
 const deletePathPatternRules = `-- name: DeletePathPatternRules :exec
 DELETE FROM path_pattern_rules
 WHERE path_pk = (
@@ -190,6 +142,26 @@ type DeletePathPatternRulesParams struct {
 
 func (q *Queries) DeletePathPatternRules(ctx context.Context, arg DeletePathPatternRulesParams) error {
 	_, err := q.db.ExecContext(ctx, deletePathPatternRules, arg.StoragePk, arg.Path)
+	return err
+}
+
+const deletePathStorageClassTotals = `-- name: DeletePathStorageClassTotals :exec
+DELETE FROM path_storage_class_totals
+WHERE path_pk = (
+  SELECT path_pk
+  FROM paths
+  WHERE storage_pk = ?1
+    AND path = ?2
+)
+`
+
+type DeletePathStorageClassTotalsParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	Path      string `db:"path"`
+}
+
+func (q *Queries) DeletePathStorageClassTotals(ctx context.Context, arg DeletePathStorageClassTotalsParams) error {
+	_, err := q.db.ExecContext(ctx, deletePathStorageClassTotals, arg.StoragePk, arg.Path)
 	return err
 }
 
@@ -221,8 +193,8 @@ func (q *Queries) DeleteProfilesAround(ctx context.Context, arg DeleteProfilesAr
 	return err
 }
 
-const deleteStorageOwnClasses = `-- name: DeleteStorageOwnClasses :exec
-DELETE FROM path_own_classes
+const deleteStorageClassTotals = `-- name: DeleteStorageClassTotals :exec
+DELETE FROM path_storage_class_totals
 WHERE path_pk IN (
   SELECT path_pk
   FROM paths
@@ -230,8 +202,36 @@ WHERE path_pk IN (
 )
 `
 
-func (q *Queries) DeleteStorageOwnClasses(ctx context.Context, storagePk int64) error {
-	_, err := q.db.ExecContext(ctx, deleteStorageOwnClasses, storagePk)
+func (q *Queries) DeleteStorageClassTotals(ctx context.Context, storagePk int64) error {
+	_, err := q.db.ExecContext(ctx, deleteStorageClassTotals, storagePk)
+	return err
+}
+
+const deleteStorageClassTotalsAround = `-- name: DeleteStorageClassTotalsAround :exec
+DELETE FROM path_storage_class_totals
+WHERE path_pk IN (
+  SELECT path_pk
+  FROM paths
+  WHERE storage_pk = ?1
+    AND (
+      path = ?2
+      OR path = ''
+      OR ?2 = ''
+      OR substr(?2, -1) = '/'
+        AND substr(path, 1, length(?2)) = ?2
+      OR substr(path, -1) = '/'
+        AND substr(?2, 1, length(path)) = path
+    )
+)
+`
+
+type DeleteStorageClassTotalsAroundParams struct {
+	StoragePk    int64  `db:"storage_pk"`
+	ReplacedPath string `db:"replaced_path"`
+}
+
+func (q *Queries) DeleteStorageClassTotalsAround(ctx context.Context, arg DeleteStorageClassTotalsAroundParams) error {
+	_, err := q.db.ExecContext(ctx, deleteStorageClassTotalsAround, arg.StoragePk, arg.ReplacedPath)
 	return err
 }
 
@@ -266,22 +266,22 @@ func (q *Queries) DeleteStorageProfiles(ctx context.Context, storagePk int64) er
 const fillInventoryTotals = `-- name: FillInventoryTotals :exec
 UPDATE inventories
 SET
-  object_count = ?1,
-  total_bytes = ?2,
+  file_count = ?1,
+  size_bytes = ?2,
   unsized_files = ?3
 WHERE storage_pk = ?4
   AND inventory_id = ?5
   AND manifest_sha256 = ?6
   AND (
-    object_count IS NULL
-    OR object_count = ?1
+    file_count IS NULL
+    OR file_count = ?1
   )
-  AND total_bytes IS NULL
+  AND size_bytes IS NULL
 `
 
 type FillInventoryTotalsParams struct {
-	ObjectCount    sql.NullInt64 `db:"object_count"`
-	TotalBytes     sql.NullInt64 `db:"total_bytes"`
+	FileCount      sql.NullInt64 `db:"file_count"`
+	SizeBytes      sql.NullInt64 `db:"size_bytes"`
 	UnsizedFiles   int64         `db:"unsized_files"`
 	StoragePk      int64         `db:"storage_pk"`
 	InventoryID    []byte        `db:"inventory_id"`
@@ -294,8 +294,8 @@ type FillInventoryTotalsParams struct {
 // of objects it holds already is kept where it is another.
 func (q *Queries) FillInventoryTotals(ctx context.Context, arg FillInventoryTotalsParams) error {
 	_, err := q.db.ExecContext(ctx, fillInventoryTotals,
-		arg.ObjectCount,
-		arg.TotalBytes,
+		arg.FileCount,
+		arg.SizeBytes,
 		arg.UnsizedFiles,
 		arg.StoragePk,
 		arg.InventoryID,
@@ -311,13 +311,13 @@ SELECT
   i.manifest_sha256 AS inventory_manifest_sha256,
   i.coverage,
   i.scope_prefix,
-  i.object_count,
+  i.file_count,
   h.manifest_sha256 AS handle_manifest_sha256,
   h.figures_manifest_sha256,
   h.figures_registration_generation,
   h.profiles_manifest_sha256
 FROM storages AS s
-LEFT JOIN inventory_handles AS h
+LEFT JOIN inventory_selections AS h
   ON h.storage_pk = s.storage_pk
 LEFT JOIN inventories AS i
   ON i.inventory_pk = h.inventory_pk
@@ -330,7 +330,7 @@ type GetFiguresStampRow struct {
 	InventoryManifestSha256       []byte         `db:"inventory_manifest_sha256"`
 	Coverage                      sql.NullString `db:"coverage"`
 	ScopePrefix                   sql.NullString `db:"scope_prefix"`
-	ObjectCount                   sql.NullInt64  `db:"object_count"`
+	FileCount                     sql.NullInt64  `db:"file_count"`
 	HandleManifestSha256          []byte         `db:"handle_manifest_sha256"`
 	FiguresManifestSha256         []byte         `db:"figures_manifest_sha256"`
 	FiguresRegistrationGeneration sql.NullInt64  `db:"figures_registration_generation"`
@@ -351,7 +351,7 @@ func (q *Queries) GetFiguresStamp(ctx context.Context, storagePk int64) (GetFigu
 		&i.InventoryManifestSha256,
 		&i.Coverage,
 		&i.ScopePrefix,
-		&i.ObjectCount,
+		&i.FileCount,
 		&i.HandleManifestSha256,
 		&i.FiguresManifestSha256,
 		&i.FiguresRegistrationGeneration,
@@ -438,7 +438,7 @@ SELECT pr.patterns
 FROM paths AS p
 JOIN path_profiles AS pr
   ON pr.path_pk = p.path_pk
-JOIN inventory_handles AS h
+JOIN inventory_selections AS h
   ON h.storage_pk = p.storage_pk
 WHERE p.storage_pk = ?1
   AND p.path = ?2
@@ -520,55 +520,6 @@ func (q *Queries) InsertAutomaticPath(ctx context.Context, arg InsertAutomaticPa
 	return result.RowsAffected()
 }
 
-const insertPathOwnClass = `-- name: InsertPathOwnClass :exec
-INSERT INTO path_own_classes (
-  path_pk,
-  storage_class,
-  object_count,
-  size_bytes,
-  unsized_objects,
-  billable_bytes,
-  objects_at_minimum,
-  minimum_bytes
-) VALUES (
-  (SELECT path_pk FROM paths WHERE storage_pk = ?1 AND path = ?2),
-  ?3,
-  ?4,
-  ?5,
-  ?6,
-  ?7,
-  ?8,
-  ?9
-)
-`
-
-type InsertPathOwnClassParams struct {
-	StoragePk        int64  `db:"storage_pk"`
-	Path             string `db:"path"`
-	StorageClass     string `db:"storage_class"`
-	ObjectCount      int64  `db:"object_count"`
-	SizeBytes        int64  `db:"size_bytes"`
-	UnsizedObjects   int64  `db:"unsized_objects"`
-	BillableBytes    int64  `db:"billable_bytes"`
-	ObjectsAtMinimum int64  `db:"objects_at_minimum"`
-	MinimumBytes     int64  `db:"minimum_bytes"`
-}
-
-func (q *Queries) InsertPathOwnClass(ctx context.Context, arg InsertPathOwnClassParams) error {
-	_, err := q.db.ExecContext(ctx, insertPathOwnClass,
-		arg.StoragePk,
-		arg.Path,
-		arg.StorageClass,
-		arg.ObjectCount,
-		arg.SizeBytes,
-		arg.UnsizedObjects,
-		arg.BillableBytes,
-		arg.ObjectsAtMinimum,
-		arg.MinimumBytes,
-	)
-	return err
-}
-
 const insertPathProfile = `-- name: InsertPathProfile :execrows
 INSERT INTO path_profiles (
   path_pk,
@@ -611,6 +562,55 @@ func (q *Queries) InsertPathProfile(ctx context.Context, arg InsertPathProfilePa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const insertPathStorageClassTotal = `-- name: InsertPathStorageClassTotal :exec
+INSERT INTO path_storage_class_totals (
+  path_pk,
+  storage_class,
+  file_count,
+  size_bytes,
+  unsized_files,
+  billable_bytes,
+  files_at_minimum,
+  class_minimum_bytes
+) VALUES (
+  (SELECT path_pk FROM paths WHERE storage_pk = ?1 AND path = ?2),
+  ?3,
+  ?4,
+  ?5,
+  ?6,
+  ?7,
+  ?8,
+  ?9
+)
+`
+
+type InsertPathStorageClassTotalParams struct {
+	StoragePk         int64  `db:"storage_pk"`
+	Path              string `db:"path"`
+	StorageClass      string `db:"storage_class"`
+	FileCount         int64  `db:"file_count"`
+	SizeBytes         int64  `db:"size_bytes"`
+	UnsizedFiles      int64  `db:"unsized_files"`
+	BillableBytes     int64  `db:"billable_bytes"`
+	FilesAtMinimum    int64  `db:"files_at_minimum"`
+	ClassMinimumBytes int64  `db:"class_minimum_bytes"`
+}
+
+func (q *Queries) InsertPathStorageClassTotal(ctx context.Context, arg InsertPathStorageClassTotalParams) error {
+	_, err := q.db.ExecContext(ctx, insertPathStorageClassTotal,
+		arg.StoragePk,
+		arg.Path,
+		arg.StorageClass,
+		arg.FileCount,
+		arg.SizeBytes,
+		arg.UnsizedFiles,
+		arg.BillableBytes,
+		arg.FilesAtMinimum,
+		arg.ClassMinimumBytes,
+	)
+	return err
 }
 
 const insertPatternRules = `-- name: InsertPatternRules :execrows
@@ -690,75 +690,6 @@ func (q *Queries) ListAutomaticPaths(ctx context.Context, storagePk int64) ([]Li
 	return items, nil
 }
 
-const listOwnClassesUnder = `-- name: ListOwnClassesUnder :many
-SELECT
-  p.path,
-  c.storage_class,
-  c.object_count,
-  c.size_bytes,
-  c.unsized_objects,
-  c.billable_bytes,
-  c.objects_at_minimum,
-  c.minimum_bytes
-FROM paths AS p
-JOIN path_own_classes AS c
-  ON c.path_pk = p.path_pk
-WHERE p.storage_pk = ?1
-  AND p.path >= ?2
-  AND p.path < ?3
-`
-
-type ListOwnClassesUnderParams struct {
-	StoragePk int64  `db:"storage_pk"`
-	LowerPath string `db:"lower_path"`
-	UpperPath string `db:"upper_path"`
-}
-
-type ListOwnClassesUnderRow struct {
-	Path             string `db:"path"`
-	StorageClass     string `db:"storage_class"`
-	ObjectCount      int64  `db:"object_count"`
-	SizeBytes        int64  `db:"size_bytes"`
-	UnsizedObjects   int64  `db:"unsized_objects"`
-	BillableBytes    int64  `db:"billable_bytes"`
-	ObjectsAtMinimum int64  `db:"objects_at_minimum"`
-	MinimumBytes     int64  `db:"minimum_bytes"`
-}
-
-// The class rows of every registered path from lower_path up to before
-// upper_path.
-func (q *Queries) ListOwnClassesUnder(ctx context.Context, arg ListOwnClassesUnderParams) ([]ListOwnClassesUnderRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOwnClassesUnder, arg.StoragePk, arg.LowerPath, arg.UpperPath)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListOwnClassesUnderRow{}
-	for rows.Next() {
-		var i ListOwnClassesUnderRow
-		if err := rows.Scan(
-			&i.Path,
-			&i.StorageClass,
-			&i.ObjectCount,
-			&i.SizeBytes,
-			&i.UnsizedObjects,
-			&i.BillableBytes,
-			&i.ObjectsAtMinimum,
-			&i.MinimumBytes,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listOwnFiguresUnder = `-- name: ListOwnFiguresUnder :many
 SELECT
   path,
@@ -820,69 +751,6 @@ func (q *Queries) ListOwnFiguresUnder(ctx context.Context, arg ListOwnFiguresUnd
 	return items, nil
 }
 
-const listPathOwnClasses = `-- name: ListPathOwnClasses :many
-SELECT
-  c.storage_class,
-  c.object_count,
-  c.size_bytes,
-  c.unsized_objects,
-  c.billable_bytes,
-  c.objects_at_minimum,
-  c.minimum_bytes
-FROM paths AS p
-JOIN path_own_classes AS c
-  ON c.path_pk = p.path_pk
-WHERE p.storage_pk = ?1
-  AND p.path = ?2
-`
-
-type ListPathOwnClassesParams struct {
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
-}
-
-type ListPathOwnClassesRow struct {
-	StorageClass     string `db:"storage_class"`
-	ObjectCount      int64  `db:"object_count"`
-	SizeBytes        int64  `db:"size_bytes"`
-	UnsizedObjects   int64  `db:"unsized_objects"`
-	BillableBytes    int64  `db:"billable_bytes"`
-	ObjectsAtMinimum int64  `db:"objects_at_minimum"`
-	MinimumBytes     int64  `db:"minimum_bytes"`
-}
-
-// One registered path's class rows.
-func (q *Queries) ListPathOwnClasses(ctx context.Context, arg ListPathOwnClassesParams) ([]ListPathOwnClassesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPathOwnClasses, arg.StoragePk, arg.Path)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListPathOwnClassesRow{}
-	for rows.Next() {
-		var i ListPathOwnClassesRow
-		if err := rows.Scan(
-			&i.StorageClass,
-			&i.ObjectCount,
-			&i.SizeBytes,
-			&i.UnsizedObjects,
-			&i.BillableBytes,
-			&i.ObjectsAtMinimum,
-			&i.MinimumBytes,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPathProfilesAt = `-- name: ListPathProfilesAt :many
 SELECT
   p.path,
@@ -892,7 +760,7 @@ SELECT
 FROM paths AS p
 JOIN path_profiles AS pr
   ON pr.path_pk = p.path_pk
-JOIN inventory_handles AS h
+JOIN inventory_selections AS h
   ON h.storage_pk = p.storage_pk
 WHERE p.storage_pk = ?1
   AND h.profiles_manifest_sha256 = ?2
@@ -954,6 +822,69 @@ func (q *Queries) ListPathProfilesAt(ctx context.Context, arg ListPathProfilesAt
 	return items, nil
 }
 
+const listPathStorageClassTotals = `-- name: ListPathStorageClassTotals :many
+SELECT
+  c.storage_class,
+  c.file_count,
+  c.size_bytes,
+  c.unsized_files,
+  c.billable_bytes,
+  c.files_at_minimum,
+  c.class_minimum_bytes
+FROM paths AS p
+JOIN path_storage_class_totals AS c
+  ON c.path_pk = p.path_pk
+WHERE p.storage_pk = ?1
+  AND p.path = ?2
+`
+
+type ListPathStorageClassTotalsParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	Path      string `db:"path"`
+}
+
+type ListPathStorageClassTotalsRow struct {
+	StorageClass      string `db:"storage_class"`
+	FileCount         int64  `db:"file_count"`
+	SizeBytes         int64  `db:"size_bytes"`
+	UnsizedFiles      int64  `db:"unsized_files"`
+	BillableBytes     int64  `db:"billable_bytes"`
+	FilesAtMinimum    int64  `db:"files_at_minimum"`
+	ClassMinimumBytes int64  `db:"class_minimum_bytes"`
+}
+
+// One registered path's class rows.
+func (q *Queries) ListPathStorageClassTotals(ctx context.Context, arg ListPathStorageClassTotalsParams) ([]ListPathStorageClassTotalsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPathStorageClassTotals, arg.StoragePk, arg.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPathStorageClassTotalsRow{}
+	for rows.Next() {
+		var i ListPathStorageClassTotalsRow
+		if err := rows.Scan(
+			&i.StorageClass,
+			&i.FileCount,
+			&i.SizeBytes,
+			&i.UnsizedFiles,
+			&i.BillableBytes,
+			&i.FilesAtMinimum,
+			&i.ClassMinimumBytes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPatternRules = `-- name: ListPatternRules :many
 SELECT
   p.path,
@@ -982,6 +913,75 @@ func (q *Queries) ListPatternRules(ctx context.Context, storagePk int64) ([]List
 	for rows.Next() {
 		var i ListPatternRulesRow
 		if err := rows.Scan(&i.Path, &i.RulesFormat, &i.Rules); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStorageClassTotalsUnder = `-- name: ListStorageClassTotalsUnder :many
+SELECT
+  p.path,
+  c.storage_class,
+  c.file_count,
+  c.size_bytes,
+  c.unsized_files,
+  c.billable_bytes,
+  c.files_at_minimum,
+  c.class_minimum_bytes
+FROM paths AS p
+JOIN path_storage_class_totals AS c
+  ON c.path_pk = p.path_pk
+WHERE p.storage_pk = ?1
+  AND p.path >= ?2
+  AND p.path < ?3
+`
+
+type ListStorageClassTotalsUnderParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	LowerPath string `db:"lower_path"`
+	UpperPath string `db:"upper_path"`
+}
+
+type ListStorageClassTotalsUnderRow struct {
+	Path              string `db:"path"`
+	StorageClass      string `db:"storage_class"`
+	FileCount         int64  `db:"file_count"`
+	SizeBytes         int64  `db:"size_bytes"`
+	UnsizedFiles      int64  `db:"unsized_files"`
+	BillableBytes     int64  `db:"billable_bytes"`
+	FilesAtMinimum    int64  `db:"files_at_minimum"`
+	ClassMinimumBytes int64  `db:"class_minimum_bytes"`
+}
+
+// The class rows of every registered path from lower_path up to before
+// upper_path.
+func (q *Queries) ListStorageClassTotalsUnder(ctx context.Context, arg ListStorageClassTotalsUnderParams) ([]ListStorageClassTotalsUnderRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStorageClassTotalsUnder, arg.StoragePk, arg.LowerPath, arg.UpperPath)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStorageClassTotalsUnderRow{}
+	for rows.Next() {
+		var i ListStorageClassTotalsUnderRow
+		if err := rows.Scan(
+			&i.Path,
+			&i.StorageClass,
+			&i.FileCount,
+			&i.SizeBytes,
+			&i.UnsizedFiles,
+			&i.BillableBytes,
+			&i.FilesAtMinimum,
+			&i.ClassMinimumBytes,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1026,47 +1026,6 @@ func (q *Queries) SetAutomaticMethod(ctx context.Context, arg SetAutomaticMethod
 	return result.RowsAffected()
 }
 
-const setHandleFigures = `-- name: SetHandleFigures :execrows
-UPDATE inventory_handles
-SET
-  figures_manifest_sha256 = ?1,
-  figures_registration_generation = ?2
-WHERE storage_pk = ?3
-`
-
-type SetHandleFiguresParams struct {
-	FiguresManifestSha256         []byte        `db:"figures_manifest_sha256"`
-	FiguresRegistrationGeneration sql.NullInt64 `db:"figures_registration_generation"`
-	StoragePk                     int64         `db:"storage_pk"`
-}
-
-func (q *Queries) SetHandleFigures(ctx context.Context, arg SetHandleFiguresParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setHandleFigures, arg.FiguresManifestSha256, arg.FiguresRegistrationGeneration, arg.StoragePk)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const setHandleProfiles = `-- name: SetHandleProfiles :exec
-UPDATE inventory_handles
-SET
-  profiles_manifest_sha256 = ?1
-WHERE storage_pk = ?2
-`
-
-type SetHandleProfilesParams struct {
-	ProfilesManifestSha256 []byte `db:"profiles_manifest_sha256"`
-	StoragePk              int64  `db:"storage_pk"`
-}
-
-// The manifest whose keys every stored profile of the storage holds, set
-// by a writer that replaces them all, null where it deletes them all.
-func (q *Queries) SetHandleProfiles(ctx context.Context, arg SetHandleProfilesParams) error {
-	_, err := q.db.ExecContext(ctx, setHandleProfiles, arg.ProfilesManifestSha256, arg.StoragePk)
-	return err
-}
-
 const setPathOwnFigures = `-- name: SetPathOwnFigures :execrows
 UPDATE paths
 SET
@@ -1103,6 +1062,47 @@ func (q *Queries) SetPathOwnFigures(ctx context.Context, arg SetPathOwnFiguresPa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setSelectionFigures = `-- name: SetSelectionFigures :execrows
+UPDATE inventory_selections
+SET
+  figures_manifest_sha256 = ?1,
+  figures_registration_generation = ?2
+WHERE storage_pk = ?3
+`
+
+type SetSelectionFiguresParams struct {
+	FiguresManifestSha256         []byte        `db:"figures_manifest_sha256"`
+	FiguresRegistrationGeneration sql.NullInt64 `db:"figures_registration_generation"`
+	StoragePk                     int64         `db:"storage_pk"`
+}
+
+func (q *Queries) SetSelectionFigures(ctx context.Context, arg SetSelectionFiguresParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setSelectionFigures, arg.FiguresManifestSha256, arg.FiguresRegistrationGeneration, arg.StoragePk)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setSelectionProfiles = `-- name: SetSelectionProfiles :exec
+UPDATE inventory_selections
+SET
+  profiles_manifest_sha256 = ?1
+WHERE storage_pk = ?2
+`
+
+type SetSelectionProfilesParams struct {
+	ProfilesManifestSha256 []byte `db:"profiles_manifest_sha256"`
+	StoragePk              int64  `db:"storage_pk"`
+}
+
+// The manifest whose keys every stored profile of the storage holds, set
+// by a writer that replaces them all, null where it deletes them all.
+func (q *Queries) SetSelectionProfiles(ctx context.Context, arg SetSelectionProfilesParams) error {
+	_, err := q.db.ExecContext(ctx, setSelectionProfiles, arg.ProfilesManifestSha256, arg.StoragePk)
+	return err
 }
 
 const sumOwnFilesUnder = `-- name: SumOwnFilesUnder :one

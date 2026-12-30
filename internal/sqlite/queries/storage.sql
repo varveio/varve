@@ -25,7 +25,7 @@ SELECT
   CAST(COALESCE(storages.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine
 FROM storages
 LEFT JOIN machines ON machines.machine_pk = storages.machine_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE storages.kind = 'machine_filesystem'
   AND storages.machine_pk = COALESCE(sqlc.narg(machine_pk), (SELECT record_machine.machine_pk FROM record_machine))
@@ -40,7 +40,7 @@ SELECT
   CAST(COALESCE(storages.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine
 FROM storages
 LEFT JOIN machines ON machines.machine_pk = storages.machine_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE storages.kind <> 'bucket'
   AND storages.slug = CAST(sqlc.arg(slug) AS TEXT);
@@ -54,7 +54,7 @@ SELECT
   CAST(COALESCE(storages.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine
 FROM storages
 LEFT JOIN machines ON machines.machine_pk = storages.machine_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE storages.kind <> 'bucket'
   AND storages.storage_id = sqlc.arg(storage_id);
@@ -68,7 +68,7 @@ SELECT
   CAST(COALESCE(storages.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine
 FROM storages
 LEFT JOIN machines ON machines.machine_pk = storages.machine_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE storages.kind = 'remote_filesystem'
   AND storages.filesystem_uri = CAST(sqlc.arg(filesystem_uri) AS TEXT);
@@ -82,7 +82,7 @@ SELECT
   CAST(COALESCE(storages.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine
 FROM storages
 LEFT JOIN machines ON machines.machine_pk = storages.machine_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE storages.kind <> 'bucket'
 ORDER BY
@@ -184,7 +184,7 @@ SELECT
   accounts.account_settings
 FROM storages
 LEFT JOIN cloud_accounts AS accounts ON accounts.cloud_account_pk = storages.cloud_account_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE storages.kind = 'bucket'
   AND storages.protocol = CAST(sqlc.arg(protocol) AS TEXT)
@@ -200,7 +200,7 @@ SELECT
   accounts.account_settings
 FROM storages
 LEFT JOIN cloud_accounts AS accounts ON accounts.cloud_account_pk = storages.cloud_account_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE storages.kind = 'bucket'
   AND storages.slug = CAST(sqlc.arg(slug) AS TEXT);
@@ -214,7 +214,7 @@ SELECT
   accounts.account_settings
 FROM storages
 LEFT JOIN cloud_accounts AS accounts ON accounts.cloud_account_pk = storages.cloud_account_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE storages.kind = 'bucket'
   AND storages.storage_id = sqlc.arg(storage_id);
@@ -238,7 +238,7 @@ SELECT
   accounts.account_settings
 FROM storages
 LEFT JOIN cloud_accounts AS accounts ON accounts.cloud_account_pk = storages.cloud_account_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = storages.storage_pk
+LEFT JOIN inventory_selections AS h ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE storages.kind = 'bucket'
 ORDER BY storages.slug;

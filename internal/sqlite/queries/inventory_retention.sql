@@ -11,7 +11,7 @@ SELECT
   storages.protocol,
   machines.slug AS machine_slug
 FROM storages
-LEFT JOIN inventory_handles AS h
+LEFT JOIN inventory_selections AS h
   ON h.storage_pk = storages.storage_pk
 LEFT JOIN inventories AS in_use
   ON in_use.inventory_pk = h.inventory_pk
@@ -61,7 +61,7 @@ WHERE inventories.storage_pk = sqlc.arg(storage_pk)
   AND inventories.inventory_id <> sqlc.arg(completed_id)
   AND NOT EXISTS (
     SELECT 1
-    FROM inventory_handles AS h
+    FROM inventory_selections AS h
     WHERE h.storage_pk = inventories.storage_pk
       AND h.inventory_pk = inventories.inventory_pk
   )
@@ -103,7 +103,7 @@ WHERE inventories.inventory_pk IN (
       AND copies.ownership = 'received'
       AND NOT EXISTS (
         SELECT 1
-        FROM inventory_handles AS h
+        FROM inventory_selections AS h
         WHERE h.storage_pk = copies.storage_pk
           AND h.inventory_pk = copies.inventory_pk
       )

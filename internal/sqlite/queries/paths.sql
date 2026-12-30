@@ -29,9 +29,9 @@ SELECT
   p.subtree_size_bytes,
   p.subtree_allocated_bytes,
   p.subtree_newest_modified_at,
-  p.evidence_started_at,
+  p.observed_from,
   p.observed_at,
-  p.current_through,
+  p.current_through_at,
   p.observation_source,
   p.observation_inventory_id,
   CASE
@@ -45,7 +45,7 @@ SELECT
   p.observation_details,
   p.registration_method
 FROM paths AS p
-LEFT JOIN inventory_handles AS h
+LEFT JOIN inventory_selections AS h
   ON h.storage_pk = p.storage_pk
 LEFT JOIN inventories AS in_use
   ON in_use.inventory_pk = h.inventory_pk
@@ -115,7 +115,7 @@ SELECT
   key,
   kind,
   value,
-  num
+  numeric_value
 FROM path_attributes
 WHERE path_pk = ?
 ORDER BY
@@ -198,9 +198,9 @@ SET
   subtree_allocated_bytes = NULL,
   subtree_size_bytes = NULL,
   subtree_newest_modified_at = NULL,
-  evidence_started_at = NULL,
+  observed_from = NULL,
   observed_at = NULL,
-  current_through = NULL,
+  current_through_at = NULL,
   observation_source = NULL,
   observation_inventory_id = NULL,
   observation_version_stamp_sha256 = NULL,
@@ -261,13 +261,13 @@ INSERT INTO path_attributes (
   key,
   kind,
   value,
-  num
+  numeric_value
 ) VALUES (
   sqlc.arg(path_pk),
   sqlc.arg(key),
   sqlc.arg(kind),
   sqlc.arg(value),
-  sqlc.narg(num)
+  sqlc.narg(numeric_value)
 );
 
 -- name: DeletePathAttributeKey :execresult
@@ -368,13 +368,13 @@ INSERT INTO path_attributes (
   key,
   kind,
   value,
-  num
+  numeric_value
 )
 SELECT
   sqlc.arg(to_path_pk),
   source.key,
   source.kind,
   source.value,
-  source.num
+  source.numeric_value
 FROM path_attributes AS source
 WHERE source.path_pk = sqlc.arg(from_path_pk);

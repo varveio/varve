@@ -39,24 +39,23 @@ type Inventory struct {
 	ScopePrefix              sql.NullString `db:"scope_prefix"`
 	AuthMode                 sql.NullString `db:"auth_mode"`
 	Attempt                  sql.NullInt64  `db:"attempt"`
-	RequestedAt              sql.NullInt64  `db:"requested_at"`
-	ImportedAt               sql.NullInt64  `db:"imported_at"`
+	CreatedAt                int64          `db:"created_at"`
 	Ownership                string         `db:"ownership"`
 	Location                 sql.NullString `db:"location"`
 	Snapshot                 []byte         `db:"snapshot"`
 	StorageMatch             sql.NullString `db:"storage_match"`
 	AttemptStartedAt         sql.NullInt64  `db:"attempt_started_at"`
-	SettledAt                sql.NullInt64  `db:"settled_at"`
+	FinishedAt               sql.NullInt64  `db:"finished_at"`
 	CancelRequestedAt        sql.NullInt64  `db:"cancel_requested_at"`
 	ListingError             sql.NullString `db:"listing_error"`
 	Coverage                 sql.NullString `db:"coverage"`
-	ObjectCount              sql.NullInt64  `db:"object_count"`
-	TotalBytes               sql.NullInt64  `db:"total_bytes"`
+	FileCount                sql.NullInt64  `db:"file_count"`
+	SizeBytes                sql.NullInt64  `db:"size_bytes"`
 	AllocatedBytes           sql.NullInt64  `db:"allocated_bytes"`
 	UnsizedFiles             int64          `db:"unsized_files"`
 	UnmeasuredEntries        int64          `db:"unmeasured_entries"`
 	ObservedFrom             sql.NullInt64  `db:"observed_from"`
-	ObservedThrough          sql.NullInt64  `db:"observed_through"`
+	ObservedAt               sql.NullInt64  `db:"observed_at"`
 	UnreadEntriesOnly        sql.NullInt64  `db:"unread_entries_only"`
 	ManifestSha256           []byte         `db:"manifest_sha256"`
 	VolumeIDKind             sql.NullString `db:"volume_id_kind"`
@@ -78,11 +77,11 @@ type Inventory struct {
 	FilesystemMeasuredAt     sql.NullInt64  `db:"filesystem_measured_at"`
 }
 
-type InventoryHandle struct {
+type InventorySelection struct {
 	StoragePk                     int64         `db:"storage_pk"`
 	InventoryPk                   int64         `db:"inventory_pk"`
 	ManifestSha256                []byte        `db:"manifest_sha256"`
-	AttachedAt                    int64         `db:"attached_at"`
+	PutInUseAt                    int64         `db:"put_in_use_at"`
 	FiguresManifestSha256         []byte        `db:"figures_manifest_sha256"`
 	FiguresRegistrationGeneration sql.NullInt64 `db:"figures_registration_generation"`
 	ProfilesManifestSha256        []byte        `db:"profiles_manifest_sha256"`
@@ -123,9 +122,9 @@ type Path struct {
 	SubtreeSizeBytes              interface{}   `db:"subtree_size_bytes"`
 	SubtreeAllocatedBytes         interface{}   `db:"subtree_allocated_bytes"`
 	SubtreeNewestModifiedAt       sql.NullInt64 `db:"subtree_newest_modified_at"`
-	EvidenceStartedAt             sql.NullInt64 `db:"evidence_started_at"`
+	ObservedFrom                  sql.NullInt64 `db:"observed_from"`
 	ObservedAt                    sql.NullInt64 `db:"observed_at"`
-	CurrentThrough                sql.NullInt64 `db:"current_through"`
+	CurrentThroughAt              sql.NullInt64 `db:"current_through_at"`
 	ObservationSource             interface{}   `db:"observation_source"`
 	ObservationInventoryID        interface{}   `db:"observation_inventory_id"`
 	ObservationVersionStampSha256 []byte        `db:"observation_version_stamp_sha256"`
@@ -133,22 +132,11 @@ type Path struct {
 }
 
 type PathAttribute struct {
-	PathPk int64       `db:"path_pk"`
-	Key    string      `db:"key"`
-	Kind   string      `db:"kind"`
-	Value  string      `db:"value"`
-	Num    interface{} `db:"num"`
-}
-
-type PathOwnClass struct {
-	PathPk           int64  `db:"path_pk"`
-	StorageClass     string `db:"storage_class"`
-	ObjectCount      int64  `db:"object_count"`
-	SizeBytes        int64  `db:"size_bytes"`
-	UnsizedObjects   int64  `db:"unsized_objects"`
-	BillableBytes    int64  `db:"billable_bytes"`
-	ObjectsAtMinimum int64  `db:"objects_at_minimum"`
-	MinimumBytes     int64  `db:"minimum_bytes"`
+	PathPk       int64       `db:"path_pk"`
+	Key          string      `db:"key"`
+	Kind         string      `db:"kind"`
+	Value        string      `db:"value"`
+	NumericValue interface{} `db:"numeric_value"`
 }
 
 type PathPatternRule struct {
@@ -163,6 +151,17 @@ type PathProfile struct {
 	Producer       string `db:"producer"`
 	Profile        []byte `db:"profile"`
 	Patterns       []byte `db:"patterns"`
+}
+
+type PathStorageClassTotal struct {
+	PathPk            int64  `db:"path_pk"`
+	StorageClass      string `db:"storage_class"`
+	FileCount         int64  `db:"file_count"`
+	SizeBytes         int64  `db:"size_bytes"`
+	UnsizedFiles      int64  `db:"unsized_files"`
+	BillableBytes     int64  `db:"billable_bytes"`
+	FilesAtMinimum    int64  `db:"files_at_minimum"`
+	ClassMinimumBytes int64  `db:"class_minimum_bytes"`
 }
 
 type PathTag struct {

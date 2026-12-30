@@ -111,9 +111,7 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload []byte
 	}
 	copy(record.ID[:], row.InventoryID)
 
-	if err := readInventoryTimes(row, &record); err != nil {
-		return storage.InventoryRecord{}, err
-	}
+	readInventoryTimes(row, &record)
 	if record.Result, err = resultOf(row); err != nil {
 		return storage.InventoryRecord{}, err
 	}
@@ -130,19 +128,11 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload []byte
 	return record, nil
 }
 
-func readInventoryTimes(row sqlcgen.Inventory, record *storage.InventoryRecord) error {
-	created := row.RequestedAt
-	if !created.Valid {
-		created = row.ImportedAt
-	}
-	if !created.Valid {
-		return errors.New("database contains an inventory without a creation time")
-	}
-	record.CreatedAt = timeOf(created.Int64)
+func readInventoryTimes(row sqlcgen.Inventory, record *storage.InventoryRecord) {
+	record.CreatedAt = timeOf(row.CreatedAt)
 	record.AttemptStartedAt = nullTimeOf(row.AttemptStartedAt)
-	record.FinishedAt = nullTimeOf(row.SettledAt)
+	record.FinishedAt = nullTimeOf(row.FinishedAt)
 	record.CancelRequestedAt = nullTimeOf(row.CancelRequestedAt)
-	return nil
 }
 
 func resultOf(row sqlcgen.Inventory) (*storage.InventoryResult, error) {
@@ -150,7 +140,7 @@ func resultOf(row sqlcgen.Inventory) (*storage.InventoryResult, error) {
 		return nil, nil
 	}
 
-	finished := nullTimeOf(row.ObservedThrough)
+	finished := nullTimeOf(row.ObservedAt)
 	if finished == nil {
 		return nil, errors.New("database contains an inventory result without a listing end")
 	}
@@ -158,8 +148,8 @@ func resultOf(row sqlcgen.Inventory) (*storage.InventoryResult, error) {
 	return &storage.InventoryResult{
 		Coverage:              storage.InventoryCoverage(row.Coverage.String),
 		UnreadEntriesOnly:     int64Pointer(row.UnreadEntriesOnly),
-		FileCount:             int64Pointer(row.ObjectCount),
-		SizeBytes:             int64Pointer(row.TotalBytes),
+		FileCount:             int64Pointer(row.FileCount),
+		SizeBytes:             int64Pointer(row.SizeBytes),
 		AllocatedBytes:        int64Pointer(row.AllocatedBytes),
 		LeftOut:               storage.LeftOut{UnsizedFiles: row.UnsizedFiles, UnmeasuredEntries: row.UnmeasuredEntries},
 		ListingStartedAt:      nullTimeOf(row.ObservedFrom),

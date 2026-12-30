@@ -27,9 +27,9 @@ SET
   subtree_allocated_bytes = NULL,
   subtree_size_bytes = NULL,
   subtree_newest_modified_at = NULL,
-  evidence_started_at = NULL,
+  observed_from = NULL,
   observed_at = NULL,
-  current_through = NULL,
+  current_through_at = NULL,
   observation_source = NULL,
   observation_inventory_id = NULL,
   observation_version_stamp_sha256 = NULL,
@@ -79,14 +79,14 @@ INSERT INTO path_attributes (
   key,
   kind,
   value,
-  num
+  numeric_value
 )
 SELECT
   ?1,
   source.key,
   source.kind,
   source.value,
-  source.num
+  source.numeric_value
 FROM path_attributes AS source
 WHERE source.path_pk = ?2
 `
@@ -339,9 +339,9 @@ SELECT
   p.subtree_size_bytes,
   p.subtree_allocated_bytes,
   p.subtree_newest_modified_at,
-  p.evidence_started_at,
+  p.observed_from,
   p.observed_at,
-  p.current_through,
+  p.current_through_at,
   p.observation_source,
   p.observation_inventory_id,
   CASE
@@ -355,7 +355,7 @@ SELECT
   p.observation_details,
   p.registration_method
 FROM paths AS p
-LEFT JOIN inventory_handles AS h
+LEFT JOIN inventory_selections AS h
   ON h.storage_pk = p.storage_pk
 LEFT JOIN inventories AS in_use
   ON in_use.inventory_pk = h.inventory_pk
@@ -383,9 +383,9 @@ type GetRegisteredPathRow struct {
 	SubtreeSizeBytes              interface{}   `db:"subtree_size_bytes"`
 	SubtreeAllocatedBytes         interface{}   `db:"subtree_allocated_bytes"`
 	SubtreeNewestModifiedAt       sql.NullInt64 `db:"subtree_newest_modified_at"`
-	EvidenceStartedAt             sql.NullInt64 `db:"evidence_started_at"`
+	ObservedFrom                  sql.NullInt64 `db:"observed_from"`
 	ObservedAt                    sql.NullInt64 `db:"observed_at"`
-	CurrentThrough                sql.NullInt64 `db:"current_through"`
+	CurrentThroughAt              sql.NullInt64 `db:"current_through_at"`
 	ObservationSource             interface{}   `db:"observation_source"`
 	ObservationInventoryID        interface{}   `db:"observation_inventory_id"`
 	ObservationVersionStampSha256 interface{}   `db:"observation_version_stamp_sha256"`
@@ -411,9 +411,9 @@ func (q *Queries) GetRegisteredPath(ctx context.Context, arg GetRegisteredPathPa
 		&i.SubtreeSizeBytes,
 		&i.SubtreeAllocatedBytes,
 		&i.SubtreeNewestModifiedAt,
-		&i.EvidenceStartedAt,
+		&i.ObservedFrom,
 		&i.ObservedAt,
-		&i.CurrentThrough,
+		&i.CurrentThroughAt,
 		&i.ObservationSource,
 		&i.ObservationInventoryID,
 		&i.ObservationVersionStampSha256,
@@ -512,7 +512,7 @@ INSERT INTO path_attributes (
   key,
   kind,
   value,
-  num
+  numeric_value
 ) VALUES (
   ?1,
   ?2,
@@ -523,11 +523,11 @@ INSERT INTO path_attributes (
 `
 
 type InsertPathAttributeRowParams struct {
-	PathPk int64       `db:"path_pk"`
-	Key    string      `db:"key"`
-	Kind   string      `db:"kind"`
-	Value  string      `db:"value"`
-	Num    interface{} `db:"num"`
+	PathPk       int64       `db:"path_pk"`
+	Key          string      `db:"key"`
+	Kind         string      `db:"kind"`
+	Value        string      `db:"value"`
+	NumericValue interface{} `db:"numeric_value"`
 }
 
 func (q *Queries) InsertPathAttributeRow(ctx context.Context, arg InsertPathAttributeRowParams) error {
@@ -536,7 +536,7 @@ func (q *Queries) InsertPathAttributeRow(ctx context.Context, arg InsertPathAttr
 		arg.Key,
 		arg.Kind,
 		arg.Value,
-		arg.Num,
+		arg.NumericValue,
 	)
 	return err
 }
@@ -546,7 +546,7 @@ SELECT
   key,
   kind,
   value,
-  num
+  numeric_value
 FROM path_attributes
 WHERE path_pk = ?
 ORDER BY
@@ -555,10 +555,10 @@ ORDER BY
 `
 
 type ListAttributesForPathRow struct {
-	Key   string      `db:"key"`
-	Kind  string      `db:"kind"`
-	Value string      `db:"value"`
-	Num   interface{} `db:"num"`
+	Key          string      `db:"key"`
+	Kind         string      `db:"kind"`
+	Value        string      `db:"value"`
+	NumericValue interface{} `db:"numeric_value"`
 }
 
 func (q *Queries) ListAttributesForPath(ctx context.Context, pathPk int64) ([]ListAttributesForPathRow, error) {
@@ -574,7 +574,7 @@ func (q *Queries) ListAttributesForPath(ctx context.Context, pathPk int64) ([]Li
 			&i.Key,
 			&i.Kind,
 			&i.Value,
-			&i.Num,
+			&i.NumericValue,
 		); err != nil {
 			return nil, err
 		}

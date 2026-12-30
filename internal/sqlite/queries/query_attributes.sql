@@ -4,7 +4,7 @@ SELECT
   attribute.key,
   attribute.kind,
   attribute.value,
-  attribute.num
+  attribute.numeric_value
 FROM json_each(sqlc.arg(paths)) AS member
 CROSS JOIN paths AS p
   ON p.storage_pk = sqlc.arg(storage_pk)
@@ -24,8 +24,8 @@ SELECT
   CAST(count(DISTINCT CASE WHEN attribute.kind = 'n' THEN attribute.path_pk END) AS INTEGER) AS number_count,
   CAST(count(DISTINCT CASE WHEN attribute.kind = 's' THEN attribute.path_pk END) AS INTEGER) AS string_count,
   CAST(count(DISTINCT CASE WHEN attribute.kind = 'm' THEN attribute.path_pk END) AS INTEGER) AS array_count,
-  CAST(coalesce(min(CASE WHEN attribute.kind = 'n' THEN attribute.num END), 0) AS REAL) AS least,
-  CAST(coalesce(max(CASE WHEN attribute.kind = 'n' THEN attribute.num END), 0) AS REAL) AS greatest
+  CAST(coalesce(min(CASE WHEN attribute.kind = 'n' THEN attribute.numeric_value END), 0) AS REAL) AS least,
+  CAST(coalesce(max(CASE WHEN attribute.kind = 'n' THEN attribute.numeric_value END), 0) AS REAL) AS greatest
 FROM json_each(sqlc.arg(paths)) AS matched
 CROSS JOIN paths AS p
   ON p.storage_pk = sqlc.arg(storage_pk)
@@ -56,7 +56,7 @@ GROUP BY
 SELECT
   p.path,
   CASE min(attribute.kind)
-    WHEN 'n' THEN min(attribute.num)
+    WHEN 'n' THEN min(attribute.numeric_value)
     ELSE min(attribute.value)
   END AS sort_key
 FROM paths AS p
@@ -70,7 +70,7 @@ GROUP BY p.path_pk, p.path;
 SELECT
   p.path,
   CASE min(attribute.kind)
-    WHEN 'n' THEN min(attribute.num)
+    WHEN 'n' THEN min(attribute.numeric_value)
     ELSE min(attribute.value)
   END AS sort_key
 FROM json_each(sqlc.arg(paths)) AS matched

@@ -113,11 +113,11 @@ func TestDeleteInventoryAfterConcurrentSelectionIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := sqlcgen.New(tx).UpsertInventoryHandle(ctx, sqlcgen.UpsertInventoryHandleParams{
+	if err := sqlcgen.New(tx).UpsertInventorySelection(ctx, sqlcgen.UpsertInventorySelectionParams{
 		StoragePk:      pk,
 		InventoryID:    id[:],
 		ManifestSha256: storedDigest(strings.Repeat("a", 64)),
-		AttachedAt:     storedTime(inventoryTestTime),
+		PutInUseAt:     storedTime(inventoryTestTime),
 	}); err != nil {
 		t.Fatal(err)
 	}

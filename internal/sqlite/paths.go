@@ -442,11 +442,11 @@ func writeAttributes(ctx context.Context, queries *sqlcgen.Queries, pathPK int64
 				num = *row.Num
 			}
 			if err := queries.InsertPathAttributeRow(ctx, sqlcgen.InsertPathAttributeRowParams{
-				PathPk: pathPK,
-				Key:    row.Key,
-				Kind:   string(row.Kind),
-				Value:  row.Value,
-				Num:    num,
+				PathPk:       pathPK,
+				Key:          row.Key,
+				Kind:         string(row.Kind),
+				Value:        row.Value,
+				NumericValue: num,
 			}); err != nil {
 				return false, classify(err)
 			}
@@ -498,7 +498,7 @@ func listAttributes(ctx context.Context, queries *sqlcgen.Queries, pathPK int64)
 	}
 	encoded := make([]storage.AttributeRow, len(rows))
 	for i, row := range rows {
-		num, err := nullableFloat64(row.Num)
+		num, err := nullableFloat64(row.NumericValue)
 		if err != nil {
 			return nil, err
 		}
@@ -563,7 +563,7 @@ func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.Get
 			row.ObservationDetails,
 		) &&
 			!row.EntryModifiedAt.Valid && !row.SubtreeNewestModifiedAt.Valid &&
-			!row.EvidenceStartedAt.Valid && !row.ObservedAt.Valid && !row.CurrentThrough.Valid {
+			!row.ObservedFrom.Valid && !row.ObservedAt.Valid && !row.CurrentThroughAt.Valid {
 			return record, nil
 		}
 		return storage.PathRecord{}, errors.New("database contains incomplete prefix observation")
@@ -571,15 +571,15 @@ func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.Get
 
 	coverage, coverageOK := nullableString(row.ObservationCoverage)
 
-	if !row.ObservedAt.Valid || !row.CurrentThrough.Valid || !coverageOK {
+	if !row.ObservedAt.Valid || !row.CurrentThroughAt.Valid || !coverageOK {
 		return storage.PathRecord{}, errors.New("database contains incomplete prefix observation")
 	}
 	obs := storage.ObservationRecord{
 		Kind:             reconcile.Kind(kind),
 		Coverage:         reconcile.Coverage(coverage),
-		ObservedFrom:     nullTimeOf(row.EvidenceStartedAt),
+		ObservedFrom:     nullTimeOf(row.ObservedFrom),
 		ObservedAt:       timeOf(row.ObservedAt.Int64),
-		CurrentThroughAt: timeOf(row.CurrentThrough.Int64),
+		CurrentThroughAt: timeOf(row.CurrentThroughAt.Int64),
 	}
 	if row.EntrySizeBytes != nil || row.EntryAllocatedBytes != nil {
 		size, allocated, bytes, err := readSizes(row.EntrySizeBytes, row.EntryAllocatedBytes)

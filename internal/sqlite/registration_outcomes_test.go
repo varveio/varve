@@ -54,7 +54,7 @@ func TestFiguresReadUnderAnotherHolderLeaveThePathUncounted(t *testing.T) {
 				// holder guard were removed.
 				execAll(t, record.store.db,
 					"UPDATE paths SET own_file_count = 2, own_size_bytes = 20, own_newest_files = 2 WHERE path = 'a/b/'",
-					"UPDATE path_own_classes SET object_count = 2, size_bytes = 20, billable_bytes = 20 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'a/b/')")
+					"UPDATE path_storage_class_totals SET file_count = 2, size_bytes = 20, billable_bytes = 20 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'a/b/')")
 				before := record.ownTotals(t)
 
 				one := record.publication(record.source(t)).Figures.Paths["a/"]
@@ -96,7 +96,7 @@ func TestFiguresReadUnderAnotherHolderLeaveThePathUncounted(t *testing.T) {
 func TestABatchWhoseReceiptsCannotBeReadKeepsItsRegistrations(t *testing.T) {
 	record := newFiguresRecord(t)
 	record.publish(t)
-	const unreadable = `observed_kind = 'absent', observation_coverage = 'full', observation_source = 'live', observed_at = 0, current_through = 0, observation_details = '{"unread_entries_only_count": -1}'`
+	const unreadable = `observed_kind = 'absent', observation_coverage = 'full', observation_source = 'live', observed_at = 0, current_through_at = 0, observation_details = '{"unread_entries_only_count": -1}'`
 	// Registering y/ makes the row of z/, already written, unreadable.
 	execAll(t, record.store.db, "CREATE TRIGGER unreadable_receipt AFTER INSERT ON paths WHEN NEW.path = 'y/' BEGIN UPDATE paths SET "+unreadable+" WHERE path = 'z/'; END")
 
@@ -109,7 +109,7 @@ func TestABatchWhoseReceiptsCannotBeReadKeepsItsRegistrations(t *testing.T) {
 		t.Fatalf("ApplyRegistrations = (%+v, %v), want an error and no result", results, err)
 	}
 
-	execAll(t, record.store.db, "DROP TRIGGER unreadable_receipt", "UPDATE paths SET observed_kind = NULL, observation_coverage = NULL, observation_source = NULL, observed_at = NULL, current_through = NULL, observation_details = NULL WHERE path = 'z/'")
+	execAll(t, record.store.db, "DROP TRIGGER unreadable_receipt", "UPDATE paths SET observed_kind = NULL, observation_coverage = NULL, observation_source = NULL, observed_at = NULL, current_through_at = NULL, observation_details = NULL WHERE path = 'z/'")
 	for path, team := range map[string]string{"z/": "ops", "y/": "lab"} {
 		state, err := record.store.GetMetadataState(t.Context(), record.id.Owner(), path)
 		if err != nil || state.Registration == nil || !state.Registration.RegisteredAt.Equal(record.listed) {

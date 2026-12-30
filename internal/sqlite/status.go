@@ -52,7 +52,7 @@ func (store *Store) ReadStatus(ctx context.Context, request storage.StatusReques
 	}
 	for _, row := range observations {
 		latest := new(timeOf(row.LatestCurrentThrough))
-		listed := storage.CurrentThroughPtr(nullTimeOf(row.ObservedThrough), row.ReportFormat.Valid)
+		listed := storage.CurrentThroughPtr(nullTimeOf(row.ObservedAt), row.ReportFormat.Valid)
 		if storage.CompareTimes(latest, listed) != storage.TimeLater {
 			continue
 		}

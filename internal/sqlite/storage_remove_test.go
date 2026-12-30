@@ -145,7 +145,7 @@ func (record removalRecord) selectedInventory(t *testing.T, id extid.StorageID) 
 	err := record.store.db.QueryRowContext(context.Background(), `
 		SELECT EXISTS (
 			SELECT 1
-			FROM inventory_handles AS h
+			FROM inventory_selections AS h
 			JOIN storages AS s
 				ON s.storage_pk = h.storage_pk
 			WHERE s.storage_id = ?
@@ -181,7 +181,7 @@ func TestRemoveStorageWithItsSelectedInventory(t *testing.T) {
 	if _, err := record.store.GetResource(context.Background(), record.bucket); !errors.Is(err, storage.ErrBucketNotFound) {
 		t.Fatalf("read after removal: %v", err)
 	}
-	for _, table := range []string{"inventories", "inventory_handles"} {
+	for _, table := range []string{"inventories", "inventory_selections"} {
 		if got := record.count(t, table); got != 0 {
 			t.Fatalf("%s holds %d rows", table, got)
 		}

@@ -16,7 +16,7 @@ SELECT
   a.key,
   a.kind,
   a.value,
-  a.num
+  a.numeric_value
 FROM paths AS p
 JOIN path_attributes AS a
   ON a.path_pk = p.path_pk
@@ -34,11 +34,11 @@ type ListAttributesForPathsParams struct {
 }
 
 type ListAttributesForPathsRow struct {
-	Path  string      `db:"path"`
-	Key   string      `db:"key"`
-	Kind  string      `db:"kind"`
-	Value string      `db:"value"`
-	Num   interface{} `db:"num"`
+	Path         string      `db:"path"`
+	Key          string      `db:"key"`
+	Kind         string      `db:"kind"`
+	Value        string      `db:"value"`
+	NumericValue interface{} `db:"numeric_value"`
 }
 
 func (q *Queries) ListAttributesForPaths(ctx context.Context, arg ListAttributesForPathsParams) ([]ListAttributesForPathsRow, error) {
@@ -55,7 +55,7 @@ func (q *Queries) ListAttributesForPaths(ctx context.Context, arg ListAttributes
 			&i.Key,
 			&i.Kind,
 			&i.Value,
-			&i.Num,
+			&i.NumericValue,
 		); err != nil {
 			return nil, err
 		}
@@ -87,9 +87,9 @@ SELECT
   p.subtree_size_bytes,
   p.subtree_allocated_bytes,
   p.subtree_newest_modified_at,
-  p.evidence_started_at,
+  p.observed_from,
   p.observed_at,
-  p.current_through,
+  p.current_through_at,
   p.observation_source,
   p.observation_inventory_id,
   CASE
@@ -103,7 +103,7 @@ SELECT
   p.observation_details,
   p.registration_method
 FROM paths AS p
-LEFT JOIN inventory_handles AS h
+LEFT JOIN inventory_selections AS h
   ON h.storage_pk = p.storage_pk
 LEFT JOIN inventories AS in_use
   ON in_use.inventory_pk = h.inventory_pk
@@ -133,9 +133,9 @@ type ListRegistrationsForPathsRow struct {
 	SubtreeSizeBytes              interface{}   `db:"subtree_size_bytes"`
 	SubtreeAllocatedBytes         interface{}   `db:"subtree_allocated_bytes"`
 	SubtreeNewestModifiedAt       sql.NullInt64 `db:"subtree_newest_modified_at"`
-	EvidenceStartedAt             sql.NullInt64 `db:"evidence_started_at"`
+	ObservedFrom                  sql.NullInt64 `db:"observed_from"`
 	ObservedAt                    sql.NullInt64 `db:"observed_at"`
-	CurrentThrough                sql.NullInt64 `db:"current_through"`
+	CurrentThroughAt              sql.NullInt64 `db:"current_through_at"`
 	ObservationSource             interface{}   `db:"observation_source"`
 	ObservationInventoryID        interface{}   `db:"observation_inventory_id"`
 	ObservationVersionStampSha256 interface{}   `db:"observation_version_stamp_sha256"`
@@ -168,9 +168,9 @@ func (q *Queries) ListRegistrationsForPaths(ctx context.Context, arg ListRegistr
 			&i.SubtreeSizeBytes,
 			&i.SubtreeAllocatedBytes,
 			&i.SubtreeNewestModifiedAt,
-			&i.EvidenceStartedAt,
+			&i.ObservedFrom,
 			&i.ObservedAt,
-			&i.CurrentThrough,
+			&i.CurrentThroughAt,
 			&i.ObservationSource,
 			&i.ObservationInventoryID,
 			&i.ObservationVersionStampSha256,

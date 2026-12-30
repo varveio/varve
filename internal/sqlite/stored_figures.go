@@ -39,8 +39,8 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 		return storage.StoredFigures{}, err
 	}
 	figures := storage.StoredFigures{InventoryID: stamp.InventoryID, ManifestSHA256: stamp.HandleManifestSHA256}
-	if stampRow.ObjectCount.Valid {
-		figures.InventoryFiles = &stampRow.ObjectCount.Int64
+	if stampRow.FileCount.Valid {
+		figures.InventoryFiles = &stampRow.FileCount.Int64
 	}
 	prefix := path
 	if everyRegistration {
@@ -149,7 +149,7 @@ func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, 
 	}
 
 	lower, upper := prefixRange(prefix)
-	classes, err := queries.ListOwnClassesUnder(ctx, sqlcgen.ListOwnClassesUnderParams{StoragePk: storagePK, LowerPath: lower, UpperPath: upper})
+	classes, err := queries.ListStorageClassTotalsUnder(ctx, sqlcgen.ListStorageClassTotalsUnderParams{StoragePk: storagePK, LowerPath: lower, UpperPath: upper})
 	if err != nil {
 		return nil, classify(err)
 	}
@@ -158,7 +158,7 @@ func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, 
 		if !ok {
 			continue
 		}
-		own.Classes = append(own.Classes, usage.NewOwnClass(class.StorageClass, class.ObjectCount, class.SizeBytes, class.UnsizedObjects, class.BillableBytes, class.ObjectsAtMinimum, class.MinimumBytes))
+		own.Classes = append(own.Classes, usage.NewOwnClass(class.StorageClass, class.FileCount, class.SizeBytes, class.UnsizedFiles, class.BillableBytes, class.FilesAtMinimum, class.ClassMinimumBytes))
 		owns[class.Path] = own
 	}
 	return owns, nil

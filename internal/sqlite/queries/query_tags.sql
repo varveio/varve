@@ -39,6 +39,6 @@ WHERE tags.key = sqlc.arg(key)
 SELECT
   h.storage_pk,
   i.inventory_id
-FROM inventory_handles AS h
+FROM inventory_selections AS h
 JOIN inventories AS i
   ON i.inventory_pk = h.inventory_pk;

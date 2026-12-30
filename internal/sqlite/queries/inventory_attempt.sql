@@ -35,7 +35,7 @@ SET
   attempt = attempt + 1,
   attempt_started_at = NULL,
   cancel_requested_at = NULL,
-  settled_at = NULL,
+  finished_at = NULL,
   interruption_reason = NULL,
   listing_error = NULL,
   observed_from = CASE

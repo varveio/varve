@@ -117,7 +117,7 @@ func TestMetadataPromotesAnAutomaticRegistration(t *testing.T) {
 	// Any writer, not only these, promotes: the record's triggers do it.
 	execAll(t, record.store.db, "UPDATE paths SET description = 'raw' WHERE path = 'rawd/'")
 	execAll(t, record.store.db, "INSERT INTO path_tags (path_pk, key, value) SELECT path_pk, 'team', 'x' FROM paths WHERE path = 'rawt/'")
-	execAll(t, record.store.db, "INSERT INTO path_attributes (path_pk, key, kind, value, num) SELECT path_pk, 'n', 'n', '1', 1.0 FROM paths WHERE path = 'rawa/'")
+	execAll(t, record.store.db, "INSERT INTO path_attributes (path_pk, key, kind, value, numeric_value) SELECT path_pk, 'n', 'n', '1', 1.0 FROM paths WHERE path = 'rawa/'")
 
 	if got := queryLines(t, record.store.db, "SELECT path FROM paths WHERE registration_method <> 'manual' ORDER BY path"); !slices.Equal(got, []string{"v/"}) {
 		t.Errorf("automatic = %q, want only v/", got)

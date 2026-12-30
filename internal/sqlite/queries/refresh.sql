@@ -35,9 +35,9 @@ WHERE s.kind = 'bucket'
 SELECT
   path_pk,
   path,
-  evidence_started_at,
+  observed_from,
   observed_at,
-  current_through,
+  current_through_at,
   observed_kind,
   observation_coverage,
   registered_at,
@@ -76,9 +76,9 @@ SET
   subtree_size_bytes = sqlc.narg(subtree_size_bytes),
   subtree_allocated_bytes = sqlc.narg(subtree_allocated_bytes),
   subtree_newest_modified_at = sqlc.narg(subtree_newest_modified_at),
-  evidence_started_at = sqlc.narg(evidence_started_at),
+  observed_from = sqlc.narg(observed_from),
   observed_at = sqlc.arg(observed_at),
-  current_through = sqlc.arg(current_through),
+  current_through_at = sqlc.arg(current_through_at),
   observation_source = sqlc.arg(observation_source),
   observation_inventory_id = sqlc.narg(observation_inventory_id),
   observation_version_stamp_sha256 = sqlc.narg(observation_version_stamp_sha256),
@@ -97,15 +97,15 @@ SELECT
   i.inventory_id,
   i.status,
   i.observed_from,
-  i.observed_through,
+  i.observed_at,
   i.report_format,
   i.coverage,
-  i.object_count,
-  i.total_bytes,
+  i.file_count,
+  i.size_bytes,
   i.allocated_bytes,
   i.unsized_files,
   i.unmeasured_entries
-FROM inventory_handles AS h
+FROM inventory_selections AS h
 JOIN inventories AS i
   ON i.inventory_pk = h.inventory_pk
 WHERE h.storage_pk = ?;
@@ -122,9 +122,9 @@ SET
   subtree_size_bytes = sqlc.narg(subtree_size_bytes),
   subtree_allocated_bytes = sqlc.narg(subtree_allocated_bytes),
   subtree_newest_modified_at = sqlc.narg(subtree_newest_modified_at),
-  evidence_started_at = sqlc.narg(evidence_started_at),
+  observed_from = sqlc.narg(observed_from),
   observed_at = sqlc.arg(observed_at),
-  current_through = sqlc.arg(current_through),
+  current_through_at = sqlc.arg(current_through_at),
   observation_source = sqlc.arg(observation_source),
   observation_inventory_id = sqlc.narg(observation_inventory_id),
   observation_version_stamp_sha256 = sqlc.narg(observation_version_stamp_sha256),
@@ -210,7 +210,7 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   );
 
 -- name: SetInventoryVersion :exec
--- Publishes a version of the inventory. The storage's inventory_handles row
+-- Publishes a version of the inventory. The storage's inventory_selections row
 -- that has it in use takes the new manifest with it, by its foreign key.
 UPDATE inventories
 SET
@@ -218,8 +218,8 @@ SET
   published_at = sqlc.arg(published_at),
   coverage = sqlc.arg(coverage),
   unread_entries_only = sqlc.narg(unread_entries_only),
-  object_count = sqlc.narg(object_count),
-  total_bytes = sqlc.narg(total_bytes),
+  file_count = sqlc.narg(file_count),
+  size_bytes = sqlc.narg(size_bytes),
   allocated_bytes = sqlc.narg(allocated_bytes),
   unsized_files = sqlc.arg(unsized_files),
   unmeasured_entries = sqlc.arg(unmeasured_entries)
@@ -227,7 +227,7 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   AND inventory_id = sqlc.arg(inventory_id);
 
 -- name: SetObservationLineage :exec
-UPDATE inventory_handles
+UPDATE inventory_selections
 SET
   observation_lineage_sha256 = sqlc.arg(observation_lineage_sha256)
 WHERE storage_pk = sqlc.arg(storage_pk);

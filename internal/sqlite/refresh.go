@@ -21,9 +21,9 @@ func refreshTargetTimes(row sqlcgen.ListRefreshTargetPathsRow) (storage.Register
 	state := storage.RegisteredPathState{
 		Path:           row.Path,
 		Automatic:      storage.RegistrationMethod(row.RegistrationMethod).Automatic(),
-		ObservedFrom:   nullTimeOf(row.EvidenceStartedAt),
+		ObservedFrom:   nullTimeOf(row.ObservedFrom),
 		ObservedAt:     nullTimeOf(row.ObservedAt),
-		CurrentThrough: nullTimeOf(row.CurrentThrough),
+		CurrentThrough: nullTimeOf(row.CurrentThroughAt),
 		RegisteredAt:   timeOf(row.RegisteredAt),
 	}
 	if kind, ok := nullableString(row.ObservedKind); ok {

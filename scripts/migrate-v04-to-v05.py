@@ -272,7 +272,7 @@ def canonical_number(val: Union[int, float]) -> tuple[str, float]:
 
 
 def decode_attribute_json(value_json: str) -> list[tuple[str, str, Optional[float]]]:
-    """Decode legacy value_json into Option C (kind, value, num) tuples."""
+    """Decode legacy value_json into Option C (kind, value, numeric_value) tuples."""
     try:
         decoded = json.loads(value_json)
     except json.JSONDecodeError as exc:
@@ -979,7 +979,8 @@ def copy_all_tables(
         SELECT
           i.inventory_pk, i.id, i.storage_pk, i.interruption_reason, i.status,
           CASE i.engine_phase WHEN 'starting' THEN 'starting' END,
-          i.scope_prefix, i.auth_mode, i.attempt, instant(i.requested_at), instant(i.imported_at), i.ownership,
+          i.scope_prefix, i.auth_mode, i.attempt,
+          instant(coalesce(i.requested_at, i.imported_at)), i.ownership,
           i.location, i.snapshot, i.storage_match, instant(i.attempt_started_at), instant(i.settled_at),
           instant(i.cancel_requested_at), i.listing_error, i.coverage,
           i.object_count, i.total_bytes, i.allocated_bytes, i.unsized_files,
@@ -1007,18 +1008,18 @@ def copy_all_tables(
         """
         INSERT INTO inventories (
           inventory_pk, inventory_id, storage_pk, interruption_reason, status,
-          engine_phase, scope_prefix, auth_mode, attempt, requested_at,
-          imported_at, ownership, location, snapshot, storage_match,
-          attempt_started_at, settled_at, cancel_requested_at,
-          listing_error, coverage, object_count, total_bytes,
+          engine_phase, scope_prefix, auth_mode, attempt, created_at,
+          ownership, location, snapshot, storage_match,
+          attempt_started_at, finished_at, cancel_requested_at,
+          listing_error, coverage, file_count, size_bytes,
           allocated_bytes, unsized_files, unmeasured_entries, observed_from,
-          observed_through, unread_entries_only, manifest_sha256, volume_id_kind,
+          observed_at, unread_entries_only, manifest_sha256, volume_id_kind,
           volume_id_value, artifact_state, use_error, use_error_details, origin,
           commit_key, committed_manifest_sha256, imported_from, report_format,
           hierarchical_namespace, published_at, filesystem_total_bytes,
           filesystem_free_bytes, filesystem_available_bytes, filesystem_measured_at
         ) VALUES (
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         )
         """,
@@ -1026,7 +1027,7 @@ def copy_all_tables(
     )
     counts["inventories"] = len(rows)
 
-    # 6. inventory_handles (resolves inventory_pk via storage_resources.inventory_id)
+    # 6. inventory_selections (resolves inventory_pk via storage_resources.inventory_id)
     ih_cols = table_columns(src, "inventory_handles")
     lineage_expr = (
         "h.observation_lineage_sha256"
@@ -1052,15 +1053,15 @@ def copy_all_tables(
     ).fetchall()
     dst.executemany(
         """
-        INSERT INTO inventory_handles (
-          storage_pk, inventory_pk, manifest_sha256, attached_at,
+        INSERT INTO inventory_selections (
+          storage_pk, inventory_pk, manifest_sha256, put_in_use_at,
           figures_manifest_sha256, figures_registration_generation,
           profiles_manifest_sha256, observation_lineage_sha256
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         rows,
     )
-    counts["inventory_handles"] = len(rows)
+    counts["inventory_selections"] = len(rows)
 
     # 7. paths (path_pk = registration_pk, 23..25 obs cols -> 16 v0.5 cols)
     path_cols = table_columns(src, "paths")
@@ -1082,7 +1083,7 @@ def copy_all_tables(
           entry_size_bytes, entry_allocated_bytes, entry_modified_at,
           subtree_file_count, subtree_size_bytes, subtree_allocated_bytes,
           subtree_newest_modified_at,
-          evidence_started_at, observed_at, current_through,
+          observed_from, observed_at, current_through_at,
           observation_source, observation_inventory_id,
           observation_version_stamp_sha256, observation_details
         ) VALUES (
@@ -1220,7 +1221,7 @@ def copy_all_tables(
     attr_rows.sort(key=lambda r: (r[0], r[1], r[3]))
     dst.executemany(
         """
-        INSERT INTO path_attributes (path_pk, key, kind, value, num)
+        INSERT INTO path_attributes (path_pk, key, kind, value, numeric_value)
         VALUES (?, ?, ?, ?, ?)
         """,
         attr_rows,
@@ -1228,7 +1229,7 @@ def copy_all_tables(
     counts["path_attributes"] = len(attr_rows)
     attr_rows.clear()
 
-    # 10. path_own_classes (re-keyed to path_pk)
+    # 10. path_storage_class_totals (re-keyed to path_pk)
     class_rows: list[tuple[Any, ...]] = []
     for (
         spk, path, storage_class, obj_cnt, size_bytes,
@@ -1256,14 +1257,14 @@ def copy_all_tables(
     class_rows.sort(key=lambda r: (r[0], r[1]))
     dst.executemany(
         """
-        INSERT INTO path_own_classes (
-          path_pk, storage_class, object_count, size_bytes,
-          unsized_objects, billable_bytes, objects_at_minimum, minimum_bytes
+        INSERT INTO path_storage_class_totals (
+          path_pk, storage_class, file_count, size_bytes,
+          unsized_files, billable_bytes, files_at_minimum, class_minimum_bytes
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         class_rows,
     )
-    counts["path_own_classes"] = len(class_rows)
+    counts["path_storage_class_totals"] = len(class_rows)
     class_rows.clear()
 
     # 11. path_profiles (re-keyed to path_pk, streamed in batches to cap memory)

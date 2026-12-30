@@ -41,7 +41,7 @@ func (store *Store) InventoryInUse(ctx context.Context, id extid.StorageID) (sto
 		return storage.InventoryInUse{}, false, err
 	}
 
-	handle, err := queries.GetInventoryHandle(ctx, storagePK)
+	handle, err := queries.GetInventorySelection(ctx, storagePK)
 	if errors.Is(err, sql.ErrNoRows) {
 		return inUse, true, nil
 	}
@@ -67,10 +67,10 @@ func refreshInventory(row sqlcgen.GetRefreshInventoryRow) (storage.InventoryInUs
 		Truncated:         !row.Coverage.Valid || row.Coverage.String != "full",
 		FromReport:        row.ReportFormat.Valid,
 		ListingStartedAt:  nullTimeOf(row.ObservedFrom),
-		ListingFinishedAt: nullTimeOf(row.ObservedThrough),
+		ListingFinishedAt: nullTimeOf(row.ObservedAt),
 		Totals: storage.InventoryTotals{
-			ObjectCount:    int64Pointer(row.ObjectCount),
-			TotalBytes:     int64Pointer(row.TotalBytes),
+			ObjectCount:    int64Pointer(row.FileCount),
+			TotalBytes:     int64Pointer(row.SizeBytes),
 			AllocatedBytes: int64Pointer(row.AllocatedBytes),
 			LeftOut:        storage.LeftOut{UnsizedFiles: row.UnsizedFiles, UnmeasuredEntries: row.UnmeasuredEntries},
 		},
@@ -253,9 +253,9 @@ func pathObservationParams(storagePK int64, publication storage.PathPublication)
 	params := sqlcgen.PublishPathObservationParams{
 		ObservedKind:                  string(record.Kind),
 		ObservationCoverage:           string(record.Coverage),
-		EvidenceStartedAt:             storedNullTime(record.ObservedFrom),
+		ObservedFrom:                  storedNullTime(record.ObservedFrom),
 		ObservedAt:                    storedNullTime(&record.ObservedAt),
-		CurrentThrough:                storedNullTime(new(record.CurrentThrough())),
+		CurrentThroughAt:              storedNullTime(new(record.CurrentThrough())),
 		ObservationSource:             string(record.Source),
 		ObservationInventoryID:        obsInvID,
 		ObservationVersionStampSha256: obsStamp,

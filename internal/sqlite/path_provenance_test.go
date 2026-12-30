@@ -74,7 +74,7 @@ func TestObservationPublicationsRequireSource(t *testing.T) {
 
 	stamp := storedNullTime(&inventoryTestTime)
 	first := sqlcgen.PublishFirstObservationParams{
-		StoragePk: pk, ObservedKind: "absent", ObservationCoverage: "full", ObservedAt: stamp, CurrentThrough: stamp,
+		StoragePk: pk, ObservedKind: "absent", ObservationCoverage: "full", ObservedAt: stamp, CurrentThroughAt: stamp,
 	}
 	_, err = queries.PublishFirstObservation(ctx, first)
 	requireCheck(err)
@@ -84,7 +84,7 @@ func TestObservationPublicationsRequireSource(t *testing.T) {
 	}
 
 	refresh := sqlcgen.PublishPathObservationParams{
-		StoragePk: pk, ObservedKind: "absent", ObservationCoverage: "full", ObservedAt: stamp, CurrentThrough: stamp,
+		StoragePk: pk, ObservedKind: "absent", ObservationCoverage: "full", ObservedAt: stamp, CurrentThroughAt: stamp,
 	}
 	requireCheck(queries.PublishPathObservation(ctx, refresh))
 	refresh.ObservationSource = "live"

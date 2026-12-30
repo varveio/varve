@@ -98,11 +98,11 @@ func (record figuresRecord) stored(t *testing.T) (own, classes, profiles []strin
 	t.Helper()
 	db := record.store.db
 	own = queryLines(t, db, "SELECT path FROM paths WHERE own_file_count IS NOT NULL ORDER BY path")
-	classes = queryLines(t, db, "SELECT p.path FROM path_own_classes AS c JOIN paths AS p ON p.path_pk = c.path_pk ORDER BY p.path")
+	classes = queryLines(t, db, "SELECT p.path FROM path_storage_class_totals AS c JOIN paths AS p ON p.path_pk = c.path_pk ORDER BY p.path")
 	profiles = queryLines(t, db, "SELECT p.path FROM path_profiles AS pr JOIN paths AS p ON p.path_pk = pr.path_pk ORDER BY p.path")
 	stamp := queryLines(t, db, `SELECT coalesce(h.figures_manifest_sha256 = h.manifest_sha256 AND h.figures_registration_generation = s.registration_generation, 0)
 FROM storages AS s
-JOIN inventory_handles AS h
+JOIN inventory_selections AS h
   ON h.storage_pk = s.storage_pk`)
 	return own, classes, profiles, len(stamp) == 1 && stamp[0] == "1"
 }
@@ -129,13 +129,13 @@ func TestPublishFiguresStoresEveryPath(t *testing.T) {
 	if want := fmt.Sprint("a/ 1 10 0 ", storedTime(record.listed)); len(got) != 1 || got[0] != want {
 		t.Errorf("own totals of a/ = %q, want %q", got, want)
 	}
-	if got := queryLines(t, record.store.db, "SELECT object_count || ' ' || total_bytes FROM inventories"); !slices.Equal(got, []string{"10 100"}) {
+	if got := queryLines(t, record.store.db, "SELECT file_count || ' ' || size_bytes FROM inventories"); !slices.Equal(got, []string{"10 100"}) {
 		t.Errorf("the inventory's totals = %q, want its own, 10 100", got)
 	}
 
-	execAll(t, record.store.db, "UPDATE inventories SET object_count = NULL, total_bytes = NULL")
+	execAll(t, record.store.db, "UPDATE inventories SET file_count = NULL, size_bytes = NULL")
 	record.publish(t)
-	if got := queryLines(t, record.store.db, "SELECT object_count || ' ' || total_bytes || ' ' || unsized_files FROM inventories"); !slices.Equal(got, []string{"5 50 0"}) {
+	if got := queryLines(t, record.store.db, "SELECT file_count || ' ' || size_bytes || ' ' || unsized_files FROM inventories"); !slices.Equal(got, []string{"5 50 0"}) {
 		t.Errorf("the inventory's totals = %q, want the count's, 5 50 0", got)
 	}
 }
@@ -192,7 +192,7 @@ func TestRegistrationKeepsTheFiguresComplete(t *testing.T) {
 	if got := queryLines(t, record.store.db, own); !slices.Equal(got, []string{" 2 20 2"}) {
 		t.Errorf("own totals of the root = %q, want its object and that of x/", got)
 	}
-	if got := queryLines(t, record.store.db, "SELECT c.object_count || ' ' || c.size_bytes FROM path_own_classes AS c JOIN paths AS p ON p.path_pk = c.path_pk WHERE p.path = ''"); !slices.Equal(got, []string{"2 20"}) {
+	if got := queryLines(t, record.store.db, "SELECT c.file_count || ' ' || c.size_bytes FROM path_storage_class_totals AS c JOIN paths AS p ON p.path_pk = c.path_pk WHERE p.path = ''"); !slices.Equal(got, []string{"2 20"}) {
 		t.Errorf("class rows of the root = %q, want 2 objects of 20 bytes", got)
 	}
 
@@ -287,7 +287,7 @@ func TestBucketInventoryVersionClearsByPrefix(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantStored(t, record, test.kept, test.kept, test.kept, false)
-			if got := queryLines(t, record.store.db, "SELECT iif(profiles_manifest_sha256 IS NULL, 'null', lower(hex(profiles_manifest_sha256))) FROM inventory_handles"); !slices.Equal(got, []string{test.profiles}) {
+			if got := queryLines(t, record.store.db, "SELECT iif(profiles_manifest_sha256 IS NULL, 'null', lower(hex(profiles_manifest_sha256))) FROM inventory_selections"); !slices.Equal(got, []string{test.profiles}) {
 				t.Errorf("kept profiles are at %.8q, want %.8s", got, test.profiles)
 			}
 
@@ -330,7 +330,7 @@ func TestProfilesStayGoneWhenTheManifestReturns(t *testing.T) {
 		if _, err := record.store.PublishInventoryVersion(t.Context(), record.id, update); err != nil {
 			t.Fatal(err)
 		}
-		if got := queryLines(t, record.store.db, "SELECT iif(profiles_manifest_sha256 IS NULL, 'null', lower(hex(profiles_manifest_sha256))) FROM inventory_handles"); !slices.Equal(got, []string{"null"}) {
+		if got := queryLines(t, record.store.db, "SELECT iif(profiles_manifest_sha256 IS NULL, 'null', lower(hex(profiles_manifest_sha256))) FROM inventory_selections"); !slices.Equal(got, []string{"null"}) {
 			t.Errorf("after %.8s to %.8s the profiles are at %.8q, want no manifest", update.Expected.ManifestSHA256, update.ManifestSHA256, got)
 		}
 	}
@@ -346,7 +346,7 @@ func TestProfilesStayGoneWhenTheManifestReturns(t *testing.T) {
 func TestFiguresNeedTheProfilesAtTheManifest(t *testing.T) {
 	record := newFiguresRecord(t)
 	record.publish(t)
-	execAll(t, record.store.db, "UPDATE inventory_handles SET profiles_manifest_sha256 = NULL")
+	execAll(t, record.store.db, "UPDATE inventory_selections SET profiles_manifest_sha256 = NULL")
 	wantServed(t, record, "x/", firstManifest, false)
 
 	if _, err := record.store.PublishInventoryVersion(t.Context(), record.id, record.version(firstManifest, secondManifest, true)); err != nil {
@@ -411,7 +411,7 @@ func TestPublishFiguresRefusesAnIncompletePublication(t *testing.T) {
 // when no object has one.
 func TestPublishFiguresFillsTotalsOnlyKnown(t *testing.T) {
 	record := newFiguresRecord(t)
-	execAll(t, record.store.db, "UPDATE inventories SET object_count = NULL, total_bytes = NULL")
+	execAll(t, record.store.db, "UPDATE inventories SET file_count = NULL, size_bytes = NULL")
 	publication := record.publication(record.source(t))
 	root := publication.Figures.Paths[""]
 	root.Profile.Total.ProfileCount = usage.ProfileCount{Files: 4, UnsizedFiles: 4}
@@ -419,7 +419,7 @@ func TestPublishFiguresFillsTotalsOnlyKnown(t *testing.T) {
 	if _, err := record.store.PublishFigures(t.Context(), publication); err != nil {
 		t.Fatal(err)
 	}
-	if got := queryLines(t, record.store.db, "SELECT object_count || ' ' || coalesce(total_bytes, 'null') || ' ' || unsized_files FROM inventories"); !slices.Equal(got, []string{"4 null 4"}) {
+	if got := queryLines(t, record.store.db, "SELECT file_count || ' ' || coalesce(size_bytes, 'null') || ' ' || unsized_files FROM inventories"); !slices.Equal(got, []string{"4 null 4"}) {
 		t.Errorf("the inventory's totals = %q, want 4 null 4", got)
 	}
 }
@@ -438,12 +438,12 @@ func TestFigureColumnsAreKnownOrNull(t *testing.T) {
 		"UPDATE paths SET own_file_count = 1, own_size_bytes = 10, own_unsized_files = 0 WHERE path = 'a/'",
 		"UPDATE paths SET own_file_count = 1, own_size_bytes = 0, own_unsized_files = 2, own_newest_files = 0 WHERE path = 'a/'",
 		"UPDATE paths SET own_file_count = 1, own_size_bytes = 0, own_unsized_files = 0, own_newest_files = 1 WHERE path = 'a/'",
-		"INSERT INTO path_own_classes VALUES (999999, 'STANDARD', 1, 10, 0, 10, 0, 0)",
+		"INSERT INTO path_storage_class_totals VALUES (999999, 'STANDARD', 1, 10, 0, 10, 0, 0)",
 		"INSERT INTO path_profiles VALUES (" + pk + ", 1, 'varve', '[]', NULL)",
-		"UPDATE inventory_handles SET figures_manifest_sha256 = X'" + firstManifest + "'",
+		"UPDATE inventory_selections SET figures_manifest_sha256 = X'" + firstManifest + "'",
 		"UPDATE paths SET registration_method = 'chosen' WHERE path = 'a/'",
 		"INSERT INTO path_profiles VALUES (" + pk + ", 1, 'varve', X'007B7D', X'025B5D')",
-		"UPDATE inventory_handles SET profiles_manifest_sha256 = X'5511'",
+		"UPDATE inventory_selections SET profiles_manifest_sha256 = X'5511'",
 		"INSERT INTO path_pattern_rules VALUES (999999, 1, X'007B7D')",
 		"INSERT INTO path_pattern_rules VALUES (" + pk + ", 0, X'007B7D')",
 		"INSERT INTO path_pattern_rules VALUES (" + pk + ", 1, X'7275')",

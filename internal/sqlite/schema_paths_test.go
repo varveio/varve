@@ -34,7 +34,7 @@ func TestTheSchemaRefusesMetadataTheServiceRefuses(t *testing.T) {
 		return "INSERT INTO path_tags (path_pk, key, value) SELECT path_pk, " + key + ", " + value + " FROM paths WHERE path = 'runs'"
 	}
 	attribute := func(key, kind, value, num string) string {
-		return "INSERT INTO path_attributes (path_pk, key, kind, value, num) SELECT path_pk, " + key + ", '" + kind + "', " + value + ", " + num + " FROM paths WHERE path = 'runs'"
+		return "INSERT INTO path_attributes (path_pk, key, kind, value, numeric_value) SELECT path_pk, " + key + ", '" + kind + "', " + value + ", " + num + " FROM paths WHERE path = 'runs'"
 	}
 
 	for _, statement := range []string{
@@ -67,9 +67,9 @@ func TestTheSchemaRefusesMetadataTheServiceRefuses(t *testing.T) {
 		{"NUL in an attribute value", attribute("'k'", "s", nul, "NULL"), "path_attributes_value"},
 		{"NUL in a set member", attribute("'k'", "m", nul, "NULL"), "path_attributes_value"},
 		{"a long attribute value", attribute("'k'", "s", long(storage.MaxAttributeStringBytes+1), "NULL"), "path_attributes_value"},
-		{"an infinite number", attribute("'k'", "n", "'inf'", "9e999"), "path_attributes_num_finite"},
-		{"a negative infinite number", attribute("'k'", "n", "'-inf'", "-9e999"), "path_attributes_num_finite"},
-		{"a number that is none", attribute("'k'", "n", "'nan'", "9e999 - 9e999"), "path_attributes_num_kind"},
+		{"an infinite number", attribute("'k'", "n", "'inf'", "9e999"), "path_attributes_numeric_value_finite"},
+		{"a negative infinite number", attribute("'k'", "n", "'-inf'", "-9e999"), "path_attributes_numeric_value_finite"},
+		{"a number that is none", attribute("'k'", "n", "'nan'", "9e999 - 9e999"), "path_attributes_numeric_value_kind"},
 		{"a second scalar", attribute("'owner'", "s", "'bob'", "NULL"), "one scalar or one set"},
 		{"a scalar beside a set", attribute("'labels'", "b", "'true'", "NULL"), "one scalar or one set"},
 		{"a member beside a scalar", attribute("'owner'", "m", "'bob'", "NULL"), "one scalar or one set"},

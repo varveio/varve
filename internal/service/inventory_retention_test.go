@@ -193,7 +193,7 @@ func TestASettlementThatFailsToCommitDropsNothing(t *testing.T) {
 	}
 
 	var statuses []string
-	rows, err := db.QueryContext(t.Context(), `SELECT i.status || iif(h.inventory_pk = i.inventory_pk, ' in use', '') FROM inventories i LEFT JOIN inventory_handles h ON h.storage_pk = i.storage_pk ORDER BY i.inventory_pk`)
+	rows, err := db.QueryContext(t.Context(), `SELECT i.status || iif(h.inventory_pk = i.inventory_pk, ' in use', '') FROM inventories i LEFT JOIN inventory_selections h ON h.storage_pk = i.storage_pk ORDER BY i.inventory_pk`)
 	if err != nil {
 		t.Fatal(err)
 	}

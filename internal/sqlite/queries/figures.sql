@@ -10,13 +10,13 @@ SELECT
   i.manifest_sha256 AS inventory_manifest_sha256,
   i.coverage,
   i.scope_prefix,
-  i.object_count,
+  i.file_count,
   h.manifest_sha256 AS handle_manifest_sha256,
   h.figures_manifest_sha256,
   h.figures_registration_generation,
   h.profiles_manifest_sha256
 FROM storages AS s
-LEFT JOIN inventory_handles AS h
+LEFT JOIN inventory_selections AS h
   ON h.storage_pk = s.storage_pk
 LEFT JOIN inventories AS i
   ON i.inventory_pk = h.inventory_pk
@@ -33,8 +33,8 @@ SET
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND own_file_count IS NOT NULL;
 
--- name: DeleteStorageOwnClasses :exec
-DELETE FROM path_own_classes
+-- name: DeleteStorageClassTotals :exec
+DELETE FROM path_storage_class_totals
 WHERE path_pk IN (
   SELECT path_pk
   FROM paths
@@ -49,8 +49,8 @@ WHERE path_pk IN (
   WHERE storage_pk = sqlc.arg(storage_pk)
 );
 
--- name: ClearHandleFigures :exec
-UPDATE inventory_handles
+-- name: ClearSelectionFigures :exec
+UPDATE inventory_selections
 SET
   figures_manifest_sha256 = NULL,
   figures_registration_generation = NULL
@@ -78,24 +78,24 @@ FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path);
 
--- name: ListPathOwnClasses :many
+-- name: ListPathStorageClassTotals :many
 -- One registered path's class rows.
 SELECT
   c.storage_class,
-  c.object_count,
+  c.file_count,
   c.size_bytes,
-  c.unsized_objects,
+  c.unsized_files,
   c.billable_bytes,
-  c.objects_at_minimum,
-  c.minimum_bytes
+  c.files_at_minimum,
+  c.class_minimum_bytes
 FROM paths AS p
-JOIN path_own_classes AS c
+JOIN path_storage_class_totals AS c
   ON c.path_pk = p.path_pk
 WHERE p.storage_pk = sqlc.arg(storage_pk)
   AND p.path = sqlc.arg(path);
 
--- name: DeletePathOwnClasses :exec
-DELETE FROM path_own_classes
+-- name: DeletePathStorageClassTotals :exec
+DELETE FROM path_storage_class_totals
 WHERE path_pk = (
   SELECT path_pk
   FROM paths
@@ -127,8 +127,8 @@ WHERE storage_pk = sqlc.arg(storage_pk)
       AND substr(sqlc.arg(replaced_path), 1, length(path)) = path
   );
 
--- name: DeleteOwnClassesAround :exec
-DELETE FROM path_own_classes
+-- name: DeleteStorageClassTotalsAround :exec
+DELETE FROM path_storage_class_totals
 WHERE path_pk IN (
   SELECT path_pk
   FROM paths
@@ -165,16 +165,16 @@ WHERE path_pk IN (
 -- The stored profiles at expected_manifest_sha256 that a new version
 -- left, which hold none of the keys it replaced, are now at its manifest:
 -- one row, however many profiles.
-UPDATE inventory_handles
+UPDATE inventory_selections
 SET
   profiles_manifest_sha256 = sqlc.arg(manifest_sha256)
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND profiles_manifest_sha256 = sqlc.arg(expected_manifest_sha256);
 
--- name: SetHandleProfiles :exec
+-- name: SetSelectionProfiles :exec
 -- The manifest whose keys every stored profile of the storage holds, set
 -- by a writer that replaces them all, null where it deletes them all.
-UPDATE inventory_handles
+UPDATE inventory_selections
 SET
   profiles_manifest_sha256 = sqlc.arg(profiles_manifest_sha256)
 WHERE storage_pk = sqlc.arg(storage_pk);
@@ -190,25 +190,25 @@ SET
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path);
 
--- name: InsertPathOwnClass :exec
-INSERT INTO path_own_classes (
+-- name: InsertPathStorageClassTotal :exec
+INSERT INTO path_storage_class_totals (
   path_pk,
   storage_class,
-  object_count,
+  file_count,
   size_bytes,
-  unsized_objects,
+  unsized_files,
   billable_bytes,
-  objects_at_minimum,
-  minimum_bytes
+  files_at_minimum,
+  class_minimum_bytes
 ) VALUES (
   (SELECT path_pk FROM paths WHERE storage_pk = sqlc.arg(storage_pk) AND path = sqlc.arg(path)),
   sqlc.arg(storage_class),
-  sqlc.arg(object_count),
+  sqlc.arg(file_count),
   sqlc.arg(size_bytes),
-  sqlc.arg(unsized_objects),
+  sqlc.arg(unsized_files),
   sqlc.arg(billable_bytes),
-  sqlc.arg(objects_at_minimum),
-  sqlc.arg(minimum_bytes)
+  sqlc.arg(files_at_minimum),
+  sqlc.arg(class_minimum_bytes)
 );
 
 -- name: InsertPathProfile :execrows
@@ -238,7 +238,7 @@ SELECT pr.patterns
 FROM paths AS p
 JOIN path_profiles AS pr
   ON pr.path_pk = p.path_pk
-JOIN inventory_handles AS h
+JOIN inventory_selections AS h
   ON h.storage_pk = p.storage_pk
 WHERE p.storage_pk = sqlc.arg(storage_pk)
   AND p.path = sqlc.arg(path)
@@ -287,8 +287,8 @@ FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path);
 
--- name: SetHandleFigures :execrows
-UPDATE inventory_handles
+-- name: SetSelectionFigures :execrows
+UPDATE inventory_selections
 SET
   figures_manifest_sha256 = sqlc.arg(figures_manifest_sha256),
   figures_registration_generation = sqlc.arg(figures_registration_generation)
@@ -301,17 +301,17 @@ WHERE storage_pk = sqlc.arg(storage_pk);
 -- of objects it holds already is kept where it is another.
 UPDATE inventories
 SET
-  object_count = sqlc.arg(object_count),
-  total_bytes = sqlc.arg(total_bytes),
+  file_count = sqlc.arg(file_count),
+  size_bytes = sqlc.arg(size_bytes),
   unsized_files = sqlc.arg(unsized_files)
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND inventory_id = sqlc.arg(inventory_id)
   AND manifest_sha256 = sqlc.arg(manifest_sha256)
   AND (
-    object_count IS NULL
-    OR object_count = sqlc.arg(object_count)
+    file_count IS NULL
+    OR file_count = sqlc.arg(file_count)
   )
-  AND total_bytes IS NULL;
+  AND size_bytes IS NULL;
 
 -- name: ListPathProfilesAt :many
 -- The profiles of paths, where the storage's profiles hold the keys of its
@@ -324,7 +324,7 @@ SELECT
 FROM paths AS p
 JOIN path_profiles AS pr
   ON pr.path_pk = p.path_pk
-JOIN inventory_handles AS h
+JOIN inventory_selections AS h
   ON h.storage_pk = p.storage_pk
 WHERE p.storage_pk = sqlc.arg(storage_pk)
   AND h.profiles_manifest_sha256 = sqlc.arg(manifest_sha256)
@@ -356,20 +356,20 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   AND path >= sqlc.arg(lower_path)
   AND path < sqlc.arg(upper_path);
 
--- name: ListOwnClassesUnder :many
+-- name: ListStorageClassTotalsUnder :many
 -- The class rows of every registered path from lower_path up to before
 -- upper_path.
 SELECT
   p.path,
   c.storage_class,
-  c.object_count,
+  c.file_count,
   c.size_bytes,
-  c.unsized_objects,
+  c.unsized_files,
   c.billable_bytes,
-  c.objects_at_minimum,
-  c.minimum_bytes
+  c.files_at_minimum,
+  c.class_minimum_bytes
 FROM paths AS p
-JOIN path_own_classes AS c
+JOIN path_storage_class_totals AS c
   ON c.path_pk = p.path_pk
 WHERE p.storage_pk = sqlc.arg(storage_pk)
   AND p.path >= sqlc.arg(lower_path)

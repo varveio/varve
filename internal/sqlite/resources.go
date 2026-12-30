@@ -100,7 +100,7 @@ func (store *Store) addInventoryHandle(ctx context.Context, queries *sqlcgen.Que
 	if err != nil {
 		return err
 	}
-	row, err := queries.GetInventoryHandle(ctx, storagePK)
+	row, err := queries.GetInventorySelection(ctx, storagePK)
 	if err != nil {
 		return classify(err)
 	}

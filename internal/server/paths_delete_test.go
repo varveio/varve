@@ -153,7 +153,7 @@ SET
   subtree_file_count = 0,
   subtree_size_bytes = 0,
   observed_at = 1795489800000000,
-  current_through = 1795489800000000,
+  current_through_at = 1795489800000000,
   observation_source = 'inventory',
   observation_version_stamp_sha256 = ?
 WHERE path = 'atlas'`, bytes.Repeat([]byte{0xaa}, 32)); err != nil {

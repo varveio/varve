@@ -58,7 +58,7 @@ func TestOpenPolicySchemaAndModes(t *testing.T) {
 		}
 		tables = append(tables, name)
 	}
-	want := []string{"cloud_accounts", "goose_db_version", "inventories", "inventory_handles", "machines", "path_attributes", "path_own_classes", "path_pattern_rules", "path_profiles", "path_tags", "paths", "record_machine", "storages"}
+	want := []string{"cloud_accounts", "goose_db_version", "inventories", "inventory_selections", "machines", "path_attributes", "path_pattern_rules", "path_profiles", "path_storage_class_totals", "path_tags", "paths", "record_machine", "storages"}
 	if !reflect.DeepEqual(tables, want) {
 		t.Fatalf("tables = %v, want %v", tables, want)
 	}
@@ -200,7 +200,7 @@ func TestAttributeTableAndValueCorruptionAreExplicit(t *testing.T) {
 	if _, err := store.GetRegisteredPath(ctx, id.Owner(), "runs/"); err == nil || !strings.Contains(err.Error(), "unknown attribute kind") {
 		t.Fatalf("corrupt kind read error = %v", err)
 	}
-	if _, err := store.db.ExecContext(ctx, "UPDATE path_attributes SET kind = 'n', value = '9007199254740992', num = 9007199254740992.0 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'runs/')"); err != nil {
+	if _, err := store.db.ExecContext(ctx, "UPDATE path_attributes SET kind = 'n', value = '9007199254740992', numeric_value = 9007199254740992.0 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'runs/')"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.GetRegisteredPath(ctx, id.Owner(), "runs/"); err == nil || !strings.Contains(err.Error(), "invalid numeric attribute") {
@@ -421,7 +421,7 @@ SET observed_kind = ?,
     entry_size_bytes = 1,
     entry_allocated_bytes = CASE WHEN ? = 'file' THEN 1 END,
     observed_at = ?,
-    current_through = ?
+    current_through_at = ?
 WHERE storage_pk = (
   SELECT storage_pk
   FROM storages

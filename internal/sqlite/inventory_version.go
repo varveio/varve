@@ -70,7 +70,7 @@ func materializeLineage(ctx context.Context, queries *sqlcgen.Queries, storagePK
 // (storage.PathRead.Settle) and each registered path above it
 // (storage.InventoryVersionUpdate.SettleAncestors), all as from the
 // inventory at the new manifest; carries every other figure of the
-// replaced version to the new one in O(1) via inventory_handles's
+// replaced version to the new one in O(1) via inventory_selections's
 // observation_lineage_sha256 (prepareObservationLineage); keeps the stored
 // totals complete with those update counted (keepVersionFigures), or
 // clears those the new version may have changed (clearReplacedRange), or
@@ -239,7 +239,7 @@ func ancestorState(id extid.StorageID, path string, row sqlcgen.GetRegisteredPat
 }
 
 // prepareObservationLineage determines the observation_lineage_sha256 that
-// inventory_handles will hold after publishing update, and keeps the
+// inventory_selections will hold after publishing update, and keeps the
 // invariant of a saved figure's version: a figure that names the current
 // version of the inventory in use equals what a read of that version gives.
 //
@@ -398,8 +398,8 @@ func writeInventoryVersion(ctx context.Context, queries *sqlcgen.Queries, storag
 		ManifestSha256:    storedDigest(update.ManifestSHA256),
 		Coverage:          nullString(string(update.Coverage)),
 		UnreadEntriesOnly: nullInt64(update.UnreadEntriesOnly),
-		ObjectCount:       nullInt64(totals.ObjectCount),
-		TotalBytes:        nullInt64(totals.TotalBytes),
+		FileCount:         nullInt64(totals.ObjectCount),
+		SizeBytes:         nullInt64(totals.TotalBytes),
 		AllocatedBytes:    nullInt64(totals.AllocatedBytes),
 		UnsizedFiles:      totals.UnsizedFiles,
 		UnmeasuredEntries: totals.UnmeasuredEntries,

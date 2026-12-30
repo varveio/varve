@@ -179,7 +179,7 @@ func TestGetInventoryHandleQueryCount(t *testing.T) {
 }
 
 // TestGetInventoryHandleReadsConsistentSnapshot verifies that
-// GetInventoryHandle reads storage_inventory_handles and inventories within a
+// GetInventoryHandle reads inventory_selections and inventories within a
 // single read-only snapshot on both writable and read-only SQLite connections,
 // even when a concurrent writer switches the active handle and deletes the
 // superseded inventory row between the two queries.
@@ -266,7 +266,7 @@ func TestGetInventoryHandleReadsConsistentSnapshot(t *testing.T) {
 				gotCh <- readOutcome{h, found, err}
 			}()
 
-			// Wait until GetInventoryHandle has read inventory_handles and is
+			// Wait until GetInventoryHandle has read inventory_selections and is
 			// about to query inventories for firstID.
 			<-beforeInventory
 

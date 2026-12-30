@@ -290,7 +290,7 @@ func (record versionRecord) state(t *testing.T) string {
 	for _, query := range []string{
 		`SELECT * FROM paths ORDER BY path`,
 		`SELECT * FROM inventories ORDER BY inventory_pk`,
-		`SELECT * FROM inventory_handles ORDER BY storage_pk`,
+		`SELECT * FROM inventory_selections ORDER BY storage_pk`,
 		`SELECT storage_pk, registration_generation FROM storages ORDER BY storage_pk`,
 	} {
 		rows, err := record.store.db.QueryContext(t.Context(), query)
@@ -333,12 +333,12 @@ func TestPublishInventoryVersionSettlesEveryFigureAtTheNewVersion(t *testing.T) 
 	err := record.store.db.QueryRowContext(ctx, `
 SELECT
   i.manifest_sha256,
-  i.object_count,
-  i.total_bytes,
+  i.file_count,
+  i.size_bytes,
   h.manifest_sha256,
   i.published_at
 FROM inventories AS i
-JOIN inventory_handles AS h
+JOIN inventory_selections AS h
   ON h.storage_pk = i.storage_pk
  AND h.inventory_pk = i.inventory_pk
 WHERE i.inventory_id = ?`, record.inventory[:]).Scan(&manifest, &objects, &bytes, &handleManifest, &published)
@@ -674,7 +674,7 @@ func TestPublishInventoryVersionObservationLineage(t *testing.T) {
 		t.Helper()
 		var storedManifest, storedLineage []byte
 		if err := store.db.QueryRowContext(ctx,
-			`SELECT manifest_sha256, observation_lineage_sha256 FROM inventory_handles`,
+			`SELECT manifest_sha256, observation_lineage_sha256 FROM inventory_selections`,
 		).Scan(&storedManifest, &storedLineage); err != nil {
 			t.Fatalf("SELECT handle lineage: %v", err)
 		}

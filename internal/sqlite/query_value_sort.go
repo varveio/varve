@@ -38,7 +38,7 @@ var sortKeyColumns = map[storage.PathQuerySortField]string{
 // when sorting descending).
 const attributeSortExpression = `(
     SELECT CASE min(sort_attribute.kind)
-        WHEN 'n' THEN min(sort_attribute.num)
+        WHEN 'n' THEN min(sort_attribute.numeric_value)
         ELSE min(sort_attribute.value)
       END
     FROM path_attributes AS sort_attribute

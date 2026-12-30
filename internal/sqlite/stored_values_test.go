@@ -84,7 +84,7 @@ func TestSchemaRefusesValuesOfAnotherEncoding(t *testing.T) {
 
 	// The stamp of an observation is refused by its length; the rule of its
 	// source is for the row as a whole.
-	observed := "UPDATE paths SET observed_kind = 'absent', observation_coverage = 'full', observation_source = 'inventory', observed_at = 0, current_through = 0, observation_version_stamp_sha256 = ?"
+	observed := "UPDATE paths SET observed_kind = 'absent', observation_coverage = 'full', observation_source = 'inventory', observed_at = 0, current_through_at = 0, observation_version_stamp_sha256 = ?"
 	for _, value := range []any{strings.Repeat("a", 64), strings.Repeat("a", 32), make([]byte, 31), []byte{}} {
 		if _, err := store.db.Exec(observed, value); err == nil || !isConstraint(err) {
 			t.Errorf("a digest of %#v: %v, want a constraint error", value, err)
@@ -97,7 +97,7 @@ func TestSchemaRefusesValuesOfAnotherEncoding(t *testing.T) {
 		"manifest_sha256":                  "inventories",
 		"commit_key":                       "inventories",
 		"report_request_key":               "inventories",
-		"figures_manifest_sha256":          "inventory_handles",
+		"figures_manifest_sha256":          "inventory_selections",
 		"observation_version_stamp_sha256": "paths",
 	} {
 		got := queryLines(t, store.db, "SELECT type FROM pragma_table_info('"+table+"') WHERE name = '"+column+"'")

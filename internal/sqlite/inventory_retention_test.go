@@ -78,7 +78,7 @@ func (fixture settleFixture) managed(t *testing.T, value byte, status storage.In
 		"status":       string(status),
 		"ownership":    "managed",
 		"attempt":      1,
-		"requested_at": at,
+		"created_at":   at,
 		"auth_mode":    "signed",
 	}
 	switch status {
@@ -88,12 +88,12 @@ func (fixture settleFixture) managed(t *testing.T, value byte, status storage.In
 	case storage.InventoryCanceling:
 		columns["cancel_requested_at"] = at
 	default:
-		columns["settled_at"] = at
+		columns["finished_at"] = at
 	}
 	switch status {
 	case storage.InventoryCompleted:
 		columns["coverage"], columns["artifact_state"] = "full", "available"
-		columns["observed_through"], columns["manifest_sha256"] = at, storedDigest(strings.Repeat("a", 64))
+		columns["observed_at"], columns["manifest_sha256"] = at, storedDigest(strings.Repeat("a", 64))
 	case storage.InventoryFailed:
 		columns["listing_error"] = `{"code":"LISTING_FAILED","details":{"reason":"unknown"}}`
 	}
@@ -117,17 +117,17 @@ func (fixture settleFixture) recorded(t *testing.T, value byte, ownership string
 	id := extid.Payload{0xb0, value}
 	stamp := sql.NullInt64{Int64: storedTime(inventoryTestTime), Valid: true}
 	params := sqlcgen.InsertImportedInventoryParams{
-		InventoryID:     id[:],
-		StoragePk:       fixture.storagePK(t),
-		ImportedAt:      stamp,
-		Ownership:       ownership,
-		Origin:          string(storage.OriginServer),
-		Snapshot:        []byte{},
-		SettledAt:       stamp,
-		Coverage:        sql.NullString{String: "full", Valid: true},
-		ObservedThrough: stamp,
-		ManifestSha256:  storedDigest(strings.Repeat("a", 64)),
-		ArtifactState:   sql.NullString{String: "available", Valid: true},
+		InventoryID:    id[:],
+		StoragePk:      fixture.storagePK(t),
+		CreatedAt:      stamp.Int64,
+		Ownership:      ownership,
+		Origin:         string(storage.OriginServer),
+		Snapshot:       []byte{},
+		FinishedAt:     stamp,
+		Coverage:       sql.NullString{String: "full", Valid: true},
+		ObservedAt:     stamp,
+		ManifestSha256: storedDigest(strings.Repeat("a", 64)),
+		ArtifactState:  sql.NullString{String: "available", Valid: true},
 	}
 	if prefix != nil {
 		params.ScopePrefix = sql.NullString{String: *prefix, Valid: true}
@@ -153,11 +153,11 @@ func (fixture settleFixture) storagePK(t *testing.T) int64 {
 
 func (fixture settleFixture) inUse(t *testing.T, id extid.Payload) {
 	t.Helper()
-	if err := sqlcgen.New(fixture.store.db).UpsertInventoryHandle(context.Background(), sqlcgen.UpsertInventoryHandleParams{
+	if err := sqlcgen.New(fixture.store.db).UpsertInventorySelection(context.Background(), sqlcgen.UpsertInventorySelectionParams{
 		StoragePk:      fixture.storagePK(t),
 		InventoryID:    id[:],
 		ManifestSha256: storedDigest(strings.Repeat("a", 64)),
-		AttachedAt:     storedTime(inventoryTestTime),
+		PutInUseAt:     storedTime(inventoryTestTime),
 	}); err != nil {
 		t.Fatal(err)
 	}
