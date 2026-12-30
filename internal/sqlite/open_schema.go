@@ -22,10 +22,15 @@ var migrations embed.FS
 
 const latestSchemaVersion = 1
 
-// varveUserVersion is the SQLite PRAGMA user_version written by the v0.5
-// baseline schema. Pre-v0.5 records carry application_id = VRV1 and
-// user_version = 0.
+// varveUserVersion is the SQLite PRAGMA user_version the baseline schema
+// writes. Records of the releases before that baseline carry
+// application_id = VRV1 and user_version = 0.
 const varveUserVersion = 2
+
+// firstConvertibleVersion is the lowest schema version from before the
+// baseline that scripts/migrate-v04-to-v05.py converts. Release candidates
+// of 0.4 wrote it, and 0.3.0 and earlier wrote lower ones.
+const firstConvertibleVersion = 6
 
 // versionTable is the table in which goose records the applied schema
 // versions.
@@ -171,12 +176,24 @@ func validateSchemaVersion(ctx context.Context, db *sql.DB, path string) (int64,
 			return 0, apierr.New(apierr.CodeUnavailable, message, nil)
 		}
 		if userVersion == 0 && version.Int64 > 0 {
-			message := fmt.Sprintf("%s: record uses the v0.4 layout (schema version %d); run scripts/migrate-v04-to-v05.py or create a fresh record. Set VARVE_HOME to another record folder", path, version.Int64)
+			message := fmt.Sprintf("%s: Varve 0.3.0 or earlier wrote this record (schema version %d), and it cannot be converted. Set VARVE_HOME to another folder and create a new record: see https://varve.io/docs/guide/upgrade-a-record", path, version.Int64)
+			if version.Int64 >= firstConvertibleVersion {
+				message = fmt.Sprintf("%s: a Varve 0.4 release candidate wrote this record (schema version %d). Convert it before you open it with this release, or set VARVE_HOME to another folder for a new record: see https://varve.io/docs/guide/upgrade-a-record", path, version.Int64)
+			}
 			return 0, apierr.New(apierr.CodeUnavailable, message, nil)
 		}
-		if userVersion > 0 && userVersion < varveUserVersion {
-			message := fmt.Sprintf("%s: record uses unsupported format version %d (expected %d); run scripts/migrate-v04-to-v05.py or create a fresh record. Set VARVE_HOME to another record folder", path, userVersion, varveUserVersion)
-			return 0, apierr.New(apierr.CodeUnavailable, message, nil)
+		if version.Int64 > 0 {
+			current := userVersion == varveUserVersion
+			if current {
+				current, err = hasReleasedBaseline(ctx, tx)
+				if err != nil {
+					return 0, fmt.Errorf("read database schema version: %w", err)
+				}
+			}
+			if !current {
+				message := fmt.Sprintf("%s: a development build of Varve wrote this record, before its format was final, and this release cannot open or convert it. Set VARVE_HOME to another folder for a new record", path)
+				return 0, apierr.New(apierr.CodeUnavailable, message, nil)
+			}
 		}
 	}
 
@@ -195,6 +212,20 @@ func validateSchemaVersion(ctx context.Context, db *sql.DB, path string) (int64,
 		return 0, apierr.New(apierr.CodeUnavailable, message, nil)
 	}
 	return version.Int64, nil
+}
+
+// hasReleasedBaseline reports whether a record at varveUserVersion has what
+// the released baseline schema needs. Development builds of December 2026
+// wrote drafts of the baseline under the same version numbers, and the
+// queries fail on a draft without this column.
+func hasReleasedBaseline(ctx context.Context, tx *sql.Tx) (bool, error) {
+	// Inline: a PRAGMA table function, which sqlc cannot express.
+	var columns int
+	err := tx.QueryRowContext(ctx, `SELECT
+	COUNT(*)
+FROM pragma_table_info('inventories')
+WHERE name = 'report_request_key'`).Scan(&columns)
+	return columns == 1, err
 }
 
 // catalog is what readCatalog finds among the stored objects of the main
