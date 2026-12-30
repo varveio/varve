@@ -200,7 +200,7 @@ var schemaRules = map[string]string{
 	"inventories_attempt_started":              "UPDATE inventories SET attempt_started_at = NULL WHERE inventory_pk = 4",
 	"inventories_cancel_requested":             "UPDATE inventories SET cancel_requested_at = 1 WHERE inventory_pk = 4",
 	"inventories_filesystem_space":             "UPDATE inventories SET filesystem_total_bytes = 1 WHERE inventory_pk = 2",
-	"inventories_imported_or_attempted":        "UPDATE inventories SET auth_mode = NULL WHERE inventory_pk = 2",
+	"inventories_imported_or_attempted":        "UPDATE inventories SET attempt = NULL, auth_mode = NULL WHERE inventory_pk = 2",
 	"inventories_kept_elsewhere":               insertRow("inventories", newImported, "location = none"),
 	"inventories_snapshot_external":            "UPDATE inventories SET snapshot = X'01' WHERE inventory_pk = 2",
 

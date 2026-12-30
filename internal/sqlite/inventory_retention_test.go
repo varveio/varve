@@ -139,6 +139,17 @@ func (fixture settleFixture) recorded(t *testing.T, value byte, ownership string
 	if location != "" {
 		params.Location = sql.NullString{String: location, Valid: true}
 	}
+	if ownership == string(storage.InventoryManaged) {
+		// A managed inventory has an attempt, which an imported one never has.
+		if _, err := fixture.store.db.ExecContext(t.Context(), `INSERT INTO inventories
+			(inventory_id, storage_pk, created_at, ownership, origin, attempt, auth_mode, status, finished_at, coverage, file_count, observed_from, observed_at, manifest_sha256, scope_prefix, location)
+			VALUES (?, ?, ?, ?, ?, 1, 'signed', 'completed', ?, ?, ?, ?, ?, ?, ?, ?)`,
+			params.InventoryID, params.StoragePk, params.CreatedAt, params.Ownership, params.Origin, params.FinishedAt, params.Coverage, params.FileCount,
+			params.ObservedFrom, params.ObservedAt, params.ManifestSha256, params.ScopePrefix, params.Location); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
 	if _, err := sqlcgen.New(fixture.store.db).InsertImportedInventory(context.Background(), params); err != nil {
 		t.Fatal(err)
 	}

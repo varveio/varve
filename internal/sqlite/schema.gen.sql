@@ -47,7 +47,7 @@ CREATE TABLE inventories (
   scope_prefix TEXT,
   auth_mode TEXT CONSTRAINT inventories_auth_mode CHECK (auth_mode IN ('anonymous', 'signed')),
   attempt INTEGER CONSTRAINT inventories_attempt CHECK (attempt >= 1),
-  -- When the listing was requested or, of an imported one, recorded.
+  -- When the listing was requested or, of one a client commits, recorded.
   created_at INTEGER NOT NULL CONSTRAINT inventories_created_at CHECK (created_at BETWEEN -62135596799999999 AND 253402300799999999),
   ownership TEXT NOT NULL CONSTRAINT inventories_ownership CHECK (ownership IN ('managed', 'external', 'received')),
   location TEXT,
@@ -189,10 +189,12 @@ CREATE TABLE inventories (
     AND (filesystem_total_bytes IS NULL) = (filesystem_available_bytes IS NULL)
     AND (filesystem_total_bytes IS NULL) = (filesystem_measured_at IS NULL)
   ),
-  -- Varve lists by attempts; an inventory without one was imported, complete.
+  -- Varve lists by attempts, and only its own listings have them. One that a
+  -- client commits has none in any status: it can be recorded before Varve has
+  -- copied and checked it, and is completed, or fails, after.
   CONSTRAINT inventories_imported_or_attempted CHECK (
     (attempt IS NULL) = (auth_mode IS NULL)
-    AND (attempt IS NOT NULL OR status = 'completed')
+    AND (attempt IS NOT NULL OR ownership <> 'managed')
   ),
   -- An external inventory records where its listing is. A received one's
   -- files are in its folder of the home, which its IDs name, as a managed
@@ -201,7 +203,6 @@ CREATE TABLE inventories (
     ownership = 'managed'
     OR (
       attempt IS NULL
-      AND status = 'completed'
       AND (location IS NOT NULL) = (ownership = 'external')
     )
   ),

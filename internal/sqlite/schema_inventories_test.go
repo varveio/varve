@@ -34,6 +34,42 @@ func attemptedInventory(key, storagePK int, status, columns, values string) stri
 		number + ", X'" + strings.Repeat("0", 23) + number + "', " + string(rune('0'+storagePK)) + ", 'managed', 1, 'signed', 0, " + status + ", " + values + ")"
 }
 
+// committedInventory is an inventory of a storage that a client committed.
+func committedInventory(storagePK int, ownership, status, columns, values string) string {
+	return "INSERT INTO inventories (inventory_id, storage_pk, origin, ownership, created_at, status, " + columns + ") VALUES (X'" +
+		strings.Repeat("0", 23) + "a', " + string(rune('0'+storagePK)) + ", 'imported', '" + ownership + "', 0, " + status + ", " + values + ")"
+}
+
+// TestTheSchemaTakesACommittedInventoryInEveryStatus writes inventories that a
+// client commits, received and external, in each status without a result, and
+// one that is pending, runs and completes.
+func TestTheSchemaTakesACommittedInventoryInEveryStatus(t *testing.T) {
+	store := testStore(t)
+	execAll(t, store.db, storageRows...)
+
+	for status, set := range map[string][2]string{
+		"pending":     {"stage", "NULL"},
+		"running":     {"attempt_started_at", "1"},
+		"canceling":   {"attempt_started_at, cancel_requested_at", "1, 1"},
+		"interrupted": {"finished_at, interruption_reason", "2, 'process_lost'"},
+		"failed":      {"finished_at, listing_error", `2, '{"code":"LISTING_FAILED"}'`},
+		"canceled":    {"finished_at, cancel_requested_at", "2, 1"},
+	} {
+		for ownership, location := range map[string]string{"received": "NULL", "external": "'/copy'"} {
+			statement := committedInventory(3, ownership, "'"+status+"'", set[0]+", location", set[1]+", "+location)
+			if err := acceptedThenUndone(t.Context(), store, statement); err != nil {
+				t.Errorf("%s %s inventory: %v", status, ownership, err)
+			}
+		}
+	}
+
+	execAll(t, store.db,
+		committedInventory(3, "received", "'pending'", "commit_key", blob32("0a")),
+		"UPDATE inventories SET status = 'running', attempt_started_at = 1",
+		"UPDATE inventories SET status = 'completed', finished_at = 2, coverage = 'full', file_count = 4, observed_from = 1, observed_at = 2, manifest_sha256 = "+blob32("0a"),
+	)
+}
+
 // TestTheSchemaRefusesAnImpossibleInventory writes, straight into the
 // database, inventories whose columns contradict their status and selections
 // of an inventory that cannot be in use, and finds each refused by the rule
@@ -79,6 +115,18 @@ func TestTheSchemaRefusesAnImpossibleInventory(t *testing.T) {
 		{"a running inventory whose lister is starting", "UPDATE inventories SET stage = 'starting'" + running, "inventories_stage"},
 		{"a part of a filesystem's space", "UPDATE inventories SET filesystem_total_bytes = 1" + second, "inventories_filesystem_space"},
 		{"a second live inventory", "UPDATE inventories SET status = 'pending', attempt_started_at = NULL, interruption_reason = NULL, finished_at = NULL" + interrupted, "inventory already present"},
+
+		{"a managed inventory without an attempt", "UPDATE inventories SET attempt = NULL, auth_mode = NULL" + second, "inventories_imported_or_attempted"},
+		{"a managed listing under way without an attempt", "UPDATE inventories SET attempt = NULL, auth_mode = NULL" + running, "inventories_imported_or_attempted"},
+		{"an attempt without an auth mode", "UPDATE inventories SET auth_mode = NULL" + running, "inventories_imported_or_attempted"},
+		{"a committed inventory with an attempt", committedInventory(3, "received", "'pending'", "attempt, auth_mode", "1, 'signed'"), "inventories_kept_elsewhere"},
+		{"an external inventory under way at no location", committedInventory(3, "external", "'pending'", "location", "NULL"), "inventories_kept_elsewhere"},
+		{"a received inventory under way at a location", committedInventory(3, "received", "'pending'", "location", "'/copy'"), "inventories_kept_elsewhere"},
+		{"a completed external inventory without a manifest", committedInventory(3, "external", "'completed'", "location, finished_at, coverage, file_count, observed_from, observed_at", "'/copy', 2, 'full', 4, 1, 2"), "inventories_completed_has_result"},
+		{"a completed received inventory without a result", committedInventory(3, "received", "'completed'", "finished_at", "2"), "inventories_completed_has_result"},
+		{"a committed inventory under way with a manifest", committedInventory(3, "received", "'running'", "attempt_started_at, manifest_sha256", "1, "+digest("dd")), "inventories_completed_has_result"},
+		{"a committed inventory that failed without an error", committedInventory(3, "received", "'failed'", "finished_at", "2"), "inventories_failure"},
+		{"a second live inventory, a committed one", committedInventory(1, "received", "'pending'", "stage", "NULL"), "inventory already present"},
 
 		{"another storage's inventory in use", "UPDATE inventory_selections SET inventory_pk = 3, manifest_sha256 = " + digest("cc"), "FOREIGN KEY constraint failed"},
 		{"an inventory in use at another manifest", "UPDATE inventory_selections SET manifest_sha256 = " + digest("bb"), "FOREIGN KEY constraint failed"},
