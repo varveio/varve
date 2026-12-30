@@ -2,6 +2,7 @@ import { costWords } from "../overview/cost";
 import { utcDate } from "../paths/RelativeTime";
 import { type GroupAnswer, groupCostBounded, type Grouping, type ListKind, measureLabel, type PathGroup, storageMeasure } from "./group";
 import type { PathFigures } from "./model";
+import { countOf } from "../lib/count";
 
 /**
  * The notes under a grouped table say what its figures leave out, in the words `varve find
@@ -23,11 +24,6 @@ export function listedNothing(rows: Pick<PathGroup, "basis" | "storages">) {
   return rows.basis === "partition" && rows.storages.every((storage) => storage.storage_id.startsWith("bk_"));
 }
 
-/** paths counts paths in words: "1 path", "2 paths". */
-function paths(count: number) {
-  return `${count.toLocaleString()} ${count === 1 ? "path" : "paths"}`;
-}
-
 /** FIGURES_SOURCE ends the notes of paths with no figures of their own, as find ends them: where figures come from. */
 const FIGURES_SOURCE = "; an inventory analysis stores them (varve inventory analyze --help)";
 
@@ -43,14 +39,14 @@ export function figureNotes(counts: NoteCounts, label: string, listedNothing: bo
   const one = (count: number, single: string, plural: string) => count === 1 ? single : plural;
   if (unobserved > 0) {
     notes.push({ kind: "unobserved", text: listedNothing
-      ? `${paths(unobserved)} ${one(unobserved, "was", "were")} registered after the inventory in use, which lists nothing there, and ${one(unobserved, "is", "are")} not in ${label}.`
-      : `${paths(unobserved)} ${one(unobserved, "was", "were")} never refreshed and ${one(unobserved, "is", "are")} not in ${label}.` });
+      ? `${countOf(unobserved, "path")} ${one(unobserved, "was", "were")} registered after the inventory in use, which lists nothing there, and ${one(unobserved, "is", "are")} not in ${label}.`
+      : `${countOf(unobserved, "path")} ${one(unobserved, "was", "were")} never refreshed and ${one(unobserved, "is", "are")} not in ${label}.` });
   }
-  if (uncounted > 0) notes.push({ kind: "uncounted", text: `${paths(uncounted)} ${one(uncounted, "has", "have")} no stored totals yet and ${one(uncounted, "is", "are")} not in ${label}${FIGURES_SOURCE}.` });
+  if (uncounted > 0) notes.push({ kind: "uncounted", text: `${countOf(uncounted, "path")} ${one(uncounted, "has", "have")} no stored totals yet and ${one(uncounted, "is", "are")} not in ${label}${FIGURES_SOURCE}.` });
   if (above > 0) {
     notes.push({ kind: "above", text: above === 1
       ? `1 path has no stored totals of its own yet; its files are in ${label} under the registered path above it${FIGURES_SOURCE}.`
-      : `${paths(above)} have no stored totals of their own yet; their files are in ${label} under the registered paths above them${FIGURES_SOURCE}.` });
+      : `${countOf(above, "path")} have no stored totals of their own yet; their files are in ${label} under the registered paths above them${FIGURES_SOURCE}.` });
   }
   return notes;
 }

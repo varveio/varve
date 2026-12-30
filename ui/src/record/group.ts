@@ -2,7 +2,7 @@ import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { queryPaths, type PathQuery } from "../api/v1/query";
 import type { components } from "../api/v1.gen";
 import { formatAttribute, TOTAL_OP_WORDS, type TotalOp } from "../attributes/format";
-import { micros, sizeLabel, usdCell } from "../overview/cost";
+import { micros, sizeLabel, usdCell, bytesOf } from "../overview/cost";
 import { withQuery, type RecordSearch } from "../navigation";
 import { APPARENT_SIZE, sizeHeading } from "../paths/metrics";
 import { KEY, keyLeaf } from "./fields";
@@ -185,7 +185,7 @@ export function measureValue(value: PathFigures | undefined, measure: Measure, b
   switch (measure.kind) {
     case "paths": return value.path_count;
     case "files": return value.file_count;
-    case "size": return basis === "allocated" ? value.allocated_bytes : value.size_bytes;
+    case "size": return bytesOf(value, basis);
     case "cost": {
       const amount = micros(value.estimated_storage_cost);
       return amount === undefined ? null : Number(amount) / 1e6;

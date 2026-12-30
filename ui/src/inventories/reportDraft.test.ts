@@ -246,21 +246,21 @@ describe("shell-quoted CLI commands (POSIX and Windows)", () => {
     expect(reportImportCommand(s3Inventory, "archive", {
       location: "s3://inv-bucket/manifest.json",
       options: { s3_region: "us-east-1", mode: "auto", anonymous: true },
-    }, "posix")).toBe(
+    }, "posix").full).toBe(
       "varve inventory import archive s3://inv-bucket/manifest.json --format s3-inventory --option anonymous=true --option s3_region=us-east-1",
     );
 
     expect(reportImportCommand(hdfsFsimage, "analytics", {
       location: "/var/hdfs/fsimage_000042",
       options: { hdfs_nameservice: "should-omit", hdfs_version_file: "/var/hdfs/VERSION" },
-    }, "posix")).toBe(
+    }, "posix").full).toBe(
       "varve inventory import analytics /var/hdfs/fsimage_000042 --format hdfs-fsimage --option hdfs_version_file=/var/hdfs/VERSION",
     );
 
     expect(reportImportCommand(s3Metadata, "my archive", {
       location: "/tmp/it's\nhere/table",
       options: { s3_profile: "team prod" },
-    }, "posix")).toBe(
+    }, "posix").full).toBe(
       "varve inventory import 'my archive' $'/tmp/it\\'s\\nhere/table' --format s3-metadata --option 's3_profile=team prod'",
     );
 
@@ -268,7 +268,7 @@ describe("shell-quoted CLI commands (POSIX and Windows)", () => {
     expect(reportImportCommand(externalListing, "@dwd", {
       location: "@listing.parquet",
       options: { source_uri: "https://ignored", partial: true },
-    }, "windows")).toBe(
+    }, "windows").full).toBe(
       'varve inventory import "@dwd" "@listing.parquet" --format listing --option partial=true',
     );
 
@@ -276,7 +276,7 @@ describe("shell-quoted CLI commands (POSIX and Windows)", () => {
     expect(reportImportCommand(hdfsFsimage, "analytics", {
       location: "/tmp/line\nbreak",
       options: { hdfs_version_file: "$HOME/VERSION" },
-    }, "windows")).toBe(
+    }, "windows").full).toBe(
       "varve inventory import analytics LOCATION --format hdfs-fsimage --option hdfs_version_file=HDFS_VERSION_FILE",
     );
   });
@@ -292,7 +292,7 @@ describe("shell-quoted CLI commands (POSIX and Windows)", () => {
     expect(reportImportCommand(hostileFormat, "archive", {
       location: "acme://org/snap",
       options: { "bad-name": "x", "evil;rm -rf /": "y" },
-    }, "posix")).toBe(
+    }, "posix").full).toBe(
       "varve inventory import archive acme://org/snap --format acme-snapshot --option valid_opt=VALID_OPT",
     );
   });

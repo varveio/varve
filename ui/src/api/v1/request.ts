@@ -1,6 +1,7 @@
 import { withBase } from "../../basePath";
 import { endSession, sessionHeader } from "../session";
 import type { components } from "../v1.gen";
+import { isTypedID, SLUG_SHAPE } from "../../lib/slug";
 
 /** ErrorBody is the contract's one failure shape. Its code may be one this build does not know. */
 export type ErrorBody = components["schemas"]["ErrorBody"];
@@ -269,14 +270,6 @@ export async function every<T>(path: Route, query: Query = {}, signal?: AbortSig
   }
 }
 
-/**
- * idShape is the spelling both API lists reserve for an ID and never admit as a slug: any type code,
- * a letter then letters, digits and `_`, then `_` and 20 base32hex characters, all of either case
- * (`extid.HasTypedShape` in internal/extid).
- */
-const idShape = /^[a-z][a-z0-9_]*_[0-9a-v]{20}$/i;
-const slugShape = /^[a-z0-9](?:[a-z0-9._-]{0,220}[a-z0-9])?$/;
-
 /** lookupIDs are the canonical IDs each lookup by handle admits: its own types, with a payload of 12 bytes. */
 const lookupIDs = {
   storage: /^(?:fs|bk)_[0-9a-v]{19}[0g]$/,
@@ -294,10 +287,10 @@ export type Lookup = keyof typeof lookupIDs;
  * none of `file`, `s3`, `gs`, `az` or one letter.
  */
 export function lookupHandle(lookup: Lookup, segment: string): string | null {
-  if (idShape.test(segment)) {
+  if (isTypedID(segment)) {
     const id = segment.toLowerCase();
     return lookupIDs[lookup].test(id) ? id : null;
   }
 
-  return slugShape.test(segment) && !/^(?:[a-z]|file|s3|gs|az)$/.test(segment) ? segment : null;
+  return SLUG_SHAPE.test(segment) && !/^(?:[a-z]|file|s3|gs|az)$/.test(segment) ? segment : null;
 }

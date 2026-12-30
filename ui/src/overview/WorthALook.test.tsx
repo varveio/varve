@@ -228,7 +228,7 @@ it("shows a dash for a file count past the safe integer range", async () => {
 
 it.each([
   ["full", "full", undefined, "", "2.9 MiB", "4.8 MiB"],
-  ["truncated", "truncated", undefined, "≥", "2.8 MiB", "4.7 MiB"],
+  ["truncated", "truncated", undefined, "≥", "2.9 MiB", "4.8 MiB"],
   ["unread-only", "truncated", 1, "", "2.9 MiB", "4.8 MiB"],
 ] as const)("ranks quiet Filesystem folders by allocated bytes with a %s entries listing", async (_, coverage, unread_entries_only, bound, nestedLength, ownLength) => {
   const resource = { id: "fs_d6jd41gfctc5g3p2m7zz", slug: "work" };
@@ -254,13 +254,13 @@ it.each([
   expect(await openTab("No recent writes")).toEqual([
     [`runs/aApparent size: ${bound}${nestedLength}`, `${bound}4.0 KiB`, "150", "6w ago"],
     [`oldApparent size: ${bound}${ownLength}`, `${bound}1.0 KiB`, "20", "3mo ago"],
-    [`runs/unknownApparent size: ${bound}95 MiB`, "—", "1", "6w ago"],
+    [`runs/unknownApparent size: ${bound}95.4 MiB`, "—", "1", "6w ago"],
   ]);
   const panel = screen.getByRole("region", { name: "Worth a look" });
   expect([...panel.querySelectorAll("tbody tr")].map((row) => row.querySelectorAll("td")[1].getAttribute("title"))).toEqual([
     `On disk: ${bound}4.0 KiB · Apparent size: ${bound}${nestedLength}`,
     `On disk: ${bound}1.0 KiB · Apparent size: ${bound}${ownLength}`,
-    `On disk: unavailable · Apparent size: ${bound}95 MiB`,
+    `On disk: unavailable · Apparent size: ${bound}95.4 MiB`,
   ]);
   expect(panel.querySelector("tbody details")).toBeNull();
 });

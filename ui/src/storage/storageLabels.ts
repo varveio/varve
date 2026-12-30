@@ -4,12 +4,22 @@ import type { BucketProvider, Filesystem } from "./machines";
 /** ListedBucket is what naming a Bucket needs: its ID and its slug. */
 type ListedBucket = { id: string; slug: string | null };
 
-const providerLabels: Record<BucketProvider, string> = { azblob: "Azure container", gcs: "GCS bucket", s3: "S3 bucket" };
+/** providers is the one table of what each provider's Bucket is called. */
+const providers: Record<BucketProvider, { label: string; noun: "bucket" | "container" }> = {
+  azblob: { label: "Azure container", noun: "container" },
+  gcs: { label: "GCS bucket", noun: "bucket" },
+  s3: { label: "S3 bucket", noun: "bucket" },
+};
+
+/** bucketNoun is what a sentence calls a Bucket of the provider. */
+export function bucketNoun(provider?: BucketProvider) {
+  return provider ? providers[provider].noun : "bucket";
+}
 
 /** storageLabel names a storage resource's type: "Filesystem", or the Bucket's provider such as "S3 bucket" or "Azure container". */
 export function storageLabel(kind: "filesystem" | "bucket", provider?: BucketProvider) {
   if (kind === "filesystem") return "Filesystem";
-  return provider ? providerLabels[provider] : "Bucket";
+  return provider ? providers[provider].label : "Bucket";
 }
 
 /**

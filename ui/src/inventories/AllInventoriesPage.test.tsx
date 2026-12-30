@@ -174,13 +174,13 @@ it("counts a Filesystem's files and a Bucket's objects, and marks a partial list
   expect(count(rows[0]).dataset.label).toBe("Objects");
   expect(size(rows[0]).textContent).toBe("1.2 TiB");
   expect(count(rows[1]).textContent).toBe("47,950 objects (partial)");
-  expect.soft(size(rows[1]).textContent).toBe("≥1.1 TiB");
-  expect.soft(size(rows[1]).getAttribute("title")).toBe("Size: ≥1.1 TiB");
+  expect.soft(size(rows[1]).textContent).toBe("≥1.2 TiB");
+  expect.soft(size(rows[1]).getAttribute("title")).toBe("Size: ≥1.2 TiB");
   expect(count(rows[2]).textContent).toBe("1,204 files");
   expect(count(rows[2]).dataset.label).toBe("Files");
   expect(count(rows[3]).textContent).toBe("1,204 files (partial)");
-  expect.soft(size(rows[3]).textContent).toBe("51 MiB · Apparent size: 50 MiB");
+  expect.soft(size(rows[3]).textContent).toBe("51.0 MiB · Apparent size: 50.0 MiB");
   expect.soft(size(rows[1]).querySelector(".phone-facts")).toBeNull();
-  expect.soft(size(rows[3]).getAttribute("title")).toBe("On disk: 51 MiB · Apparent size: 50 MiB");
+  expect.soft(size(rows[3]).getAttribute("title")).toBe("On disk: 51.0 MiB · Apparent size: 50.0 MiB");
   expect(count(rows[3]).dataset.label).toBe("Files");
 });

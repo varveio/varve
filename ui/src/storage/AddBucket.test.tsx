@@ -390,11 +390,11 @@ describe("the typed Bucket", () => {
 
   it("writes one command from every value typed, with a word in capitals for each missing", () => {
     const bucket = draft({ address: { bucket: "logs" }, options: { region: "eu-west-1", profile: "lab", path_style: false, fips: true }, cloudAccount: "lab-aws" });
-    expect(addCommands(s3, { bucket, slug: "old logs", inventoryLocation: "" }, "existing", "posix")).toBe(
+    expect(addCommands(s3, { bucket, slug: "old logs", inventoryLocation: "" }, "existing", "posix").full).toBe(
       "varve storage add s3://logs --s3-fips --no-s3-path-style --s3-profile lab --s3-region eu-west-1 --cloud-account lab-aws --slug 'old logs' && varve inventory import 'old logs' LOCATION",
     );
     const open = { ...bucket, options: { ...bucket.options, endpoint_url: "https://minio.example" }, anonymous: true };
-    expect(addCommands(s3, { bucket: open, slug: "", inventoryLocation: "" }, "none", "posix")).toBe("varve storage add s3://logs --endpoint-url https://minio.example --s3-fips --no-s3-path-style --s3-region eu-west-1 --anonymous");
-    expect(addCommands(azure, { bucket: draft({ cloudAccount: "lab-azure" }), slug: "", inventoryLocation: "" }, "none", "posix")).toBe("varve storage add az://ACCOUNT/CONTAINER --cloud-account lab-azure");
+    expect(addCommands(s3, { bucket: open, slug: "", inventoryLocation: "" }, "none", "posix").full).toBe("varve storage add s3://logs --endpoint-url https://minio.example --s3-fips --no-s3-path-style --s3-region eu-west-1 --anonymous");
+    expect(addCommands(azure, { bucket: draft({ cloudAccount: "lab-azure" }), slug: "", inventoryLocation: "" }, "none", "posix").full).toBe("varve storage add az://ACCOUNT/CONTAINER --cloud-account lab-azure");
   });
 });

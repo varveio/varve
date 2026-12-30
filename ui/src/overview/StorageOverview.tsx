@@ -21,7 +21,7 @@ import { newerInside, newerInsideNote } from "../explorer/measuredAfter";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { listsFromHere } from "../inventories/model";
 import { filesState, inventoriesHref, overviewFilters, overviewState, recordHref, resourceHref, type OverviewFilters, type RecordSearch, withOverviewQuery } from "../navigation";
-import { apparentSizeFact, formatBytes, lengthWords, ON_DISK, onDiskText, savedSizeBound, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
+import { apparentSizeFact, formatBytes, lengthWords, ON_DISK, onDiskText, savedSizeBound, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading, shareLabel } from "../paths/metrics";
 import { RelativeTime, relativeTime, utcTime } from "../paths/RelativeTime";
 import { locationWhere, ScopeStrip, type ScopeWhere } from "../location/ScopeStrip";
 import { queryFault } from "../record/QueryBar";
@@ -30,7 +30,7 @@ import { CommandStrip } from "../components/CommandLine";
 import { varveCommand } from "../lib/command";
 import { Skeleton } from "../components/ui/skeleton";
 import { bigPageParts, isBigOverview, type MachineUsage, machineUsageQuery, namesObject, overviewParameters, overviewPartsQuery, pageParts, pageQuery, type UsagePart } from "./analysis";
-import { Bar, basisName, bytesOf, exactCount, type MeasureKey, Panel, PanelFolds, type PanelToggle, rowBasis, shareLabel, Strip, type StripPart, Tabs } from "./charts";
+import { Bar, basisName, exactCount, type MeasureKey, Panel, PanelFolds, type PanelToggle, rowBasis, Strip, type StripPart, Tabs } from "./charts";
 import { FileTags } from "./FileTags";
 import { InTheRecord, RecordPart } from "./InTheRecord";
 import { type FilterLinks, filterLinks, navigateTo, OverviewBar } from "./filters";
@@ -38,12 +38,12 @@ import { foldFolders, useCollapsed, useInspectionScope } from "./folders";
 import { folderEntry, levelFoldersQuery } from "./levelFolders";
 import { ModifiedPanel, recentTitle, type RecentWrites, recentWrites } from "./modified";
 import { rollupShares, SizesPanel, WhatPanel } from "./WhatPanel";
-import { bounded, costFact, CostNotes, costNotes, descending, filesLabel, micros, type OverviewMeasure, priced, sizeLabel, tagsTitle, UsdText } from "./cost";
+import { bounded, costFact, CostNotes, costNotes, descending, filesLabel, type OverviewMeasure, priced, sizeLabel, tagsTitle, UsdText, amountOf, bytesOf } from "./cost";
 import { groupMeasure, type TagScope, TagsPanel } from "./TagsPanel";
 import { useStorageDisplay } from "../views/model";
 import { type FolderList, FolderLists } from "./WorthALook";
 import { linkAddress, rowAddress } from "../storage/addresses";
-import { namedStorage, storageRef } from "../storage/storageLabels";
+import { namedStorage, storageRef, bucketNoun } from "../storage/storageLabels";
 import { boundaryOf, type FilesystemStart, filesystemStarts, foldersHoldingVolumes, type PinnedVolume, pinnedVolumes, useSeen, useUnfailed, VolumesInside, volumesOf, volumeSize, type Volumes } from "../storage/volumes";
 import { printablePath } from "../lib/printable";
 
@@ -74,16 +74,6 @@ function sizedMeasure(measure: OverviewMeasure): MeasureKey {
   return measure === "cost" ? "bytes" : measure;
 }
 
-/** figure is a part's amount in the page's measure, in dollars under Cost, where `cost` is its estimate; null where it has none. */
-function figure(sizeBasis: SizeBasis, part: Sizes, measure: OverviewMeasure, cost?: PathUsage["estimated_storage_cost"]) {
-  if (measure === "cost") {
-    const amount = micros(cost);
-    return amount === undefined ? null : Number(amount) / 1e6;
-  }
-
-  return measure === "bytes" ? (sizeBasis === "allocated" ? part.allocated_bytes : part.size_bytes) : part.file_count;
-}
-
 /** Priced is what a row's estimate needs: its cost and whether that amount is a lower bound. */
 type Priced = { bounded: boolean; cost?: PathUsage["estimated_storage_cost"] };
 
@@ -94,7 +84,7 @@ type Priced = { bounded: boolean; cost?: PathUsage["estimated_storage_cost"] };
 function AmountText({ bound, measure, part, price, sizeBasis }: { bound: boolean; measure: OverviewMeasure; part: Sizes; price?: Priced; sizeBasis: SizeBasis }) {
   if (measure === "cost") return <UsdText bounded={price?.bounded ?? false} cost={price?.cost ?? null} />;
   if (measure === "objects") return <>{countLabel(part.file_count, bound)}</>;
-  return <>{sizeLabel(figure(sizeBasis, part, measure), bound)}</>;
+  return <>{sizeLabel(amountOf(part, measure, sizeBasis), bound)}</>;
 }
 
 /** countLabel is a file count as a cell shows it, "≥" before a lower bound (`bound`), and a dash beyond the safe integer range. */
@@ -372,7 +362,7 @@ function folderVolumes(kind: Kind, resource: StorageResource, path: string): Fol
  */
 function FolderRows({ filtered, hints, kind, links, measure, overview, placed, reportVolumeUnread, sizeBasis, startOf, volumes }: { filtered: boolean; hints: PathUsage["hints"]; kind: Kind; links: Links; measure: OverviewMeasure; overview: PathUsage; placed: FolderVolumes; reportVolumeUnread: ReportVolumeUnread; sizeBasis: SizeBasis; startOf?: (path: string) => FilesystemStart | undefined; volumes: Volumes }) {
   const pinnedPaths = new Set(placed.pinned.map((volume) => volume.path));
-  const amount = (child: PathUsage["children"][number]) => child.issue ? undefined : figure(sizeBasis, child.subtree, measure, child.estimated_storage_cost) ?? undefined;
+  const amount = (child: PathUsage["children"][number]) => child.issue ? undefined : amountOf(child.subtree, measure, sizeBasis, child.estimated_storage_cost) ?? undefined;
   const listed = overview.children.filter((child) => kind === "bucket" || child.path === null || !pinnedPaths.has(child.path));
   const unlisted = placed.holders.filter((path) => !pinnedPaths.has(path) && !listed.some((child) => child.path === path));
   const starting = (child: PathUsage["children"][number]) => child.path !== null && startOf?.(child.path)?.path === child.path;
@@ -382,7 +372,7 @@ function FolderRows({ filtered, hints, kind, links, measure, overview, placed, r
   if (overview.inventory_id === null) throw new Error("Expected inventory usage");
   const level = useQuery(levelFoldersQuery(overview.storage_id, overview.inventory_id, overview.path)).data;
   // Bars are of the whole here, as the shares beside them are.
-  const whole = figure(sizeBasis, overview.subtree, measure, overview.estimated_storage_cost);
+  const whole = amountOf(overview.subtree, measure, sizeBasis, overview.estimated_storage_cost);
   const truncated = overview.coverage === "truncated" && overview.unread_entries_only == null;
   const tone = measure === "objects" ? "files" as const : undefined;
   // Other of one folder is that folder, with its own estimate; the estimates of several are not added up here.
@@ -412,7 +402,7 @@ function FolderRows({ filtered, hints, kind, links, measure, overview, placed, r
           const path = child.path;
           const inside = kind === "filesystem" && path !== null ? volumes.inside(path) : [];
           const price = { bounded: bounded(child.estimated_storage_cost, truncated), cost: child.estimated_storage_cost };
-          const share = shareLabel(amount(child) ?? null, figure(sizeBasis, overview.subtree, measure, overview.estimated_storage_cost));
+          const share = shareLabel(amount(child) ?? null, amountOf(overview.subtree, measure, sizeBasis, overview.estimated_storage_cost));
           const entry = path === null || startOf?.(path) ? undefined : folderEntry(level, path);
           const description = entry?.description ?? (path === null ? undefined : overview.registered.find((row) => row.path === path)?.description);
           const written = entry?.subtree?.last_modified_at;
@@ -546,14 +536,14 @@ function VolumeRow({ measure, reportUnread, volume }: { measure: MeasureKey; rep
 function RemainderRow({ cost, label, measure, overview, part, sizeBasis, unsummed = false, whole }: { cost?: PathUsage["estimated_storage_cost"]; label: string; measure: OverviewMeasure; overview: PathUsage; part: Measure; sizeBasis: SizeBasis; unsummed?: boolean; whole: number | null }) {
   const truncated = overview.coverage === "truncated" && overview.unread_entries_only == null;
   const price = cost === undefined ? undefined : { bounded: bounded(cost, truncated), cost };
-  const share = shareLabel(figure(sizeBasis, part, measure, cost), figure(sizeBasis, overview.subtree, measure, overview.estimated_storage_cost));
+  const share = shareLabel(amountOf(part, measure, sizeBasis, cost), amountOf(overview.subtree, measure, sizeBasis, overview.estimated_storage_cost));
 
   return <tr title={otherTitle(sizeBasis, part, measure, truncated, price)}>
     <td className="overview-name">
       {label}
       <PhoneFacts facts={[...phoneFacts(sizeBasis, part, measure, truncated, price), share === "—" ? undefined : `${share} share`]} />
     </td>
-    <td className="overview-bar-cell"><Bar muted value={figure(sizeBasis, part, measure, cost)} whole={whole} /></td>
+    <td className="overview-bar-cell"><Bar muted value={amountOf(part, measure, sizeBasis, cost)} whole={whole} /></td>
     <td className="overview-number">{unsummed && measure === "cost" ? <span className="overview-dim">not worked out</span> : <AmountText bound={truncated} measure={measure} part={part} price={price} sizeBasis={sizeBasis} />}</td>
     <td className="overview-number overview-dim overview-wide">{share}</td>
     <td className="overview-wide" />
@@ -596,7 +586,7 @@ function ownedRows(sizeBasis: SizeBasis, overview: PathUsage, owner: Owner | nul
     ? [...overview.registered]
     : [...overview.registered, { path: owner.path, description: owner.description, own: overview.unregistered, subtree: overview.subtree }];
 
-  return rows.sort((left, right) => descending(figure(sizeBasis, left.own, measure) ?? undefined, figure(sizeBasis, right.own, measure) ?? undefined));
+  return rows.sort((left, right) => descending(amountOf(left.own, measure, sizeBasis) ?? undefined, amountOf(right.own, measure, sizeBasis) ?? undefined));
 }
 
 /**
@@ -612,7 +602,7 @@ function RegisteredRows({ kind, links, measure, overview, sizeBasis, storageID }
   const registered = ownedRows(sizeBasis, overview, owner, measure);
   const truncated = overview.coverage === "truncated" && overview.unread_entries_only == null;
   // Bars are of the whole here, as Share is.
-  const whole = figure(sizeBasis, overview.subtree, measure);
+  const whole = amountOf(overview.subtree, measure, sizeBasis);
   const width = (value: number) => ({ width: `${whole ? Math.min(100, (value / whole) * 100) : 0}%` });
   const ownHeader = measure === "bytes" ? (sizeBasis === "allocated" ? "Own on disk" : "Own size") : "Own files";
 
@@ -630,8 +620,8 @@ function RegisteredRows({ kind, links, measure, overview, sizeBasis, storageID }
       </thead>
       <tbody>
         {registered.map((row) => {
-          const subtree = figure(sizeBasis, row.subtree, measure);
-          const own = figure(sizeBasis, row.own, measure);
+          const subtree = amountOf(row.subtree, measure, sizeBasis);
+          const own = amountOf(row.own, measure, sizeBasis);
 
           return <tr key={row.path}>
             <td className="overview-name">
@@ -648,7 +638,7 @@ function RegisteredRows({ kind, links, measure, overview, sizeBasis, storageID }
               </span>
             </td>
             <td className="overview-number" title={measure === "bytes" ? otherTitle(sizeBasis, row.own, measure, truncated) : undefined}><AmountText bound={truncated} measure={measure} part={row.own} sizeBasis={sizeBasis} /></td>
-            <td className="overview-number overview-dim">{shareLabel(own, figure(sizeBasis, overview.subtree, measure))}</td>
+            <td className="overview-number overview-dim">{shareLabel(own, amountOf(overview.subtree, measure, sizeBasis))}</td>
             <td className="overview-number overview-dim" title={measure === "bytes" ? otherTitle(sizeBasis, row.subtree, measure, truncated) : undefined}><AmountText bound={truncated} measure={measure} part={row.subtree} sizeBasis={sizeBasis} /></td>
             {measure === "bytes" && <td className="overview-number">{countLabel(row.own.file_count, truncated)}</td>}
           </tr>;
@@ -657,7 +647,7 @@ function RegisteredRows({ kind, links, measure, overview, sizeBasis, storageID }
     </table>
     <p className="overview-note">
       {ownHeader} leaves out registered children, so rows do not count anything twice.
-      {owner === null && overview.unregistered.file_count !== null && overview.unregistered.file_count > 0 && figure(sizeBasis, overview.unregistered, "bytes") !== null && ` ${sizeLabel(figure(sizeBasis, overview.unregistered, "bytes"), truncated)} sits under no registered path.`}
+      {owner === null && overview.unregistered.file_count !== null && overview.unregistered.file_count > 0 && amountOf(overview.unregistered, "bytes", sizeBasis) !== null && ` ${sizeLabel(amountOf(overview.unregistered, "bytes", sizeBasis), truncated)} sits under no registered path.`}
     </p>
   </>;
 }
@@ -677,7 +667,7 @@ function FileTable({ files, sizeBasis }: { files: NonNullable<PathUsage["largest
           <div className="overview-name-line"><PathText href={undefined} text={file.path ?? file.display_name} title={file.path ?? file.display_name} /></div>
           {sizeBasis === "allocated" && <PhoneFacts facts={[apparentSizeFact(formatBytes(file.size_bytes))]} />}
         </td>
-        <td className="overview-number" title={sizeBasis === "allocated" ? sizeFacts(sizeBasis, formatBytes(file.size_bytes), formatBytes(file.allocated_bytes ?? null)) : undefined}>{formatBytes(sizeBasis === "allocated" ? file.allocated_bytes ?? null : file.size_bytes)}</td>
+        <td className="overview-number" title={sizeBasis === "allocated" ? sizeFacts(sizeBasis, formatBytes(file.size_bytes), formatBytes(file.allocated_bytes ?? null)) : undefined}>{formatBytes(bytesOf(file, sizeBasis))}</td>
         <td className="overview-number"><WrittenAt value={file.last_modified_at} /></td>
       </tr>)}
     </tbody>
@@ -727,8 +717,8 @@ function FolderTable({ bound, empty, folders, kind, links, scope, sizeBasis, siz
  * share of the size here when there are any.
  */
 function describedLine(sizeBasis: SizeBasis, described: Measure, subtree: Measure) {
-  const bytes = figure(sizeBasis, described, "bytes");
-  const whole = figure(sizeBasis, subtree, "bytes");
+  const bytes = amountOf(described, "bytes", sizeBasis);
+  const whole = amountOf(subtree, "bytes", sizeBasis);
   if (bytes === 0) return "0 B under a description";
   if (bytes !== null && bytes === whole) return `All ${formatBytes(bytes)} here is under a description`;
 
@@ -764,7 +754,7 @@ function LookPanel({ filtered, inspectionScope, kind, links, machine, overview, 
   return <Panel id="overview-look" span={12} title="Worth a look">
     <Tabs<LookTab> label="Worth a look" names={names} onChange={setTab} selected={tab} />
     {tab === "largest" && largest && <>
-      {topShare != null && overview.subtree.size_bytes !== null && (machine || overview.subtree.size_bytes > 0) && <p className="overview-takeaway">The largest 1% of files hold about {shareLabel(topShare, overview.subtree.size_bytes)} of the {basisName(sizeBasis, "length").toLowerCase()}.</p>}
+      {topShare != null && overview.subtree.size_bytes !== null && overview.subtree.size_bytes > 0 && <p className="overview-takeaway">The largest 1% of files hold about {shareLabel(topShare, overview.subtree.size_bytes)} of the {basisName(sizeBasis, "length").toLowerCase()}.</p>}
       <FileTable files={largest} sizeBasis={sizeBasis} />
     </>}
     {(tab === "quiet" || tab === "small") && !useInspection && <FolderLists href={links.folder} kind={kind} list={tab} name={(path) => relativePath(kind, path, overview.path)} overview={overview} sizeBasis={sizeBasis} />}
@@ -792,7 +782,7 @@ function Undescribed({ inspectionScope, kind, links, overview, panels, sizeBasis
   const described = panels?.described;
   if (!inspection || !described) return null;
 
-  const all = figure(sizeBasis, described, "bytes") === figure(sizeBasis, overview.subtree, "bytes");
+  const all = amountOf(described, "bytes", sizeBasis) === amountOf(overview.subtree, "bytes", sizeBasis);
   const folders = inspection.no_description;
   return <RecordPart title="Under a description">
     <p className="overview-takeaway">{describedLine(sizeBasis, described, overview.subtree)}</p>
@@ -887,7 +877,7 @@ function TotalsStrip({ combined, filtered, kind, measure, overview, panels, size
 
   return <section aria-label="Totals" className={slim ? "overview-totals" : "panel overview-totals"} data-cells={cells > 2 ? cells : undefined} data-slim={slim ? "" : undefined}>
     <Total detail={filtered ? `${sized} · filtered` : sized} title={sizeBasis === "allocated" ? sizeFacts(sizeBasis, sizeLabel(subtree.size_bytes, truncated), sizeLabel(subtree.allocated_bytes, truncated)) : undefined}>
-      <SizeText value={sizeLabel(figure(sizeBasis, subtree, "bytes"), truncated)} />
+      <SizeText value={sizeLabel(amountOf(subtree, "bytes", sizeBasis), truncated)} />
     </Total>
     <Total detail={median != null ? `${files} · typical ${combined ? "about " : ""}${formatBytes(median)}${lengthWords(sizeBasis)}` : files}>
       {countLabel(subtree.file_count, truncated)}
@@ -1109,7 +1099,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const whole = applied ? big ? confirmed?.subtree : panels?.unfiltered : counted?.subtree;
   const matched = (machineOverview ?? scopedRead)?.subtree;
   const basis = sizeBasisFor(kind, resource);
-  const bytes = (part: Measure) => basis === "allocated" ? part.allocated_bytes : part.size_bytes;
+  const bytes = (part: Measure) => bytesOf(part, basis);
   const sized = (part: Measure) => formatBytes(bytes(part));
   const noneHere = !combined && inventoryRequired(overview.error);
   const strip = <ScopeStrip
@@ -1148,7 +1138,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
     if (inventoryRequired(overview.error)) {
       if (noInventory) return frame(noInventory, false);
       return frame(<Notice kind="info">
-        This {kind === "filesystem" ? "filesystem" : resource.provider === "azblob" ? "container" : "bucket"} has no inventory in use, so there is nothing to summarize. <LocationLink href={inventoriesHref(storageRef(resource))}>Its inventories page</LocationLink> {listsFromHere(kind, resource) ? "starts a listing or imports one" : "imports one"}.
+        This {kind === "filesystem" ? "filesystem" : bucketNoun(resource.provider)} has no inventory in use, so there is nothing to summarize. <LocationLink href={inventoriesHref(storageRef(resource))}>Its inventories page</LocationLink> {listsFromHere(kind, resource) ? "starts a listing or imports one" : "imports one"}.
       </Notice>, false);
     }
     const unsized = withoutStoredTotals(overview.error);
@@ -1302,7 +1292,7 @@ function foldSummaries(sizeBasis: SizeBasis, overview: PathUsage, panels: PathUs
   const types = shares && leading(shares.rows.map((group) => ({ label: group.label || "no extension", amount: bytesOf(group.subtree, shares.basis) })), shares.whole, 4);
   const classes = leading(overview.classes.map((row) => ({ label: row.storage_class ?? "no class", amount: row.subtree.size_bytes })), overview.subtree.size_bytes, 2);
   const largest = panels?.largest_files?.[0];
-  const largestSize = largest && (sizeBasis === "allocated" ? largest.allocated_bytes ?? null : largest.size_bytes);
+  const largestSize = largest && bytesOf(largest, sizeBasis);
 
   return {
     "overview-tags": keys.length > 0 && [...keys.slice(0, 3), keys.length > 3 && `${keys.length - 3} more ${keys.length === 4 ? "tag" : "tags"}`].filter(Boolean).join(" · "),

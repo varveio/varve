@@ -7,9 +7,9 @@ import { LocationLink } from "../components/LocationLink";
 import { Button } from "../components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
 import { RESOLUTIONS, type Resolution } from "../navigation";
-import { formatBytes, type SizeBasis as StorageSizeBasis, sizeBasisFor } from "../paths/metrics";
-import { type Band, basisName, bytesOf, Columns, type MeasureKey, Panel, type PanelToggle, shareLabel, sizeBasis, type StorageKind, wholeOf } from "./charts";
-import { filesLabel, sizeLabel } from "./cost";
+import { formatBytes, type SizeBasis as StorageSizeBasis, sizeBasisFor, shareLabel } from "../paths/metrics";
+import { type Band, basisName, Columns, type MeasureKey, Panel, type PanelToggle, sizeBasis, type StorageKind, wholeOf } from "./charts";
+import { filesLabel, sizeLabel, bytesOf } from "./cost";
 import { type FilterLinks, instantLabel, navigateTo, periodLabel, timeValue } from "./filters";
 
 const RESOLUTION_NAMES: Record<Resolution, string> = { hour: "Hour", day: "Day", week: "Week", month: "Month", quarter: "Quarter", year: "Year" };

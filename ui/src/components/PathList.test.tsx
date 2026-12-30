@@ -367,7 +367,7 @@ it("says a row's space on disk beside its exact size, where the record knows it"
   render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
 
   const listed = await screen.findByRole("listitem");
-  expect(listed.querySelector("[data-label='Size'] > span")!.getAttribute("title")).toBe("On disk: 12 KiB · Apparent size: 4.0 KiB");
+  expect(listed.querySelector("[data-label='Size'] > span")!.getAttribute("title")).toBe("On disk: 12.0 KiB · Apparent size: 4.0 KiB");
 });
 
 it("keeps one figure in each size cell and labels the measurements in hover", async () => {
@@ -443,7 +443,7 @@ it("shows a Filesystem row's known space on disk when its length is unknown", as
 
 it("lets the size and files columns grow to their widest value, so the gap always parts them", async () => {
   const tracks = (pathListStyle(rowColumns(display, true, { kind: false, project: false }, true)) as Record<string, string>);
-  // A wide value in both, `157 GiB` beside `1,505,254`, widens its track rather than overflowing into the other.
+  // A wide value in both, `157.0 GiB` beside `1,505,254`, widens its track rather than overflowing into the other.
   for (const width of ["--path-tracks", "--path-tracks-narrow", "--path-tracks-compact"]) {
     expect(tracks[width]).toContain("minmax(96px, max-content) minmax(80px, max-content)");
   }

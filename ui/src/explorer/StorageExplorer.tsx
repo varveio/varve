@@ -28,7 +28,7 @@ import { linkAddress, resolveMachinePath, rowAddress } from "../storage/addresse
 import { locatorComponents } from "../storage/placement";
 import { FolderTagsNotApplied } from "../storage/NestedFilesystems";
 import { type FilesystemStart, filesystemStarts, type PinnedVolume, pinnedVolumes, useVolumeRoot, VolumesInside, volumesOf, type Volumes, type VolumeSize } from "../storage/volumes";
-import { locatorPath, storageLabel, storageName, storageRef } from "../storage/storageLabels";
+import { locatorPath, storageLabel, storageName, storageRef, bucketNoun } from "../storage/storageLabels";
 import { CloudAccountName } from "../storage/CloudAccountName";
 import { invalidateAfterUse, POLL_INTERVAL, useReadThrough } from "../inventories/InventoryPanel";
 import { isActive, listsFromHere, refreshPlan, type RefreshSource } from "../inventories/model";
@@ -36,7 +36,7 @@ import { refreshedExclusions } from "../paths/coverage";
 import { HeaderLine, ReadGaps, type AttachedRun, type ListingToggle, type RefreshPress } from "../paths/Observation";
 import { OutsideInventory, outsideInventoryScope, scopeAddress, useAncestorScope } from "../inventories/scope";
 import { locationWhere, ScopeStrip, type ScopeWhere } from "../location/ScopeStrip";
-import { bounded, costFact, costWords, filesLabel, sizeLabel, UsdText } from "../overview/cost";
+import { bounded, costFact, costWords, filesLabel, sizeLabel, UsdText, bytesOf } from "../overview/cost";
 import { PathInspector } from "../paths/PathInspector";
 import type { PathStorage } from "../paths/PathRecord";
 import { RelativeTime, relativeTime, utcDate, utcTime } from "../paths/RelativeTime";
@@ -163,9 +163,7 @@ function readAgainNote(kind: "filesystem" | "bucket", { clientOnly, machine, pro
 
 /** storageNoun is what the page calls a storage as a whole: a disk, a bucket or a container. */
 function storageNoun(kind: "filesystem" | "bucket", { provider }: Pick<StorageResource, "provider">) {
-  if (kind === "filesystem") return "disk";
-
-  return provider === "azblob" ? "container" : "bucket";
+  return kind === "filesystem" ? "disk" : bucketNoun(provider);
 }
 
 function pathBelowParent(path: string, parent: string) {
@@ -345,7 +343,7 @@ function NotSummed({ bound, inert, inventoryID, path, sizeBasis, storageID }: { 
   }
 
   const subtree = usage.data.subtree;
-  return <SizeText value={sizeLabel((sizeBasis === "allocated" ? subtree.allocated_bytes : subtree.size_bytes) ?? null, bound || usage.data.coverage === "truncated")} />;
+  return <SizeText value={sizeLabel(bytesOf(subtree, sizeBasis), bound || usage.data.coverage === "truncated")} />;
 }
 
 /** UNREAD_ISSUES are the row issues that say the listing could not read the entry itself. */
@@ -1215,10 +1213,10 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, lead,
   // Inside draws each folder's share of the whole size here, which the path's usage read gives.
   const usage = useQuery({ ...pageQuery(resource.id, relativePath), enabled: inside && !live });
   const measured = usage.data?.subtree ? usage.data : undefined;
-  const whole = measured ? (sizeBasis === "allocated" ? measured.subtree.allocated_bytes : measured.subtree.size_bytes) : null;
+  const whole = measured ? bytesOf(measured.subtree, sizeBasis) : null;
   // One scale for the page: the largest row loaded or the largest folder the usage read names, so
   // folders and files compare, and loading more rows by size never rescales the bars.
-  const size = (measure: { allocated_bytes?: number | null; size_bytes?: number | null }) => (sizeBasis === "allocated" ? measure.allocated_bytes : measure.size_bytes) ?? 0;
+  const size = (measure: { allocated_bytes?: number | null; size_bytes?: number | null }) => bytesOf(measure, sizeBasis) ?? 0;
   const largest = Math.max(0, ...(measured?.children ?? []).map((child) => size(child.subtree)), ...listedItems.map((child) => rowBytes(sizeBasis, child) ?? 0));
   const share = inside ? { max: live ? null : largest || null, name: relativePath ? `${finalComponent(relativePath)}/` : storageName(resource), total: live ? null : whole } : undefined;
 

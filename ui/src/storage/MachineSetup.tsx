@@ -11,17 +11,18 @@ import { LocationLink } from "../components/LocationLink";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { LoadingRegion } from "../components/ui/region";
-import { formatElapsed } from "../inventories/ScanProgress";
+import { elapsedSeconds, formatElapsed } from "../inventories/ScanProgress";
 import { inventoriesHref, machineHref } from "../navigation";
 import { ReadGaps } from "../paths/Observation";
 import { formatBytes } from "../paths/metrics";
 import { recordKeys } from "../record/reads";
 import { useFilesystemHref } from "./addresses";
 import { filesystemSize } from "../inventories/model";
-import { AddedLink, count, Disclosure, FailureLine, followListing, hasFailed, insideCounts, listedLine, listedSoFar, type NoTotal, RunRow, refusalSentence, RunStrip, type RunState, sizeLine, type Started, useOpen } from "./ListingRun";
+import { AddedLink, Disclosure, FailureLine, followListing, hasFailed, insideCounts, listedLine, listedSoFar, type NoTotal, RunRow, refusalSentence, RunStrip, type RunState, sizeLine, type Started, useOpen } from "./ListingRun";
 import { markerChoice, markerLabel, markerMove, markerSentence } from "./marker";
 import { MachineNameLine, useRecordMachineName } from "./MachineName";
 import { armNotice, clearResultRequest, keepScan, requestedResult } from "./ScanNotice";
+import { countOf } from "../lib/count";
 
 /** Phase is what the list is for: choosing what to scan, following a scan, or its result. */
 type Phase = "choosing" | "scanning" | "ended";
@@ -101,7 +102,7 @@ export function MachineSetup({ kept, onScanStart, onShowRecord, welcome = false 
   const choosing = stage.phase === "choosing";
   const title = !guided || stage.phase === "ended" ? "This machine's filesystems"
     : choosing ? "Welcome to Varve"
-    : `Setting up: scanning ${count(stage.places, "place")}…`;
+    : `Setting up: scanning ${countOf(stage.places, "place")}…`;
   return <section aria-labelledby="setup-title" className="setup">
     <div className="flex flex-col gap-1">
       <h1 className="page-title" id="setup-title">{title}</h1>
@@ -299,7 +300,7 @@ function SetupList({ addedIDs, guided, items, kept, onAdded, onScanMore, onScanS
     const opens = name !== undefined && Object.keys(added).length > 0;
     if (opens) {
       const kept: KeptScan = { addedIDs: { ...addedIDs, ...added }, machine: name, markers: outcomes, places: rows, scanned: chosen, states: ended, times };
-      const heading = resultHeading(resultRows(rows, chosen, ended, outcomes), elapsedOf(times));
+      const heading = resultHeading(resultRows(rows, chosen, ended, outcomes), elapsedSeconds(times));
       keepScan({ kept, machine: name, summary: { heading, failed, markersFailed, guided } });
       if (clean) {
         armNotice();
@@ -391,7 +392,7 @@ function SetupList({ addedIDs, guided, items, kept, onAdded, onScanMore, onScanS
     return <>
       {nameLine}
       <ScanResult
-        elapsed={elapsedOf(scanTimes)}
+        elapsed={elapsedSeconds(scanTimes)}
         entries={scanned.map(entryOf)}
         machine={machine}
         onScanMore={onScanMore}
@@ -452,14 +453,14 @@ function SetupList({ addedIDs, guided, items, kept, onAdded, onScanMore, onScanS
     </label>}
     {leftOut.length > 0 && (showLeftOut
       ? <Button className="setup-more" onClick={() => setShowLeftOut(false)} variant="ghost">Hide unselected places</Button>
-      : hiddenCount > 0 && <Button className="setup-more" onClick={() => setShowLeftOut(true)} variant="ghost">{`Show ${count(hiddenCount, "other place")}`}</Button>)}
+      : hiddenCount > 0 && <Button className="setup-more" onClick={() => setShowLeftOut(true)} variant="ghost">{`Show ${countOf(hiddenCount, "other place")}`}</Button>)}
   </>;
   const explain = "Reads names, sizes and dates, never file contents. By default, Varve keeps the inventory in use and the one it replaced for each Filesystem.";
   const markerCount = ticked.filter(writesMarker).length;
   const scanButton = <>
     {placeCount > 0 && <p className="setup-explain" id="setup-scan-plan">{scanPlan(placeCount, markerCount)}</p>}
     <div className="add-storage-actions">
-      <Button aria-describedby={placeCount > 0 ? "setup-scan-plan" : undefined} disabled={ticked.length === 0 || starting || name.saving} onClick={() => void scan()}>{`Scan ${count(placeCount, "place")}`}</Button>
+      <Button aria-describedby={placeCount > 0 ? "setup-scan-plan" : undefined} disabled={ticked.length === 0 || starting || name.saving} onClick={() => void scan()}>{`Scan ${countOf(placeCount, "place")}`}</Button>
     </div>
   </>;
 
@@ -494,10 +495,10 @@ function SetupList({ addedIDs, guided, items, kept, onAdded, onScanMore, onScanS
  * only the markers the person ticked.
  */
 function scanPlan(places: number, markers: number) {
-  const scans = `Scans ${count(places, "place")}: reads file names and sizes`;
+  const scans = `Scans ${countOf(places, "place")}: reads file names and sizes`;
   return markers === 0
     ? `${scans}, writes nothing.`
-    : `${scans}, and writes ${count(markers, "marker")} (.varveio-fs), nothing else.`;
+    : `${scans}, and writes ${countOf(markers, "marker")} (.varveio-fs), nothing else.`;
 }
 
 /**
@@ -565,8 +566,6 @@ function resultRows(places: Place[], scanned: Mount[], states: Record<string, Ru
 /** scannedIn are the scanned entries of a row: its own when scanned, then those inside it. */
 const scannedIn = (row: ResultRowData) => [...(row.own ? [row.entry] : []), ...row.members];
 
-/** elapsedOf is how long a scan took, in seconds. */
-const elapsedOf = (times: KeptScan["times"]) => ((times.ended ?? times.started) - times.started) / 1000;
 
 const isCompleted = (entry: ScannedEntry) => entry.state?.step === "measured" || entry.state?.step === "listed";
 const isStarted = (entry: ScannedEntry) => entry.state?.step === "started";
@@ -580,8 +579,8 @@ function resultHeading(rows: ResultRowData[], elapsed: number) {
   const entries = rows.flatMap(scannedIn);
   const placesWith = (test: (entry: ScannedEntry) => boolean) => rows.filter((row) => scannedIn(row).some(test)).length;
 
-  if (entries.some(isCompleted)) return `Varve scanned ${count(placesWith(isCompleted), "place")} in ${formatElapsed(elapsed)}.`;
-  if (entries.some(isStarted)) return `Varve started listing ${count(placesWith(isStarted), "place")}.`;
+  if (entries.some(isCompleted)) return `Varve scanned ${countOf(placesWith(isCompleted), "place")} in ${formatElapsed(elapsed)}.`;
+  if (entries.some(isStarted)) return `Varve started listing ${countOf(placesWith(isStarted), "place")}.`;
   return `Varve could not scan ${rows.length === 1 ? "the place" : `any of the ${rows.length} places`}.`;
 }
 
@@ -673,9 +672,9 @@ function ResultPlace({ largest, row: { entry, members, own } }: { largest: numbe
   const [open, toggle] = useOpen(members.filter(hasFailed).length);
   const markersFailed = [entry, ...members].filter(markerFailed).length;
   const facts = [
-    ...(own ? [] : [`${count(members.length, "scan")} inside`]),
+    ...(own ? [] : [`${countOf(members.length, "scan")} inside`]),
     ...insideCounts(members),
-    ...(markersFailed > 0 ? [`${count(markersFailed, "marker")} could not be written`] : []),
+    ...(markersFailed > 0 ? [`${countOf(markersFailed, "marker")} could not be written`] : []),
   ];
   const outcomes = own && entry.marker;
   const inside = [...members].sort(bySize);
@@ -822,11 +821,11 @@ function PlaceRow({ addedID, marker, markerTicked, onMarkerTick, onTick, place, 
   const marksOwn = ticked(entry) && markerTicked(entry);
   const marksInside = members.filter((item) => ticked(item) && markerTicked(item)).length;
   const caption = [kindWords(entry)];
-  if (insideTicked > 0) caption.push(`Includes ${count(insideTicked, "volume")} that Varve will scan separately`);
+  if (insideTicked > 0) caption.push(`Includes ${countOf(insideTicked, "volume")} that Varve will scan separately`);
   if (ticked(entry) && entry.covered_by) caption.push("Scanning both counts these files twice");
   // What is scanned inside a place is a volume; the place itself is *here*.
   const markerLine = marksInside === 0 ? (marksOwn ? markerWill(entry) : undefined)
-    : `Varve will write a small file ${marksOwn ? "here and " : ""}in ${count(marksInside, "volume")} inside so it can recognize ${marksOwn || marksInside > 1 ? "them" : "it"} elsewhere.`;
+    : `Varve will write a small file ${marksOwn ? "here and " : ""}in ${countOf(marksInside, "volume")} inside so it can recognize ${marksOwn || marksInside > 1 ? "them" : "it"} elsewhere.`;
 
   return <>
     <div className="setup-row">
@@ -920,7 +919,7 @@ function technicalLine(item: Mount): ReactNode {
   if (item.recommendation === "hide") notes.push("usually hidden");
   if (item.covered_by) notes.push(<>already counted in <span className="font-mono">{item.covered_by}</span></>);
   if (item.container_root) notes.push("lost when the container is rebuilt");
-  if (item.omitted_mount_count > 0) notes.push(`its scan skips ${count(item.omitted_mount_count, "nested mount")}`);
+  if (item.omitted_mount_count > 0) notes.push(`its scan skips ${countOf(item.omitted_mount_count, "nested mount")}`);
   if (item.omitted_reason === "sealed_system") notes.push("macOS's sealed system volume is not included");
   const space = item.space;
   if (space) notes.push(`${formatBytes(space.available_bytes)} available of ${formatBytes(space.total_bytes)}`);

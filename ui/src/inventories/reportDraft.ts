@@ -2,8 +2,7 @@ import type { CreateInventoryRequest } from "../api/v1/inventories";
 import type { ReportFormat, ReportFormatOption } from "../api/v1/reportFormats";
 import type { Storage } from "../api/v1/storage";
 import type { StorageResource } from "../explorer/StorageExplorer";
-import { commandWord } from "../storage/bucketDraft";
-import { clientSystem, shellWord, type ShellSystem } from "../storage/marker";
+import { clientSystem, type Command, type ShellSystem, shellWord, varveCommand, type Word } from "../lib/command";
 import { resourceCapabilities } from "../storage/resources";
 import type { StorageKind } from "./model";
 
@@ -255,45 +254,46 @@ export function reportRequest(
 }
 
 /**
- * reportImportCommand builds a safely shell-quoted `varve inventory import` command for `format`,
- * omitting storage-implied options that Varve derives automatically, stripping empty/default
- * options, rejecting invalid option names, and quoting every pair through `shellWord`.
+ * reportImportWords are the words of a `varve inventory import` command for `format`, for
+ * varveCommand: options that Varve derives from the storage are omitted, empty and default ones
+ * stripped and invalid option names rejected.
  */
-export function reportImportCommand(
+export function reportImportWords(
   format: ReportFormat,
   storageRef: string,
   draft: Pick<ReportDraft, "location" | "options">,
-  system: ShellSystem = clientSystem() ?? "posix",
+  system: ShellSystem | undefined,
   missingStorage = "STORAGE",
-): string {
-  const words = [
-    "varve inventory import",
-    commandWord(storageRef, missingStorage, system),
-    commandWord(draft.location, "LOCATION", system),
+): Word[] {
+  const words: Word[] = [
+    "inventory",
+    "import",
+    { value: storageRef, missing: missingStorage },
+    { value: draft.location, missing: "LOCATION" },
     "--format",
-    commandWord(format.name, "FORMAT", system),
+    { value: format.name, missing: "FORMAT" },
   ];
 
   for (const option of format.options) {
     if (isAutoDerivedOption(format, option)) continue;
     if (!VALID_OPTION_NAME.test(option.name)) continue;
 
-    const placeholderPair = shellWord(`${option.name}=${option.name.toUpperCase()}`, system);
+    const placeholderPair = `${option.name}=${option.name.toUpperCase()}`;
     const value = draft.options[option.name];
     if (isDefaultOptionValue(option, value)) {
-      if (option.required && placeholderPair) {
-        words.push("--option", placeholderPair);
-      }
+      if (option.required && shellWord(placeholderPair, system ?? clientSystem() ?? "posix")) words.push("--option", placeholderPair);
       continue;
     }
     const serialized = typeof value === "boolean" ? (value ? "true" : "false") : String(value);
-    const quoted = shellWord(`${option.name}=${serialized}`, system) ?? placeholderPair;
-    if (quoted) {
-      words.push("--option", quoted);
-    }
+    words.push("--option", { value: `${option.name}=${serialized}`, missing: placeholderPair });
   }
 
-  return words.join(" ");
+  return words;
+}
+
+/** reportImportCommand is the `varve inventory import` command for `format`. */
+export function reportImportCommand(format: ReportFormat, storageRef: string, draft: Pick<ReportDraft, "location" | "options">, system?: ShellSystem): Command {
+  return varveCommand(reportImportWords(format, storageRef, draft, system), { system });
 }
 
 /**

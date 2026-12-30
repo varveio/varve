@@ -2564,7 +2564,7 @@ it("links to separate volumes with their own retained figures in Contents", asyn
 
   const work = (await screen.findByRole("link", { name: "Open filesystem work" })).closest("tr")!;
   expect(within(work).getByRole("link", { name: "Open filesystem work" }).getAttribute("href")).toBe("/s/work");
-  await waitFor(() => expect(cells(work)).toEqual({ files: "1,000", size: "149 GiB" }));
+  await waitFor(() => expect(cells(work)).toEqual({ files: "1,000", size: "149.0 GiB" }));
   expect(within(work).getByText("separate volume")).toBeTruthy();
   expect(within(work).queryByText(/starts here/)).toBeNull();
   expect(within(work).queryByRole("button", { name: /Register/ })).toBeNull();
@@ -2573,7 +2573,7 @@ it("links to separate volumes with their own retained figures in Contents", asyn
   await waitFor(() => expect(cells(data)).toEqual({ files: "≥40", size: "≥2.0 GiB" }));
   expect(data.querySelector(".contents-mobile-facts [title]")?.getAttribute("title")).toContain("On disk: ≥2.0 GiB · Apparent size: ≥3.0 GiB");
   expect(data.querySelector("details")).toBeNull();
-  expect.soft([...work.querySelectorAll(".contents-mobile-facts > *")].map((fact) => fact.textContent)).toEqual(["149 GiB", "Apparent size: 157 GiB"]);
+  expect.soft([...work.querySelectorAll(".contents-mobile-facts > *")].map((fact) => fact.textContent)).toEqual(["149.0 GiB", "Apparent size: 157.0 GiB"]);
   expect.soft([...data.querySelectorAll(".contents-mobile-facts > *")].map((fact) => fact.textContent)).toEqual(["≥2.0 GiB", "Apparent size: ≥3.0 GiB"]);
   const cache = screen.getByRole("link", { name: "Open filesystem /cache" }).closest("tr")!;
   expect(cache.querySelector(".contents-mobile-facts")?.textContent).toBe("—");
@@ -2618,7 +2618,7 @@ it("pins a volume from the listing's second page at the top of the first, and ke
   await screen.findByRole("link", { name: "Open path f0" });
   expect(shownNames()).toEqual([...pinned, "f0/", "f1/", "f2/"]);
   const work = screen.getByRole("link", { name: "Open filesystem work" }).closest("tr")!;
-  await waitFor(() => expect(cells(work).size).toBe("149 GiB"));
+  await waitFor(() => expect(cells(work).size).toBe("149.0 GiB"));
   expect(shownNames()).toEqual([...pinned, "f0/", "f1/", "f2/"]);
 
   await user.click(screen.getByRole("button", { name: "Load more" }));
@@ -2646,7 +2646,7 @@ it("reads a volume's root once per row where it starts, only once that row is on
   expect(reads).toEqual([]);
   expect(observed.has(work)).toBe(true);
   enter(work);
-  await waitFor(() => expect(work.querySelector('[data-label="Size"]')?.textContent).toBe("149 GiB"));
+  await waitFor(() => expect(work.querySelector('[data-label="Size"]')?.textContent).toBe("149.0 GiB"));
   enter(work);
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(reads).toEqual([workID]);
@@ -2688,14 +2688,14 @@ it("reads a volume's root once in the session: a failed read is not retried and 
   renderExplorer({ queryClient, resource, search: {} });
   const work = (await screen.findByRole("link", { name: "Open filesystem work" })).closest("li")!;
   enterAll();
-  await waitFor(() => expect(work.querySelector('[data-label="Size"]')?.textContent).toBe("149 GiB"));
+  await waitFor(() => expect(work.querySelector('[data-label="Size"]')?.textContent).toBe("149.0 GiB"));
   await settled(queryClient, reads, [workID, cacheID]);
 
   cleanup();
   observed.clear();
   renderExplorer({ queryClient, resource, search: {} });
   const again = (await screen.findByRole("link", { name: "Open filesystem work" })).closest("li")!;
-  expect(again.querySelector('[data-label="Size"]')?.textContent).toBe("149 GiB");
+  expect(again.querySelector('[data-label="Size"]')?.textContent).toBe("149.0 GiB");
   enterAll();
   await settled(queryClient, reads, [workID, cacheID]);
   expect(reads.filter((id) => id === workID)).toHaveLength(1);
@@ -2716,7 +2716,7 @@ it("keeps the rows where another Filesystem starts beside the error when the lis
   expect(await screen.findByText("The listing could not be read.")).toBeTruthy();
   expect(shownNames()).toEqual(["cache/", "data/", "workspaces/"]);
   const work = screen.getByRole("link", { name: "Open filesystem work" }).closest("tr")!;
-  await waitFor(() => expect(cells(work).size).toBe("149 GiB"));
+  await waitFor(() => expect(cells(work).size).toBe("149.0 GiB"));
 });
 
 it.each([
@@ -2832,9 +2832,9 @@ it("shows the row where another Filesystem starts in Browse of the record alone,
     const row = (start.closest("tr") ?? start.closest("li"))!;
     expect(within(row).getByText("separate volume")).toBeTruthy();
     if ("source" in search || "view" in search) {
-      await waitFor(() => expect(cells(row)).toEqual({ size: "149 GiB", files: "1,000" }));
+      await waitFor(() => expect(cells(row)).toEqual({ size: "149.0 GiB", files: "1,000" }));
     } else {
-      await waitFor(() => expect(row.querySelector('[data-label="Size"], td:nth-child(3)')!.textContent).toBe("149 GiB"));
+      await waitFor(() => expect(row.querySelector('[data-label="Size"], td:nth-child(3)')!.textContent).toBe("149.0 GiB"));
       expect(row.querySelector('[data-label="Files"], td:nth-child(4)')!.textContent).toBe("1,000");
       expect(row.querySelector(".mobile-facts, .contents-mobile-facts")!.textContent).toContain("1,000 files");
     }
@@ -2863,7 +2863,7 @@ it("gives a volume's row in Browse of the record alone both its sizes from its r
   renderExplorer({ resource });
 
   const row = (await screen.findByRole("link", { name: "Open filesystem work" })).closest("li")!;
-  await waitFor(() => expect(row.querySelector('[data-label="Size"]')!.textContent).toBe("160 GiB"));
+  await waitFor(() => expect(row.querySelector('[data-label="Size"]')!.textContent).toBe("160.0 GiB"));
   expect(within(row).getAllByText("1 folder here is on another disk and is not counted")).toHaveLength(1);
 });
 
@@ -2884,7 +2884,7 @@ it("says what lies in the volumes inside a folder, one, two, three or four, neve
     ["On disk: unavailable · Apparent size: ≥1.0 GiB", "From the filesystem /people/2/c"],
     ["On disk: unavailable · Apparent size: 2.0 GiB", "From the filesystem /people/3"],
   ];
-  const sums = [[], ["160 GiB"], ["161 GiB", "4.2 GiB"], ["163 GiB", "6.2 GiB"]];
+  const sums = [[], ["160.0 GiB"], ["161.0 GiB", "4.2 GiB"], ["163.0 GiB", "6.2 GiB"]];
 
   for (let added = 0; added <= more.length; added++) {
     const filesystems = [...volumeFilesystems, ...more.slice(0, added)];
@@ -2893,7 +2893,7 @@ it("says what lies in the volumes inside a folder, one, two, three or four, neve
     const people = (await screen.findByRole("link", { name: "Open path people" })).closest("tr")!;
     const countText = added === 0 ? "a volume inside" : `${added + 1} volumes inside`;
     const line = await within(people).findByText(countText);
-    const expected = [...measurements.slice(0, added), ["On disk: unavailable · Apparent size: 157 GiB", "From the filesystem /people/alice"]];
+    const expected = [...measurements.slice(0, added), ["On disk: unavailable · Apparent size: 157.0 GiB", "From the filesystem /people/alice"]];
     const lead = "Separate filesystems, each size its own and never added to this folder's: ";
     await expect.poll(() => line.getAttribute("title")?.startsWith(lead) && line.getAttribute("title")!.slice(lead.length).split("; ").map((volume) => volume.split(" · observed")[0])).toEqual(expected.map((facts) => facts.join(" · ")));
     expect(people.querySelector("details")).toBeNull();
@@ -2901,7 +2901,7 @@ it("says what lies in the volumes inside a folder, one, two, three or four, neve
     const wide = people.cloneNode(true) as HTMLElement;
     wide.querySelectorAll(".phone-facts").forEach((fact) => fact.remove());
     expect.soft(wide.textContent).not.toMatch(/\d(?:\.\d+)? GiB/);
-    await expect.poll(() => line.querySelector(".phone-facts")?.textContent).toContain("/people/alice On disk: unavailable · Apparent size: 157 GiB");
+    await expect.poll(() => line.querySelector(".phone-facts")?.textContent).toContain("/people/alice On disk: unavailable · Apparent size: 157.0 GiB");
     // The folder's own totals stay what its listing measured.
     expect(cells(people)).toEqual({ files: "0", size: "0 B" });
     for (const sum of sums[added]) expect(people.textContent).not.toContain(sum);
@@ -3165,15 +3165,15 @@ it("adds a listed Filesystem entry's apparent size as a column from the Columns 
   const row = await screen.findByRole("row", { name: /sparse\.bin/ });
   const header = () => screen.getAllByRole("columnheader").map((cell) => cell.textContent);
   expect(header()).not.toContain("Apparent size");
-  expect(within(row).getAllByRole("cell")[3].textContent).toBe("16 KiB");
+  expect(within(row).getAllByRole("cell")[3].textContent).toBe("16.0 KiB");
 
   fireEvent.click(screen.getByRole("button", { name: "Columns" }));
   fireEvent.click(within(await screen.findByRole("menu", { name: "Columns" })).getByRole("menuitemcheckbox", { name: "Apparent size" }));
   await waitFor(() => expect(header()).toContain("Apparent size"));
   // The space on disk still leads; the length follows it in its own column and on the phone line.
   const cells = within(screen.getByRole("row", { name: /sparse\.bin/ })).getAllByRole("cell");
-  expect(cells.slice(3, 5).map((cell) => cell.textContent)).toEqual(["16 KiB", "200 MiB"]);
-  expect(screen.getByRole("row", { name: /sparse\.bin/ }).querySelector(".contents-mobile-facts")?.textContent).toContain("Apparent size: 200 MiB");
+  expect(cells.slice(3, 5).map((cell) => cell.textContent)).toEqual(["16.0 KiB", "200.0 MiB"]);
+  expect(screen.getByRole("row", { name: /sparse\.bin/ }).querySelector(".contents-mobile-facts")?.textContent).toContain("Apparent size: 200.0 MiB");
   expect(window.localStorage.getItem("varve.list.apparentSize")).toBe("true");
 });
 
@@ -3202,7 +3202,7 @@ it("states space on disk beside the size of a listed file and of a registered fo
   const card = await about();
   expect(within(card).queryByText("On disk")).toBeNull();
   expect(card.querySelector(".registered-when")?.textContent).toMatch(/^registered \d/);
-  expect(screen.getByRole("region", { name: "Current Filesystem path" }).textContent).toContain("12 KiB");
+  expect(screen.getByRole("region", { name: "Current Filesystem path" }).textContent).toContain("12.0 KiB");
 });
 
 it("shows a listed Filesystem entry's two sizes in its Size cell, labeled, and a dash for space on disk it does not know", async () => {

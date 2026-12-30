@@ -702,8 +702,8 @@ it("marks a value's size in the picker as a lower bound while some of its paths 
     const picker = await openPicker();
     fireEvent.click(await within(picker).findByRole("option", { name: "project" }));
     const atlas = await within(picker).findByRole("option", { name: /^Filter to project: atlas, 3 registered paths, / });
-    // A lower bound rounds down, so it stays one.
-    const size = partlyCounted ? "≥207 GiB" : "208 GiB";
+    // A lower bound is marked and rounded as the command line does.
+    const size = partlyCounted ? "≥207.7 GiB" : "207.7 GiB";
     expect(atlas.querySelector(".filter-trailing")?.textContent).toBe(size);
     expect(atlas.getAttribute("aria-label")).toBe(`Filter to project: atlas, 3 registered paths, ${size}`);
     cleanup();

@@ -4,7 +4,7 @@ import type { components } from "../api/v1.gen";
 import { formatAttribute, naturalOp, TOTAL_OP_WORDS, type TotalOp } from "../attributes/format";
 import type { RowColumns } from "../components/PathList";
 import { Skeleton } from "../components/ui/skeleton";
-import { sizeLabel } from "../overview/cost";
+import { sizeLabel, bytesOf } from "../overview/cost";
 import type { Field } from "./fields";
 import { insideFilter, type PathSummary, type RecordFilters, type RecordRow, rowDisplaySize, rowFiles } from "./model";
 import { recordKeys } from "./reads";
@@ -63,7 +63,7 @@ export function AllRow({ columns, filters, kind, total }: {
   const keys = columns.fields.filter((field) => field.kind === "attribute").map((field) => field.key);
   const totals = useQuery({ ...totalsQuery(filters, keys), placeholderData: (previous) => previous });
   const value = totals.data?.value;
-  const size = !value || !kind ? null : kind === "filesystem" ? value.allocated_bytes : value.size_bytes;
+  const size = !value || !kind ? null : bytesOf(value, kind === "filesystem" ? "allocated" : "length");
   const unmeasured = value ? Math.max(value.truncated_count, value.size_unknown_count) : 0;
   const bound = unmeasured > 0;
   const sizeTitle = !kind ? "Filesystems and Buckets are sized differently, so they are not added together"

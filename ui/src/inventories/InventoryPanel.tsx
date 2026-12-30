@@ -27,6 +27,7 @@ import { linkAddress } from "../storage/addresses";
 import { ReportImportPanel } from "./ReportImport";
 import { scopeAddress, ScopeNote } from "./scope";
 import { type ReportRequest, startedReport } from "./startedReports";
+import { bucketNoun } from "../storage/storageLabels";
 
 /** POLL_INTERVAL is how often the panel reads an active inventory again. */
 export const POLL_INTERVAL = 2_000;
@@ -254,7 +255,7 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
       <div className="inventory-actions">
         {offersAnonymous && <label className="inventory-access window-choice">
           <input checked={anonymous} disabled={recorded || actions.pending !== null} onChange={(event) => setChosen(event.target.checked)} type="checkbox" />
-          <span>List without credentials ({recorded && "recorded as a "}public {resource.provider === "azblob" ? "container" : "bucket"})</span>
+          <span>List without credentials ({recorded && "recorded as a "}public {bucketNoun(resource.provider)})</span>
         </label>}
         {offered.map((action, index) => <ActionButton action={action} actions={actions} anonymous={offersAnonymous && anonymous} browseHref={browseHref} inventory={inventory} key={action} primary={index === 0} state={state} />)}
       </div>
@@ -266,7 +267,7 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
     {!inventory && unlisted && <p>
       Files and Overview read the inventory in use.{offered.includes("start") && " Start lists it again; the new inventory replaces this one once it completes, if varve can put it in use."}
     </p>}
-    {!canCreate && kind === "bucket" && <p className="meta">This {resource.provider === "azblob" ? "container" : "bucket"} is read by the client that runs a command, so Varve cannot list it from here.{canWrite && " Run varve inventory create to list it."}</p>}
+    {!canCreate && kind === "bucket" && <p className="meta">This {bucketNoun(resource.provider)} is read by the client that runs a command, so Varve cannot list it from here.{canWrite && " Run varve inventory create to list it."}</p>}
     {!canCreate && kind === "filesystem" && resource.inventorySource === "import_only" && <p className="meta">This external filesystem is import-only, so Varve cannot list it from here.{canWrite && " Run varve inventory import to import a Swath listing."}</p>}
     {!canCreate && kind === "filesystem" && resource.inventorySource === "client" && <p className="meta">This filesystem is read by the client that runs a command, so Varve cannot list it from here.{canWrite && " Run varve inventory create to list it."}</p>}
     {!canCreate && kind === "filesystem" && resource.inventorySource !== "import_only" && resource.inventorySource !== "client" && <p className="meta">This filesystem is on another machine, so Varve cannot list it from here.{canWrite && " Run varve inventory create on that machine to list it there."}</p>}
@@ -276,7 +277,7 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
     </p>}
     {state.shown && <p>{state.shown}</p>}
     {inventory && typeof inventory.scope_prefix === "string" && <p>
-      This inventory covers only <LocationLink href={resourceHref(kind, linkAddress(resource, inventory.scope_prefix), inventory.scope_prefix)}><code className="inventory-id">{printablePath(scopeAddress(kind, resource, inventory.scope_prefix))}</code></LocationLink>, not the whole {kind === "filesystem" ? "filesystem" : resource.provider === "azblob" ? "container" : "bucket"}.
+      This inventory covers only <LocationLink href={resourceHref(kind, linkAddress(resource, inventory.scope_prefix), inventory.scope_prefix)}><code className="inventory-id">{printablePath(scopeAddress(kind, resource, inventory.scope_prefix))}</code></LocationLink>, not the whole {kind === "filesystem" ? "filesystem" : bucketNoun(resource.provider)}.
     </p>}
     {inventory && state.showProgress && <ProgressLine inventory={inventory} kind={kind} />}
     {inventory?.status === "completed" && <ResultLine inventory={inventory} kind={kind} />}

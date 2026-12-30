@@ -16,8 +16,8 @@ import { outsideInventoryScope, scopeAddress } from "../inventories/scope";
 import { varveCommand } from "../lib/command";
 import { resourceHref } from "../navigation";
 import { isBigOverview } from "../overview/analysis";
-import { amount, type Amount, bucketRemainder, filesText, type FoldersView, share, sizeText, summaryView } from "../overview/patternNotation";
-import { savedSizeBound } from "../paths/metrics";
+import { amount, type Amount, bucketRemainder, filesText, type FoldersView, summaryView } from "../overview/patternNotation";
+import { savedSizeBound, formatBytes, shareLabel } from "../paths/metrics";
 import { aboutShare, Coverage, PatternMap } from "./PatternMap";
 import { RelativeTime } from "../paths/RelativeTime";
 import { linkAddress, rowAddress } from "../storage/addresses";
@@ -178,16 +178,16 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
         {/* A headline says how far patterns sum the path up; where they do not, that is said first. */}
         <p className="inside-lead">{view.found === 0
           ? "No pattern repeats here."
-          : `${view.found === 1 ? "1 pattern repeats" : `${view.found} patterns repeat`} here, holding ${share(view.covered.files, view.total.files)} of the files and ${share(view.covered.bytes, view.total.bytes)} of the bytes: ${tooLittle(view.covered, view.total)} to sum this folder up.`}</p>
+          : `${view.found === 1 ? "1 pattern repeats" : `${view.found} patterns repeat`} here, holding ${shareLabel(view.covered.files, view.total.files, "n/a")} of the files and ${shareLabel(view.covered.bytes, view.total.bytes, "n/a")} of the bytes: ${tooLittle(view.covered, view.total)} to sum this folder up.`}</p>
         <p className="inside-note">{!view.allDirect && view.direct && view.direct.bytes !== null && view.total.bytes !== null && view.direct.bytes > view.total.bytes - view.direct.bytes
-            && `${sizeText(view.direct.bytes)} of its ${sizeText(view.total.bytes)} is in files directly in this folder. `}
+            && `${formatBytes(view.direct.bytes, "unknown")} of its ${formatBytes(view.total.bytes, "unknown")} is in files directly in this folder. `}
           {summary.outside_unnamed_count > 0 && `${summary.outside_unnamed_count === 1 ? "1 of its files is an empty, invalid or folder-marker name" : `${summary.outside_unnamed_count.toLocaleString("en-US")} of its files are empty, invalid or folder-marker names`}. `}
           {listed}</p>
         <Folders view={view} />
       </>}
       {map(summary)}
       {view.view === "patterns" && <div className="inside-foot">
-        {view.dominant && <p>One file is {share(view.dominant.bytes, view.total.bytes)} of the bytes: <LocationLink className="font-mono inside-path" href={at([relativePath.replace(/\/$/, ""), view.dominant.path].filter(Boolean).join("/"), "files")}>{printablePath(view.dominant.path)}</LocationLink> ({sizeText(view.dominant.bytes)})</p>}
+        {view.dominant && <p>One file is {shareLabel(view.dominant.bytes, view.total.bytes, "n/a")} of the bytes: <LocationLink className="font-mono inside-path" href={at([relativePath.replace(/\/$/, ""), view.dominant.path].filter(Boolean).join("/"), "files")}>{printablePath(view.dominant.path)}</LocationLink> ({formatBytes(view.dominant.bytes, "unknown")})</p>}
         {view.outsideUnnamed > 0 && <p>{view.outsideUnnamed.toLocaleString("en-US")} of the unmatched files {view.outsideUnnamed === 1 ? "has an empty, invalid or folder-marker name" : "have empty, invalid or folder-marker names"}.</p>}
         {summary.caps.includes("ambiguous_title") && <p>{vocabulary["ambiguous-title"].sentence}</p>}
         {summary.caps.flatMap((cap) => Object.hasOwn(CAP_SENTENCES, cap) ? [<p key={cap}>{CAP_SENTENCES[cap]}</p>] : [])}
@@ -271,8 +271,8 @@ function LargeFolder({ anyway, large, onTry, resource, root, target, tried }: {
   target: string;
   tried: boolean;
 }) {
-  const count = varveCommand(["inventory", "analyze", resource.slug ?? resource.id]).shown;
-  const register = varveCommand(["register", target]).shown;
+  const count = varveCommand(["inventory", "analyze", resource.slug ?? resource.id]).full;
+  const register = varveCommand(["register", target]).full;
   // An analysis stores the patterns of a folder this large, registering it where it is not: not on a
   // read-only server. An analysis of a truncated inventory registers no folder by its objects, so a
   // folder that is not registered may need registering first.
@@ -318,7 +318,7 @@ function Estimate({ canWrite, resource, summary }: { canWrite: boolean; resource
 
 /** Outdated says that another release's analysis found the stored patterns shown (`outdated_algorithm`), and, but on a read-only server, the command that finds them again. */
 function Outdated({ canWrite, resource }: { canWrite: boolean; resource: StorageResource }) {
-  const again = varveCommand(["inventory", "analyze", resource.slug ?? resource.id, "--pattern-counts", "fresh"]).shown;
+  const again = varveCommand(["inventory", "analyze", resource.slug ?? resource.id, "--pattern-counts", "fresh"]).full;
   return <p className="inside-note">Another release of Varve found these patterns; this one may find others.{canWrite && <> Running <code className="font-mono">{again}</code> finds them again.</>}</p>;
 }
 
@@ -327,7 +327,7 @@ function Folders({ view }: { view: FoldersView }) {
   return <div className="inside-foot">
     {view.allDirect && view.direct && <p>All {filesText(view.direct.files)} {view.direct.files === 1 ? "is" : "are"} directly in this folder, in no folder under it.</p>}
     {view.largest.length > 0 && <p>Largest files: {view.largest.map((file, index) => <Fragment key={file.path}>
-      {index > 0 && ", "}<span className="font-mono inside-path">{printablePath(file.path)}</span> ({sizeText(file.bytes)})
+      {index > 0 && ", "}<span className="font-mono inside-path">{printablePath(file.path)}</span> ({formatBytes(file.bytes, "unknown")})
     </Fragment>)}</p>}
   </div>;
 }
@@ -338,8 +338,8 @@ function OwnSplit({ onDisk, selfRegistered, usage }: { onDisk: boolean; selfRegi
   if (!split) return null;
 
   return <p className="inside-foot inside-split">
-    In registered paths below: <Figure>{filesText(split.below.files)}</Figure> · {sizeText(split.below.bytes)}
+    In registered paths below: <Figure>{filesText(split.below.files)}</Figure> · {formatBytes(split.below.bytes, "unknown")}
     <span aria-hidden> — </span>
-    in none of them: <Figure>{filesText(split.here.files)}</Figure> · {sizeText(split.here.bytes)}
+    in none of them: <Figure>{filesText(split.here.files)}</Figure> · {formatBytes(split.here.bytes, "unknown")}
   </p>;
 }

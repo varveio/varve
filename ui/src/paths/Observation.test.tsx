@@ -37,7 +37,7 @@ it("says what a measurement is in one line, with no coverage badge when complete
 
   expect(line()).toMatch(/^— on disk in 310,442 files · refreshed .+ ago$/);
   // The one figure is the space on disk; the length is its hover, under its own name.
-  expect(screen.getByText("— on disk").getAttribute("title")).toBe("On disk: unavailable · Apparent size: 41 GiB");
+  expect(screen.getByText("— on disk").getAttribute("title")).toBe("On disk: unavailable · Apparent size: 41.0 GiB");
   expect(screen.queryByText(/Partly refreshed|Complete/)).toBeNull();
 });
 
@@ -47,7 +47,7 @@ it("shows a partial measurement's figures plain: no bound, reason, tooltip or co
   expect(line()).toMatch(/^— on disk in 310,442 files · refreshed .+ ago$/);
   expect(screen.queryByRole("button")).toBeNull();
   // The figure's hover names its two sizes and nothing of the coverage.
-  expect([...document.querySelectorAll("[title]")].map((node) => node.getAttribute("title"))).toEqual(["On disk: unavailable · Apparent size: 41 GiB"]);
+  expect([...document.querySelectorAll("[title]")].map((node) => node.getAttribute("title"))).toEqual(["On disk: unavailable · Apparent size: 41.0 GiB"]);
   expect(screen.queryByText("Partly refreshed")).toBeNull();
 
   rerender(<HeaderLine row={measured({ coverage: "truncated", observation_source: "inventory", path: "", stats: { bytes: 12 * 1024 ** 3, count: 850, modified_at: null }, exclusions: { ...none, io_error: 18 } })} />);
@@ -61,7 +61,7 @@ it("says a Filesystem's two sizes, its space on disk even where its length is un
   expect(screen.getByText("4.0 KiB on disk").getAttribute("title")).toBe("On disk: 4.0 KiB · Apparent size: —");
 
   rerender(<HeaderLine row={measured({ storage_id: "bk_00000000000000000000" })} />);
-  expect(line()).toMatch(/^41 GiB in 310,442 files · refreshed .+ ago$/);
+  expect(line()).toMatch(/^41.0 GiB in 310,442 files · refreshed .+ ago$/);
 });
 
 it("tells once in a read's result what it could not open, its count leading to what is known", async () => {

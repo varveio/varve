@@ -89,18 +89,32 @@ function exactText(cost: Cost, bounded: boolean) {
 }
 
 /**
- * sizeLabel writes a size as formatBytes does; a lower bound (`bound`) has "≥" before it and rounds
- * down, so it stays one. An unknown size is a dash.
+ * sizeLabel writes a size as formatBytes does, "≥" before a lower bound (`bound`) as the command
+ * line marks a cell. An unknown size is a dash.
  */
 export function sizeLabel(bytes: number | null, bound: boolean) {
-  if (bytes === null || !bound) return formatBytes(bytes);
-  if (bytes < 1024) return `≥${formatBytes(bytes)}`;
+  return bytes === null || !bound ? formatBytes(bytes) : `≥${formatBytes(bytes)}`;
+}
 
-  let unit = 0;
-  while (unit < 4 && bytes >= 1024 ** (unit + 2)) unit += 1;
-  const value = bytes / 1024 ** (unit + 1);
-  const scale = value >= 10 ? 1 : 10;
-  return `≥${(Math.floor(value * scale) / scale).toFixed(scale === 1 ? 0 : 1)} ${["KiB", "MiB", "GiB", "TiB", "PiB"][unit]}`;
+/** Sizes are a part's two sizes: the length of its files and, where known, their space on disk. */
+type Sizes = { allocated_bytes?: number | null; size_bytes?: number | null };
+
+/** bytesOf is a part's size on the basis, space on disk (`allocated`) or else the length; null where unknown. */
+export function bytesOf(part: Sizes, basis: "allocated" | "logical" | "length") {
+  return (basis === "allocated" ? part.allocated_bytes : part.size_bytes) ?? null;
+}
+
+/**
+ * amountOf is a part's amount in the chosen measure, the one place that reads it: its size on the
+ * basis, its file count, or its monthly estimate `cost` in dollars; null where it has none.
+ */
+export function amountOf(part: Sizes & { file_count: number | null }, measure: "bytes" | "objects" | "cost", basis: "allocated" | "logical" | "length", cost?: WireCost) {
+  if (measure === "cost") {
+    const amount = micros(cost);
+    return amount === undefined ? null : Number(amount) / 1e6;
+  }
+
+  return measure === "bytes" ? bytesOf(part, basis) : part.file_count;
 }
 
 /** filesLabel counts files in words, "≥" before a lower bound. */

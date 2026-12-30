@@ -3,8 +3,7 @@ import type { Mount } from "../api/v1/machines";
 import { APIFailure } from "../api/v1/request";
 import type { MarkerOutcome } from "../api/v1/storage";
 import { Notice } from "../components/ui/region";
-import { dollarWord } from "../lib/command";
-import { isPlain } from "../lib/printable";
+import { clientSystem, shellWord, type ShellSystem, varveCommand } from "../lib/command";
 
 /** MarkerChoice is whether a volume is offered the marker checkbox, and how it starts. */
 export type MarkerChoice = { offered: false } | { offered: true; ticked: boolean; share: boolean };
@@ -49,21 +48,6 @@ function markerFailure(marker: MarkerOutcome) {
   return error.details.reason === "not_writable" ? "the mount is read-only, or Varve may not write there" : error.message;
 }
 
-/** ShellSystem is the kind of shell a command is quoted for: Windows's, or a POSIX one. */
-export type ShellSystem = "windows" | "posix";
-
-/**
- * clientSystem is the system the browser says it runs on, whose shell will read a command copied
- * from the page; undefined when the browser does not say.
- */
-export function clientSystem(): ShellSystem | undefined {
-  const agentData = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
-  const said = agentData?.platform || navigator.platform || navigator.userAgent;
-  if (!said) return undefined;
-
-  return /\bWin(dows|32|64)\b/.test(said) ? "windows" : "posix";
-}
-
 /**
  * markerMove is, for a disk whose marker names a Filesystem of this machine recorded at another
  * path, the line that moves that Filesystem to this disk, built from the refusal's details: the
@@ -71,37 +55,13 @@ export function clientSystem(): ShellSystem | undefined {
  * path is quoted for the client's own system; where that system is not known, or its shell cannot
  * be given the path, there is no line.
  */
-export function markerMove(error: unknown, system = clientSystem()) {
+export function markerMove(error: unknown, system: ShellSystem | undefined = clientSystem()) {
   if (!(error instanceof APIFailure) || error.code !== "MARKER_CONFLICT" || error.body.details.reason !== "recorded_elsewhere") return undefined;
   const { slug, found_path: found } = error.body.details;
   if (typeof slug !== "string" || typeof found !== "string" || system === undefined) return undefined;
 
-  const path = shellWord(found, system);
-  return path === undefined ? undefined : `If this is that disk, move it: varve storage edit ${slug} --path ${path}`;
-}
-
-// A character no shell can be given.
-const untypable = /[\0\p{Cs}]/u;
-
-// A character PowerShell reads inside double quotes, as an expansion, an escape or their end.
-const powerShellActive = /[$`"\u201c\u201d\u201e]/;
-
-/**
- * shellWord writes a path as the command line writes a word of a step: as it is when it holds only
- * letters, digits and _ @ % + = : , . / -, and otherwise in single quotes, or in double quotes for
- * Windows, where a backslash is one of those characters. A path with a control or format
- * character is one $'…' word for a POSIX shell, and no word for Windows, whose shells cannot carry
- * it; nor is a path with U+0000 or half a surrogate pair, or, for Windows, one that PowerShell
- * would not read literally inside double quotes ($HOME, a backquote, a double quote).
- */
-export function shellWord(path: string, system: ShellSystem) {
-  const windows = system === "windows";
-  if (untypable.test(path) || (windows && (!isPlain(path) || powerShellActive.test(path)))) return undefined;
-  if (!isPlain(path)) return dollarWord(path);
-  // PowerShell treats a bare token starting with `@` as splatting, so quote leading `@` on Windows.
-  if (path !== "" && (windows ? /^(?!@)[\w@%+=:,./\\-]+$/ : /^[\w@%+=:,./-]+$/).test(path)) return path;
-
-  return windows ? `"${path}"` : `'${path.replaceAll("'", "'\\''")}'`;
+  if (shellWord(found, system) === undefined) return undefined;
+  return `If this is that disk, move it: ${varveCommand(["storage", "edit", slug, "--path", found], { system }).full}`;
 }
 
 // The marker outcome of a Filesystem Add storage just added, kept for the page it opens next.
