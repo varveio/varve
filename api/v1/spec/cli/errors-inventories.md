@@ -24,7 +24,7 @@ For `inventory use`, begin with `INVENTORY_ID cannot be put in use: `. For `refr
 | Inventory in use: any read; `index_too_large` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing's key indexes need more memory than a read keeps`. Print one step: `to use none: varve storage edit SLUG --no-inventory`. |
 | `du` or `patterns`; `multi_name_limit` | `the listing is readable, but this read reached its limit on files with several names` |
 
-In a `use_error`, the reason `empty_listing` means that a listing without a file would have replaced one with files. The sentence is `ID was not put in use: it lists no files, and the inventory in use has some`. The last step is `if its files are gone: varve inventory use ID`, which confirms it. Before it, for a Filesystem, print `if its disk is not mounted at PATH: mount it, then run the command again`.
+In a `use_error`, the reason `empty_listing` means that a listing without a file would have replaced one with files. The sentence is `ID was not put in use: it lists no files, and the inventory in use has some`. When its `file_count` is above 0, all its files are in folders that systems make, and `no files` is `no files of your own`. The last step is `if its files are gone: varve inventory use ID`, which confirms it. Before it, for a Filesystem, print `if its disk is not mounted at PATH: mount it, then run the command again`.
 
 ## A refresh that found no files
 

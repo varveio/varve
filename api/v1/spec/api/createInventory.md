@@ -138,6 +138,7 @@ The server is never wrong about a process that has ended.
 
 The folder a disk was mounted over lists as an empty disk. So a listing whose `file_count` is 0 is never put in use by itself in place of an inventory that lists a file, or whose number of files is not known.
 This holds for a listing that completes and for one committed (`commitInventory`), of any storage, whatever its marker.
+A file inside one of the [folders that systems make at the top of a disk](refreshPath-publication.md#the-whole-storage-is-empty) does not count: a listing of a whole Filesystem that has no other file is held to this rule as one whose `file_count` is 0. It still records those files, and one like it in use is replaced.
 Write it `completed` and not in use, with the `use_error` `INVENTORY_NOT_USABLE` and the reason `empty_listing`. The storage keeps the inventory it had, and nothing is deleted.
 `updateStorage` with its `inventory_id` confirms it and puts it in use.
 A refresh of one path is held to the same rule ([*The whole storage is empty*](refreshPath-publication.md#the-whole-storage-is-empty)).

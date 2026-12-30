@@ -657,12 +657,18 @@ func (record recordedUseError) GetInventoryRecord(ctx context.Context, id extid.
 func TestGetInventoryTellsWhyItIsNotInUse(t *testing.T) {
 	for _, reason := range []string{
 		"other_storage", "not_completed", "unreadable", "index_too_large",
-		"not_one_filesystem", "settled_by_list", "use_not_finished", "volume_changed", "empty_listing",
+		"not_one_filesystem", "settled_by_list", "use_not_finished", "volume_changed", "empty_listing", "empty_listing of system files",
 	} {
 		t.Run(reason, func(t *testing.T) {
+			reason, systemFiles := strings.CutSuffix(reason, " of system files")
 			record := newTestRecord(t)
 			inventory := storedInventory(storage.InventoryCompleted)
 			inventory.UseError = &storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": reason}}
+			if systemFiles {
+				inventory.Result.FileCount = new(int64(2))
+			} else if reason == "empty_listing" {
+				inventory.Result.FileCount = new(int64(0))
+			}
 			record.backend.Store = recordedUseError{Store: record.store, inventory: inventory}
 			record.backend.Home = t.TempDir()
 			client := testLocalClient(t, responsecheck.Handler(t, NewHandler(record.backend)))
@@ -681,6 +687,9 @@ func TestGetInventoryTellsWhyItIsNotInUse(t *testing.T) {
 			want := "the inventory could not be put in use"
 			if reason == "empty_listing" {
 				want = "it lists no files, and the inventory in use has some"
+			}
+			if systemFiles {
+				want = "it lists no files of your own, and the inventory in use has some"
 			}
 			if got.Message != want {
 				t.Errorf("use_error.message = %q, want %q", got.Message, want)

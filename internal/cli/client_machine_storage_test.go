@@ -20,6 +20,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
+	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
 )
@@ -896,6 +897,102 @@ func TestVarveMachineKeepsAListingWithFiles(t *testing.T) {
 		t.Errorf("du work: = %+v, want the listing with a file", usage)
 	}
 	mustRunOn(t, h, listener, []string{"inventory", "use", id})
+}
+
+// TestAListingOfSystemFilesAloneKeepsTheFilesInUse lists a new disk in the place
+// of one with files, which holds only what a system puts at the top of a disk by
+// itself, by the server and on this machine for it. The listing records those
+// files, and is not put in use. One file of the user's puts it in use, and
+// system files alone take the place of system files alone.
+func TestAListingOfSystemFilesAloneKeepsTheFilesInUse(t *testing.T) {
+	for _, mode := range []struct{ name, machine string }{{"server", ""}, {"client", "devbox"}} {
+		for _, system := range []string{"System Volume Information/IndexerVolumeGuid", "$RECYCLE.BIN/S-1-5-18/desktop.ini"} {
+			t.Run(mode.name+" "+strings.Split(system, "/")[0], func(t *testing.T) {
+				disks, listener := newMachineRecord(t)
+				h := disksHost(disks)
+				t.Setenv("TMPDIR", t.TempDir())
+				t.Setenv(machineVariable, mode.machine)
+				plant := func(name string) {
+					t.Helper()
+					file := filepath.Join(disks[0], filepath.FromSlash(name))
+					if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(file, make([]byte, 5000), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				plant(system)
+				created := []string{"inventory", "create", "work"}
+				mustRunOn(t, h, listener, []string{"storage", "add", disks[0], "--slug", "work"}, created, created)
+
+				plant("lab/a.bin")
+				mustRunOn(t, h, listener, created)
+				inUse := func() string {
+					var shown apiv1.Storage
+					if err := json.Unmarshal([]byte(runAgainstOn(t, h, listener, "storage", "show", "work", "-o", "json").stdout), &shown); err != nil || shown.InventoryID == nil {
+						t.Fatalf("storage show work = %+v, %v, want an inventory in use", shown, err)
+					}
+					return string(*shown.InventoryID)
+				}
+				good := inUse()
+
+				if err := os.RemoveAll(filepath.Join(disks[0], "lab")); err != nil {
+					t.Fatal(err)
+				}
+				for _, args := range [][]string{created, {"refresh", "work:"}} {
+					listed := runAgainstOn(t, h, listener, args...)
+					if want := " was not put in use: it lists no files of your own, and the inventory in use has some\n  if its disk is not mounted at " + disks[0] + ": mount it, then run the command again\n  if its files are gone: varve inventory use inv_"; listed.exit != 1 || !strings.Contains(listed.stderr, want) {
+						t.Errorf("%q = %+v, want exit 1 and %q", args, listed, want)
+					}
+					if args[0] == "inventory" && !strings.Contains(listed.stdout, "completed (1 file, ") {
+						t.Errorf("%q = %+v, want the system's file listed", args, listed)
+					}
+				}
+				if got := inUse(); got != good {
+					t.Errorf("in use = %s, want %s", got, good)
+				}
+
+				plant("mine.bin")
+				mustRunOn(t, h, listener, created)
+				if got := inUse(); got == good {
+					t.Errorf("in use = %s, want the listing with a file of the user's", got)
+				}
+			})
+		}
+	}
+}
+
+// TestAListingOfSystemFilesAloneKeepsAnUnreadableOne puts no listing of system
+// files alone in the place of one that cannot be read, which may list others.
+func TestAListingOfSystemFilesAloneKeepsAnUnreadableOne(t *testing.T) {
+	home := t.TempDir()
+	disks, listener := otherMachineRecord(t, service.Home(home))
+	h := disksHost(disks)
+	t.Setenv("TMPDIR", t.TempDir())
+	system := filepath.Join(disks[0], "System Volume Information")
+	if err := os.Mkdir(system, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(system, "IndexerVolumeGuid"), make([]byte, 76), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustRunOn(t, h, listener,
+		[]string{"storage", "add", disks[0], "--slug", "work"},
+		[]string{"inventory", "create", "work"},
+	)
+	manifests, err := filepath.Glob(filepath.Join(home, "inventories", "*", "*", "manifest.json"))
+	if err != nil || len(manifests) != 1 {
+		t.Fatalf("manifests = %q, %v, want one", manifests, err)
+	}
+	if err := os.Remove(manifests[0]); err != nil {
+		t.Fatal(err)
+	}
+
+	listed := runAgainstOn(t, h, listener, "inventory", "create", "work")
+	if want := " was not put in use: it lists no files of your own, and the inventory in use has some\n"; listed.exit != 1 || !strings.Contains(listed.stderr, want) {
+		t.Errorf("inventory create work = %+v, want exit 1 and %q", listed, want)
+	}
 }
 
 // TestVarveMachineKeepsTheFilesOfAnEmptiedDisk refreshes one folder of a disk

@@ -6,6 +6,7 @@ package localfs
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/varveio/swath/reader/listing"
@@ -76,7 +77,7 @@ func (bound *BoundSource) lookForFile(ctx context.Context, most int64) (storage.
 			}
 			for _, entry := range page.Entries {
 				key := string(entry.Key)
-				if entry.Kind == listing.KindDir && housekeeping(key) {
+				if entry.Kind == listing.KindDir && housekeeping(strings.TrimSuffix(key, "/")) {
 					continue
 				}
 				if most > 0 && left == 0 {
@@ -84,10 +85,11 @@ func (bound *BoundSource) lookForFile(ctx context.Context, most int64) (storage.
 					return look, nil
 				}
 				left--
-				switch entry.Kind {
-				case listing.KindFile:
+				if usersFile(entry) {
 					look.Found = true
 					return look, nil
+				}
+				switch entry.Kind {
 				case listing.KindUnknown:
 					look.NoteUnread(strings.TrimSuffix(key, "/"))
 				case listing.KindDir:
@@ -108,19 +110,48 @@ func (bound *BoundSource) lookForFile(ctx context.Context, most int64) (storage.
 	return look, nil
 }
 
+// errFileFound ends the walk of ListsUsersFile at the first file.
+var errFileFound = errors.New("localfs: a file of the user's was found")
+
+// ListsUsersFile reports whether the listing of a whole Filesystem that lister
+// reads holds a file that LookForFile looks for on the disk itself (usersFile).
+// It reads the listing in key order up to the first.
+func ListsUsersFile(ctx context.Context, lister swathsource.Lister) (bool, error) {
+	_, err := lister.Walk(ctx, listing.WalkRequest{Workers: 1}, func(batch listing.WalkBatch) error {
+		if slices.ContainsFunc(batch.Entries, usersFile) {
+			return errFileFound
+		}
+		return nil
+	})
+	if errors.Is(err, errFileFound) {
+		return true, nil
+	}
+	return false, err
+}
+
+// usersFile reports whether entry, of a disk or of a listing of a whole one, is
+// a regular file that is not in a folder systems keep at the top of a disk
+// (housekeeping): one that says the disk is not empty.
+func usersFile(entry listing.Entry) bool {
+	if entry.Kind != listing.KindFile {
+		return false
+	}
+	top, _, inFolder := strings.Cut(string(entry.Key), "/")
+	return !inFolder || !housekeeping(top)
+}
+
 // gone reports that a folder met before is no folder of this disk any more, so
 // that it holds no file of it.
 func gone(err error) bool {
 	return errors.Is(err, listing.ErrNotFound) || errors.Is(err, listing.ErrNotDirectory) || errors.Is(err, listing.ErrOtherDevice)
 }
 
-// housekeeping reports whether key is a folder that a system makes by itself at
+// housekeeping reports whether name is of a folder that a system makes by itself at
 // the top of a disk, so that a disk nobody put a file on can have it: when the
 // disk is formatted (lost+found, of ext2, ext3 and ext4), mounted or indexed
 // (Windows and macOS), or when a file is deleted (the trash folders). A file of
 // the same name, and such a folder elsewhere, is the user's.
-func housekeeping(key string) bool {
-	name := strings.TrimSuffix(key, "/")
+func housekeeping(name string) bool {
 	switch name {
 	case "lost+found",
 		".fseventsd", ".Spotlight-V100", ".DocumentRevisions-V100", ".TemporaryItems", ".Trashes":

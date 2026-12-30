@@ -310,6 +310,10 @@ func (slot inventoryErrorSlot) body(record storage.InventoryRecord, recorded sto
 		}
 	}
 
+	if result := record.Result; reason == storage.UseRefusedEmptyListing && result != nil && result.FileCount != nil && *result.FileCount > 0 {
+		message = "it lists no files of your own, and the inventory in use has some"
+	}
+
 	details := map[string]any{"reason": reason}
 	if host, ok := recorded.Details["host"].(string); ok && reason == "host_not_found" {
 		details["host"] = host

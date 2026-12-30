@@ -166,7 +166,7 @@ On `varve serve`, an `in_place` listing inside a Bucket whose `reader` is now `c
 ## Its use
 
 Unless `use: false`, the commit attempts to put the inventory in use using [`StoragePatch.inventory_id`](schemas/StoragePatch.md#inventory_id) checks.
-An inventory of no files does not replace one that has some: it stays recorded and not in use, with the `use_error` `INVENTORY_NOT_USABLE` and the reason `empty_listing` ([*Automatic use of an empty listing*](createInventory.md#automatic-use-of-an-empty-listing)).
+An inventory of no files, or only of files in folders that systems make, does not replace one that has others: it stays recorded and not in use, with the `use_error` `INVENTORY_NOT_USABLE` and the reason `empty_listing` ([*Automatic use of an empty listing*](createInventory.md#automatic-use-of-an-empty-listing)).
 Exception: while the storage has a whole-storage inventory in use, a commit does not replace it with an imported listing that covers a single prefix, or whose [`current_through`](schemas/InventoryResult.md#current_through) is before that inventory's.
 Such a listing is recorded without attempting activation or altering `use_error`, and [`updateStorage`](updateStorage.md) can put it in use.
 A `location` repeat follows the same rules as the first commit; a `handle` repeat never changes state.

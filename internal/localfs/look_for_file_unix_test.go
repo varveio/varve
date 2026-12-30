@@ -6,6 +6,8 @@
 package localfs
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,8 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/testwalk"
 )
 
 // TestLookForFile looks at trees given by names: "a/" is a folder, "a/!" one
@@ -134,5 +139,53 @@ func plantEntry(t *testing.T, root, entry string) {
 		}
 	default:
 		writeFile(t, path, nil)
+	}
+}
+
+// walkOnly is a listing that is only walked.
+type walkOnly struct {
+	swathsource.Lister
+	testwalk.Listing
+}
+
+func (lister walkOnly) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	return lister.Listing.Walk(ctx, request, emit)
+}
+
+// TestListsUsersFile tells a listing with a file of the user's by the rule a
+// look at the disk uses, and reports a walk that failed.
+func TestListsUsersFile(t *testing.T) {
+	broken := errors.New("broken")
+	for _, test := range []struct {
+		name    string
+		entries []listing.Entry
+		fails   error
+		want    bool
+	}{
+		{name: "empty"},
+		{name: "folders and links", entries: []listing.Entry{{Key: []byte("a/"), Kind: listing.KindDir}, {Key: []byte("b"), Kind: listing.KindSymlink}}},
+		{name: "a file", entries: []listing.Entry{{Key: []byte("a/b"), Kind: listing.KindFile}}, want: true},
+		{
+			name: "in the systems' folders alone",
+			entries: []listing.Entry{
+				{Key: []byte("System Volume Information/"), Kind: listing.KindDir},
+				{Key: []byte("System Volume Information/IndexerVolumeGuid"), Kind: listing.KindFile},
+				{Key: []byte("$Recycle.Bin/S-1/desktop.ini"), Kind: listing.KindFile},
+				{Key: []byte("lost+found/#12"), Kind: listing.KindFile},
+			},
+		},
+		{name: "in such a folder elsewhere", entries: []listing.Entry{{Key: []byte("a/lost+found/#12"), Kind: listing.KindFile}}, want: true},
+		{name: "a file of such a name", entries: []listing.Entry{{Key: []byte("lost+found"), Kind: listing.KindFile}}, want: true},
+		{name: "not read", entries: []listing.Entry{{Key: []byte("a/"), Kind: listing.KindDir}}, fails: broken},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			lister := walkOnly{Listing: testwalk.Listing{Entries: test.entries}}
+			if test.fails != nil {
+				lister.StopAfter, lister.Err = 1, test.fails
+			}
+			if got, err := ListsUsersFile(t.Context(), lister); got != test.want || !errors.Is(err, test.fails) {
+				t.Errorf("ListsUsersFile = (%t, %v), want (%t, %v)", got, err, test.want, test.fails)
+			}
+		})
 	}
 }

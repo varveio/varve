@@ -76,7 +76,9 @@ Changing the setting or switching between listings deletes nothing. See the
 A disk that is not mounted, or a new one in its place, reads as empty. Before
 a refresh removes files, Varve looks for one file from the top of the disk.
 A folder it may not read counts as holding none, and the refusal names it.
-Folders that systems make at the top of a disk by themselves do not count:
+Folders that systems make at the top of a disk by themselves do not count.
+Nor do they count in a listing of the whole disk, which still records their
+files:
 
 | Folder | Made by |
 | --- | --- |
@@ -90,9 +92,9 @@ Varve cannot tell that the disk is missing, and the refresh removes files, when:
 - the folder it is mounted on holds a file of its own; or
 - the look meets 1,000 entries without a file, such as over 1,000 folders at the top.
 
-A listing of the whole disk also counts the files in the folders of the table.
-A [marker](../guide/add-a-disk-of-another-machine.md) closes all of these: Varve then reads no
-disk without it.
+The first is also true of a listing of the whole disk. A
+[marker](../guide/add-a-disk-of-another-machine.md) closes both: Varve then
+reads no disk without it.
 
 ### What a listing costs
 

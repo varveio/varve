@@ -217,7 +217,8 @@ properties:
       was committed: the refusal that `updateStorage` would have
       answered, the reason `use_not_finished` when the commit ended
       before it (`commitInventory`), the reason `empty_listing` when it
-      lists no files and would have replaced one that does
+      lists no files, or only those in folders that systems make, and
+      would have replaced one that lists others
       (`createInventory`, *Automatic use of an empty listing*), or the
       reason `settled_by_list` when
       `listInventories` settled it (`createInventory`, *What a

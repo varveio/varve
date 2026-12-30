@@ -206,22 +206,47 @@ func UseRefusal(err error) (InventoryError, bool) {
 
 // PrepareAutomaticUse is PrepareInventoryUse for a use nobody asked for by
 // name: that of a listing of the storage that completes, or of one committed.
-// A listing without a file is refused with the reason empty_listing while the
-// storage has one with files in use, or one whose files were not counted: an
-// empty folder left by a disk that is not mounted lists as such. Only
-// updateStorage with its inventory_id puts it in use.
+// A listing without a file of the user's (listsFile) is refused with the reason
+// empty_listing while the storage has one with files in use, or one whose files
+// were not counted: an empty folder left by a disk that is not mounted lists as
+// such, and so does a new disk. Only updateStorage with its inventory_id puts it
+// in use.
 func (service *Refresher) PrepareAutomaticUse(ctx context.Context, inventory UsableInventory, location string) (InventoryUse, error) {
 	record := inventory.Record
 	if result := record.Result; result != nil && result.FileCount != nil && *result.FileCount == 0 {
-		inUse, found, err := service.inUseWithFiles(ctx, record.StorageID)
-		if err != nil {
-			return InventoryUse{}, unreadable(ctx, record.StorageID, record.ID, err)
+		if err := service.checkEmptyUse(ctx, record); err != nil {
+			return InventoryUse{}, err
 		}
-		if found && inUse.ID != record.ID {
-			return InventoryUse{}, InventoryNotUsable(record.StorageID, record.ID, UseRefusedEmptyListing, nil)
+		return service.PrepareInventoryUse(ctx, inventory, location)
+	}
+
+	use, err := service.PrepareInventoryUse(ctx, inventory, location)
+	if err != nil {
+		return InventoryUse{}, err
+	}
+	lists, err := service.listsFile(ctx, record.StorageID, use.Handle)
+	if err != nil {
+		return InventoryUse{}, unreadable(ctx, record.StorageID, record.ID, err)
+	}
+	if !lists {
+		if err := service.checkEmptyUse(ctx, record); err != nil {
+			return InventoryUse{}, err
 		}
 	}
-	return service.PrepareInventoryUse(ctx, inventory, location)
+	return use, nil
+}
+
+// checkEmptyUse refuses putting inventory, which lists no file of the user's, in
+// the place of one that does.
+func (service *Refresher) checkEmptyUse(ctx context.Context, inventory InventoryRecord) error {
+	inUse, found, err := service.inUseWithFiles(ctx, inventory.StorageID)
+	if err != nil {
+		return unreadable(ctx, inventory.StorageID, inventory.ID, err)
+	}
+	if found && inUse.ID != inventory.ID {
+		return InventoryNotUsable(inventory.StorageID, inventory.ID, UseRefusedEmptyListing, nil)
+	}
+	return nil
 }
 
 // PrepareInventoryUse reads, from the listing of inventory at location,

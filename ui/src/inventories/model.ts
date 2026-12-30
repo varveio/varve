@@ -129,7 +129,7 @@ const unusableReasons: Record<string, string> = {
   unreadable: vocabulary["inventory-not-usable-unreadable"].sentence,
   scoped: "Its listing is of one prefix or folder, not of the whole storage.",
   outside_prefix: "The path is outside the prefix or folder its listing covers.",
-  empty_listing: "It lists no files, and the inventory in use has some. Use it only if the storage is now empty.",
+  empty_listing: "It lists no files of your own, and the inventory in use has some. Use it only if the storage is now empty.",
   volume_changed: vocabulary["inventory-not-usable-volume-changed"].sentence,
   index_too_large: vocabulary["inventory-not-usable-index-too-large"].sentence,
 };

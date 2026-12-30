@@ -20,20 +20,52 @@ import (
 // confirmed takes the last files out of an inventory in use, nor any of them
 // once the whole storage holds no file
 // (api/v1/spec/api/createInventory.md#automatic-use-of-an-empty-listing).
+// A file in a folder that systems keep at the top of a disk is none of the
+// user's, on the disk and in a listing alike (FileLooker).
 // Everything written to an inventory in use passes inUseWithFiles:
 // PrepareAutomaticUse for a listing put in use, and publishRead for a refresh
 // of one path. Only updateStorage with its inventory_id confirms an empty
 // listing.
 
 // inUseWithFiles is the inventory that the storage id has in use when it lists
-// a file, or when its files were not counted; found is false otherwise.
+// a file, or when its files were not counted; found is false otherwise. A
+// listing that cannot be read is taken to list one.
 func (service *Refresher) inUseWithFiles(ctx context.Context, id extid.StorageID) (inUse InventoryInUse, found bool, err error) {
 	inUse, found, err = service.repository.InventoryInUse(ctx, id)
 	if err != nil || !found {
 		return InventoryInUse{}, false, err
 	}
-	files := inUse.Totals.ObjectCount
-	return inUse, files == nil || *files > 0, nil
+	if files := inUse.Totals.ObjectCount; files != nil && *files == 0 {
+		return inUse, false, nil
+	}
+	if inUse.Handle == nil {
+		return inUse, true, nil
+	}
+	lists, err := service.listsFile(ctx, id, *inUse.Handle)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return InventoryInUse{}, false, ctxErr
+	}
+	return inUse, lists || err != nil, nil
+}
+
+// listsFile reports whether the listing handle names, of the storage id and with
+// a file_count that is not 0, lists a file of the user's. It reads a listing of a
+// whole Filesystem alone: no other holds files that are not.
+func (service *Refresher) listsFile(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord) (bool, error) {
+	if id.Type != extid.Filesystem || handle.ScopePrefix != "" {
+		return true, nil
+	}
+	observer, err := service.openInventory(ctx, id, handle)
+	if err != nil {
+		return false, err
+	}
+	defer closeObserver(observer)
+	looker, ok := observer.(FileLooker)
+	if !ok {
+		return false, errors.New("storage: the listing's observer cannot look for a file")
+	}
+	look, err := looker.LookForFile(ctx, observation.Limits{})
+	return look.Found, err
 }
 
 // publishRead publishes read, or version, the version of the inventory in use
@@ -83,7 +115,9 @@ type EmptyStorage struct {
 	Unread *string
 }
 
-// FileLooker looks for one regular file on a whole Filesystem.
+// FileLooker looks for one regular file of the user's in a whole Filesystem, on
+// the disk or in a listing of it. It passes over the folders that systems keep
+// at the top of a disk.
 type FileLooker interface {
 	LookForFile(context.Context, observation.Limits) (FileLook, error)
 }
