@@ -2,10 +2,10 @@ import { type ReactNode, useState } from "react";
 import { vocabulary } from "../api/vocabulary.gen";
 import type { Measure, PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
-import { APPARENT_SIZE, formatBytes, lengthWords, savedSizeBound, type SizeBasis as StorageSizeBasis, sizeBasisFor } from "../paths/metrics";
+import { APPARENT_SIZE, formatBytes, lengthWords, savedSizeBound, type SizeBasis as StorageSizeBasis, sizeBasisFor, shareLabel } from "../paths/metrics";
 import { SIZE_BAND_TERMS, valueTerms } from "../record/query";
-import { Bar, basisName, boundCount, bytesOf, exactCount, measureText, PairedBands, Panel, type PanelToggle, shareLabel, sizeBasis, type StorageKind, Tabs, wholeOf } from "./charts";
-import { bounded, type Cost, descending, filesLabel, micros, type OverviewMeasure, sizeLabel, UsdText } from "./cost";
+import { Bar, basisName, boundCount, exactCount, measureText, PairedBands, Panel, type PanelToggle, sizeBasis, type StorageKind, Tabs, wholeOf } from "./charts";
+import { bounded, type Cost, descending, filesLabel, type OverviewMeasure, sizeLabel, UsdText, amountOf, bytesOf } from "./cost";
 import { type FilterLinks, NO_EXTENSION, readableLabel } from "./filters";
 import { printable } from "../lib/printable";
 
@@ -14,16 +14,6 @@ type UsageGroup = NonNullable<PathUsage["size_bands"]>[number];
 
 /** Row is a part of the files here with its estimate: a storage class, or all of them. */
 type Row = { subtree: Measure; estimated_storage_cost: PathUsage["estimated_storage_cost"] };
-
-/** amountOf is a part's figure in the measure: its size, its file count, or its monthly estimate in dollars; null where it has none. */
-function amountOf(part: Row, measure: OverviewMeasure) {
-  if (measure === "cost") {
-    const amount = micros(part.estimated_storage_cost);
-    return amount === undefined ? null : Number(amount) / 1e6;
-  }
-
-  return measure === "bytes" ? part.subtree.size_bytes : part.subtree.file_count;
-}
 
 /**
  * amountText writes a part's figure in the measure, a dash for an unknown size or a count past the
@@ -71,8 +61,9 @@ export function classLabel(storageClass: string) {
  * their class's minimum size.
  */
 function ClassRows({ measure, overview }: { measure: OverviewMeasure; overview: PathUsage }) {
-  const rows = [...overview.classes].sort((left, right) => descending(amountOf(left, measure) ?? undefined, amountOf(right, measure) ?? undefined));
-  const largest = Math.max(...rows.map((row) => amountOf(row, measure)).filter((amount) => amount !== null), 0);
+  const amount = (part: Row) => amountOf(part.subtree, measure, "length", part.estimated_storage_cost);
+  const rows = [...overview.classes].sort((left, right) => descending(amount(left) ?? undefined, amount(right) ?? undefined));
+  const largest = Math.max(...rows.map((row) => amount(row)).filter((amount) => amount !== null), 0);
   const cost = overview.estimated_storage_cost;
   const unpriced = (cost?.unpriced_objects ?? 0) > 0;
   const minimum = minimumLabel(cost);
@@ -94,9 +85,9 @@ function ClassRows({ measure, overview }: { measure: OverviewMeasure; overview: 
 
           return <tr key={text} title={hoverOf(row.subtree, measure, bound) || undefined}>
             <td className="overview-name"><span className="overview-path" title={row.storage_class ?? text}>{text}</span></td>
-            <td className="overview-bar-cell"><Bar tone={measure === "objects" ? "files" : undefined} value={amountOf(row, measure)} whole={largest} /></td>
+            <td className="overview-bar-cell"><Bar tone={measure === "objects" ? "files" : undefined} value={amount(row)} whole={largest} /></td>
             <td className="overview-number">{measure === "cost" ? <UsdText bounded={bounded(row.estimated_storage_cost, bound)} cost={row.estimated_storage_cost} /> : amountText(row.subtree, measure, bound)}</td>
-            <td className="overview-number overview-dim">{shareLabel(amountOf(row, measure), amountOf(overview, measure))}</td>
+            <td className="overview-number overview-dim">{shareLabel(amount(row), amount(overview))}</td>
           </tr>;
         })}
       </tbody>

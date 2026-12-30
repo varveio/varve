@@ -1,15 +1,49 @@
 import { basePath } from "../basePath";
 import { isPlain } from "./printable";
 
-/**
- * shellWord is a word as a POSIX shell reads it back: itself where it is plain, else in single
- * quotes. One with a character that printable replaces is a `$'…'` word, as the command line's
- * own Type as, so the command shown hides nothing and still names the path.
- */
-export function shellWord(word: string) {
-  if (!isPlain(word)) return dollarWord(word);
+/** ShellSystem is the kind of shell a command is quoted for: Windows's, or a POSIX one. */
+export type ShellSystem = "windows" | "posix";
 
-  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+/**
+ * clientSystem is the system the browser says it runs on, whose shell will read a command copied
+ * from the page; undefined when the browser does not say.
+ */
+export function clientSystem(): ShellSystem | undefined {
+  const agentData = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
+  const said = agentData?.platform || navigator.platform || navigator.userAgent;
+  if (!said) return undefined;
+
+  return /\bWin(dows|32|64)\b/.test(said) ? "windows" : "posix";
+}
+
+/** UNTYPABLE stands where a command cannot be printed, in the command line's own words (`untypable` in internal/cli/shell.go). */
+export const UNTYPABLE = "no command can be printed, since it holds a character that cannot be typed here; -o json has it exactly";
+
+// A character no shell can be given: U+0000, and half a surrogate pair, which no UTF-8 carries.
+const unwritable = /[\0\p{Cs}]/u;
+
+// A character PowerShell reads inside double quotes, as an expansion, an escape or their end.
+const powerShellActive = /[$`"\u201c\u201d\u201e]/;
+
+/**
+ * shellWord writes a word as `typedWord` of internal/cli does: as it is when it holds only letters,
+ * digits and _ @ % + = : , . / -, and otherwise in single quotes, or in double quotes for Windows,
+ * where a backslash is one of those characters and a word that begins with @ is quoted. A word with
+ * a character that printable replaces is one $'…' word for a POSIX shell, so the command shown hides
+ * nothing. It is undefined where no command line can carry the word: with U+0000 or half a surrogate
+ * pair; and for Windows with a character printable replaces, one that PowerShell reads inside double
+ * quotes ($, a backquote, a double quotation mark), the stop-parsing token --%, or a word to quote
+ * whose closing quote would follow a backslash.
+ */
+export function shellWord(word: string, system: ShellSystem) {
+  const windows = system === "windows";
+  if (unwritable.test(word) || (windows && powerShellActive.test(word))) return undefined;
+  if (!isPlain(word)) return windows ? undefined : dollarWord(word);
+  if (windows && word === "--%") return undefined;
+  if (!(windows && word.startsWith("@")) && (windows ? /^[\w@%+=:,./\\-]+$/ : /^[\w@%+=:,./-]+$/).test(word)) return word;
+  if (windows) return word.endsWith("\\") ? undefined : `"${word}"`;
+
+  return `'${word.replaceAll("'", "'\\''")}'`;
 }
 
 /**
@@ -40,17 +74,44 @@ function isLoopback(hostname: string) {
   return hostname === "localhost" || hostname.endsWith(".localhost") || /^127(\.\d{1,3}){3}$/.test(hostname) || hostname === "[::1]" || hostname === "::1";
 }
 
-/** Command is a `varve` command line in its two forms: `shown`, as the page writes it, and `full`, as it is copied. They differ only where `remote`. */
-export type Command = { shown: string; full: string; remote: boolean };
+/**
+ * Command is a `varve` command line in its two forms: `shown`, the short one, and `full`, as it is
+ * copied. They differ only where `remote`. Where `untypable`, both are UNTYPABLE: nothing to copy.
+ */
+export type Command = { shown: string; full: string; remote: boolean; untypable?: true };
 
 /**
- * varveCommand is a `varve` command line as every page shows and copies it, each word quoted for a
- * shell. The page shows the short form. Where the page is served from another machine, the
- * reader's own `varve` has another record, so the copied form names this server with
- * `--endpoint`; on this machine the two are one.
+ * Word is one word of a command: text as it is, or text with what stands in its place, a word in
+ * capitals, while it is empty.
  */
-export function varveCommand(words: string[], location: Pick<Location, "hostname" | "origin"> = window.location): Command {
-  const shown = ["varve", ...words].map(shellWord).join(" ");
+export type Word = string | { value: string; missing: string };
+
+type CommandOptions = {
+  location?: Pick<Location, "hostname" | "origin">;
+  system?: ShellSystem;
+  /** Further `varve` commands, each run only when the one before it succeeded. */
+  then?: Word[][];
+};
+
+/**
+ * varveCommand is a `varve` command line as every page shows and copies it, the one place that
+ * writes one: each word quoted for the client's shell. Where the page is served from another
+ * machine, the reader's own `varve` has another record, so the full form names this server with
+ * `--endpoint` in every command of the line; on this machine the two forms are one. A line with a
+ * word the shell cannot be given is no command, and says so.
+ */
+export function varveCommand(words: Word[], { location = window.location, system = clientSystem() ?? "posix", then = [] }: CommandOptions = {}): Command {
+  let untypable = false as boolean;
+  const write = (word: Word) => {
+    if (typeof word !== "string" && !word.value) return word.missing;
+    const quoted = shellWord(typeof word === "string" ? word : word.value, system);
+    untypable ||= quoted === undefined;
+    return quoted;
+  };
+  const lines = [words, ...then].map((step) => ["varve", ...step.map(write)].join(" "));
   const remote = !isLoopback(location.hostname);
-  return { shown, full: remote ? `${shown} --endpoint ${shellWord(serverEndpoint(location))}` : shown, remote };
+  const endpoint = remote ? ` --endpoint ${write(serverEndpoint(location))}` : "";
+  if (untypable) return { shown: UNTYPABLE, full: UNTYPABLE, remote, untypable: true };
+
+  return { shown: lines.join(" && "), full: lines.map((line) => `${line}${endpoint}`).join(" && "), remote };
 }

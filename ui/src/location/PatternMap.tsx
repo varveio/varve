@@ -5,8 +5,10 @@ import { vocabulary } from "../api/vocabulary.gen";
 import { LocationLink } from "../components/LocationLink";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { type Component, type Field, type PartLabel, partLabel, patternMap, type PatternFolder, type PatternLine, type PatternSection, type Piece } from "../overview/patternMap";
-import { type Amount, fieldDisplay, fieldLines, filesText, rowDisplay, share, sizeText } from "../overview/patternNotation";
+import { type Amount, fieldDisplay, fieldLines, filesText, rowDisplay } from "../overview/patternNotation";
 import { printable, printablePart, printablePath } from "../lib/printable";
+import { formatBytes, shareLabel } from "../paths/metrics";
+import { bytesOf } from "../overview/cost";
 
 type Summary = components["schemas"]["PathPatterns"];
 
@@ -82,7 +84,7 @@ function Figures({ held, part, scale, unsized }: { held?: Sized; part: Sized; sc
     <Bar held={held} part={part} scale={scale} />
     {scale.estimated
       ? <span className="pattern-size">{aboutShare(part.share ?? 0)}<span className="visually-hidden"> of the files</span></span>
-      : <><span className="pattern-size" title={part.amount.bytes === null ? unsized : undefined}>{sizeText(part.amount.bytes)}</span><span className="pattern-files">{part.amount.files.toLocaleString("en-US")}<span className="pattern-unit"> {part.amount.files === 1 ? "file" : "files"}</span></span></>}
+      : <><span className="pattern-size" title={part.amount.bytes === null ? unsized : undefined}>{formatBytes(part.amount.bytes, "unknown")}</span><span className="pattern-files">{part.amount.files.toLocaleString("en-US")}<span className="pattern-unit"> {part.amount.files === 1 ? "file" : "files"}</span></span></>}
   </>;
 }
 
@@ -129,7 +131,7 @@ function Line({ fileHref, line, scale }: { fileHref(path: string): string; line:
       </div>}
       {group.members.length > 0 && <div className="pattern-endings">
         <h4>Endings</h4>
-        <ul>{group.members.map((member) => <li key={member.suffix}><code>{member.suffix}</code><span>{sizeText(member.amount.bytes)}</span><span>{filesText(member.amount.files)}</span></li>)}</ul>
+        <ul>{group.members.map((member) => <li key={member.suffix}><code>{member.suffix}</code><span>{formatBytes(member.amount.bytes, "unknown")}</span><span>{filesText(member.amount.files)}</span></li>)}</ul>
       </div>}
       {scale.estimated ? <p className="pattern-aside">Which values vary, and how often, is not known from a sample.</p> : <Values line={line} />}
       <details className="pattern-whole"><summary>Pattern as the command prints it</summary><code>{title}</code></details>
@@ -193,7 +195,7 @@ export function PatternMap({ fileHref, here, inside, onDisk, patterns, summary }
 }): ReactNode {
   const [all, setAll] = useState(false);
   const map = patternMap(summary, onDisk);
-  const total: Amount = { files: summary.subtree.file_count ?? 0, bytes: onDisk ? summary.subtree.allocated_bytes : summary.subtree.size_bytes };
+  const total: Amount = { files: summary.subtree.file_count ?? 0, bytes: bytesOf(summary.subtree, onDisk ? "allocated" : "length") };
   const estimated = summary.estimate !== undefined;
   const by = estimated ? "share" : total.bytes ? "bytes" : "files";
   const bare = map.bare ?? [];
@@ -263,14 +265,14 @@ export function Coverage({ branch, children, count, covered, onDisk, others, out
   const sized = covered.bytes !== null && total.bytes !== null && total.bytes > 0;
   const portion = sized ? covered.bytes! / total.bytes! : covered.files / (total.files || 1);
   const none: Amount = { files: outside.files, bytes: sized ? outside.bytes : null };
-  const figures = (part: Amount) => `${part.bytes === null ? "" : `${sizeText(part.bytes)}${onDisk ? " on disk" : ""} · `}${filesText(part.files)}`;
+  const figures = (part: Amount) => `${part.bytes === null ? "" : `${formatBytes(part.bytes, "unknown")}${onDisk ? " on disk" : ""} · `}${filesText(part.files)}`;
   return <div className="pattern-coverage">
-    <p className="pattern-lead">{count === 1 ? "1 pattern matches" : `${count} patterns match`} {sized && <><strong>{share(covered.bytes, total.bytes)}</strong> of the size and </>}<strong>{share(covered.files, total.files)}</strong> of the files</p>
+    <p className="pattern-lead">{count === 1 ? "1 pattern matches" : `${count} patterns match`} {sized && <><strong>{shareLabel(covered.bytes, total.bytes, "n/a")}</strong> of the size and </>}<strong>{shareLabel(covered.files, total.files, "n/a")}</strong> of the files</p>
     <span aria-hidden className="pattern-cover"><span style={{ width: `${portion * 100}%` }} /></span>
     <p className="pattern-legend">
       <span data-tone="held">Matched <b>{figures(covered)}</b></span>
-      {none.files > 0 && <span data-tone="none">Unmatched <b>{figures(none)}</b>{branch && <span>{share(branch.bytes, none.bytes)} of it in <LocationLink href={branch.href} title="See this folder's own patterns">{printablePath(branch.name)}/</LocationLink></span>}</span>}
-      {onDisk && others && ((others.allocated_bytes ?? 0) > 0 || others.unmeasured_entries > 0) && <span data-tone="others">Folders and other entries <b>{sizeText(others.allocated_bytes)} on disk</b></span>}
+      {none.files > 0 && <span data-tone="none">Unmatched <b>{figures(none)}</b>{branch && <span>{shareLabel(branch.bytes, none.bytes, "n/a")} of it in <LocationLink href={branch.href} title="See this folder's own patterns">{printablePath(branch.name)}/</LocationLink></span>}</span>}
+      {onDisk && others && ((others.allocated_bytes ?? 0) > 0 || others.unmeasured_entries > 0) && <span data-tone="others">Folders and other entries <b>{formatBytes(others.allocated_bytes, "unknown")} on disk</b></span>}
     </p>
     {children}
   </div>;

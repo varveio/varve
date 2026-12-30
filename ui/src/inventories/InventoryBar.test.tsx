@@ -150,9 +150,9 @@ describe("the inventory details", () => {
     const details = await screen.findByRole("region", { name: "Inventory in use" });
     await waitFor(() => expect(details.textContent).toContain("Files1,204"));
     // A Filesystem's one size is its space on disk; its files' apparent size is that figure's hover.
-    expect(details.textContent).toContain("On disk51 MiB");
+    expect(details.textContent).toContain("On disk51.0 MiB");
     expect(details.textContent).not.toContain("Apparent size");
-    expect(within(details).getByText("51 MiB").getAttribute("title")).toBe("On disk: 51 MiB · Apparent size: 50 MiB");
+    expect(within(details).getByText("51.0 MiB").getAttribute("title")).toBe("On disk: 51.0 MiB · Apparent size: 50.0 MiB");
     expect(details.textContent).not.toContain("Access");
     expect(details.textContent).not.toContain("Overview counts");
   });
@@ -173,7 +173,7 @@ describe("a Filesystem's inventory details", () => {
     await waitFor(() => expect(details.textContent).toContain("On disk6.0 MiB"));
     expect(within(details).getByText("6.0 MiB").getAttribute("title")).toBe("On disk: 6.0 MiB · Apparent size: 5.0 MiB");
     expect(details.textContent).toContain(used.id);
-    expect(details.textContent).toContain("Volume spaceVolume mounted at /workspaces · 60 GiB available of 926 GiB");
+    expect(details.textContent).toContain("Volume spaceVolume mounted at /workspaces · 60.0 GiB available of 926.0 GiB");
     expect(details.textContent).not.toMatch(/used|%/);
     expect(details.textContent).not.toContain("Access");
     expect(screen.getByRole("link", { name: "All inventories" }).getAttribute("href")).toBe(`/inventories/work?inventory=${used.id}`);
@@ -262,7 +262,7 @@ describe("InventoryStrip", () => {
     renderBar();
 
     const shown = await strip();
-    expect(shown.textContent).toMatch(/Listing · 31,200 objects · 786 GiB · [0-9hms. ]+ elapsed · [0-9,]+ objects\/s/);
+    expect(shown.textContent).toMatch(/Listing · 31,200 objects · 786.1 GiB · [0-9hms. ]+ elapsed · [0-9,]+ objects\/s/);
     expect(shown.querySelector(".scan-progress-bar")?.className).toBe("scan-progress-bar scan-progress-running");
     expect(screen.getByRole("link", { name: "Details" }).getAttribute("href")).toBe(`/inventories/archive?inventory=${archiveRunning.id}`);
 
@@ -290,7 +290,7 @@ describe("InventoryStrip", () => {
 
     const shown = await strip();
     expect(shown.querySelector('[data-slot="badge"]')?.textContent).toBe(word);
-    expect(shown.querySelector(".scan-progress-line")?.textContent).toMatch(new RegExp(`^${word} · 31,200 objects · 786 GiB · [0-9hms. ]+ elapsed · [0-9,]+ objects/s$`));
+    expect(shown.querySelector(".scan-progress-line")?.textContent).toMatch(new RegExp(`^${word} · 31,200 objects · 786.1 GiB · [0-9hms. ]+ elapsed · [0-9,]+ objects/s$`));
     expect(within(shown).getByText(says)).toBeTruthy();
   });
 
@@ -300,7 +300,7 @@ describe("InventoryStrip", () => {
 
     const shown = await strip();
     expect(shown.querySelector('[data-slot="badge"]')?.textContent).toBe("Writing");
-    expect(shown.querySelector(".scan-progress-line")?.textContent).toMatch(/^Writing · 31,200 objects · 786 GiB · [0-9hms. ]+ elapsed · [0-9,]+ objects\/s$/);
+    expect(shown.querySelector(".scan-progress-line")?.textContent).toMatch(/^Writing · 31,200 objects · 786.1 GiB · [0-9hms. ]+ elapsed · [0-9,]+ objects\/s$/);
     expect(within(shown).getByText("Still writing what was listed to the lister's files; no varve process supervises it.")).toBeTruthy();
     expect(within(shown).queryByText(/Still listing/)).toBeNull();
   });

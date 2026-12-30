@@ -26,6 +26,7 @@ export function CommandStrip({ children, className, command }: { children?: Reac
     return () => window.clearTimeout(timer);
   }, [copied]);
   const copy = () => void copyText(command.full).then(() => setCopied(true), () => undefined);
+  if (command.untypable) return <div className={`command-strip ${className}`}><span className="meta">{command.full}</span>{children}</div>;
 
   return <div
     aria-label={`Copy command: ${command.full}`}

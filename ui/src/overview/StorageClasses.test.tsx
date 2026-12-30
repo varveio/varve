@@ -33,7 +33,7 @@ it("lists a Bucket's storage classes by size with their shares, the objects with
   expect(await classRows()).toEqual([
     ["Standard", "", "5.6 GiB", "73%"],
     ["Glacier", "", "1.9 GiB", "24%"],
-    ["No value", "", "238 MiB", "3%"],
+    ["No value", "", "238.4 MiB", "3%"],
   ]);
   expect(screen.getByText("Glacier").closest("tr")?.getAttribute("title")).toBe("300 files");
 });
