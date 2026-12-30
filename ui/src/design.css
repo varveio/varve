@@ -830,6 +830,12 @@ details[open] > .disclosure svg { transform: rotate(90deg); }
 .editor-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .editor-actions .meta { color: var(--dim); }
 .metadata-editing { display: flex; flex-direction: column; gap: 12px; }
+/* Where three fields do not fit one row, as in the Registered card, the third, the value, takes a row of its own. */
+.metadata-editor { container: metadata-editor / inline-size; }
+@container metadata-editor (max-width: 479px) {
+  .metadata-fields:has(> :nth-child(3)) { grid-template-columns: minmax(0, 1fr) 112px; }
+  .metadata-fields > :nth-child(3) { grid-column: 1 / -1; }
+}
 /* A machine's chips and its Edit wrap as one row. */
 .machine-tags .tag-row .tag-row { display: contents; }
 .filesystems-below { margin: 4px 0 0; max-width: 640px; }
