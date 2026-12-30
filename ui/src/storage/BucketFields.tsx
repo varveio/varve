@@ -24,6 +24,8 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
   const cloudAccount = offersCloudAccount(protocol, draft);
   const preset = presetOf(protocol, draft);
   const alias = aliasOf(protocol, draft);
+  // An alias such as t3:// names a store the choices may hold; it is shown there, whichever way it was chosen.
+  const store = preset?.label ?? protocol.presets.find(({ label }) => label === alias?.label)?.label ?? "";
   const guidance = alias ? aliasGuidance(alias) : undefined;
   const shown = options.filter((option) =>
     option.required ||
@@ -43,12 +45,12 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
 
   return <>
     <div className="segmented">
-      {protocols.flatMap((item) => [{ label: item.label, preset: "", options: {} }, ...item.presets.map(({ label, options }) => ({ label, preset: label, options }))].map((store) => <Choice
-        checked={item === protocol && store.preset === (preset?.label ?? "")}
-        key={`${item.name} ${store.preset}`}
-        label={store.label}
+      {protocols.flatMap((item) => [{ label: item.label, preset: "", options: {} }, ...item.presets.map(({ label, options }) => ({ label, preset: label, options }))].map((choice) => <Choice
+        checked={item === protocol && choice.preset === store}
+        key={`${item.name} ${choice.preset}`}
+        label={choice.label}
         name="protocol"
-        onChoose={() => onChange({ protocol: item.name, preset: store.preset, alias: undefined, options: store.options, cloudAccount: "", anonymous: false })}
+        onChoose={() => onChange({ protocol: item.name, preset: choice.preset, alias: undefined, options: choice.options, cloudAccount: "", anonymous: false })}
       />))}
     </div>
     {/* Keyed by place, so that the field keeps its focus when a typed scheme changes the store. */}
