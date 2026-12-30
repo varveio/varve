@@ -132,6 +132,8 @@ it("reads a Bucket prefix's Overview and shows its totals, its folders by size w
   // The folders' descriptions and last writes come from one page of the same inventory's entries.
   await waitFor(() => expect(fetcher.mock.calls.map((call) => String(call[0]))).toEqual([
     `/api/v1/storage/${archive.id}/usage?path=atlas%2F`,
+    // The registered paths here, one of which may have been measured since.
+    `/api/v1/storage/${archive.id}/paths?under_path=atlas%2F&nearest_descendants=true&include_automatic=true&limit=1000`,
     `/api/v1/storage/${archive.id}/entries?path=atlas%2F&source=inventory&sort=kind&direction=desc&limit=1000`,
     `/api/v1/storage/${archive.id}/path?path=`,
     // The Tags panel reads the Bucket root's featured keys.
@@ -152,6 +154,26 @@ it("reads a Bucket prefix's Overview and shows its totals, its folders by size w
   const folder = within(screen.getByRole("region", { name: "Folders" })).getByRole("link", { name: "2026/" });
   expect(folder.getAttribute("href")).toBe("/s/archive/atlas/2026/?view=overview");
   expect(folder.closest("tr")?.getAttribute("title")).toBe("Size: 7.7 GiB · 310 files");
+});
+
+it("notes a registered path here measured after the inventory, as Inside does, and none that is not", async () => {
+  const measured = (path: string, through: string, inventory: string | null = null) => ({ ...archiveRoot, path, observation: { ...archiveRoot.observation, observed_at: through, current_through: through, inventory_id: inventory } });
+  const usage = { ...atlasUsage, observed_at: "2026-11-24T03:10:00Z", current_through: "2026-11-24T03:10:00Z" } satisfies PathUsage;
+  const older = measured("atlas/2025/", "2026-11-24T03:10:00Z");
+  // A refresh written into the inventory in use is one of its figures.
+  const written = measured("atlas/2024/", "2026-11-25T09:00:00Z", usage.inventory_id);
+  const newer = measured("atlas/2026/", "2026-11-25T09:00:00Z");
+  const answers = (paths: unknown[]) => ({ [`/api/v1/storage/${archive.id}/usage`]: usage, [`/api/v1/storage/${archive.id}/paths`]: page(paths) });
+
+  renderOverview(answers([older, written, newer]), { relativePath: "atlas/" });
+  const note = await screen.findByRole("link", { name: "Newer refresh inside: 2026" });
+  expect(note.getAttribute("href")).toBe("/s/archive/atlas/2026/");
+
+  cleanup();
+  const { client } = renderOverview(answers([older, written]), { relativePath: "atlas/" });
+  await screen.findByRole("region", { name: "Totals" });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(screen.queryByText(/Newer refresh/)).toBeNull();
 });
 
 it("says a folder counted whole from the stored totals above it lists no folders, and reads no entries for them", async () => {

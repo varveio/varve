@@ -39,7 +39,7 @@ import { locationWhere, ScopeStrip, type ScopeWhere } from "../location/ScopeStr
 import { bounded, costFact, costWords, filesLabel, sizeLabel, UsdText } from "../overview/cost";
 import { PathInspector } from "../paths/PathInspector";
 import type { PathStorage } from "../paths/PathRecord";
-import { isAfter, RelativeTime, relativeTime, utcDate, utcTime } from "../paths/RelativeTime";
+import { RelativeTime, relativeTime, utcDate, utcTime } from "../paths/RelativeTime";
 import { applyPathWrite, invalidatePathReads } from "../paths/pathMetadataCache";
 import { type ListColumn, ListColumnsMenu, useListDisplay } from "../components/ListDisplay";
 import { CopySelector, locationName, pathSelector, PathText, SizeText } from "../components/PathRowParts";
@@ -49,6 +49,7 @@ import { type Boundary, BoundaryNote, FolderRow, listColumnChoices, otherDiskNot
 import { sortRows } from "../record/model";
 import { parseSort, PATH_SORT, sameSort, sortOn, sortParam, type Sort } from "../record/sort";
 import { type Attributes, type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, pathRecordQuery, type PathRow, REGISTERED_LAYER_LIMIT, registeredAutomatically, registeredLayerQuery } from "./legacyRows";
+import { finalComponent, measuredAfter, newerInside, newerInsideNote } from "./measuredAfter";
 
 /** StorageInventorySource explains who can create an inventory for a storage. */
 export type StorageInventorySource = "server" | "client" | "import_only" | "other_machine";
@@ -166,11 +167,6 @@ function storageNoun(kind: "filesystem" | "bucket", { provider }: Pick<StorageRe
   return provider === "azblob" ? "container" : "bucket";
 }
 
-function finalComponent(path: string) {
-  const trimmed = path.endsWith("/") ? path.slice(0, -1) : path;
-  return trimmed.split("/").at(-1) || "/";
-}
-
 function pathBelowParent(path: string, parent: string) {
   if (!parent) return path || "/";
 
@@ -229,18 +225,6 @@ function browseLayer(kind: "filesystem" | "bucket", parent: string, items: Child
 
 function browseName(row: { child: Child } | { folder: BrowseFolder }, parentPrefix: string) {
   return "folder" in row ? row.folder.name : row.child.path.slice(parentPrefix.length);
-}
-
-/**
- * measuredAfter says that child's own measurement is later than a listing current through listedThrough, of
- * the inventory listed when one was: a measurement in that inventory, which a refresh wrote into
- * it, is one of its figures however late it was taken.
- */
-function measuredAfter(child: Child, listedThrough: string, listed: string | null) {
-  if (!child.current_through) return false;
-  if (listed !== null && child.observation_inventory_id === listed) return false;
-
-  return isAfter(child.current_through, listedThrough);
 }
 
 /**
@@ -1263,21 +1247,17 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, lead,
   const inspector = useRowInspector([...items, ...recordRows.flatMap((row) => "child" in row ? [row.child] : [])].filter((child) => child.key_base64 === undefined), (child) => child.path);
   const measurementTrigger = useRef<HTMLButtonElement | null>(null);
   const listedInventory = pages[0]?.listing.inventory_id ?? null;
-  const newerThan = (path: string, listedThrough: string) => {
-    const below = path.endsWith("/") ? path : `${path}/`;
-    return measurements.find((child) => child.path !== path && (path === "" || child.path.startsWith(below)) && measuredAfter(child, listedThrough, listedInventory));
-  };
   const measurements = [...registered, ...items].filter((child) => child.registered && child.key_base64 === undefined);
   /** newerMeasurement links to a registered path measured after a listing current through listedThrough: the row itself first, when given, and otherwise one under path. */
   function newerMeasurement(path: string, listedThrough: string, row?: Child) {
     const own = row?.registered && measuredAfter(row, listedThrough, listedInventory);
-    const newer = own ? row : newerThan(path, listedThrough);
+    const newer = own ? row : newerInside(measurements, path, listedThrough, listedInventory);
     if (!newer) return null;
 
     return <Button className="header-link" variant="link" onClick={(event) => {
       measurementTrigger.current = event.currentTarget;
       inspector.open(newer, event);
-    }}>{own ? "Newer refresh of this path" : `Newer refresh inside: ${finalComponent(newer.path)}`}</Button>;
+    }}>{own ? "Newer refresh of this path" : newerInsideNote(newer.path)}</Button>;
   }
 
   // The column says what its amounts are, as the Overview's note does: an estimate at list prices.

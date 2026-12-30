@@ -16,7 +16,8 @@ import { LocationLink } from "../components/LocationLink";
 import { BoundaryNote, otherDiskNote } from "../components/PathList";
 import { pathSelector, SizeText } from "../components/PathRowParts";
 import { LoadingRegion, Notice } from "../components/ui/region";
-import { pathRecordQuery } from "../explorer/legacyRows";
+import { pathRecordQuery, registeredLayerQuery } from "../explorer/legacyRows";
+import { newerInside, newerInsideNote } from "../explorer/measuredAfter";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { listsFromHere } from "../inventories/model";
 import { filesState, inventoriesHref, overviewFilters, overviewState, recordHref, resourceHref, type OverviewFilters, type RecordSearch, withOverviewQuery } from "../navigation";
@@ -190,6 +191,18 @@ function PartsFailure({ error }: { error: unknown }) {
   if (limited) return <Notice kind="info">{limited.message}</Notice>;
 
   return <AppError action="The ages, sizes and types of the files could not be read" error={error} retry />;
+}
+
+/**
+ * NewerRefresh is the note Inside gives over a folder's list, over its Overview: a registered path
+ * in it was measured after the inventory these figures are from, and opens to its newer figures.
+ */
+function NewerRefresh({ kind, overview, path, resource }: { kind: Kind; overview: PathUsage; path: string; resource: StorageResource }) {
+  const layer = useQuery(registeredLayerQuery(resource.id, path));
+  const newer = newerInside(layer.data?.items ?? [], path, overview.current_through, overview.inventory_id);
+  if (!newer) return null;
+
+  return <p className="overview-note"><LocationLink href={resourceHref(kind, linkAddress(resource, newer.path), newer.path)}>{newerInsideNote(newer.path)}</LocationLink></p>;
 }
 
 /** machineRelativePath puts an absolute machine path in the page's terms. */
@@ -1208,6 +1221,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const notes = <>
     {diskNote && <p className="overview-note">{diskNote}</p>}
     <CoverageNote overview={result} />
+    {!combined && !object && <NewerRefresh kind={kind} overview={result} path={asked} resource={resource} />}
     <StoredFiguresNote overview={result} panels={pagePanels} />
     <PartsFailure error={machineRead.partsError ?? parts.error} />
     {placed.pinned.map((volume) => {
