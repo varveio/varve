@@ -16,7 +16,9 @@ case "${1:-}" in
 esac
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/varve-dependency-tags.XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+# Go writes the module cache read-only, and a toolchain it downloads there
+# also under -modcacherw.
+trap 'chmod -R u+w "$work" || :; rm -rf -- "$work"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 

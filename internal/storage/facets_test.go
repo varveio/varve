@@ -123,3 +123,42 @@ func TestSortFacetBuckets(t *testing.T) {
 		t.Fatalf("SortFacetBuckets =\n%#v\nwant\n%#v", buckets, want)
 	}
 }
+
+func TestFacetAccumulator(t *testing.T) {
+	acc := storage.NewFacetAccumulator([]string{"k", "empty"})
+	acc.Add("k", storage.AttributeKindString, "alpha", 2)
+	acc.Add("k", storage.AttributeKindMember, "alpha", 3)
+	acc.Add("k", storage.AttributeKindNumber, "10", 5)
+	acc.Add("k", storage.AttributeKindBool, "true", 1)
+	acc.Add("ignored", storage.AttributeKindString, "x", 99)
+
+	got, err := acc.Build(2)
+	if err != nil {
+		t.Fatalf("Build(2): %v", err)
+	}
+	want := []storage.PathAttributeFacet{
+		{
+			Key: "k",
+			Buckets: []storage.PathFacetBucket{
+				{Value: json.Number("10"), PathCount: 5},
+				{Value: "alpha", PathCount: 5},
+			},
+			Truncated: true,
+		},
+		{
+			Key:       "empty",
+			Buckets:   []storage.PathFacetBucket{},
+			Truncated: false,
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Build(2) =\n%#v\nwant\n%#v", got, want)
+	}
+
+	if _, err := storage.DecodeFacetBucketValue(storage.AttributeKindNumber, "not-a-number"); err == nil {
+		t.Fatal("DecodeFacetBucketValue accepted invalid number")
+	}
+	if _, err := storage.DecodeFacetBucketValue(storage.AttributeKindBool, "maybe"); err == nil {
+		t.Fatal("DecodeFacetBucketValue accepted invalid boolean")
+	}
+}

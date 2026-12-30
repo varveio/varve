@@ -79,11 +79,8 @@ if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $want) { thr
 
 ## Check it worked
 
-If an earlier release wrote your record, the first command of this release that opens it, other than a read-only server, upgrades it in place.
-Earlier releases cannot open it after that, so [back up the record](backup.md) first if you might go back.
-Stop any `varve ui` or `varve serve` of the earlier release before the first command of this release.
-Such a server keeps answering after the upgrade, but its writes do not follow the rules of the upgraded record.
-For example, a path it registers that this release registered automatically stays automatic, so a later `varve inventory analyze` can remove it.
+Varve 0.5.0 keeps the record in a new format. It refuses a record that an earlier release wrote, and leaves it as it was.
+You can convert the record of a 0.4.0 release candidate. After 0.3.0 or earlier, you create a new one. See [Upgrade a record](upgrade-a-record.md).
 
 Check the build you are running and which record it opened.
 

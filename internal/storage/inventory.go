@@ -79,51 +79,6 @@ func (handle InventoryHandleRecord) FinishedAt() time.Time {
 	return handle.ListingFinishedAt.UTC()
 }
 
-// RefreshFrom is the refresh preference the record stores with a
-// resource's inventory handle: where a refresh of the resource was to read
-// its evidence. The record writes it with each handle (PublishedRefreshFrom)
-// and nothing reads it.
-type RefreshFrom string
-
-const (
-	// RefreshFromInventory reads the attached Swath inventory run.
-	RefreshFromInventory RefreshFrom = "inventory"
-	// RefreshFromLive lists the provider, or walks the tree.
-	RefreshFromLive RefreshFrom = "live"
-)
-
-// InventoryHandleOwner is what decides the refresh preference a publication
-// of a resource's handle stores: its kind, the machine of a Filesystem
-// whose tree is elsewhere, and whether it already has a handle.
-type InventoryHandleOwner struct {
-	Filesystem bool
-	Machine    *string
-	Attached   bool
-}
-
-// PublishedRefreshFrom is the refresh preference a publication of owner's
-// handle stores; nil keeps the handle's own, or for a first handle the
-// column's default, the inventory. A Bucket keeps it. A Filesystem on this
-// machine keeps it too, but its first handle stores live: its tree is at
-// hand, and a walk reads it as it is now. A Filesystem on another machine
-// always stores the inventory, the only source this record can read it
-// from.
-func PublishedRefreshFrom(owner InventoryHandleOwner) *RefreshFrom {
-	var preference RefreshFrom
-	switch {
-	case !owner.Filesystem:
-		return nil
-	case owner.Machine != nil:
-		preference = RefreshFromInventory
-	case owner.Attached:
-		return nil
-	default:
-		preference = RefreshFromLive
-	}
-
-	return &preference
-}
-
 // ReadOnlyRemoteInventory is the reason, in the details of READ_ONLY, for
 // a read-only server's refusal to read an inventory kept in an object
 // store, given with its storage_id and inventory_id.

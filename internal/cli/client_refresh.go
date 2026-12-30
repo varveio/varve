@@ -142,6 +142,7 @@ func (s *session) readPlanned(ctx context.Context, job clientRefreshJob, plan ap
 		paths = paths[:1]
 	}
 	results, err := job.reader.read(ctx, job.at.path, paths, job.limits, patch, job.at.label())
+	s.noteClientRead(job.reader, err)
 	if err != nil {
 		return nil, err
 	}
@@ -441,6 +442,7 @@ func (s *session) listAndSend(ctx context.Context, reader clientReader, label st
 	}
 	defer os.RemoveAll(temporary)
 	dataset, err := reader.list(ctx, s, temporary)
+	s.noteClientRead(reader, err)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -493,7 +495,6 @@ func (s *session) measureOnClient(ctx context.Context, req clientMeasurement) ([
 		// Failed before any read was attempted; no credentials were sent.
 	case reader != nil:
 		refreshed, _, err = s.refreshOnClient(ctx, written, reader, clientLimits{deadline: time.Now().Add(firstMeasurement), alone: true})
-		s.noteClientRead(reader, err)
 	default:
 		return req.body, false, nil
 	}

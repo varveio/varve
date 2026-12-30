@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -161,8 +162,13 @@ func checkMachineUpdate(update MachineUpdate) (MachineUpdate, error) {
 			return MachineUpdate{}, err
 		}
 	}
-	if update.SetDescription && update.Description != nil && *update.Description == "" {
-		return MachineUpdate{}, machineInvalidMember("description", "is empty; null removes a description")
+	if update.SetDescription && update.Description != nil {
+		if *update.Description == "" {
+			return MachineUpdate{}, machineInvalidMember("description", "is empty; null removes a description")
+		}
+		if !utf8.ValidString(*update.Description) || strings.ContainsRune(*update.Description, '\x00') {
+			return MachineUpdate{}, machineInvalidMember("description", "holds U+0000 or is not valid UTF-8")
+		}
 	}
 
 	tags := make(map[string]*string, len(update.Tags))

@@ -201,6 +201,23 @@ func CanonicalAttributesJSON(attributes map[string]AttributeValue) ([]byte, erro
 	return encoded, nil
 }
 
+// EncodeAttributesJSON returns the canonical JSON object string of attributes
+// for persistence in a JSON/TEXT column, returning "{}" when attributes is
+// empty.
+func EncodeAttributesJSON(attributes map[string]AttributeValue) (string, error) {
+	if len(attributes) == 0 {
+		return "{}", nil
+	}
+	encoded, err := CanonicalAttributesJSON(attributes)
+	if err != nil {
+		return "", err
+	}
+	if len(encoded) == 0 {
+		return "{}", nil
+	}
+	return string(encoded), nil
+}
+
 // EncodeAttributeRows encodes one validated key/value pair into Option C
 // zero-JSON rows. For numeric attributes, both Value (canonical text) and Num
 // (float64) are derived from the same normalized IEEE-754 binary64 value.

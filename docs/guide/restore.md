@@ -8,6 +8,9 @@ Find the backup you want to restore and have `jq` on your path. The
 example calls the backup `$HOME/varve-backup`. For how to make it, see
 [Back up the record](backup.md).
 
+Restore with the release that wrote the backup. Varve 0.5.0 cannot open the
+backup of an earlier release. See [Upgrade a record](upgrade-a-record.md).
+
 For practice, start in an empty folder on a small disk with a POSIX shell.
 The setup saves a backup with Dana as owner, then gives the run to Lee.
 
