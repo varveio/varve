@@ -536,6 +536,9 @@ func (worker *rangeWorker) read(ctx context.Context, read OrderedRange) error {
 
 // batch counts a batch, each object in the folder of its key.
 func (worker *rangeWorker) batch(batch Batch) error {
+	// The keys are borrowed for the call, so last is one of them until the
+	// batch is counted, and then a copy.
+	last := worker.last
 	for i := range batch.Len() {
 		if _, entry := batch.Kind(i); entry {
 			return fmt.Errorf("%w: a Filesystem entry in a Bucket listing", ErrInvalidObject)
@@ -546,10 +549,10 @@ func (worker *rangeWorker) batch(batch Batch) error {
 		}
 		if worker.objects == 0 {
 			worker.first = bytes.Clone(key)
-		} else if bytes.Compare(worker.last, key) >= 0 {
+		} else if bytes.Compare(last, key) >= 0 {
 			return errKeyOrder
 		}
-		worker.last = append(worker.last[:0], key...)
+		last = key
 		worker.objects++
 		size := batch.Size(i)
 		if worker.observer != nil {
@@ -586,6 +589,7 @@ func (worker *rangeWorker) batch(batch Batch) error {
 			return err
 		}
 	}
+	worker.last = append(worker.last[:0], last...)
 	return nil
 }
 

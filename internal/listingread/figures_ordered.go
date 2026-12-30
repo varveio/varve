@@ -4,7 +4,6 @@
 package listingread
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -132,11 +131,13 @@ type objectBatch struct {
 }
 
 // errRow refuses a row of the listing that swath's inventory view refuses:
-// a key with a NUL, a column a part lacks or holds with another type, a
-// null in a required column, or a negative length.
+// a column a part lacks or holds with another type, a null in a required
+// column, or a negative length. The count refuses a key with a NUL
+// (usage.AnalyzeInventory).
 var errRow = errors.New("the listing holds a row that is not a Bucket's object")
 
-// load takes b, after checking every row as the inventory view does.
+// load takes b, after checking every row's values as the inventory view
+// does.
 func (batch *objectBatch) load(b *seekparquet.Batch) error {
 	shape := batch.shape
 	batch.batch, batch.size = b, b.Column(0)
@@ -167,8 +168,6 @@ func (batch *objectBatch) load(b *seekparquet.Batch) error {
 	}
 	for i := range b.Len() {
 		switch {
-		case bytes.IndexByte(b.Key(i), 0) >= 0:
-			return fmt.Errorf("%w: a key holds a NUL", errRow)
 		case batch.size.IsNull(i) && shape.sizeRequired:
 			return fmt.Errorf("%w: a null length", errRow)
 		case !batch.size.IsNull(i) && batch.size.Int64(i) < 0:

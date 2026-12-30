@@ -334,7 +334,7 @@ func (ranges failingListing) Ranges(context.Context, int) ([]OrderedRange, error
 
 // A range that fails fails the build with its error and stops the others;
 // a canceled build returns its context's error; keys out of order in a
-// range fail it.
+// range fail it, in one batch or between two.
 func TestFiguresFailWithARange(t *testing.T) {
 	rows := deepRows()
 	broken := errors.New("a range could not be read")
@@ -356,6 +356,15 @@ func TestFiguresFailWithARange(t *testing.T) {
 	slices.Reverse(reversed)
 	if _, err := AnalyzeInventory(t.Context(), cutRun{rows: reversed}, FiguresRequest{}); !errors.Is(err, ErrInvalidObject) {
 		t.Errorf("keys out of order: %v, want %v", err, ErrInvalidObject)
+	}
+
+	ascending := make([]testRow, 1024, 1025)
+	for index := range ascending {
+		ascending[index] = row(fmt.Sprintf("%04d", index), 1, time.Hour, "")
+	}
+	between := append(ascending, row("1023", 1, time.Hour, ""))
+	if _, err := AnalyzeInventory(t.Context(), rangesListing{memoryRange(between)}, FiguresRequest{}); !errors.Is(err, ErrInvalidObject) {
+		t.Errorf("a key repeated in the next batch: %v, want %v", err, ErrInvalidObject)
 	}
 }
 
