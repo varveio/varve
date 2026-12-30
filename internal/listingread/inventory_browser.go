@@ -193,7 +193,7 @@ func (browser *inventoryBrowser) handle(ctx context.Context, id extid.StorageID)
 // retired. An inventory the browser does not read is refused before
 // anything of it is read (refusal). Open failures return their cause; see
 // reopenSwathListing. An inventory already open is leased only after its
-// manifest is proven again at the handle's location (recheckManifest),
+// manifest is found again at the handle's location (swathListing.recheck),
 // once in each client request (storage.CheckInventoryOnce), so a request
 // refuses a listing whose manifest was gone or replaced before it as a
 // reopen would, and one begun before can finish on the version it is
@@ -607,10 +607,16 @@ func (lease *inventoryLease) rechecked(ctx context.Context, handle storage.Inven
 }
 
 // recheck proves the manifest at handle's location is still the one
-// listing, opened for handle, records, as recheckManifest does: a remote
-// one through listing's own source, its pins and its store's client, with
-// one metadata request. Callers enforce inventoryBrowser.refusal first.
+// listing, opened for handle, records. A managed or received listing's is
+// Varve's own and never written again, so it only has to be there
+// (findRecordedVersion). Another's owner can replace it, so it is checked as
+// recheckManifest does: a remote one through listing's own source, its pins
+// and its store's client, with one metadata request. Callers enforce
+// inventoryBrowser.refusal first.
 func (listing *swathListing) recheck(ctx context.Context, handle storage.InventoryHandleRecord, reads DatasetReads) error {
+	if handle.Managed || handle.Received {
+		return findRecordedVersion(ctx, handle, listing.Metadata(), reads)
+	}
 	if listing.objects == nil {
 		return recheckManifest(ctx, handle, reads)
 	}

@@ -23,28 +23,34 @@ row. [Import checks](../../api/v1/spec/api/commitInventory.md#check-the-listing)
 [TestCommitOfALocationAgain](../../internal/service/inventory_commit_location_test.go) ·
 [TestImportMatchesAnS3ListingByName](../../internal/service/inventory_import_absence_test.go)
 
-A reader uses the recorded location and manifest SHA-256. Each client request checks the
-manifest of each version it reads before it first reads it, a page that continues another
-and one answered from a listing or a level already open included. Opening the listing is that
-check. The request's other reads of the version do not check again, so a request begun before
-the manifest was removed or replaced can finish on the version it started with, and the next
-one is refused. A check that fails is not kept, and none is kept for another request. A
-read-only server that answers from an answer it kept reads no inventory, and so checks none.
+A reader uses the recorded location and manifest SHA-256. Each client request checks each
+version it reads before it first reads it, a page that continues another and one answered from
+a listing or a level already open included. The row's `ownership` says what is checked:
 
-Every part read from an object store is still held to its pinned version, and an inventory the
-server may not read is refused before any check.
+| `ownership` | Can its files change? | Check of a listing already open |
+|---|---|---|
+| `managed`, `received` | No. Varve writes them once, in a folder of the inventory's own, and a refresh adds a version beside the others under its digest. Only removing the inventory removes them. | The version's manifest is still in the folder. It is not read again. |
+| `external` | Yes, by their owner. | The manifest is still the one recorded: by its pinned object version in an object store, by its bytes in a folder. |
 
-Reads that ask at once for a listing that is not open wait for one opening of it, and a
-request that joined checks the manifest itself, since the opening can have read it earlier. The opening ends when the last of them leaves, when
-the listings close, or after ten minutes.
+Opening a listing reads the manifest and checks it against the recorded digest whoever owns it,
+and is the request's check. The request's other reads of the version do not check again, so a
+request begun before the listing was removed or replaced can finish on the version it started
+with, and the next one is refused. A check that fails is not kept, and none is kept for another
+request. A read-only server that answers from an answer it kept reads no inventory, and so
+checks none.
 
-Changing one byte can invalidate that handle while leaving every object row unchanged.
-This check covers the manifest bytes. It does not require hashing every Parquet part on
-every read.
+Every part read from an object store is held to its pinned version, and one read from a folder
+to the size its manifest records. An inventory the server may not read is refused before any
+check. No check hashes every Parquet part on every read.
+
+Reads that ask at once for a listing that is not open wait for one opening of it, and a request
+that joined checks the version itself, since the opening can have read it earlier. The opening
+ends when the last of them leaves, when the listings close, or after ten minutes.
 
 Do not answer a failed inventory read from live storage.
 [Cache lease](../../internal/listingread/inventory_browser.go) ·
-[Manifest check](../../internal/listingread/inventory_refresh.go) ·
+[Check of a listing in place](../../internal/listingread/inventory_refresh.go) ·
+[Look for a version of our own](../../internal/listingread/inventory_version.go) ·
 [TestInventoryChildrenRefuseAChangedInventoryWithoutFallback](../../internal/service/inventory_listing_test.go)
 
 ## Selection rechecks the record

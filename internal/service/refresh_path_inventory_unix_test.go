@@ -127,17 +127,19 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 		t.Fatalf("a read of the inventory in use = %v, want it read from the handle of its own snapshot", err)
 	}
 
-	// A manifest replaced at the listing's place, its parts left as they
-	// are, is not the listing in use: a read of the inventory the server
-	// holds open checks it again.
+	// A listing whose manifest is gone, its parts left as they are, is not
+	// the listing in use: a read of the inventory the server holds open looks
+	// for it again.
 	handle, _, err := store.GetInventoryHandle(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	swathtest.ReencodeManifest(t, handle.Location)
+	if err := os.Remove(filepath.Join(handle.Location, "manifest.json")); err != nil {
+		t.Fatal(err)
+	}
 	status, body = harness.Refresh(t, ctx, id.String(), "top", `{"source": "inventory"}`)
 	if status != http.StatusConflict || swathtest.At(body, "error.code") != "INVENTORY_NOT_USABLE" || swathtest.At(body, "error.details.reason") != "unreadable" {
-		t.Fatalf("a replaced manifest = %d %v", status, body)
+		t.Fatalf("a missing manifest = %d %v", status, body)
 	}
 }
 

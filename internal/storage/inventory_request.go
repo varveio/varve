@@ -26,7 +26,7 @@ type checkedInventory struct {
 }
 
 // WithInventoryRequest returns ctx for the reads of one client request, which
-// check the manifest of each inventory version they read once between them
+// check that each inventory version they read is still there once between them
 // (CheckInventoryOnce), and the function that ends the request. A read that
 // outlives the request, or whose context has none, makes a check of its own.
 func WithInventoryRequest(ctx context.Context) (context.Context, func()) {
@@ -38,8 +38,8 @@ func WithInventoryRequest(ctx context.Context) (context.Context, func()) {
 	}
 }
 
-// CheckInventoryOnce runs check, which proves that the manifest of the
-// version handle names is still the one it records, unless a check of that
+// CheckInventoryOnce runs check, which proves that the version handle names
+// is still at its location, unless a check of that
 // version has passed in ctx's request (WithInventoryRequest). A check that
 // fails is not kept: the next read checks again. Reads of one request that
 // check at once can each run theirs.

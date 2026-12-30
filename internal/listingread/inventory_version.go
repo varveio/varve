@@ -43,31 +43,61 @@ func openRecordedDataset(ctx context.Context, handle storage.InventoryHandleReco
 	if handle.Received {
 		limits, workers = receivedLimitsWithin(reads.Limits), receivedWalkWorkers
 	}
-	var (
-		folder *ImportFolder
-		err    error
-	)
-	if reads.listingHomeFolder != nil && reads.listingHome != "" {
-		rel, ok := relativeUnderHome(reads.listingHome, handle.Location)
-		if !ok {
-			return nil, missingDataset(fs.ErrInvalid)
-		}
-		runRoot, openErr := swathlist.OpenFolderIn(reads.listingHomeFolder, rel)
-		if openErr != nil {
-			return nil, missingDataset(openErr)
-		}
-		folder = ImportFolderOf(runRoot)
-	} else {
-		folder, err = OpenImportFolder(ctx, handle.Location)
-		if err != nil {
-			return nil, missingDataset(err)
-		}
+	folder, err := openRecordedFolder(ctx, handle.Location, reads)
+	if err != nil {
+		return nil, missingDataset(err)
 	}
 	dataset, err := openFolderVersion(ctx, folder, handle.ManifestSHA256, limits)
 	if err != nil {
 		return nil, errors.Join(err, folder.Close())
 	}
 	return &swathListing{dataset: dataset, folder: folder, walkWorkers: workers}, nil
+}
+
+// openRecordedFolder opens the folder at location of a managed or received
+// inventory, through the home folder reads hold when they hold one.
+func openRecordedFolder(ctx context.Context, location string, reads DatasetReads) (*ImportFolder, error) {
+	if reads.listingHomeFolder == nil || reads.listingHome == "" {
+		return OpenImportFolder(ctx, location)
+	}
+	rel, ok := relativeUnderHome(reads.listingHome, location)
+	if !ok {
+		return nil, fs.ErrInvalid
+	}
+	root, err := swathlist.OpenFolderIn(reads.listingHomeFolder, rel)
+	if err != nil {
+		return nil, err
+	}
+	return ImportFolderOf(root), nil
+}
+
+// findRecordedVersion reports whether the version handle records, opened
+// with metadata, is still in the folder of its managed or received
+// inventory: its manifest is opened and not read. Varve writes such a
+// listing once, in a folder of its own, and a refresh adds a version beside
+// the others, so a manifest that is there is the one that was opened. One
+// that is not is errManifestMissing, as openFolderVersion's is.
+func findRecordedVersion(ctx context.Context, handle storage.InventoryHandleRecord, metadata reader.Metadata, reads DatasetReads) error {
+	folder, err := openRecordedFolder(ctx, handle.Location, reads)
+	if err != nil {
+		return missingDataset(err)
+	}
+	defer folder.Close()
+
+	name := seekparquet.ManifestName
+	if metadata.InitialManifestSHA256 != nil {
+		name = seekparquet.SnapshotPath(strings.ToLower(handle.ManifestSHA256))
+	}
+	manifest, err := folder.Open(ctx, name)
+	switch {
+	case err == nil:
+		return manifest.Close()
+	case errors.Is(err, fs.ErrPermission):
+		return fmt.Errorf("%w: %w", errManifestPermission, err)
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("%w: %w", errManifestMissing, missingDataset(err))
+	}
+	return err
 }
 
 // relativeUnderHome returns the clean slash-separated path of location below
