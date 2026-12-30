@@ -1541,7 +1541,7 @@ export interface components {
          */
         Key: string;
         /**
-         * @description A tag's value: free text, not empty, without U+0000, at most 2,048 UTF-8 bytes. Leading and trailing white space is removed when it is stored.
+         * @description A tag's value: free text, not empty, at most 2,048 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
          * @example atlas
          */
         TagValue: string;
@@ -1556,7 +1556,7 @@ export interface components {
             [key: string]: (components["schemas"]["TagValue"] | components["schemas"]["NullValue"]) | null;
         };
         /**
-         * @description Free text about a path, a storage, a machine or a cloud account: not empty, without U+0000. Leading and trailing white space is removed when it is stored (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
+         * @description Free text about a path, a storage, a machine or a cloud account: not empty, at most 4,096 UTF-8 bytes. Of the control characters it may hold a line break and a tab. A CRLF is stored as a line break, and leading and trailing white space is removed (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
          * @example The lab's shared dev box
          */
         Description: string;

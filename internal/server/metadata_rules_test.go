@@ -127,6 +127,7 @@ func TestDescriptionAndTagRulesAreOne(t *testing.T) {
 	const grammar = " is not a key: a key is at most 128 lowercase letters, digits, '.', '_' and '-', starting with a letter or digit"
 	const reserved = `"varve.owner" is written by Varve itself: a request may not set or remove a key beginning "varve."`
 	long := strings.Repeat("k", 129)
+	const control = ": the only control characters it may hold are a line break and a tab"
 
 	for _, test := range []struct {
 		name string
@@ -152,13 +153,20 @@ func TestDescriptionAndTagRulesAreOne(t *testing.T) {
 		{name: "removing a key of Varve's", body: `"tags": {"varve.owner": null}`, refused: invalidKey("varve.owner", "reserved", reserved), editOnly: true},
 
 		{name: "a value trimmed", body: `"tags": {"owner": "\u00a0 dana b\n"}`, want: `{"owner": "dana b"}`},
-		{name: "a value with control characters", body: `"tags": {"owner": "a\n\u0001b"}`, want: `{"owner": "a\n\u0001b"}`},
+		{name: "a value with a line break and a tab", body: `"tags": {"owner": "a\n\tb"}`, want: `{"owner": "a\n\tb"}`},
+		{name: "a value with CRLF", body: `"tags": {"owner": "a\r\nb\r\n"}`, want: `{"owner": "a\nb"}`},
+		{name: "a value with a carriage return", body: `"tags": {"owner": "a\rb"}`, refused: invalid("tags.owner", "holds U+000D"+control)},
+		{name: "a value with U+0001", body: `"tags": {"owner": "a\n\u0001b"}`, refused: invalid("tags.owner", "holds U+0001"+control)},
+		{name: "a value with U+001B", body: `"tags": {"owner": "\u001b[31mred"}`, refused: invalid("tags.owner", "holds U+001B"+control)},
+		{name: "a value with U+007F", body: `"tags": {"owner": "a\u007f"}`, refused: invalid("tags.owner", "holds U+007F"+control)},
+		{name: "a value with U+009F", body: `"tags": {"owner": "a\u009fb"}`, refused: invalid("tags.owner", "holds U+009F"+control)},
+		{name: "a value with characters that are no controls", body: `"tags": {"owner": "a\u00a0\u200b\u2028b"}`, want: `{"owner": "a\u00a0\u200b\u2028b"}`},
 		{name: "the longest value", body: `"tags": {"owner": " ` + strings.Repeat("é", 1024) + ` "}`, want: `{"owner": "` + strings.Repeat("é", 1024) + `"}`},
-		{name: "a value too long in bytes", body: `"tags": {"owner": "` + strings.Repeat("é", 1024) + `x"}`, refused: invalid("tags.owner", "is longer than 2048 UTF-8 bytes")},
-		{name: "a value of 3,000 bytes", body: `"tags": {"owner": "` + strings.Repeat("x", 3000) + `"}`, refused: invalid("tags.owner", "is longer than 2048 UTF-8 bytes")},
+		{name: "a value too long in bytes", body: `"tags": {"owner": "` + strings.Repeat("é", 1024) + `x"}`, refused: invalid("tags.owner", "is longer than 2048 UTF-8 bytes: it has 2049")},
+		{name: "a value of 3,000 bytes", body: `"tags": {"owner": "` + strings.Repeat("x", 3000) + `"}`, refused: invalid("tags.owner", "is longer than 2048 UTF-8 bytes: it has 3000")},
 		{name: "an empty value", body: `"tags": {"owner": ""}`, refused: invalid("tags.owner", "is empty or only white space")},
 		{name: "a value of white space", body: `"tags": {"owner": " \u00a0\t"}`, refused: invalid("tags.owner", "is empty or only white space")},
-		{name: "a value with U+0000", body: `"tags": {"owner": "a\u0000b"}`, refused: invalid("tags.owner", "holds U+0000")},
+		{name: "a value with U+0000", body: `"tags": {"owner": "a\u0000b"}`, refused: invalid("tags.owner", "holds U+0000"+control)},
 		{name: "a value not UTF-8", body: "\"tags\": {\"owner\": \"a\xffb\"}", want: `{"owner": "a\ufffdb"}`},
 		{name: "a value that is a number", body: `"tags": {"owner": 5}`, refused: wrongType("tags.owner", "is not a string")},
 		{name: "tags that are a list", body: `"tags": ["owner"]`, refused: wrongType("tags", "is not an object")},
@@ -168,10 +176,17 @@ func TestDescriptionAndTagRulesAreOne(t *testing.T) {
 		{name: "a description trimmed", body: `"description": "\t x y \u00a0"`, want: `"x y"`},
 		{name: "a description not UTF-8", body: "\"description\": \"a\xffb\"", want: `"a\ufffdb"`},
 		{name: "a description that is a number", body: `"description": 5`, refused: wrongType("description", "has the wrong type")},
-		{name: "a description of two lines", body: `"description": "a\nb"`, want: `"a\nb"`},
+		{name: "a description with line breaks and a tab", body: `"description": "a\n\n\tb"`, want: `"a\n\n\tb"`},
+		{name: "a description with CRLF", body: `"description": "a\r\n\r\nb\r\n"`, want: `"a\n\nb"`},
+		{name: "a description with a carriage return", body: `"description": "a\r\r\nb"`, refused: invalid("description", "holds U+000D"+control)},
+		{name: "a description with U+001F", body: `"description": "a\u001fb"`, refused: invalid("description", "holds U+001F"+control)},
+		{name: "a description with U+007F", body: `"description": "a\u007fb"`, refused: invalid("description", "holds U+007F"+control)},
+		{name: "a description with U+0080", body: `"description": "a\u0080b"`, refused: invalid("description", "holds U+0080"+control)},
+		{name: "the longest description", body: `"description": " ` + strings.Repeat("é", 2047) + `\r\nx "`, want: `"` + strings.Repeat("é", 2047) + `\nx"`},
+		{name: "a description too long in bytes", body: `"description": "` + strings.Repeat("é", 2048) + `x"`, refused: invalid("description", "is longer than 4096 UTF-8 bytes: it has 4097")},
 		{name: "an empty description", body: `"description": ""`, refused: invalid("description", "is empty or only white space")},
 		{name: "a description of white space", body: `"description": "  "`, refused: invalid("description", "is empty or only white space")},
-		{name: "a description with U+0000", body: `"description": "a\u0000"`, refused: invalid("description", "holds U+0000")},
+		{name: "a description with U+0000", body: `"description": "a\u0000"`, refused: invalid("description", "holds U+0000"+control)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			record := newMetadataRecord(t)
@@ -272,6 +287,53 @@ func TestNullsOfAnAdd(t *testing.T) {
 				wantJSON(t, added["tags"], `{}`)
 			}
 		}
+	}
+}
+
+// TestStoredTextIsStillEdited puts in the record a description and a tag that
+// no request may give now, as an earlier version stored them. Each is shown
+// and does not keep the rest of its thing from being edited. A request may
+// replace or remove it, and may not give it again.
+func TestStoredTextIsStillEdited(t *testing.T) {
+	const control = "holds U+0001: the only control characters it may hold are a line break and a tab"
+	for _, test := range []struct{ name, stored, description, tag string }{
+		{"a control character", "a\x01b", control, control},
+		{"too long", strings.Repeat("x", 5000), "is longer than 4096 UTF-8 bytes: it has 5000", "is longer than 2048 UTF-8 bytes: it has 5000"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			record := newMetadataRecord(t)
+			for _, kind := range metadataKinds {
+				if status, answer := record.serve(t, http.MethodPatch, kind.edit, `{"description": "old", "tags": {"owner": "old"}}`); status != http.StatusOK {
+					t.Fatalf("edit a %s = %d %v", kind.name, status, answer)
+				}
+			}
+			text := `'` + test.stored + `'`
+			updateRecord(t, record.database,
+				`UPDATE paths SET description = `+text+` WHERE description = 'old'`,
+				`UPDATE path_tags SET value = `+text+` WHERE value = 'old'`,
+				`UPDATE machines SET description = `+text+`, tags = json_set(tags, '$.owner', `+text+`) WHERE description = 'old'`,
+				`UPDATE cloud_accounts SET description = `+text+`, tags = json_set(tags, '$.owner', `+text+`) WHERE description = 'old'`)
+
+			stored := jsonText(t, test.stored)
+			for _, kind := range metadataKinds {
+				want := func(body, description, tags string) {
+					t.Helper()
+					status, answer := record.serve(t, http.MethodPatch, kind.edit, body)
+					if status != http.StatusOK {
+						t.Fatalf("edit a %s with %.60s = %d %v", kind.name, body, status, answer)
+					}
+					wantJSON(t, kind.edited(answer)["description"], description)
+					wantJSON(t, kind.edited(answer)["tags"], tags)
+				}
+				want(`{"tags": {"team": "ops"}}`, stored, `{"owner": `+stored+`, "team": "ops"}`)
+				status, answer := record.serve(t, http.MethodPatch, kind.edit, `{"description": `+stored+`}`)
+				wantRefusal(t, "give a "+kind.name+" its description again", status, answer, invalid("description", test.description))
+				status, answer = record.serve(t, http.MethodPatch, kind.edit, `{"tags": {"owner": `+stored+`}}`)
+				wantRefusal(t, "give a "+kind.name+" its tag again", status, answer, invalid("tags.owner", test.tag))
+				want(`{"description": "new"}`, `"new"`, `{"owner": `+stored+`, "team": "ops"}`)
+				want(`{"description": null, "tags": {"owner": null}}`, `null`, `{"team": "ops"}`)
+			}
+		})
 	}
 }
 

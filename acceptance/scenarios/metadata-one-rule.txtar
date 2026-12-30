@@ -59,6 +59,61 @@ status 1
 stdin stderr
 exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "tags.owner"}]'
 
+# So are a description over 4,096 UTF-8 bytes, 2,049 letters of two bytes,
+# and a control character other than a line break and a tab.
+exec jq -n -r '"é" * 2049'
+capture LONGER stdout
+exec jq -n -r '"a\u001bb"'
+capture ESCAPE stdout
+! varve edit archive:atlas/ --description $LONGER --no-refresh -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "description"}]'
+! varve edit archive:atlas/ --description $ESCAPE --no-refresh -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "description"}]'
+! varve edit archive:atlas/ --tag owner=$ESCAPE --no-refresh -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "tags.owner"}]'
+! varve storage edit archive --description $LONGER -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "description"}]'
+! varve storage edit archive --description $ESCAPE -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "description"}]'
+! varve storage edit archive --tag owner=$ESCAPE -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "tags.owner"}]'
+! varve machine edit --description $LONGER -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "description"}]'
+! varve machine edit --description $ESCAPE -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "description"}]'
+! varve machine edit --tag owner=$ESCAPE -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "tags.owner"}]'
+! varve cloud-account edit lab --description $LONGER -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "description"}]'
+! varve cloud-account edit lab --description $ESCAPE -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "description"}]'
+! varve cloud-account edit lab --tag owner=$ESCAPE -o json
+status 1
+stdin stderr
+exec jq -e '.error | [.code, .details] == ["INVALID_REQUEST", {"field": "tags.owner"}]'
+
 # So is a description of white space, and the good tag beside it is not
 # written.
 ! varve edit archive:atlas/ --description ' ' --tag owner=lee --no-refresh -o json

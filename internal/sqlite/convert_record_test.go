@@ -158,11 +158,13 @@ func TestConvertRefusesMetadataTheReleaseRefuses(t *testing.T) {
 	db := rollbackDatabase(t, source)
 	execAll(t, db, string(dump))
 	execAll(t, db, `
-		UPDATE machines SET description = '  ', tags = json_object('owner', printf('%.2049c', 'x'));
+		UPDATE machines SET description = printf('%.4097c', 'x'), tags = json_object('owner', printf('%.2049c', 'x'));
 		UPDATE cloud_accounts SET description = char(0xa0), tags = json_object('Owner', 'dana'), settings = json_object('aws_profile', 'a' || char(0x85) || 'b');
 		UPDATE bucket_bindings SET settings = json_set(settings, '$.aws_profile', 'a' || char(0xfeff) || 'b') WHERE storage_pk = 3;
 		UPDATE paths SET description = ' ' WHERE storage_pk = 1 AND path = 'lab';
-		UPDATE path_tags SET value = char(0x2003);`)
+		UPDATE paths SET description = ' a' || char(13, 10, 9) || 'b' || char(13) WHERE storage_pk = 1 AND path = 'lab/runs/42';
+		UPDATE paths SET description = 'a' || char(13) || 'b' WHERE storage_pk = 3 AND path = '';
+		UPDATE path_tags SET value = 'a' || char(0x9b) || 'b';`)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -180,14 +182,15 @@ func TestConvertRefusesMetadataTheReleaseRefuses(t *testing.T) {
 		}
 	}
 	want := []string{
-		"machines: sandbox: description is empty or only white space",
+		"machines: sandbox: description is over 4096 UTF-8 bytes",
 		"machines: sandbox key='owner': value is over 2048 UTF-8 bytes",
 		"cloud_accounts: lab-aws: description is empty or only white space",
 		"cloud_accounts: lab-aws key='Owner': not a tag key of Varve 0.5",
 		"cloud_accounts: lab-aws: aws_profile" + credential,
 		"bucket_bindings: storage=prod: aws_profile" + credential,
 		"paths: storage=work path='lab': description is empty or only white space",
-		"path_tags: storage=work path='lab/runs/42' key='owner': value is empty or only white space",
+		"paths: storage=prod path='': description holds U+000D",
+		"path_tags: storage=work path='lab/runs/42' key='owner': value holds U+009B",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("problems =\n%s\nwant\n%s\noutput:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), output)

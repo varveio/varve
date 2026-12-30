@@ -1,9 +1,11 @@
 type: string
 description: >-
   Free text about a path, a storage, a machine or a cloud account: not
-  empty, without U+0000. Leading and trailing white space is removed when
-  it is stored (*Descriptions and tags* in
+  empty, at most 4,096 UTF-8 bytes. Of the control characters it may hold
+  a line break and a tab. A CRLF is stored as a line break, and leading and
+  trailing white space is removed (*Descriptions and tags* in
   spec/api/tags-and-descriptions.md).
 minLength: 1
-pattern: '^[^\x00]+$'
+maxLength: 4096
+pattern: '^([^\x00-\x08\x0B-\x1F\x7F-\x9F]|\r\n)+$'
 example: The lab's shared dev box

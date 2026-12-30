@@ -54,6 +54,7 @@ SHM_OPEN_LOCK_BYTE = 128
 
 MAX_KEY_BYTES = 128
 MAX_TAG_VALUE_BYTES = 2048
+MAX_DESCRIPTION_BYTES = 4096
 MAX_ATTR_STRING_BYTES = 2048
 MAX_ATTR_MEMBER_BYTES = 1024
 MAX_STORAGE_CLASS_BYTES = 256
@@ -468,22 +469,30 @@ def refused_metadata(
 
     The rules are those of api/v1/spec/api/tags-and-descriptions.md and of the
     contract's AWSProfile. The byte limits of path_tags are checked elsewhere.
-    A problem says where a value is and does not repeat it.
+    A problem says where a value is and does not repeat it. Text is checked as
+    Varve 0.5 would store it, without outer white space and with each CRLF as a
+    line break; the conversion itself copies it as it is.
     """
     problems: list[str] = []
     # White_Space of Unicode; str.isspace also takes U+001C to U+001F.
     space = r"\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
 
-    def check_text(where: str, value: Optional[str]) -> None:
-        if value is not None and "\x00" in value:
-            problems.append(f"{where} holds U+0000")
-        elif value is not None and re.fullmatch(f"[{space}]*", value):
+    def check_text(where: str, value: Optional[str], limit: Optional[int]) -> None:
+        if value is None:
+            return
+        text = re.sub(rf"\A[{space}]+|[{space}]+\Z", "", value.replace("\r\n", "\n"))
+        control = re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", text)
+        if not text:
             problems.append(f"{where} is empty or only white space")
+        elif control:
+            problems.append(f"{where} holds U+{ord(control[0]):04X}")
+        elif limit is not None and len(text.encode("utf-8")) > limit:
+            problems.append(f"{where} is over {limit} UTF-8 bytes")
 
-    def check_tag(where: str, key: str, value: str) -> None:
+    def check_tag(where: str, key: str, value: str, limit: Optional[int]) -> None:
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", key):
             problems.append(f"{where} key={key!r}: not a tag key of Varve 0.5")
-        check_text(f"{where} key={key!r}: value", value)
+        check_text(f"{where} key={key!r}: value", value, limit)
 
     def check_credential(where: str, settings: dict[str, Any]) -> None:
         for name in ("aws_profile", "profile", "token_env"):
@@ -501,15 +510,11 @@ def refused_metadata(
             f"SELECT {name}, description, tags FROM {table}"
         ):
             where = f"{table}: {label}"
-            check_text(f"{where}: description", description)
+            check_text(f"{where}: description", description, MAX_DESCRIPTION_BYTES)
             for key, value in json.loads(tags).items():
-                check_tag(where, key, value)
+                check_tag(where, key, value, MAX_TAG_VALUE_BYTES)
                 if len(key) > MAX_KEY_BYTES:
                     problems.append(f"{where} key={key!r}: key is over {MAX_KEY_BYTES} bytes")
-                if len(value.encode("utf-8")) > MAX_TAG_VALUE_BYTES:
-                    problems.append(
-                        f"{where} key={key!r}: value is over {MAX_TAG_VALUE_BYTES} UTF-8 bytes"
-                    )
     for slug, settings in src.execute("SELECT slug, settings FROM cloud_accounts"):
         check_credential(f"cloud_accounts: {slug}:", json.loads(settings))
     for spk, text in src.execute("SELECT storage_pk, settings FROM bucket_bindings"):
@@ -522,13 +527,13 @@ def refused_metadata(
         "SELECT storage_pk, path, description FROM paths"
     ):
         where = f"paths: storage={storage_labels.get(spk, spk)} path={path!r}"
-        check_text(f"{where}: description", description)
+        check_text(f"{where}: description", description, MAX_DESCRIPTION_BYTES)
     for spk, path, key, value in src.execute(
         "SELECT storage_pk, path, key, value FROM path_tags"
     ):
         where = f"path_tags: storage={storage_labels.get(spk, spk)} path={path!r}"
         if key and value:
-            check_tag(where, key, value)
+            check_tag(where, key, value, None)
     return problems
 
 

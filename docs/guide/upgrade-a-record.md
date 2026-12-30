@@ -52,7 +52,7 @@ mv "$home/db.new" "$home/db"
 )
 ```
 
-The script names each tag, description, attribute, and AWS profile that the new release refuses, such as one that is too long or blank.
+The script names each tag, description, attribute, and AWS profile that the new release refuses, such as one that is too long or blank, or holds a control character.
 Correct those with the release candidate, then run the block again.
 
 The script converts the database alone. To put the new one in another home, also copy `inventories/` and `serve-token` there.

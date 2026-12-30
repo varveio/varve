@@ -451,8 +451,8 @@ func TestNoAuthAllowsPermittedAPIWithoutSession(t *testing.T) {
 
 // TestPathEditAtTheAPIBodyBudgetPassesTheBridge checks that the bridge
 // forwards a path edit of exactly the API's body budget, 1 MiB as sent
-// (api/v1, *The size of a body*), which a description alone may fill, and
-// refuses one byte more before it reaches the API.
+// (api/v1, *The size of a body*), and refuses one byte more before it
+// reaches the API. The API, not the bridge, checks what a member holds.
 func TestPathEditAtTheAPIBodyBudgetPassesTheBridge(t *testing.T) {
 	const apiBodyBudget = 1 << 20
 	apiCalls := 0

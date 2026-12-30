@@ -1,9 +1,10 @@
 type: string
 description: >-
-  A tag's value: free text, not empty, without U+0000, at most 2,048
-  UTF-8 bytes. Leading and trailing white space is removed when it is
-  stored.
+  A tag's value: free text, not empty, at most 2,048 UTF-8 bytes. Of the
+  control characters it may hold a line break and a tab. A CRLF is stored
+  as a line break, and leading and trailing white space is removed
+  (*Descriptions and tags* in spec/api/tags-and-descriptions.md).
 minLength: 1
 maxLength: 2048
-pattern: '^[^\x00]+$'
+pattern: '^([^\x00-\x08\x0B-\x1F\x7F-\x9F]|\r\n)+$'
 example: atlas

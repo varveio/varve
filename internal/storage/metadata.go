@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -36,41 +37,37 @@ func CheckWriteKey(key string) error {
 	return nil
 }
 
-// CleanTagValue returns the value of the tag key as it is stored, without
-// leading and trailing white space. It refuses one that is then empty or
-// longer than MaxTagValueBytes, and one that holds U+0000 or is not UTF-8.
+// CleanTagValue returns the value of the tag key as it is stored: cleanText
+// of at most MaxTagValueBytes.
 func CleanTagValue(key, value string) (string, error) {
-	field := "tags." + key
-	value, err := cleanText(field, value)
-	if err != nil {
-		return "", err
-	}
-	if len(value) > MaxTagValueBytes {
-		return "", invalidStorageMember(field, fmt.Sprintf("is longer than %d UTF-8 bytes", MaxTagValueBytes))
-	}
-
-	return value, nil
+	return cleanText("tags."+key, value, MaxTagValueBytes)
 }
 
-// CleanDescription returns a description as it is stored, without leading
-// and trailing white space. It refuses one that is then empty, holds U+0000
-// or is not UTF-8.
+// CleanDescription returns a description as it is stored: cleanText of at
+// most MaxDescriptionBytes.
 func CleanDescription(description string) (string, error) {
-	return cleanText("description", description)
+	return cleanText("description", description, MaxDescriptionBytes)
 }
 
-// cleanText is the part of the rule that a tag value and a description
-// share, for the member field.
-func cleanText(field, value string) (string, error) {
+// cleanText returns the text of the member field as it is stored: each CRLF
+// as a line break, and no leading or trailing white space. It refuses text
+// that is not UTF-8, and text that is then empty, holds a control character
+// other than a line break and a tab, or is longer than limit bytes.
+func cleanText(field, value string, limit int) (string, error) {
 	if !utf8.ValidString(value) {
 		return "", invalidStorageMember(field, "is not valid UTF-8")
 	}
-	if strings.ContainsRune(value, '\x00') {
-		return "", invalidStorageMember(field, "holds U+0000")
-	}
-	value = strings.TrimSpace(value)
+	value = strings.TrimSpace(strings.ReplaceAll(value, "\r\n", "\n"))
 	if value == "" {
 		return "", invalidStorageMember(field, "is empty or only white space")
+	}
+	for _, character := range value {
+		if unicode.IsControl(character) && character != '\n' && character != '\t' {
+			return "", invalidStorageMember(field, fmt.Sprintf("holds U+%04X: the only control characters it may hold are a line break and a tab", character))
+		}
+	}
+	if len(value) > limit {
+		return "", invalidStorageMember(field, fmt.Sprintf("is longer than %d UTF-8 bytes: it has %d", limit, len(value)))
 	}
 
 	return value, nil

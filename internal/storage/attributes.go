@@ -23,6 +23,10 @@ const (
 	// MaxTagValueBytes is the longest trimmed tag value in raw UTF-8 bytes.
 	MaxTagValueBytes = 2048
 
+	// MaxDescriptionBytes is the longest trimmed description in raw UTF-8
+	// bytes.
+	MaxDescriptionBytes = 4096
+
 	// MaxAttributeStringBytes is the longest scalar string attribute value in
 	// raw UTF-8 bytes.
 	MaxAttributeStringBytes = 2048
