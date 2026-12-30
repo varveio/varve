@@ -448,9 +448,9 @@ InventoryStatusParam:
   example: [completed]
 DropOffHandleParam:
   name: handle
-  in: query
+  in: path
   required: true
-  description: The handle `reserveDropOff` answered.
+  description: The drop-off's handle, as `reserveDropOff` answered it.
   schema:
     type: string
     minLength: 1

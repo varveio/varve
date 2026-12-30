@@ -217,17 +217,17 @@
       "body": "{\"uri\":\"future://example-archive\"}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "application/json",
       "body": "{\"uri\":\"s3://example-archive\"}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "application/json",
       "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\",\"path_style\":true},\"anonymous\":true}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "application/json",
       "body": "{\"uri\":\"az://mediastore/images\"}"
     },
@@ -1194,52 +1194,52 @@
       "body": "{\"source\":\"inventory\",\"source\":\"live\"}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "application/json",
       "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"profile\":\"lab\"}}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "application/json",
       "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"endpoint_url\":\"https://minio.example\"}}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "application/json",
       "body": "{\"uri\":\"t3://example-archive\"}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "application/json",
       "body": "{\"uri\":\"b2://example-archive\",\"options\":{\"region\":\"us-east-005\"}}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "application/json",
       "body": "{\"uri\":\"r2://example-archive\"}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "application/json",
       "body": "{\"uri\":\"s3://example-archive\",\"cloud_account_id\":\"ca_d6jc2tgfctc5g3p2m7h0\"}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "application/json",
       "body": "{\"uri\":\"s3://example-archive\",\"slug\":\"archive\"}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "application/json",
       "body": "{\"filesystem\":{\"path\":\"/mnt/work\"}}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "application/json",
       "body": "{}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "application/json",
       "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\",\"region\":\"us-east-1\"}}"
     },
@@ -1249,12 +1249,12 @@
       "body": "{\"uri\":\"s3://example-archive\"}"
     },
     {
-      "request": "POST /api/v1/storage-check?uri=x",
+      "request": "POST /api/v1/storage/check?uri=x",
       "content_type": "application/json",
       "body": "{\"uri\":\"s3://example-archive\"}"
     },
     {
-      "request": "POST /api/v1/storage-check",
+      "request": "POST /api/v1/storage/check",
       "content_type": "text/plain",
       "body": "{\"uri\":\"s3://example-archive\"}"
     },

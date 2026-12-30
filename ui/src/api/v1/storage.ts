@@ -84,7 +84,7 @@ export type StorageCheck = components["schemas"]["StorageCheck"];
 
 /** checkNewStorage tries to read a Bucket that need not be recorded, and records nothing. */
 export async function checkNewStorage(bucket: NewBucket) {
-  return post<StorageCheck>(route`/storage-check`, bucket);
+  return post<StorageCheck>(route`/storage/check`, bucket);
 }
 
 /** updateStorage applies one edit to a storage; `inventory_id` puts that inventory in use. */

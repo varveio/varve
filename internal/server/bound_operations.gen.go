@@ -146,10 +146,6 @@ func (boundOperations) UpdateStorage(ctx context.Context, request apiv1.UpdateSt
 	return boundOps(ctx).UpdateStorage(ctx, request)
 }
 
-func (boundOperations) AnalyzeInventory(ctx context.Context, request apiv1.AnalyzeInventoryRequestObject) (apiv1.AnalyzeInventoryResponseObject, error) {
-	return boundOps(ctx).AnalyzeInventory(ctx, request)
-}
-
 func (boundOperations) CheckStorage(ctx context.Context, request apiv1.CheckStorageRequestObject) (apiv1.CheckStorageResponseObject, error) {
 	return boundOps(ctx).CheckStorage(ctx, request)
 }
@@ -168,6 +164,10 @@ func (boundOperations) ListEntries(ctx context.Context, request apiv1.ListEntrie
 
 func (boundOperations) CreateInventory(ctx context.Context, request apiv1.CreateInventoryRequestObject) (apiv1.CreateInventoryResponseObject, error) {
 	return boundOps(ctx).CreateInventory(ctx, request)
+}
+
+func (boundOperations) AnalyzeInventory(ctx context.Context, request apiv1.AnalyzeInventoryRequestObject) (apiv1.AnalyzeInventoryResponseObject, error) {
+	return boundOps(ctx).AnalyzeInventory(ctx, request)
 }
 
 func (boundOperations) CommitInventory(ctx context.Context, request apiv1.CommitInventoryRequestObject) (apiv1.CommitInventoryResponseObject, error) {

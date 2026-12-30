@@ -137,7 +137,7 @@ func (placement Placement) checkReportLocation(formatName, location string) erro
 				return nil
 			}
 			if strings.HasPrefix(canonical, from) && !isWholeBucketLocation(from) {
-				return apierr.New(apierr.CodeInvalidRequest, `"report.location" cannot be authorized by a sub-bucket --allow-import-from prefix because inventory manifests reference data files across the report bucket; authorize the whole report bucket instead`, map[string]any{
+				return apierr.New(apierr.CodeInvalidRequest, `"report.location" is in a report bucket this server allows only a part of: a manifest names data files across its bucket, so the server must allow the whole bucket`, map[string]any{
 					"field":  "report.location",
 					"reason": ReasonLocationNotAllowed,
 				})

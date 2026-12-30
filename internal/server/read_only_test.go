@@ -283,7 +283,7 @@ func TestReadOnlyRefusesAllButReads(t *testing.T) {
 		"listProtocols": true, "listReportFormats": true,
 	}
 	walked := map[string]bool{}
-	values := map[string]string{"storage": storageID, "machine": "lab-box", "cloud_account": "ca-none", "inventory": "inv_none", "tag_key": "team"}
+	values := map[string]string{"storage": storageID, "machine": "lab-box", "cloud_account": "ca-none", "inventory": "inv_none", "handle": "h1", "tag_key": "team"}
 	forEachOperation(t, func(name string) string { return values[name] }, func(t *testing.T, r *http.Request) {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)

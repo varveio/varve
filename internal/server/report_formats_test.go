@@ -44,7 +44,7 @@ func TestListReportFormatsAnswersTheCommittedList(t *testing.T) {
 		t.Fatalf("status = %d %v", status, answer)
 	}
 	raw, _ := json.Marshal(answer)
-	var page apiv1.ReportFormatPage
+	var page apiv1.ReportFormatList
 	if err := json.Unmarshal(raw, &page); err != nil {
 		t.Fatal(err)
 	}

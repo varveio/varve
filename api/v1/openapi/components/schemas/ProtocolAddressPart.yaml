@@ -1,5 +1,5 @@
 type: object
-description: One part of a Bucket's address.
+description: One part of a storage's address.
 required: [name, label]
 properties:
   name:

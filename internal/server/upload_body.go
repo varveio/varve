@@ -25,7 +25,7 @@ type streamedBody struct {
 // streamedRoutes holds, by route pattern, each operation whose body is a
 // streamedBody.
 var streamedRoutes = map[string]streamedBody{
-	"PUT /api/v1/storage/{storage}/drop-offs/files": {media: "application/octet-stream"},
+	"PUT /api/v1/storage/{storage}/drop-offs/{handle}/files": {media: "application/octet-stream"},
 }
 
 // uploadLimits bound the drop-off file uploads a handler receives.

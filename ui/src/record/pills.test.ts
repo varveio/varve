@@ -53,6 +53,12 @@ it("writes the sizes of a files query as the page does", () => {
     { key: "on_disk >", value: "1 GB" },
     { key: "size <", value: "2.5 TB" },
   ]);
+  // A quoted size, as one with a space is typed, and one past the whole numbers a double holds.
+  expect(parts('size:>="1.2 TiB" size:<"2 GB" file_size:>9PiB')).toEqual([
+    { key: "size ≥", value: "1.2 TiB" },
+    { key: "size <", value: "2 GB" },
+    { key: "file_size >", value: "9.0 PiB" },
+  ]);
 });
 
 it("opens a direct tag in its tag step set to direct, refresh states in theirs, and leaves a negated tag to the bar", () => {

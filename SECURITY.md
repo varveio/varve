@@ -174,7 +174,7 @@ another machine is read by `varve` run on that machine. A Bucket's
   by anyone, without credentials. Each client needs its own for a private
   Bucket. The figures of the Bucket in the record are those its clients
   send. Choose it with `--reader client`, or run
-  `varve serve --default-bucket-reader client` to make it the default.
+  `varve serve --default-reader client` to make it the default.
 
 Three things about a listing that a client sends or imports:
 

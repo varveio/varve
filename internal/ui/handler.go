@@ -451,7 +451,7 @@ var v1Routes = []v1Route{
 	{method: http.MethodPatch, pattern: "/storage/{storage}/path", required: []string{"path"}, body: v1PathPatchBody},
 	{method: http.MethodPost, pattern: "/storage/{storage}/path/refresh", required: []string{"path"}, body: v1RefreshBody},
 	{method: http.MethodPost, pattern: "/storage", body: v1StorageCreateBody},
-	{method: http.MethodPost, pattern: "/storage-check", body: v1StorageCheckBody},
+	{method: http.MethodPost, pattern: "/storage/check", body: v1StorageCheckBody},
 	{method: http.MethodPatch, pattern: "/storage/{storage}", body: v1StoragePatchBody},
 	{method: http.MethodPatch, pattern: "/record/machine", body: v1MachinePatchBody},
 	{method: http.MethodPatch, pattern: "/machines/{machine}", body: v1NamedMachinePatchBody},

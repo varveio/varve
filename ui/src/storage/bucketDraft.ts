@@ -1,5 +1,6 @@
 import type { Protocol, ProtocolAlias, ProtocolOption } from "../api/v1/protocols";
 import type { BucketOptions, NewBucket } from "../api/v1/storage";
+import { optionFlags } from "../api/optionFlags.gen";
 import type { Word } from "../lib/command";
 
 /** BucketDraft is a Bucket as typed into the form. Values are sent exactly, never trimmed. */
@@ -168,6 +169,13 @@ export const addressPlaceholder = (protocol: Protocol, scheme = protocol.scheme)
   `${scheme}://${protocol.address.map(({ name }) => placeholder(name)).join("/")}`;
 
 /**
+ * optionFlag is the flag of `varve storage add` for an option, without the dashes. One this
+ * build does not know, as a later server may name, has the flag its name gives by the general rule.
+ */
+const optionFlag = (protocol: Protocol, option: string) =>
+  optionFlags[protocol.scheme]?.[option] ?? `${protocol.name}-${option}`.replaceAll("_", "-");
+
+/**
  * bucketWords are the address and the flags that `varve storage add` and `varve storage check`
  * take for the draft, as words for varveCommand. The address, a named store's endpoint, and with `complete` each required
  * option, has a word in capitals for a value not typed yet; a check can do without a required
@@ -184,8 +192,8 @@ export function bucketWords(protocol: Protocol, draft: BucketDraft, complete: bo
   const endpoint = storeEndpoint(protocol, draft);
   for (const option of offeredOptions(protocol, draft)) {
     const value = draft.options[option.name] ?? "";
-    if (typeof value === "boolean") words.push(`--${value ? "" : "no-"}${option.flag}`);
-    else if (value || (!preserveAlias && complete && option.required) || option === endpoint) words.push(`--${option.flag}`, { value, missing: placeholder(option.name) });
+    if (typeof value === "boolean") words.push(`--${value ? "" : "no-"}${optionFlag(protocol, option.name)}`);
+    else if (value || (!preserveAlias && complete && option.required) || option === endpoint) words.push(`--${optionFlag(protocol, option.name)}`, { value, missing: placeholder(option.name) });
   }
   if (draft.cloudAccount && offersCloudAccount(protocol, draft)) words.push("--cloud-account", { value: draft.cloudAccount, missing: "CLOUD_ACCOUNT" });
   if (isAnonymous(protocol, draft)) words.push("--anonymous");

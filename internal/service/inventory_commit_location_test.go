@@ -343,7 +343,7 @@ func TestAListingKeptInAClientsBucketIsNotRead(t *testing.T) {
 		{"getUsage", http.MethodGet, "/storage/archive/usage?source=inventory&depth=2", "", fixture.id, bucketListing},
 		{"getPathPatterns", http.MethodGet, "/storage/archive/path-patterns?source=inventory&path=a/", "", fixture.id, bucketListing},
 		{"refreshPath", http.MethodPost, "/storage/archive/path/refresh?path=a/", `{"source": "inventory"}`, fixture.id, bucketListing},
-		{"analyzeInventory", http.MethodPost, "/storage/archive/analysis", "", fixture.id, bucketListing},
+		{"analyzeInventory", http.MethodPost, "/storage/archive/inventories/analyze", "", fixture.id, bucketListing},
 		{"queryPaths", http.MethodPost, "/paths/query", `{"include": ["groups"], "group_by": ["owner"]}`, disk, diskListing},
 		{"refreshPath, named", http.MethodPost, "/storage/work/path/refresh?path=lab", `{"source": "inventory", "inventory_id": "` + diskListing.(string) + `"}`, disk, diskListing},
 		{"getUsage of a Filesystem", http.MethodGet, "/storage/work/usage?source=inventory", "", disk, diskListing},

@@ -21,6 +21,31 @@ A list takes `limit` and `cursor` and returns `items`, `total` and `next_cursor`
 `next_cursor` is null on the last page. A cursor is opaque and is valid only with the request that issued it.
 For `listPaths`, `queryPaths` and `queryPathsGet`, a cursor ending at a path longer than 1024 bytes may return `INVALID_CURSOR` if that registration has since been removed, even if the path was registered again, or if the server that issued it has since stopped.
 
+An answer of everything there is, which the server's version bounds, has `items` alone and takes neither parameter: `listProtocols` and `listReportFormats`.
+Such an answer is never cut, and its schema is a `…List`; one that is paged is a `…Page`.
+
+## Addresses
+
+An address names a resource, then at most what is done to it or read of it. Every address is of one of these shapes:
+
+| Address | Names | Every such address |
+|---|---|---|
+| `/COLLECTION` | All of a kind | `/storage`, `/paths`, `/tag-keys`, `/machines`, `/cloud-accounts`, `/inventories`, `/protocols`, `/report-formats` |
+| `/COLLECTION/{ONE}` | One of them, in a path segment of its own ([IDs and slugs](#ids-and-slugs)) | `/storage/{storage}`, `/machines/{machine}`, `/cloud-accounts/{cloud_account}`, `/inventories/{inventory}` |
+| `…/{ONE}/COLLECTION` | All of a kind that belong to that one | `/storage/{storage}/paths`, `/storage/{storage}/inventories`, `/storage/{storage}/drop-offs`, `/storage/{storage}/drop-offs/{handle}/files`, `/tag-keys/{tag_key}/values` |
+| `…/{ONE}/path` | One path of that storage, named by `path` in the query string or the body ([Paths](#paths)) | `/storage/{storage}/path` |
+| `/record` | The record | `/record` |
+| `/record/PART` | A part of the record | `/record/machine` |
+| `…/{ONE}/ACTION` | An action on that one | `/storage/{storage}/check`, `/storage/{storage}/marker`, `/machines/{machine}/refresh`, `/inventories/{inventory}/cancel`, `/inventories/{inventory}/resume` |
+| `…/path/ACTION` | An action on that path | `/storage/{storage}/path/refresh`, `/storage/{storage}/path/relink` |
+| `…/ACTION/STEP` | A step of an action whose reading the client does | `/storage/{storage}/path/refresh/begin`, `/storage/{storage}/path/refresh/complete` |
+| `…/COLLECTION/ACTION` | An action that names none of the collection's members in its address | `/storage/check`, `/paths/query`, `/storage/{storage}/paths/batch`, `/storage/{storage}/inventories/commit`, `/storage/{storage}/inventories/analyze` |
+| `…/{ONE}/READING` | What is read of that one | `/storage/{storage}/entries`, `/storage/{storage}/usage`, `/storage/{storage}/path-patterns`, `/machines/{machine}/usage`, `/machines/{machine}/mounts`, `/machines/{machine}/filesystem-check` |
+| `/public-bucket/READING` | The same of a public Bucket that is not in the record, named by `uri` in the query string | `/public-bucket/entries`, `/public-bucket/usage`, `/public-bucket/path-patterns` |
+
+An ACTION or a STEP is a `POST` and nothing else, and a READING a `GET`. Where the ACTION on a collection could be a member's slug, only the `POST` is the action: `GET /storage/check` reads the storage whose slug is `check`.
+A path in a storage, or a file's name in a drop-off, is no segment ([Paths](#paths)).
+
 ## Lists in the query string
 
 A query parameter that takes a list is given once per element, in order: `include=tags&include=timeline` is `["tags","timeline"]`.
@@ -61,7 +86,7 @@ A slug can never have the shape of an ID.
 A path is relative to its storage, and the root is the empty string.
 In a Filesystem it is components joined by `/`, with no leading or trailing slash.
 In a Bucket it is the literal key or key prefix, so `runs/42` and `runs/42/` are two paths.
-A path travels in the query string or in a body, never as part of the URL path.
+A path travels in the query string or in a body, never as part of the URL path. So does a file's name in a drop-off.
 
 ## A Bucket path without its final slash
 
@@ -112,6 +137,19 @@ The root is above every other path. The *nearest* path above is the longest.
 Selecting the paths *at or under* a Bucket path (`under_path`) tests whole components of the key.
 The selector `run` selects `run`, `run/` and `run/42`, and is above none of them. It never selects `runs/42`.
 A path that ends in `/` selects every key that begins with it: `runs/` selects `runs/42`.
+
+## One name for one value
+
+A value has one name wherever it is sent.
+
+| Name | Value |
+|---|---|
+| `manifest_digest` | The SHA-256 of a manifest, as `ManifestDigest` writes it. `patch_manifest_digest` is that of a refresh patch. |
+| `size_bytes`, `file_count` | The bytes and the number of a set of files or objects, a Bucket's objects too. `total_bytes` is the capacity of a mounted filesystem. |
+| `started_at`, `finished_at` | When the thing that has them began and ended. `listing_started_at` and `listing_finished_at` are the listing's own times, which can be earlier than the inventory's. |
+| `reader` | Who reads a storage, a Bucket or a Filesystem (`StorageReader`). |
+
+No answer names a flag of the command line, and no message of the server does: a message names the request's member, and the command line puts its flag in place of it.
 
 ## Tag and attribute keys
 
@@ -221,6 +259,9 @@ An `operationId` says what happens to the record, since a generated client turns
 | `register…` and `unregister…` | These name operations on a path. |
 | `reserve…` and `upload…` | The record does not change. A client gets a place for a listing's files, and puts them there. |
 | `commit…` | Varve records what is at such a place, or at a location it may read (an inventory). |
+| `check…` | The record does not change. Varve says whether a storage can be read, or whether marked Filesystems are in place. |
+| `analyze…` | Varve counts an inventory and keeps its totals beside it. |
+| `begin…` and `complete…` | The two halves of an action whose reading the client does. The first records nothing. |
 | `relink…` | Varve moves a path's record to another path of its storage and touches nothing in it. |
 
 No `operationId` says `create` or `delete` of a thing in storage, because no operation creates or deletes one.

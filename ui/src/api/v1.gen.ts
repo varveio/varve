@@ -411,7 +411,7 @@ export interface paths {
         };
         /**
          * Read live patterns by public Bucket URI
-         * @description Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+         * @description Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service. It takes neither `exact` nor `read_large` of `getPathPatterns`: both are of a read of an inventory, and this read is live.
          */
         get: operations["getPublicBucketPathPatterns"];
         put?: never;
@@ -636,6 +636,33 @@ export interface paths {
         patch: operations["updateStorage"];
         trace?: never;
     };
+    "/storage/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check that a Bucket can be read before adding it
+         * @description Varve lists one short page of the Bucket, for at most five seconds,
+         *     and saves nothing. A Bucket that cannot be read is an answer
+         *     with `reachable` false and the `reason`, not an error.
+         *
+         *     Only this POST takes the address `/storage/check`: every other
+         *     method there is of a storage whose slug is `check`.
+         *
+         *     The full rules are in spec/api/checkNewStorage.md, beside this file.
+         */
+        post: operations["checkNewStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage/{storage}/check": {
         parameters: {
             query?: never;
@@ -666,30 +693,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/storage-check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Check that a Bucket can be read before adding it
-         * @description Varve lists one short page of the Bucket, for at most five seconds,
-         *     and saves nothing. A Bucket that cannot be read is an answer
-         *     with `reachable` false and the `reason`, not an error.
-         *
-         *     The full rules are in spec/api/checkNewStorage.md, beside this file.
-         */
-        post: operations["checkNewStorage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/protocols": {
         parameters: {
             query?: never;
@@ -698,8 +701,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the protocols Buckets can be read by
-         * @description Answers what this server can add a Bucket of, and the options each kind takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
+         * List the protocols storage can be added by
+         * @description Answers the kinds of Bucket and of listed Filesystem this server can add by address, and the options each takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
          */
         get: operations["listProtocols"];
         put?: never;
@@ -1089,7 +1092,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/storage/{storage}/drop-offs/files": {
+    "/storage/{storage}/drop-offs/{handle}/files": {
         parameters: {
             query?: never;
             header?: never;
@@ -1159,7 +1162,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/storage/{storage}/analysis": {
+    "/storage/{storage}/inventories/analyze": {
         parameters: {
             query?: never;
             header?: never;
@@ -1891,7 +1894,7 @@ export interface components {
         Observation: {
             /** @description When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the latest end time among the surviving listing ranges covering the path (its listing's end for an unpatched listing, the time of a store's report (`InventoryResult.report`), or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read when latest, `refreshPath`). */
             observed_at: components["schemas"]["Timestamp"];
-            /** @description When the earliest storage read that produced these figures began: the start of the walk or first provider request for a live read (the plan's `began_at` for a client's read); for a figure read from an inventory, the earliest start time among the surviving listing ranges covering the path (for a store's own report, its `InventoryResult.current_through`). Null or absent when a covering range has no recorded start time, or for an observation recorded without one. */
+            /** @description When the earliest storage read that produced these figures began: the start of the walk or first provider request for a live read (the plan's `started_at` for a client's read); for a figure read from an inventory, the earliest start time among the surviving listing ranges covering the path (for a store's own report, its `InventoryResult.current_through`). Null or absent when a covering range has no recorded start time, or for an observation recorded without one. */
             observed_from?: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             /** @description The time these figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, for the end of the observation window. */
             current_through: components["schemas"]["Timestamp"];
@@ -4871,7 +4874,7 @@ export interface components {
          * @example client
          * @enum {string}
          */
-        BucketReader: "client" | "server";
+        StorageReader: "client" | "server";
         /**
          * @description A Filesystem or a Bucket: a place whose paths can be registered.
          *
@@ -5002,18 +5005,20 @@ export interface components {
              *
              *     The full rules are in spec/api/schemas/Storage.md#reader, beside this file.
              */
-            reader: (components["schemas"]["BucketReader"] | components["schemas"]["NullValue"]) | null;
+            reader: (components["schemas"]["StorageReader"] | components["schemas"]["NullValue"]) | null;
             /** @description The receipt of the inventory in use, beside `inventory_id`; null when none is in use. Every answer that has a `Storage` has it, and in the `storage` of `removeStorage`'s answer it is the receipt as it was just before the storage was removed (`StorageRemoval`). */
             inventory_use?: (components["schemas"]["InventoryUse"] | components["schemas"]["NullValue"]) | null;
             /** @description The Bucket's price line: the table its costs are worked out with, as `PathUsage.pricing` is in a usage report of it. Which table prices a Bucket is decided by the server alone (`StoragePricing`), and a client that names the table reads it here and not from `options` or `pricing_settings`. Every answer that has a `Storage` has it. Null for a Filesystem, and for a Bucket that has no price line. */
             pricing?: (components["schemas"]["StoragePricing"] | components["schemas"]["NullValue"]) | null;
         };
         /**
-         * @description One protocol this server reads Buckets by, with everything a client
-         *     needs to add one: the parts of its address, its options, and what
-         *     pricing settings it takes. A server of another version can have others.
+         * @description One protocol this server lists storage by, with everything a client
+         *     needs to add a storage of it: the parts of its address, its options,
+         *     and what pricing settings it takes. A server of another version can
+         *     have others.
          * @example {
          *       "name": "vercel_blob",
+         *       "kind": "bucket",
          *       "label": "Vercel Blob",
          *       "scheme": "vercel",
          *       "aliases": [],
@@ -5034,8 +5039,7 @@ export interface components {
          *           "pattern": "^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$",
          *           "required": false,
          *           "identity": false,
-         *           "costs": false,
-         *           "flag": "vercel-token-env"
+         *           "costs": false
          *         }
          *       ],
          *       "presets": [],
@@ -5046,15 +5050,17 @@ export interface components {
          *     }
          */
         Protocol: {
-            /** @description What `Storage.protocol` says for a Bucket read by it. */
+            /** @description What `Storage.protocol` says for a storage read by it. */
             name: string;
+            /** @description What its storage is: `bucket`, or `filesystem` for one that an inventory lists and nothing reads live, such as HDFS. A Filesystem's has no options, aliases, presets or pricing settings. */
+            kind: components["schemas"]["StorageKind"];
             /** @description Its name for people. */
             label: string;
             /** @description The scheme of its addresses, without `://`. */
             scheme: string;
             /** @description Other address schemes that expand to this protocol at one service, sorted by scheme; empty for none. */
             aliases: components["schemas"]["ProtocolAlias"][];
-            /** @description The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER` has two. They follow the scheme, joined by `/`. */
+            /** @description The parts of a storage's address, in order: `az://ACCOUNT/CONTAINER` has two. They follow the scheme, joined by `/`. */
             address: components["schemas"]["ProtocolAddressPart"][];
             /** @description The options its Buckets take, in name order. */
             options: components["schemas"]["ProtocolOption"][];
@@ -5092,7 +5098,7 @@ export interface components {
             /** @description Static option values implied by the alias when not given explicitly. */
             defaults: components["schemas"]["BucketOptions"];
             /**
-             * @description What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine.
+             * @description What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine. A client takes a value it does not know as it takes `reader_lookup`.
              * @enum {string}
              */
             resolution: "static" | "reader_env" | "reader_lookup";
@@ -5102,7 +5108,7 @@ export interface components {
             help: string;
         };
         /**
-         * @description One part of a Bucket's address.
+         * @description One part of a storage's address.
          * @example {
          *       "name": "bucket",
          *       "label": "Bucket"
@@ -5116,6 +5122,43 @@ export interface components {
             pattern?: string;
         };
         /**
+         * @description One option that a client can offer without knowing it: a protocol's (`ProtocolOption`) or a report format's (`ReportFormatOption`), each of which adds what holds of that kind alone.
+         * @example {
+         *       "name": "requester_pays",
+         *       "type": "bool",
+         *       "label": "Requester pays",
+         *       "help": "Accept the request charges of a requester-pays bucket",
+         *       "class": "plain",
+         *       "required": false,
+         *       "costs": true
+         *     }
+         */
+        OptionDescription: {
+            /** @description The name a request gives it by, in snake_case. */
+            name: string;
+            /**
+             * @description What a value is: `string`; `bool`; or `enum`, a string among `values`.
+             * @enum {string}
+             */
+            type: "string" | "bool" | "enum";
+            /** @description The values of an `enum`; absent for another type. */
+            values?: string[];
+            /** @description A regular expression a `string` matches; absent when there is none to give. */
+            pattern?: string;
+            /** @description The value it has when none is given, as text; absent when there is none to state. */
+            default?: string;
+            /** @description Its name for people. */
+            label: string;
+            /** @description What it does, in one sentence. */
+            help: string;
+            /** @description What its value is: `plain`; `endpoint`, the URL that is read; `credential_ref`, the name of a credential on the machine that reads, never the credential; or `local`, a file or program of that machine. A client treats a class it does not know as it treats `credential_ref`. */
+            class: string;
+            /** @description Whether nothing can be done without it. */
+            required: boolean;
+            /** @description Whether giving it can charge the reader's own account, or say how much it may be charged. */
+            costs: boolean;
+        };
+        /**
          * @description One option of a protocol's Buckets (`Storage.options`).
          * @example {
          *       "name": "requester_pays",
@@ -5125,36 +5168,13 @@ export interface components {
          *       "class": "plain",
          *       "required": false,
          *       "identity": false,
-         *       "costs": true,
-         *       "flag": "s3-requester-pays"
+         *       "costs": true
          *     }
          */
         ProtocolOption: {
-            name: string;
-            /**
-             * @description An `enum` is a string among `values`.
-             * @enum {string}
-             */
-            type: "string" | "bool" | "enum";
-            /** @description The values of an `enum`; absent for another type. */
-            values?: string[];
-            /** @description A regular expression a `string` matches; absent when there is none to give. */
-            pattern?: string;
-            /** @description Its name for people. */
-            label: string;
-            /** @description What it does, in one sentence. */
-            help: string;
-            /** @description What its value is: `plain`; `endpoint`, the URL the Bucket is read at; or `credential_ref`, the name of a credential on the machine that reads, never the credential. A client treats a class it does not know as it treats `credential_ref`. */
-            class: string;
-            /** @description Whether a Bucket cannot be added without it. */
-            required: boolean;
             /** @description Whether it says which Bucket this is, so that it never changes. */
             identity: boolean;
-            /** @description Whether setting it can charge the reader's own account. */
-            costs: boolean;
-            /** @description The flag of `varve storage add` that gives it, without the dashes. */
-            flag: string;
-        };
+        } & components["schemas"]["OptionDescription"];
         /**
          * @description A store that a protocol reads, and the options a Bucket there starts from.
          * @example {
@@ -5172,7 +5192,7 @@ export interface components {
             options: components["schemas"]["BucketOptions"];
         };
         /**
-         * @description Every protocol this server reads Buckets by.
+         * @description Every protocol this server lists storage by, in one answer (*Paging* in spec/api/wire-rules.md).
          * @example {
          *       "items": []
          *     }
@@ -5387,8 +5407,8 @@ export interface components {
             cloud_account_id?: components["schemas"]["CloudAccountID"];
             /** @description Whether the Bucket is public and read without credentials; `Storage.anonymous` says what it does and when it is refused. Absent, a new Bucket has it false. */
             anonymous?: boolean;
-            /** @description Who reads the Bucket or listable remote Filesystem (`Storage.reader`). Absent, a new Bucket or listable remote Filesystem takes the server's default (`Server.default_bucket_reader`), which is `server` unless the server was started with another. Refused for a local disk or import-only external Filesystem with `INVALID_REQUEST`. */
-            reader?: components["schemas"]["BucketReader"];
+            /** @description Who reads the Bucket or listable remote Filesystem (`Storage.reader`). Absent, a new Bucket or listable remote Filesystem takes the server's default (`Server.default_reader`), which is `server` unless the server was started with another. Refused for a local disk or import-only external Filesystem with `INVALID_REQUEST`. */
+            reader?: components["schemas"]["StorageReader"];
             /**
              * @description Ask the provider for a Bucket's location when adding it.
              *
@@ -5555,7 +5575,7 @@ export interface components {
             /** @description Sets `Storage.anonymous`, whose rule is applied to the Bucket as the whole patch leaves it: `true` together with `cloud_account_id: null`, or with null for each option that names a credential, such as `options.profile`, is taken for a Bucket that has them. */
             anonymous?: boolean;
             /** @description Sets a Bucket's `Storage.reader`. Refused for a Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the Bucket with `INVENTORY_ACTIVE`. */
-            reader?: components["schemas"]["BucketReader"];
+            reader?: components["schemas"]["StorageReader"];
             /**
              * @description Puts an inventory of the storage in use, by its ID; null
              *     takes the one in use out of use. A storage has at most one
@@ -5939,7 +5959,7 @@ export interface components {
          *           "path-patterns"
          *         ],
          *         "read_only": false,
-         *         "default_bucket_reader": "server",
+         *         "default_reader": "server",
          *         "drop_offs": [
          *           {
          *             "kind": "upload",
@@ -5999,14 +6019,14 @@ export interface components {
             /**
              * @description The reader a Bucket added without one takes
              *     (`CreateStorageRequest.reader`): `server`, unless the server
-             *     was started with `varve serve --default-bucket-reader client`.
+             *     was started with `varve serve --default-reader client`.
              *     Always sent by this server; a client of an earlier one, which
              *     does not send it, takes `server`.
              *
-             *     The full rules are in spec/api/schemas/Server.md#default_bucket_reader, beside this file.
+             *     The full rules are in spec/api/schemas/Server.md#default_reader, beside this file.
              * @example server
              */
-            default_bucket_reader: components["schemas"]["BucketReader"];
+            default_reader: components["schemas"]["StorageReader"];
             /**
              * @description The kinds of drop-off a client may reserve (`reserveDropOff`), each
              *     at most once, in no order. Empty when a client can put a listing
@@ -6789,7 +6809,7 @@ export interface components {
          *       "label": "Amazon S3 Inventory",
          *       "summary": "an AWS S3 Inventory report (CSV, Parquet or ORC)",
          *       "target_protocol": "s3",
-         *       "schema": "s3-objects/v1",
+         *       "schema": "swath/s3-objects/v1",
          *       "location": {
          *         "schemes": [
          *           "s3"
@@ -6819,7 +6839,7 @@ export interface components {
             summary: string;
             /** @description Protocol of the storage this report describes (`s3`, `gcs`, `hdfs`), or null for an external listing (`listing`). */
             target_protocol: string | null;
-            /** @description Swath dataset schema written by this format (for example `s3-objects/v1`). */
+            /** @description Swath dataset schema written by this format (for example `swath/s3-objects/v1`). */
             schema: string;
             location: components["schemas"]["ReportFormatLocation"];
             /** @description Format-specific options, excluding versioned-output options, in name order. */
@@ -6858,10 +6878,9 @@ export interface components {
             help: string;
         };
         /**
-         * @description One format-specific option of a native report format.
+         * @description One option of a native report format (`createInventory`, `report.options`).
          * @example {
          *       "name": "s3_region",
-         *       "flag": "s3-region",
          *       "type": "string",
          *       "label": "S3 region",
          *       "help": "The region of an s3:// source bucket",
@@ -6875,38 +6894,15 @@ export interface components {
          *     }
          */
         ReportFormatOption: {
-            /** @description Stable snake_case option name. */
-            name: string;
-            /** @description The `swath import` CLI flag name without leading dashes. */
-            flag: string;
-            /**
-             * @description An `enum` is a string among `values`.
-             * @enum {string}
-             */
-            type: "string" | "bool" | "enum";
-            /** @description The accepted values of an `enum`; absent for another type. */
-            values?: string[];
-            /** @description The option's default value as typed; absent when there is none. */
-            default?: string;
-            /** @description Its name for people. */
-            label: string;
-            /** @description What it does, in one sentence. */
-            help: string;
-            /** @description What its value is: `plain`, `local`, `endpoint`, or `credential_ref`. */
-            class: string;
-            /** @description Whether every conversion of this format requires it. */
-            required: boolean;
             /** @description Whether setting it can change the remote host or destination contacted. */
             destination: boolean;
-            /** @description Whether setting it can direct or cap cloud query or request charges. */
-            costs: boolean;
             /** @description Whether setting it writes temporary files to a remote staging prefix. */
             writes_staging: boolean;
-            /** @description Whether a server-side conversion (`createInventory` with `report`) accepts this option under the fail-closed server policy. */
+            /** @description Whether a server-side conversion (`createInventory` with `report`) accepts it under the fail-closed server policy; false for every option of a format the server does not convert (`ReportFormat.server_supported`). */
             server_settable: boolean;
             /** @description Whether Varve automatically derives this option from the target storage (such as `bucket` for `gcs-insights`, `hdfs_nameservice` for `hdfs-fsimage`, and `source_uri` for `listing`). */
             derived_from_storage: boolean;
-        };
+        } & components["schemas"]["OptionDescription"];
         /**
          * @description External command-line tool that a report format may or must invoke during conversion.
          * @example {
@@ -6927,12 +6923,12 @@ export interface components {
             note: string | null;
         };
         /**
-         * @description Every native provider report format this server knows.
+         * @description Every native provider report format this server knows, in one answer (*Paging* in spec/api/wire-rules.md).
          * @example {
          *       "items": []
          *     }
          */
-        ReportFormatPage: {
+        ReportFormatList: {
             items: components["schemas"]["ReportFormat"][];
         };
         /**
@@ -7214,9 +7210,9 @@ export interface components {
         /** @description What `analyzeInventory` counted from a Bucket's inventory in use and stored. */
         InventoryAnalysis: {
             /** @description The Bucket's ID. */
-            storage_id: string;
+            storage_id: components["schemas"]["StorageID"];
             /** @description The inventory in use that was analyzed. */
-            inventory_id: string;
+            inventory_id: components["schemas"]["InventoryID"];
             manifest_digest: components["schemas"]["ManifestDigest"];
             /**
              * Format: int64
@@ -7232,15 +7228,15 @@ export interface components {
              * Format: int64
              * @description Every object of the listing.
              */
-            object_count: number;
+            file_count: number;
             /**
              * Format: int64
              * @description The sum of the known lengths of the objects.
              */
-            total_bytes: number;
+            size_bytes: number;
             /**
              * Format: int64
-             * @description The objects whose length the listing does not record, which add nothing to `total_bytes`.
+             * @description The objects whose length the listing does not record, which add nothing to `size_bytes`.
              */
             unsized_files: number;
             /** @description The inventory's coverage, which every stored total counted from it has. */
@@ -7392,7 +7388,7 @@ export interface components {
          *         "storage_id": "fs_d6jc2s8fctc5g3p2m7g0",
          *         "path": "atlas/runs/42"
          *       },
-         *       "began_at": "2026-11-26T09:02:30.120044710Z",
+         *       "started_at": "2026-11-26T09:02:30.120044710Z",
          *       "expires_at": "2026-11-27T09:02:30.120044710Z",
          *       "paths": [
          *         "atlas/runs/42",
@@ -7407,8 +7403,8 @@ export interface components {
             /** @description The path named, its storage's ID and the path. */
             target: components["schemas"]["StoragePath"];
             /** @description When the read began, by the server's clock, taken before the paths were read from the record. A path registered at or after this time is never published `absent` by the read. */
-            began_at: components["schemas"]["Timestamp"];
-            /** @description After this time, 24 hours after `began_at`, `reserveDropOff` and `completePathRefresh` refuse the plan with `PATH_REFRESH_CONFLICT` and the reason `expired`. A plan that a completion used already is refused with the reason `plan_used`. */
+            started_at: components["schemas"]["Timestamp"];
+            /** @description After this time, 24 hours after `started_at`, `reserveDropOff` and `completePathRefresh` refuse the plan with `PATH_REFRESH_CONFLICT` and the reason `expired`. A plan that a completion used already is refused with the reason `plan_used`. */
             expires_at: components["schemas"]["Timestamp"];
             /** @description The paths the read serves, in byte order: the path named first, then every registered path under it. The client reads each and sends one result for each, in this order. */
             paths: string[];
@@ -7432,8 +7428,8 @@ export interface components {
         PathRefreshInventoryBase: {
             /** @description The inventory in use. */
             inventory_id: components["schemas"]["InventoryID"];
-            /** @description The SHA-256 of `manifest`, which names the version. */
-            manifest_sha256: string;
+            /** @description The digest of `manifest`, which names the version. */
+            manifest_digest: components["schemas"]["ManifestDigest"];
             /**
              * Format: byte
              * @description The version's Swath manifest, as its file holds it, in base64. The client's patch is made against it, and the server checks the patch against the version this names.
@@ -7998,7 +7994,7 @@ export interface components {
          */
         InventoryStatusParam: components["schemas"]["InventoryStatus"][];
         /**
-         * @description The handle `reserveDropOff` answered.
+         * @description The drop-off's handle, as `reserveDropOff` answered it.
          * @example d1.b3BhcXVl.c2lnbmF0dXJl
          */
         DropOffHandleParam: string;
@@ -9317,6 +9313,31 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    checkNewStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckStorageRequest"];
+            };
+        };
+        responses: {
+            /** @description Whether the Bucket can be read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageCheck"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     checkStorage: {
         parameters: {
             query?: never;
@@ -9331,31 +9352,6 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
-        responses: {
-            /** @description Whether the Bucket can be read. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StorageCheck"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    checkNewStorage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CheckStorageRequest"];
-            };
-        };
         responses: {
             /** @description Whether the Bucket can be read. */
             200: {
@@ -9405,7 +9401,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReportFormatPage"];
+                    "application/json": components["schemas"]["ReportFormatList"];
                 };
             };
             default: components["responses"]["Error"];
@@ -9998,11 +9994,6 @@ export interface operations {
         parameters: {
             query: {
                 /**
-                 * @description The handle `reserveDropOff` answered.
-                 * @example d1.b3BhcXVl.c2lnbmF0dXJl
-                 */
-                handle: components["parameters"]["DropOffHandleParam"];
-                /**
                  * @description The file's path in the drop-off: `manifest.json` or `patch.json`, or the path the manifest or patch gives a part. Components are joined by `/`, and none is empty, `.` or `..` (*The name* in spec/api/uploadDropOffFile.md).
                  * @example data/part-00000.parquet
                  */
@@ -10015,6 +10006,11 @@ export interface operations {
                  * @example work
                  */
                 storage: components["parameters"]["StorageParam"];
+                /**
+                 * @description The drop-off's handle, as `reserveDropOff` answered it.
+                 * @example d1.b3BhcXVl.c2lnbmF0dXJl
+                 */
+                handle: components["parameters"]["DropOffHandleParam"];
             };
             cookie?: never;
         };

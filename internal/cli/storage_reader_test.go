@@ -59,9 +59,9 @@ func TestServeDefaultBucketReader(t *testing.T) {
 		want string
 	}{
 		{[]string{"serve"}, 0, "server"},
-		{[]string{"serve", "--default-bucket-reader", "client"}, 0, "client"},
-		{[]string{"serve", "--default-bucket-reader", "server"}, 0, "server"},
-		{[]string{"serve", "--default-bucket-reader", "machine:lab"}, 2, ""},
+		{[]string{"serve", "--default-reader", "client"}, 0, "client"},
+		{[]string{"serve", "--default-reader", "server"}, 0, "server"},
+		{[]string{"serve", "--default-reader", "machine:lab"}, 2, ""},
 	} {
 		var got *ServeOptions
 		serve := func(_ context.Context, options ServeOptions) error {
@@ -76,7 +76,7 @@ func TestServeDefaultBucketReader(t *testing.T) {
 		switch {
 		case test.want == "" && got != nil:
 			t.Errorf("%v served with %+v", test.args, *got)
-		case test.want != "" && (got == nil || got.DefaultBucketReader != test.want):
+		case test.want != "" && (got == nil || got.DefaultReader != test.want):
 			t.Errorf("%v served with %+v, want the default reader %s", test.args, got, test.want)
 		}
 	}

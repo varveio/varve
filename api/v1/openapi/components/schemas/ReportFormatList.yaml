@@ -1,5 +1,7 @@
 type: object
-description: Every native provider report format this server knows.
+description: >-
+  Every native provider report format this server knows, in one answer
+  (*Paging* in spec/api/wire-rules.md).
 required: [items]
 properties:
   items:

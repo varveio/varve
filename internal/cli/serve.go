@@ -31,9 +31,9 @@ type ServeOptions struct {
 	Authorities []string
 	// ReadOnly serves the record read-only (server.Backend.ReadOnly).
 	ReadOnly bool
-	// DefaultBucketReader is the reader of a Bucket added without one: client or
+	// DefaultReader is the reader of a Bucket added without one: client or
 	// server.
-	DefaultBucketReader string
+	DefaultReader string
 	// AllowImportFrom is the prefix under which clients may name a listing by
 	// its address, or empty for none.
 	AllowImportFrom string
@@ -50,8 +50,8 @@ func (a *app) newServeCommand(run func(context.Context, ServeOptions) error) *co
 		Short: "Serve this machine's record to other programs",
 		Args:  operands(nil, 0, false),
 		RunE: func(command *cobra.Command, _ []string) error {
-			if reader := serveOptions.DefaultBucketReader; reader != readerClient && reader != readerServer {
-				return mistakef("--default-bucket-reader needs client or server, got %q", displayWord(reader))
+			if reader := serveOptions.DefaultReader; reader != readerClient && reader != readerServer {
+				return mistakef("--default-reader needs client or server, got %q", displayWord(reader))
 			}
 			if command.Flags().Changed("allow-import-from") {
 				if serveOptions.ReadOnly {
@@ -87,7 +87,7 @@ func (a *app) newServeCommand(run func(context.Context, ServeOptions) error) *co
 	command.Flags().StringVar(&serveOptions.Listen, "listen", "", "also listen on this loopback HOST:PORT, guarded by the token")
 	command.Flags().StringArrayVar(&serveOptions.Authorities, "allowed-host", nil, "extra HOST[:PORT] the TCP listener answers for, such as host.docker.internal (repeatable)")
 	command.Flags().BoolVar(&serveOptions.ReadOnly, "read-only", false, "serve the record read-only")
-	command.Flags().StringVar(&serveOptions.DefaultBucketReader, "default-bucket-reader", string(storage.DefaultBucketReader), "who reads a Bucket added without --reader: client or server")
+	command.Flags().StringVar(&serveOptions.DefaultReader, "default-reader", string(storage.DefaultBucketReader), "who reads a Bucket added without --reader: client or server")
 	command.Flags().StringVar(&serveOptions.AllowImportFrom, "allow-import-from", "", "let clients import a listing by its address under this prefix")
 
 	return command

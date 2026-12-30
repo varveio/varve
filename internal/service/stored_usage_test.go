@@ -424,7 +424,7 @@ func TestALargeListingInUseIsMeasuredByACount(t *testing.T) {
 				t.Fatalf("limit %d: bulk/ %v, root %v after the listing went in use", limit, observed("bulk/"), observed(""))
 			}
 
-			if status, build := record.Call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/analysis", ""); status != http.StatusOK {
+			if status, build := record.Call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/inventories/analyze", ""); status != http.StatusOK {
 				t.Fatalf("analyzeInventory = %d %v", status, build)
 			}
 			bulk, _ := observed("bulk/").(map[string]any)
@@ -485,7 +485,7 @@ func interleavedRecord(t *testing.T) (*interleavedStore, func(method, target, bo
 			t.Fatalf("register %s: %d %v", body, status, answer)
 		}
 	}
-	if status, answer := serve("POST", "/api/v1/storage/priced/analysis", ""); status != http.StatusOK {
+	if status, answer := serve("POST", "/api/v1/storage/priced/inventories/analyze", ""); status != http.StatusOK {
 		t.Fatalf("inventory analyze: %d %v", status, answer)
 	}
 	return wrapped, serve, bucket
@@ -502,7 +502,7 @@ func TestStoredUsageCountsByTheRegistrationsOfItsSnapshot(t *testing.T) {
 		if status, answer := serve("POST", "/api/v1/storage/priced/paths", `{"path":"a/y/","tags":{"tier":"new"},"refresh":false}`); status != http.StatusCreated {
 			t.Errorf("register a/y/: %d %v", status, answer)
 		}
-		if status, answer := serve("POST", "/api/v1/storage/priced/analysis", ""); status != http.StatusOK {
+		if status, answer := serve("POST", "/api/v1/storage/priced/inventories/analyze", ""); status != http.StatusOK {
 			t.Errorf("inventory analyze: %d %v", status, answer)
 		}
 	}
@@ -524,7 +524,7 @@ func TestStoredUsageIsOfOneInventory(t *testing.T) {
 	store, serve, bucket := interleavedRecord(t)
 	store.between = func() {
 		useStoredListing(t, store.Store, bucket, swathtest.StoredListing(t, []swathtest.StoredObject{{Key: "z/1", Size: 7, Class: "STANDARD", Modified: "2026-11-01T00:00:00Z"}}), 2, 1)
-		if status, answer := serve("POST", "/api/v1/storage/priced/analysis", ""); status != http.StatusOK {
+		if status, answer := serve("POST", "/api/v1/storage/priced/inventories/analyze", ""); status != http.StatusOK {
 			t.Errorf("inventory analyze: %d %v", status, answer)
 		}
 	}
@@ -643,7 +643,7 @@ func TestAnUnregisteredFolderIsCountedWholeAboveTheLimit(t *testing.T) {
 	if closeErr := db.Close(); err != nil || closeErr != nil {
 		t.Fatalf("unregister n/: %v, %v", err, closeErr)
 	}
-	if status, answer := record.serve("POST", "/api/v1/storage/priced/analysis", `{"register_parents": false}`); status != http.StatusOK {
+	if status, answer := record.serve("POST", "/api/v1/storage/priced/inventories/analyze", `{"register_parents": false}`); status != http.StatusOK {
 		t.Fatalf("inventory analyze: %d %v", status, answer)
 	}
 	paths := []string{"a/y/", "n/", "q/"}

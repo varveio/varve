@@ -12,6 +12,6 @@ get:
       content:
         application/json:
           schema:
-            $ref: '../components/schemas/ReportFormatPage.yaml'
+            $ref: '../components/schemas/ReportFormatList.yaml'
     default:
       $ref: '../components/responses.yaml#/Error'

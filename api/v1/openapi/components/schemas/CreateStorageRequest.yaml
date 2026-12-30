@@ -85,11 +85,11 @@ properties:
       refused. Absent, a new Bucket has it false.
   reader:
     allOf:
-      - $ref: 'BucketReader.yaml'
+      - $ref: 'StorageReader.yaml'
     description: >-
       Who reads the Bucket or listable remote Filesystem (`Storage.reader`).
       Absent, a new Bucket or listable remote Filesystem takes the server's
-      default (`Server.default_bucket_reader`), which is `server` unless the
+      default (`Server.default_reader`), which is `server` unless the
       server was started with another. Refused for a local disk or
       import-only external Filesystem with `INVALID_REQUEST`.
   lookup_location:

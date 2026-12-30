@@ -199,7 +199,7 @@ func serveWith(ctx context.Context, options cli.ServeOptions, serviceOptions ser
 			return newLocalStartupError("open local database", err)
 		}
 	}
-	record.ServeClients(storage.BucketReader(options.DefaultBucketReader), options.AllowImportFrom)
+	record.ServeClients(storage.BucketReader(options.DefaultReader), options.AllowImportFrom)
 	if from, to, ok := record.Upgraded(); ok {
 		fmt.Fprintf(options.Stderr, "varve: %s\n", upgradedSentence(from, to))
 	}

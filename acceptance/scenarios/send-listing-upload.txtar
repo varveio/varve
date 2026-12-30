@@ -42,6 +42,6 @@ for line in open("requests"):
         print(line, end="")
 -- upload.txt --
 POST /api/v1/storage/STORAGE/drop-offs
-PUT /api/v1/storage/STORAGE/drop-offs/files
-PUT /api/v1/storage/STORAGE/drop-offs/files
+PUT /api/v1/storage/STORAGE/drop-offs/HANDLE/files
+PUT /api/v1/storage/STORAGE/drop-offs/HANDLE/files
 POST /api/v1/storage/STORAGE/inventories/commit

@@ -7,6 +7,9 @@ post:
     and saves nothing. A Bucket that cannot be read is an answer
     with `reachable` false and the `reason`, not an error.
 
+    Only this POST takes the address `/storage/check`: every other
+    method there is of a storage whose slug is `check`.
+
     The full rules are in spec/api/checkNewStorage.md, beside this file.
   requestBody:
     required: true

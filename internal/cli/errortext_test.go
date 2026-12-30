@@ -261,6 +261,20 @@ func TestBucketAccessDenied(t *testing.T) {
 	})
 }
 
+// TestPublicBucketWithoutARegion names the flag that gives the region of an
+// unrecorded Bucket, which the server's message names as its own option.
+func TestPublicBucketWithoutARegion(t *testing.T) {
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage":               {ok(`{"items":[],"next_cursor":null,"total":0}`)},
+		"GET /api/v1/public-bucket/entries": {refusal(http.StatusConflict, "STORAGE_UNREACHABLE", `{"uri":"s3://example-public","reason":"region_redirect"}`)},
+	})
+	runAgainst(t, server, "ls", "--anonymous", "s3://example-public/").check(t, commandRun{
+		exit: 1,
+		stderr: "error: S3 region discovery failed for s3://example-public\n" +
+			"  to name its region: repeat the command with --s3-region REGION\n",
+	})
+}
+
 func TestStorageAddLookupAccessDenied(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	const signed = "access was denied or credentials were unavailable. Check the bucket policy and the credentials available to the Varve server (or the command when no server is used)."

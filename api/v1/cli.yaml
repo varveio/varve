@@ -69,9 +69,9 @@ values:
   KEY=VALUE: A key, `=`, and a value; split at the first `=`. The value may be empty only where the operation allows it.
   KEY=JSON: A key, `=`, and a JSON string, number or boolean. An object, an array or null is a mistake of the command line.
   N: A whole number, written in digits.
-  SIZE: A number and a unit. `K`, `M`, `G`, `T` and `KiB`… are powers of 1024; `KB`, `MB`, `GB`, `TB` powers of 1000; no unit or `B` is bytes. `1.5G` is allowed.
-  DURATION: One or more parts written together, each a whole number and `s`, `m`, `h` or `d`, at least one second in all (`90s`, `5m`, `1h30m`, `1m30s`, `2d`). The parts are added up; no order of units is asked, and a unit may be given twice.
-  TIME: A DURATION, meaning that long ago, or an RFC 3339 instant.
+  SIZE: A number and an optional unit, in either letter case. `K`, `M`, `G`, `T`, `P`, `E` and `KiB`… are powers of 1024; `KB`, `MB`… powers of 1000; no unit or `B` is bytes. `1.5G` and `1k` are allowed ([the grammar](spec/quantities.md)).
+  DURATION: One or more parts written together, each a number and `s`, `m`, `h`, `d` or `w`, at least one second in all (`90s`, `1.5h`, `1h30m`, `2w`). The parts are added up ([the grammar](spec/quantities.md)).
+  TIME: A date (`2026-12-01`), which is that day in UTC, a time as Varve prints one (`"2026-12-01 09:30 UTC"`), which is that minute, an RFC 3339 instant, `now` or `now-DURATION`, or a DURATION alone, meaning that long ago ([the grammar](spec/quantities.md)).
   FORMAT: One of the formats the command takes.
   NAMES: Names of the columns of `ls`, of `paths` or of `storage list`, separated by commas with no space (`path,size_bytes`), as *Choosing columns* reads them.
   PREFIX: A folder's path inside a Filesystem, as it follows the storage's slug in a TARGET (`atlas/runs` of `work:atlas/runs`). It is sent as it was typed, and the operation checks it.
@@ -456,7 +456,8 @@ commands:
       search, and --include-automatic to include the folders that
       an inventory analysis registered automatically.
 
-      Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
+      Use a size like 10GiB, and a time like 2026-12-01 for that day in
+      UTC, 30d for that long ago, or an RFC 3339 timestamp.
       With --group-by, Varve totals the matches by tag value, each file
       once, from the inventory in use: for a Bucket, the totals an
       inventory analysis stored, without reading the inventory; for a
@@ -532,27 +533,27 @@ commands:
         help: Only paths whose files add up to at most SIZE
       - name: registered-since
         value: TIME
-        sends: 'registered:>=TIME, TIME as an RFC 3339 instant'
+        sends: 'registered:>=TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths registered at or after TIME
       - name: registered-before
         value: TIME
-        sends: 'registered:<TIME, TIME as an RFC 3339 instant'
+        sends: 'registered:<TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths registered before TIME
       - name: refreshed-since
         value: TIME
-        sends: 'refreshed:>=TIME, TIME as an RFC 3339 instant'
+        sends: 'refreshed:>=TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths refreshed at or after TIME
       - name: refreshed-before
         value: TIME
-        sends: 'refreshed:<TIME, TIME as an RFC 3339 instant'
+        sends: 'refreshed:<TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths last refreshed before TIME
       - name: modified-since
         value: TIME
-        sends: 'modified:>=TIME, TIME as an RFC 3339 instant'
+        sends: 'modified:>=TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths with a file modified at or after TIME
       - name: modified-before
         value: TIME
-        sends: 'modified:<TIME, TIME as an RFC 3339 instant'
+        sends: 'modified:<TIME, TIME as an RFC 3339 instant, a date as the start of its day'
         help: Only paths with no file modified at or after TIME
       - name: include-varve
         sends: 'filter.include_varve: true'
@@ -592,10 +593,10 @@ commands:
         requires_capabilities: [query.groups]
         help: Print at most N values of each key (default 100)
       - name: facet
-        value: KEY
+        value: '@KEY'
         repeatable: true
-        sends: 'include: [facets], facets: [KEY, ...] (strips a leading @ if typed)'
-        help: Count matching paths by attribute value (counts can overlap for string-set attributes)
+        sends: 'include: [facets], facets: [KEY, ...], without the @'
+        help: Count matching paths by the values of an attribute (counts can overlap for string-set attributes)
       - name: facet-limit
         value: N
         sends: facet_limit
@@ -671,7 +672,8 @@ commands:
       Varve looks for every term in the path, its description, directly
       assigned tag values, or attribute names and text values. It reads
       the record and accepts the same filters as find. Use --in to
-      search at or below a path.
+      search at or below a path, and --facet @KEY to count the matches
+      by the values of an attribute instead of listing them.
     arguments:
       - name: TERM
         repeatable: true
@@ -686,9 +688,11 @@ commands:
         help: Only paths at or under TARGET
     columns:
       paths: 'The same path columns as find, plus the matching fields in wide output. [Rules](spec/cli/commands/search.md#the-match-column).'
+      facets: 'With --facet, the columns that find --facet prints.'
     examples:
       - varve search benchmark march
       - varve search dana --in work:atlas
+      - varve search sigma --facet @format
 
   - name: du
     group: paths
@@ -1977,34 +1981,37 @@ commands:
   # ── Protocols ────────────────────────────────────────────────────────────
   - name: protocol
     group: things
-    summary: See what kinds of Bucket Varve can add
+    summary: See what kinds of storage are added by address
     usage: varve protocol COMMAND
     commands: [list]
     description: |
-      A Bucket is read by the protocol its address names, such as s3 for
-      s3://BUCKET. Use this command to see the protocols and their options.
+      A Bucket, or a Filesystem that is listed by address such as HDFS, is
+      read by the protocol its address names, such as s3 for s3://BUCKET.
+      Use this command to see the protocols and their options.
 
   - name: protocol list
-    summary: List the kinds of Bucket Varve can add
+    summary: List the kinds of storage that are added by address
     usage: varve protocol list
     operation: listProtocols
     formats: [table, wide, tsv, json]
     description: |
-      Varve shows how to write the address of each kind of Bucket and the
+      Varve shows how to write the address of each kind of Bucket and of
+      each Filesystem that is listed by address, such as HDFS, and the
       flags of storage add that give its options. An alias is a short
       address for one service: t3://BUCKET is a Tigris bucket, read by
       the s3 protocol at Tigris's endpoint. Through a server, these are
       the kinds that server can add. Varve contacts no provider.
 
-      An HDFS Filesystem is no Bucket and is not in the list. Its address
-      is hdfs://NAMESERVICE.
+      A folder of a machine is added by its path, not by an address, and
+      is no kind in the list.
     columns:
       items:
         - [NAME, name, '']
+        - [KIND, kind, '`bucket` or `filesystem`']
         - [ADDRESS, address, '`scheme`, then the name of each part of `address` in capitals: `az://ACCOUNT/CONTAINER`, in TSV too']
         - [ALIASES, aliases, 'the `scheme` of each of `aliases` with its `://`, separated by a space, in TSV too; empty for none']
         - [LABEL, label, '']
-        - [OPTIONS, options, 'the `flag` of each option, with its dashes, separated by a space, in TSV too; empty for none']
+        - [OPTIONS, options, 'the flag of storage add that gives each option, with its dashes, separated by a space, in TSV too; empty for none. For an option this varve does not know, `--PROTOCOL-OPTION`, each `_` a `-`']
     examples:
       - varve protocol list
       - varve protocol list -o json
@@ -2531,7 +2538,8 @@ commands:
         listing        duckdb, listed_at, mode, partial, source_uri
 
       Varve takes bucket, hdfs_nameservice and source_uri from the
-      storage when you leave them out.
+      storage when you leave them out. max_bytes_billed is a size, such
+      as 20GiB, and listed_at a time, such as 2026-12-01.
 
       When connected to a remote --endpoint for a server-readable
       storage, a remote location, a server-supported format available on
@@ -2799,7 +2807,7 @@ commands:
 
     prints:
       - '`Analyzed N objects into P registered paths and A automatic registrations of STORAGE from INVENTORY in S s`, A being `automatic_path_count` and P the rest of `path_count`, the manual registrations and the root, as status counts them; `object`, `registered path` and `automatic registration` for one, and nothing after P for no automatic registration; STORAGE as it was typed, N, P and A with thousands separators, S with one decimal'
-      - 'then `Bytes: ` and `total_bytes` as a size, with `, U without a length` when `unsized_files` is above 0'
+      - 'then `Bytes: ` and `size_bytes` as a size, with `, U without a length` when `unsized_files` is above 0'
       - 'then `Coverage: truncated` when `coverage` is `truncated`'
       - 'then `Extension lists cut short: N paths` when `capped_path_count` is above 0, `1 path` for one'
       - 'then `Patterns: S paths from a whole sample, C from a full read, E estimated from samples of up to L names plus the largest files`, S `whole_sample_path_count`, `path` for one, C `full_read_path_count` and E `estimated_path_count`, each number with thousands separators; then `; U had no known patterns yet, which the next analysis with --pattern-counts known counts` when `no_known_patterns_path_count` U is above 0; and `; the inventory was read twice` when `read_count` is 2'
@@ -2908,7 +2916,7 @@ commands:
       A Bucket read by the client is read by the client that runs each
       command, with its own credentials, which sends Varve what it read.
       Varve refuses to read it live or to list it. Varve alone reads a
-      Bucket added without --reader, unless --default-bucket-reader
+      Bucket added without --reader, unless --default-reader
       client makes it one read by the client.
 
       --allow-import-from lets clients import a listing or convert a
@@ -2941,7 +2949,7 @@ commands:
       A Bucket read by the client is read by the client that runs each
       command, with its own credentials, which sends Varve what it read.
       Varve refuses to read it live or to list it. Varve alone reads a
-      Bucket added without --reader, unless --default-bucket-reader
+      Bucket added without --reader, unless --default-reader
       client makes it one read by the client.
 
       --allow-import-from lets clients import a listing or convert a
@@ -2966,7 +2974,7 @@ commands:
         help: Accept this additional name in the TCP request's Host header
       - name: read-only
         help: Serve the record read-only. Nothing in it can be changed, and no storage is read
-      - name: default-bucket-reader
+      - name: default-reader
         value: READER
         help: 'Who reads a Bucket added without --reader: server, only this server (the default), or client, the client that runs each command'
       - name: allow-import-from
@@ -2975,7 +2983,7 @@ commands:
     examples:
       - varve serve
       - varve serve --listen 127.0.0.1:7410
-      - varve serve --default-bucket-reader client
+      - varve serve --default-reader client
       - varve serve --allow-import-from s3://example-inventories
 
   - name: ui

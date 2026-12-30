@@ -14,6 +14,10 @@ contracts, beside the data they describe. The [Targets](cli/targets.md), [Output
 entry pages list their parts in reading order. Contributors use the
 [spec writing guide](STYLE.md) when revising these rules.
 
+## Shared by both contracts
+
+- [Sizes, durations and times as typed](quantities.md), with [the table of cases](quantities.golden.json) every implementation is tested against
+
 ## Command line
 
 `varve` is a client of the [HTTP operations](../openapi/paths/). Without an endpoint it opens the local record and acts as its own server.

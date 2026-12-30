@@ -35,7 +35,7 @@ properties:
     description: >-
       When the earliest storage read that produced these figures
       began: the start of the walk or first provider request for a
-      live read (the plan's `began_at` for a client's read); for a
+      live read (the plan's `started_at` for a client's read); for a
       figure read from an inventory, the earliest start time among
       the surviving listing ranges covering the path (for a store's
       own report, its `InventoryResult.current_through`). Null or absent

@@ -289,7 +289,7 @@ func TestRemoteFilesystemHDFSAndWebHDFSListing(t *testing.T) {
 
 	hdfsURI := "hdfs://analytics"
 	slug := apiv1.Slug("analytics")
-	readerServer := apiv1.BucketReaderServer
+	readerServer := apiv1.StorageReaderServer
 	added, err := rec.Client.AddStorageWithResponse(ctx, apiv1.CreateStorageRequest{
 		URI:    &hdfsURI,
 		Slug:   &slug,
@@ -301,7 +301,7 @@ func TestRemoteFilesystemHDFSAndWebHDFSListing(t *testing.T) {
 	st := added.JSON201.Storage
 
 	t.Run("admission refuses local options and anonymous", func(t *testing.T) {
-		if st.Kind != apiv1.StorageKindFilesystem || st.Protocol == nil || *st.Protocol != "hdfs" || st.URI != "hdfs://analytics" || st.Filesystem != nil || st.Reader == nil || *st.Reader != apiv1.BucketReaderServer {
+		if st.Kind != apiv1.StorageKindFilesystem || st.Protocol == nil || *st.Protocol != "hdfs" || st.URI != "hdfs://analytics" || st.Filesystem != nil || st.Reader == nil || *st.Reader != apiv1.StorageReaderServer {
 			t.Fatalf("unexpected hdfs storage wire shape: %+v", st)
 		}
 
@@ -381,12 +381,12 @@ func TestRemoteFilesystemHDFSAndWebHDFSListing(t *testing.T) {
 	})
 
 	t.Run("client live path refresh refused despite reader=client and live_listing=true", func(t *testing.T) {
-		readerClient := apiv1.BucketReaderClient
+		readerClient := apiv1.StorageReaderClient
 		patched, err := rec.Client.UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, st.ID, nil, apiv1.StoragePatch{
 			Reader:      wire.Of(readerClient),
 			LiveListing: wire.Of(true),
 		})
-		if err != nil || patched.JSON200 == nil || patched.JSON200.Reader == nil || *patched.JSON200.Reader != apiv1.BucketReaderClient || !patched.JSON200.LiveListing {
+		if err != nil || patched.JSON200 == nil || patched.JSON200.Reader == nil || *patched.JSON200.Reader != apiv1.StorageReaderClient || !patched.JSON200.LiveListing {
 			t.Fatalf("UpdateStorage(reader=client, live_listing=true) = (%+v, %v)", patched, err)
 		}
 		_, err = rec.Client.BeginPathRefreshWithResponse(ctx, st.ID, &apiv1.BeginPathRefreshParams{Path: "a"})
