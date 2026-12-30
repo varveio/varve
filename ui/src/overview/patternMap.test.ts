@@ -8,17 +8,17 @@ type Field = components["schemas"]["PathPatternField"];
 const measure = (files: number, bytes: number) => ({ file_count: files, size_bytes: bytes, allocated_bytes: null, unsized_files: 0, unmeasured_entries: 0 });
 
 function field(placeholder: number, extra: Partial<Field> = {}): Field {
-  return { placeholder, name: null, type: "counter", min: "001", max: "300", values: null, same_as_field: null, distinct: null, distinct_more_than: 256, range_status: "complete", missing_count: 0, fixed_width: 3, calendar_timestamp: false, top_values: [], ...extra };
+  return { placeholder, name: null, type: "counter", min: "001", max: "300", values: null, same_as_field: null, distinct: null, distinct_more_than: 256, distinct_numbers: null, range_status: "complete", missing_count: 0, missing_examples: [], fixed_width: 3, calendar_timestamp: false, top_values: [], ...extra };
 }
 
-const row = (pattern: string, group: number, files: number, bytes: number, fields: Field[], examples: string[] = []) => ({ pattern, group, matched: measure(files, bytes), fields, examples });
+const row = (pattern: string, group: number, files: number, bytes: number, fields: Field[], examples: string[] = []) => ({ pattern, group, matched: measure(files, bytes), combination_count: null, possible_combination_count: null, fields, examples });
 
 function answer(extra: Partial<Summary>): Summary {
   return {
     storage_id: "bk_00000000000000000000", inventory_id: "inv_00000000000000000000", path: "", observed_at: "2026-11-24T03:10:00.000000000Z", current_through: "2026-11-24T03:10:00.000000000Z",
     algorithm_version: "sample-frozen-17", candidate_count: 1, coverage: "full", abstained: false, caps: [], sampled_file_count: 100,
-    subtree: measure(1000, 100_000), direct: measure(0, 0), covered: measure(0, 0), outside: measure(0, 0), outside_unnamed_count: 0,
-    outside_examples: [], descriptors: measure(0, 0), descriptor_files: [], immediate_folders: [], uncovered_branches: [], largest_files: [], rows: [],
+    subtree: measure(1000, 100_000), direct: measure(0, 0), covered: measure(0, 0), outside: measure(0, 0), outside_unnamed_count: 0, outside_folder_marker_count: 0, outside_skipped_count: 0,
+    outside_examples: [], descriptors: measure(0, 0), descriptor_files: [], immediate_folders: [], uncovered_branches: [], next_folder: null, largest_files: [], rows: [],
     ...extra,
   };
 }
@@ -69,6 +69,17 @@ it("never counts a Filesystem folder's own blocks as its unmatched files' size",
   ]);
   // Directly in the path: 3 files of 9,000 bytes, less the 2 of 8,000 the pattern there holds.
   expect(map.outside).toEqual({ files: 1, bytes: 1_000 });
+});
+
+it("reads the names of a pattern past its escapes, so a folder with braces is the one the answer sizes", () => {
+  const map = patternMap(answer({
+    immediate_folders: [{ name: "{set}\\v2", subtree: measure(300, 60_000), pattern_confirmed: null }],
+    rows: [row("\\{set\\}\\\\v2/a\\u{1}-{1}.bin", 1, 300, 60_000, [field(1)])],
+  }), false);
+
+  expect(map.sections.map((section) => [section.folder, section.total])).toEqual([["{set}\\v2", { files: 300, bytes: 60_000 }]]);
+  expect(text(map.sections[0].folders[0].lines[0].name)).toBe("a\u0001-<001 – 300>.bin");
+  expect(map.bare).toEqual([]);
 });
 
 it("gives a Filesystem's unmatched files directly in the path the whole of what is outside the patterns", () => {

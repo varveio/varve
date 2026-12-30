@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { components } from "../api/v1.gen";
-import { fieldDisplay, fieldLines, filesText, patternGroups, plainWords, rowDisplay, summaryView, titleParts } from "./patternNotation";
+import { fieldDisplay, fieldLines, filesText, patternGroups, rowDisplay, summaryView } from "./patternNotation";
 import { formatBytes, shareLabel } from "../paths/metrics";
 
 type Summary = components["schemas"]["PathPatterns"];
@@ -15,14 +15,14 @@ function measure(file_count: number, size_bytes: number | null) {
 function field(placeholder: number, type: Field["type"], given: Partial<Field> = {}): Field {
   return {
     placeholder, type, name: null, min: null, max: null, values: null, same_as_field: null, distinct: null, distinct_more_than: null,
-    range_status: null, missing_count: null, fixed_width: null, calendar_timestamp: false, top_values: [], ...given,
+    distinct_numbers: null, range_status: null, missing_count: null, missing_examples: [], fixed_width: null, calendar_timestamp: false, top_values: [], ...given,
   };
 }
 
 const top = (...values: [string, number][]) => values.map(([value, file_count]) => ({ value, file_count }));
 
 function row(pattern: string, group: number, files: number, bytes: number, fields: Field[] = [], examples = [pattern]): Row {
-  return { pattern, group, matched: measure(files, bytes), fields, examples };
+  return { pattern, group, matched: measure(files, bytes), combination_count: null, possible_combination_count: null, fields, examples };
 }
 
 function report(rows: Row[], extra: Partial<Summary> = {}): Summary {
@@ -32,7 +32,7 @@ function report(rows: Row[], extra: Partial<Summary> = {}): Summary {
     storage_id: "bk_d6jc2s8fctc5g3p2m7g0", inventory_id: "inv_d6jd41gfctc5g3p2m7j0", path: "runs/", observed_at: "2026-11-24T03:10:00Z", current_through: "2026-11-24T03:10:00Z",
     algorithm_version: "sample-frozen-8", candidate_count: rows.length, coverage: "full", abstained: false, caps: [],
     sampled_file_count: files, subtree: measure(files, bytes), direct: measure(0, 0), covered: measure(files, bytes), outside: measure(0, 0),
-    outside_unnamed_count: 0, outside_examples: [], descriptors: measure(0, 0), descriptor_files: [], immediate_folders: [], uncovered_branches: [],
+    outside_unnamed_count: 0, outside_folder_marker_count: 0, outside_skipped_count: 0, outside_examples: [], descriptors: measure(0, 0), descriptor_files: [], immediate_folders: [], uncovered_branches: [], next_folder: null,
     largest_files: [], rows, ...extra,
   };
 }
@@ -47,10 +47,16 @@ it("writes each varying part as the command does", () => {
   expect(fieldDisplay(field(1, "relative_path", { distinct: 129 }))).toBe("{129 paths}");
   expect(fieldDisplay(field(1, "counter", { min: "001", max: "030", distinct: 30, range_status: "complete", fixed_width: 3 }))).toBe("{001..030}");
   expect(fieldDisplay(field(1, "counter", { min: "000", max: "776", distinct_more_than: 256, range_status: "incomplete", fixed_width: 3 }))).toBe("{000..776 · >256 values}");
+  expect(fieldDisplay(field(1, "counter", { min: "1", max: "05", distinct: 8, distinct_numbers: 5, range_status: "complete" }))).toBe("{1..05 · 8 spellings}");
+  expect(fieldDisplay(field(1, "date_compact", { min: "20240101", max: "20240112", distinct: 11, range_status: "incomplete", missing_count: 1 }))).toBe("{20240101..20240112 · 11 values}");
+  expect(fieldDisplay(field(1, "date_iso", { name: "day", min: "2024-01-01", max: "2024-01-31", distinct: 31, range_status: "complete" }))).toBe("{2024-01-01..2024-01-31}");
   expect(fieldDisplay(field(1, "counter", { min: "1", max: "9", distinct: 3, range_status: "incomplete", top_values: top(["1", 2], ["9", 2], ["4", 1]) }))).toBe("{1,4,9}");
   expect(fieldDisplay(field(1, "short_code", { values: ["HG", "NA"], distinct: 2, top_values: top(["HG", 2], ["NA", 2]) }))).toBe("{HG,NA}");
   expect(fieldDisplay(field(1, "categorical", { name: "day", distinct: 40 }))).toBe("{40 values}");
   expect(fieldDisplay(field(1, "var"))).toBe("{name}");
+  // A list writes a name's own backslash as the pattern does, and is not used where it could not be read back.
+  expect(fieldDisplay(field(1, "var", { distinct: 2, top_values: top(["a\\b", 4], ["c", 4]) }))).toBe("{a\\\\b,c}");
+  expect(fieldDisplay(field(1, "var", { distinct: 2, top_values: top(["a=1", 4], ["c", 4]) }))).toBe("{name · 2 values}");
   // One short value is that value: the part does not vary.
   expect(fieldDisplay(field(1, "var", { distinct: 1, top_values: top(["only", 4]) }))).toBe("only");
 });
@@ -63,20 +69,9 @@ it("writes a row's pattern with its fields, and letters a part spelled as an ear
 
   const sample = field(1, "var", { distinct: 12 });
   expect(rowDisplay(row("{1}/qc/{2}.html", 1, 12, 10, [sample, field(2, "var", { distinct: 12, same_as_field: 1 })]))).toBe("{A=name · 12 values}/qc/{=A}.html");
-});
 
-it("splits a title into its text and its braces", () => {
-  expect(titleParts("results-{hex}/{name · 2 values}/quant.sf")).toEqual([
-    { text: "results-", brace: false }, { text: "{hex}", brace: true }, { text: "/", brace: false }, { text: "{name · 2 values}", brace: true }, { text: "/quant.sf", brace: false },
-  ]);
-});
-
-it("says a pattern that ends in too many different paths in plain words, and leaves any other to its title", () => {
-  expect(plainWords("{name · 18 values}/{>256 paths}")).toBe("18 different names at this level, with more than 256 different paths across them — too varied to spell out");
-  expect(plainWords("{name · >256 values}/{12 paths}")).toBe("More than 256 different names at this level, with 12 different paths across them");
-  // Without a level of names before it, only the paths are counted.
-  expect(plainWords("{>256 paths}")).toBe("More than 256 different paths at this level — too varied to spell out");
-  expect(plainWords("results-{hex}/{name · 2 values}/quant.sf")).toBeUndefined();
+  // Braces of the names are escaped, and the {1} within an escape is no placeholder.
+  expect(rowDisplay(row("a\\u{1}b-\\{{1}\\}.bin", 1, 30, 10, [field(1, "counter", { min: "01", max: "30", distinct: 30, range_status: "complete" })]))).toBe("a\\u{1}b-\\{{01..30}\\}.bin");
 });
 
 it("shows rows of one group as one pattern with its endings, and a pattern of one file as that file", () => {
@@ -125,7 +120,7 @@ it("distinguishes zero bytes from unknown sizes for both suffix groups and small
   expect(view.view === "patterns" && view.smallerAmount).toEqual({ files: 2, bytes: null });
 });
 
-it("describes a row's varying parts as --fields does", () => {
+it("describes a row's varying parts as --values does", () => {
   const lines = fieldLines(row("run-{1}/{2}/step-{3}.bin", 1, 60, 10, [
     field(1, "counter", { min: "01", max: "03", distinct: 3, range_status: "complete", top_values: top(["01", 20], ["02", 20], ["03", 20]) }),
     field(2, "var", { distinct: 12, top_values: top(["alpha", 30], ["beta", 10]) }),
@@ -134,27 +129,22 @@ it("describes a row's varying parts as --fields does", () => {
 
   // Values that every hold the same files say so once; a part spelled as an earlier one is left out.
   expect(lines).toEqual([
-    { brace: "{01,02,03}", kind: "number", detail: "3 values, 01..03, none missing · 20 files each", values: [] },
+    { brace: "{01,02,03}", kind: "number", detail: "3 values in 01..03, none missing · 20 files each", values: [] },
     { brace: "{name · 12 values}", kind: "name", detail: "12 values", values: [{ value: "alpha", files: 30 }, { value: "beta", files: 10 }] },
   ]);
   expect(fieldLines(row("{1}.bin", 1, 60, 10, [field(1, "counter", { min: "01", max: "30", distinct: 30, range_status: "complete", top_values: top(["01", 2], ["02", 2]) })])))
-    .toEqual([{ brace: "{01..30}", kind: "number", detail: "30 values, 01..30, none missing · 2 files each", values: [] }]);
+    .toEqual([{ brace: "{01..30}", kind: "number", detail: "30 values in 01..30, none missing · 2 files each", values: [] }]);
 });
 
-it("says what a range misses as --fields does", () => {
-  const detail = (given: Partial<Field>) => fieldLines(row("chunk-{1}.json", 1, 6, 6, [field(1, "counter", { min: "1", max: "13", top_values: top(["1", 1], ["2", 2]), ...given })]))[0].detail;
-  expect(detail({ distinct: 6, range_status: "incomplete", missing_count: 7 })).toBe("6 values, 1..13, 7 missing");
-  expect(detail({ distinct_more_than: 256, range_status: "incomplete", missing_count: 12345 })).toBe("more than 256 values, 1..13, 12,345 missing");
-  expect(detail({ distinct_more_than: 256, range_status: "incomplete" })).toBe("more than 256 values, 1..13, some missing");
-  expect(detail({ distinct_more_than: 256, range_status: "unchecked" })).toBe("more than 256 values, 1..13, not checked for gaps");
-  expect(detail({ distinct: 6 })).toBe("6 values, 1..13");
-});
-
-it("does not describe missing integers as gaps between dates or timestamps", () => {
-  const date = field(1, "date_compact", { distinct: 6, min: "20261230", max: "20270104", range_status: "incomplete", missing_count: 8869 });
-  const time = field(2, "counter", { distinct: 6, min: "20261230235958", max: "20261231000003", fixed_width: 14, calendar_timestamp: true, range_status: "incomplete" });
-  const lines = fieldLines(row("day={1}/run-{2}.bin", 1, 6, 6, [date, time]));
-  expect(lines.map((line) => line.detail)).toEqual(["6 values, 20261230..20270104", "6 values, 20261230235958..20261231000003"]);
+it("says what a range misses as --values does", () => {
+  const detail = (given: Partial<Field>, type: Field["type"] = "counter") => fieldLines(row("chunk-{1}.json", 1, 9, 9, [field(1, type, { min: "01", max: "13", top_values: top(["01", 1], ["02", 2]), ...given })]))[0].detail;
+  expect(detail({ distinct: 11, range_status: "incomplete", missing_count: 2, missing_examples: ["06", "09"] })).toBe("11 values in 01..13, 2 missing: 06, 09");
+  expect(detail({ distinct_more_than: 256, range_status: "incomplete", missing_count: 12345, missing_examples: ["06", "09"] })).toBe("more than 256 values in 01..13, 12,345 missing, e.g. 06, 09");
+  expect(detail({ distinct_more_than: 256, range_status: "unchecked" })).toBe("more than 256 values in 01..13, not checked for gaps");
+  // Values that are no sequence lack nothing.
+  expect(detail({ distinct: 6 })).toBe("6 values in 01..13");
+  expect(detail({ distinct: 8, distinct_numbers: 5, range_status: "complete", missing_count: 0 })).toBe("8 spellings of 5 numbers in 01..13, none missing");
+  expect(detail({ distinct: 11, min: "20240101", max: "20240112", range_status: "incomplete", missing_count: 1, missing_examples: ["20240106"] }, "date_compact")).toBe("11 dates in 20240101..20240112, 1 missing: 20240106");
 });
 
 it("shows the patterns where those of 1% or more hold half the files and a quarter of the bytes", () => {
@@ -209,6 +199,13 @@ it("leaves the folders to the list where the patterns do not sum the path up, an
   expect(view.largest.map((file) => file.path)).toEqual(["align/a.bam", "align/b.bam"]);
 });
 
+it("sums a path up by its files less the folder markers, and by them all where the markers are not known", () => {
+  const rows = [row("run-{1}.log", 1, 40, 40)];
+  const holds = (markers: number | null) => summaryView(report(rows, { subtree: measure(100, 40), covered: measure(40, 40), outside: measure(60, 0), outside_unnamed_count: 60, outside_folder_marker_count: markers }), false).view;
+  expect(holds(60)).toBe("patterns");
+  expect(holds(null)).not.toBe("patterns");
+});
+
 it("says a path with no file is empty, and one whose files are all directly in it", () => {
   expect(summaryView(report([], { abstained: true }), false).view).toBe("empty");
 
@@ -243,8 +240,9 @@ it("shows the pattern of empty files, though their folders' own blocks take spac
 
 /**
  * linesOf writes a view as the lines `varve patterns` prints under its header, less the lines the
- * page leaves to its list of the folder's contents, the folders table and the `Next:` line, and,
+ * page leaves to its list of the folder's contents, the folders table, and the `Key:` and `Next:` lines, and,
  * above the folders, the largest patterns, which the page draws with every other one (PatternMap).
+ * The command escapes the braces of an example; the page, which draws no notation there, does not.
  */
 function linesOf(view: ReturnType<typeof summaryView>): string[] {
   const size = view.onDisk ? "ON DISK" : "SIZE";
@@ -259,14 +257,14 @@ function linesOf(view: ReturnType<typeof summaryView>): string[] {
   }
   return [
     `${view.count} patterns hold ${filesText(view.covered.files)} (${shareLabel(view.covered.files, view.total.files, "n/a")}) · ${formatBytes(view.covered.bytes, "unknown")} (${shareLabel(view.covered.bytes, view.total.bytes, "n/a")}) · from ${view.sampled} sampled names`,
-    `FILES ${size} PATTERN`,
-    ...view.shown.flatMap((group) => [
+    `FILES ${size} PATTERN${view.shown.length > 1 ? " (largest first)" : ""}`,
+    ...view.shown.flatMap((group, index) => [
       `${group.amount.files} ${formatBytes(group.amount.bytes, "unknown")} ${group.title}`,
       ...(group.members.length > 0 ? [group.members.map((member) => `${member.suffix} ${filesText(member.amount.files)} · ${formatBytes(member.amount.bytes, "unknown")}`).join(" | ")] : []),
+      ...(index === 0 ? [`e.g. ${view.example!.replace(/[\\{}]/g, "\\$&")}`] : []),
     ]),
     `Outside all ${view.count} patterns: ${filesText(view.outside.files)} · ${formatBytes(view.outside.bytes, "unknown")}${view.branches.length > 0 ? ` · largest share in ${view.branches.map((branch) => `${branch.name}/ (${formatBytes(branch.bytes, "unknown")})`).join(", ")}` : ""}`,
     ...dominant,
-    `e.g. ${view.example}`,
   ];
 }
 
@@ -279,13 +277,13 @@ const printed = import.meta.glob<string>("./testdata/summary-*.txt", { eager: tr
 it.each(Object.keys(answers).map((file) => file.replace(/\.json$/, "")))("writes %s as varve patterns prints it", (name) => {
   const [header, ...body] = printed[`${name}.txt`].trimEnd().split("\n").map((line) => line.trim().replace(/ {2,}/g, " "));
   const view = summaryView(answers[`${name}.json`], true);
-  // The table of folders is the list under the card, the patterns above it are the map's, and `Next:` is a command.
+  // The table of folders is the list under the card, the patterns above it are the map's, `Key:` explains the notation, and `Next:` is a command.
   const heads = body.findIndex((line) => / FOLDER$/.test(line));
-  const patterns = heads < 0 ? -1 : body.findIndex((line) => / PATTERN$/.test(line));
+  const patterns = heads < 0 ? -1 : body.findIndex((line) => / PATTERN( |$)/.test(line));
   let folders = false;
   const kept = body.filter((line, index) => {
     folders = index === heads || (folders && /^\d+ \S+ \S+ \S+\//.test(line));
-    return !folders && !(patterns >= 0 && index >= patterns && index < heads) && !line.startsWith("Next: ");
+    return !folders && !(patterns >= 0 && index >= patterns && index < heads) && !line.startsWith("Key: ") && !line.startsWith("Next: ");
   });
 
   expect(header).toMatch(new RegExp(` ${filesText(view.total.files)} · ${formatBytes(view.total.bytes, "unknown")} on disk$`));

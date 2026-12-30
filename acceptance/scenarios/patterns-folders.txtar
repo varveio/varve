@@ -1,9 +1,9 @@
 # Where the patterns do not sum a prefix up, patterns shows the largest of
 # them, then the folders directly under it, largest first, the one a pattern
-# fills marked; the files directly in it; the largest files; and the command
-# that summarizes the folder with a pattern. Exit 0. --fields adds the fields
-# of the patterns shown, --patterns shows the patterns alone, --folders the
-# folders alone, and --all both whole. A prefix with nothing under it is no
+# fills marked; the files directly in it; and the largest files. No command
+# follows, as no folder has a pattern that the report does not show.
+# Exit 0. --values adds the varying parts of the patterns shown, and --full
+# shows patterns and folders whole. A prefix with nothing under it is no
 # failure.
 #
 # provider.py lists example-patterns: see the scenario patterns. misc/
@@ -31,42 +31,24 @@ varve patterns kept:misc/
 empty stderr
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/misc.txt STAMP AGE
-varve patterns kept:misc/ --fields
-stdout -count=1 '^          3    87\.9 KiB  scans/page-\{01,02,03\}\.tif\n {16}\{01,02,03\}  number  3 values, 01\.\.03, none missing · 1 file each\n {25}e\.g\. scans/page-01\.tif\n      FILES        SIZE  FOLDER$'
-varve patterns kept:misc/ --folders
-capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
-cmpvars stdout want/misc-folders.txt STAMP AGE
-varve patterns kept:misc/ --all --folders
-capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
-cmpvars stdout want/misc-folders.txt STAMP AGE
+varve patterns kept:misc/ --values
+stdout -count=1 '^          3    87\.9 KiB  scans/page-\{01,02,03\}\.tif\n {16}\{01,02,03\}  number  3 values in 01\.\.03, none missing · 1 file each\n {25}e\.g\. scans/page-01\.tif\n      FILES        SIZE  FOLDER$'
+! stdout 'Next: '
 
-varve patterns kept:misc/ --patterns
+varve patterns kept:misc/ --full
 stdout -count=1 '^  Patterns do not sum this prefix up\.$'
-stdout -count=1 '^  Ranges show the smallest and largest values seen\.'
-stdout -count=1 '^  1 pattern holds 3 files \(38%\) · 87\.9 KiB \(92%\) · from 8 sampled names$'
-stdout -count=1 '^          3    87\.9 KiB  scans/page-\{01,02,03\}\.tif$'
-! stdout 'FOLDER'
-
-varve patterns kept:misc/ --all
-stdout -count=1 '^  Patterns do not sum this prefix up\.$'
-stdout -count=1 '^  Ranges show the smallest and largest values seen\.'
 stdout -count=1 '^  1 pattern holds 3 files \(38%\) · 87\.9 KiB \(92%\) · from 8 sampled names$'
 stdout -count=1 '^      FILES        SIZE  PATTERN$'
 stdout -count=1 '^      FILES        SIZE  FOLDER$'
 stdout -count=1 '^          2     3\.1 KiB  img/$'
 
-varve patterns kept: --folders
-stdout -count=1 '^  5 patterns hold 94% of the files · 29% of the bytes$'
-stdout -count=1 '^      FILES        SIZE  FOLDER$'
-! stdout 'PATTERN'
-
 varve patterns kept:none/
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/none.txt STAMP AGE
-varve patterns kept:none/ --all
+varve patterns kept:none/ --full
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/none-full.txt STAMP AGE
-varve patterns kept:none/ --all --fields
+varve patterns kept:none/ --full --values
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/none-full.txt STAMP AGE
 
@@ -85,18 +67,6 @@ kept:misc/  8 files · 95.9 KiB
           2     3.1 KiB  img/
   1 file directly in this folder · 50 B
   Largest files: scans/page-03.tif (29.3 KiB), scans/page-02.tif (29.3 KiB)
-  Next: varve patterns kept:misc/scans/
--- want/misc-folders.txt --
-Inventory as of @STAMP@ · @AGE@
-kept:misc/  8 files · 95.9 KiB
-  1 pattern holds 38% of the files · 92% of the bytes, too few to sum it up
-      FILES        SIZE  FOLDER
-          3    87.9 KiB  scans/  · has a pattern
-          2     4.8 KiB  docs/
-          2     3.1 KiB  img/
-  1 file directly in this folder · 50 B
-  Largest files: scans/page-03.tif (29.3 KiB), scans/page-02.tif (29.3 KiB)
-  Next: varve patterns kept:misc/scans/
 -- want/none.txt --
 Inventory as of @STAMP@ · @AGE@
 kept:none/  0 files · 0 B

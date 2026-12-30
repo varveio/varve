@@ -193,7 +193,7 @@ func (source *liveReads) LiveBucketPatterns(ctx context.Context, bucket storage.
 		return pathshape.Summary{}, walk.facts, err
 	}
 
-	walk.counts.Phase = "summarizing"
+	walk.counts.Phase = "finding patterns"
 	storage.ReportLiveProgress(ctx, walk.counts)
 	result, err := pathshape.Compute(ctx, func(emit func(string, int64) error) error {
 		for _, row := range rows {

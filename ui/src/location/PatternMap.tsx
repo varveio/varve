@@ -93,7 +93,7 @@ function Values({ line }: { line: PatternLine }) {
   const { group } = line;
   const row = group.rows[0];
   // Each part is named by the chip the line shows it as; one spelled as an earlier part is said once.
-  const fields = fieldLines(row).map((detail) => ({ ...detail, kind: detail.kind.startsWith("date") ? "date" : detail.kind === "short code" ? "code" : detail.kind, detail: detail.detail.replace(/([^\s,]+)\.\.([^\s,]+)/, "$1 – $2").replace(/([\d,]+) missing$/, "$1 absent from the range") }));
+  const fields = fieldLines(row).map((detail) => ({ ...detail, kind: detail.kind.startsWith("date") ? "date" : detail.kind === "short code" ? "code" : detail.kind, detail: detail.detail.replace(/([^\s,]+)\.\.([^\s,]+)/, "$1 – $2").replace(/([\d,]+) missing(?=$|[:,])/, "$1 absent from the range") }));
   const varying = row.fields.filter((field) => field.same_as_field === null && fieldDisplay(field).startsWith("{"));
   if (fields.length === 0) return null;
   return <div className="pattern-values">
@@ -117,7 +117,7 @@ function Line({ fileHref, line, scale }: { fileHref(path: string): string; line:
   const detailID = useId();
   const { group } = line;
   const examples = group.rows[0].examples.slice(0, 2);
-  const title = scale.estimated ? group.rows[0].pattern : rowDisplay(group.rows[0]);
+  const title = printablePath(scale.estimated ? group.rows[0].pattern : rowDisplay(group.rows[0]));
   return <li className="pattern-line" data-open={open || undefined}>
     <button aria-controls={open ? detailID : undefined} aria-expanded={open} className="pattern-row" onClick={() => setOpen(!open)} type="button">
       <ChevronRight aria-hidden />

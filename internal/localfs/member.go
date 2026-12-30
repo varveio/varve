@@ -79,6 +79,12 @@ func RefusedAsLink(dir *os.File, name string, err error) bool {
 	return err == nil && info.Mode == modeSymlink
 }
 
+// IsNotFolder reports whether err, from OpenMemberDirectory, refuses an entry
+// that is no folder: a file, or a link, which it does not follow.
+func IsNotFolder(err error) bool {
+	return isNotDirectory(err) || isSymlink(err)
+}
+
 // checkMember refuses a name that is not one local component before it
 // reaches a descriptor-relative open, which would otherwise walk it.
 func checkMember(ctx context.Context, name string) error {

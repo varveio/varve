@@ -1,0 +1,99 @@
+# patterns answers from patterns that an earlier version of Varve found and
+# stored: the same files and sizes, a note of who found them, and nothing of
+# gaps and combinations, or of counts that version did not make, which JSON
+# has as null and not as 0. The step of the note finds the patterns again,
+# and then the report has all of it.
+#
+# older.py puts in the record what the version before this one stored for
+# the same objects, which old.json holds as it was. runs/ has six runs of
+# steps 01, 02, 03 and 05, two of them short of one step, and a folder marker.
+
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+varve inventory create lake
+varve inventory analyze lake
+
+exec python3 older.py $VARVE_HOME/db/varve.db old.json
+varve patterns lake: --values
+stdout -count=1 '^         22    21\.5 KiB  runs/run-\{01\.\.06 · 6 values\}/step-\{01,02,03,05\}\.bin$'
+stdout -count=1 '^  Outside the pattern: 2 files · 100 B · 1 empty, invalid or folder-marker name$'
+stdout -count=1 '^  Gaps and combinations are left out: this answer was made by an older version of the pattern finder \(sample-frozen-19, this one is sample-frozen-[0-9]+\)\.$'
+! stdout 'missing'
+! stdout 'possible'
+stderr '^note: another release of Varve found these patterns; this one may find others\n  to find them again: varve inventory analyze lake --pattern-counts fresh\n'
+varve patterns lake: -o json
+stdin stdout
+exec jq -c -f facts.jq
+cmp stdout want/old.json
+
+varve inventory analyze lake --pattern-counts fresh
+varve patterns lake: --values
+! stderr 'another release'
+stdout -count=1 '^ {25}22 of 24 possible combinations$'
+stdout -count=1 '  number  4 values in 01\.\.05, 1 missing: 04 · '
+! stdout 'left out'
+varve patterns lake: -o json
+stdin stdout
+exec jq -c -f facts.jq
+cmp stdout want/new.json
+
+-- facts.jq --
+{outdated: .outdated_algorithm, files: .subtree.file_count, covered: .covered.file_count,
+ unnamed: .outside_unnamed_count, markers: .outside_folder_marker_count, skipped: .outside_skipped_count},
+(.rows[] | {pattern, files: .matched.file_count, have: .combination_count, possible: .possible_combination_count,
+ gaps: [.fields[] | [.min, .max, .range_status, .missing_count, .missing_examples]]})
+-- want/old.json --
+{"outdated":true,"files":24,"covered":22,"unnamed":1,"markers":null,"skipped":null}
+{"pattern":"runs/run-{1}/step-{2}.bin","files":22,"have":null,"possible":null,"gaps":[["01","06",null,null,[]],["01","05",null,null,[]]]}
+-- want/new.json --
+{"outdated":null,"files":24,"covered":22,"unnamed":1,"markers":1,"skipped":0}
+{"pattern":"runs/run-{1}/step-{2}.bin","files":22,"have":22,"possible":24,"gaps":[["01","06","complete",0,[]],["01","05","incomplete",1,["04"]]]}
+-- older.py --
+# Replaces the patterns stored for the one path that has them:
+# python3 older.py DATABASE FILE. A zero byte before the JSON says that it is
+# not compressed.
+import sqlite3
+import sys
+
+with open(sys.argv[2], "rb") as held:
+    patterns = b"\0" + held.read().strip()
+db = sqlite3.connect(sys.argv[1])
+with db:
+    changed = db.execute("UPDATE path_profiles SET patterns = ? WHERE patterns IS NOT NULL", (patterns,)).rowcount
+    db.execute("DELETE FROM path_pattern_rules")
+db.close()
+if changed != 1:
+    sys.exit("%d paths have stored patterns, not 1" % changed)
+-- old.json --
+{"format":1,"algorithm_version":"sample-frozen-19","inference":{"sample_size":23,"method":"sample_frozen_recount","capped":false,"cap_reasons":[]},"total":{"file_count":24,"size_bytes":22100,"unsized_files":0},"direct":{"file_count":1,"size_bytes":100,"unsized_files":0},"matched":{"file_count":22,"size_bytes":22000,"unsized_files":0},"distinct":1,"abstain":false,"rows":[{"template":"runs/run-{1}/step-{2}.bin","group":1,"measure":{"file_count":22,"size_bytes":22000,"unsized_files":0},"fields":[{"statistics":{"fixed_width":2,"distinct":6,"top":[{"value":"01","paths":4},{"value":"03","paths":4},{"value":"04","paths":4},{"value":"06","paths":4},{"value":"02","paths":3}],"integer_span":6,"range_status":"complete","missing_count":0},"position":0,"name":null,"type":"COUNTER","min":"01","max":"06","multiple":true,"complete":true},{"statistics":{"fixed_width":2,"distinct":4,"top":[{"value":"02","paths":6},{"value":"05","paths":6},{"value":"01","paths":5},{"value":"03","paths":5}],"integer_span":5,"range_status":"incomplete","missing_count":1},"position":1,"name":null,"type":"COUNTER","min":"01","max":"05","multiple":true,"complete":true}],"examples":["runs/run-01/step-01.bin","runs/run-01/step-02.bin","runs/run-01/step-03.bin"]}],"outside":{"file_count":2,"size_bytes":100,"unsized_files":0},"outside_unnamed_count":1,"outside_examples":[{"key":"README.md","size_bytes":100}],"descriptors":{"file_count":1,"size_bytes":100,"unsized_files":0},"descriptor_files":[{"name":"README.md","nearest":"README.md","measure":{"file_count":1,"size_bytes":100,"unsized_files":0}}],"largest_files":[{"key":"runs/run-01/step-01.bin","size_bytes":1000},{"key":"runs/run-01/step-02.bin","size_bytes":1000},{"key":"runs/run-01/step-03.bin","size_bytes":1000},{"key":"runs/run-01/step-05.bin","size_bytes":1000}],"immediate_folders":[{"name":"runs","nearest":"runs","measure":{"file_count":23,"size_bytes":22000,"unsized_files":0}}]}
+-- bucket.json --
+{
+  "README.md": [100, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/": [0, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-01/step-01.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-01/step-02.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-01/step-03.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-01/step-05.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-02/step-01.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-02/step-02.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-02/step-05.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-03/step-01.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-03/step-02.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-03/step-03.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-03/step-05.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-04/step-01.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-04/step-02.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-04/step-03.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-04/step-05.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-05/step-02.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-05/step-03.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-05/step-05.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-06/step-01.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-06/step-02.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-06/step-03.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/run-06/step-05.bin": [1000, "STANDARD", "2026-11-20T10:00:00.000Z"]
+}

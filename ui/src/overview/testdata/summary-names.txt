@@ -1,0 +1,9 @@
+work:lab/work/names  63 files · 428.0 KiB on disk
+  3 patterns hold 63 files (100%) · 428.0 KiB (100%) · from 63 sampled names
+      FILES     ON DISK  PATTERN (largest first)
+         44   352.0 KiB  \{set\}\\v2/run-{0,1,2,3}_step_{01..12 · 11 values}.bin
+                         e.g. \{set\}\\v2/run-0_step_01.bin
+         11    44.0 KiB  daily/{20240101..20240112 · 11 values}.csv
+          8    32.0 KiB  spelled/x{01..5 · 8 spellings}.txt
+  Outside all 3 patterns: 0 files · 0 B
+  Key: \{ and \} = braces in the names themselves; \\ = a backslash in the names themselves

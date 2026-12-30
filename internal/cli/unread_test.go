@@ -84,7 +84,7 @@ func TestOtherDiskOutput(t *testing.T) {
 				return
 			}
 			if fixture.name == "mount_top" {
-				refusal := "error: work:mount is on another disk\n  to add that disk: varve storage add " + nativeFixturePath("/mnt/work/mount") + " --mount-only\n"
+				refusal := "error: work:mount is on another disk, which is not recorded\n  to add that disk: varve storage add " + nativeFixturePath("/mnt/work/mount") + " --mount-only\n"
 				if exit != 1 || out != "" || diagnostic != refusal {
 					t.Errorf("want depth-zero mount refusal %q without figures, got exit %d, %q, %q", refusal, exit, out, diagnostic)
 				}

@@ -265,10 +265,10 @@ func TestOutputsEscapeAnEndSpace(t *testing.T) {
 		},
 			args: []string{"ls", "-o", "tsv", "s3://unrecorded-example/x "},
 			want: commandRun{exit: 1, stderr: `error: s3://unrecorded-example/x\u{20} names no Bucket of this record` + "\n" +
+				"  to read a public Bucket once: varve ls --anonymous 's3://unrecorded-example/x '\n" +
 				"  to add it: varve storage add s3://unrecorded-example --s3-region REGION\n" +
-				"  to read it live: retry your command\n" +
-				"  optional, for faster repeat or offline reads: varve inventory create SLUG\n" +
-				"  to read a public Bucket once: varve ls --anonymous 's3://unrecorded-example/x '\n"}},
+				"  then, to read it live: retry your command\n" +
+				"  optional, for faster repeat or offline reads: varve inventory create SLUG\n"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -35,6 +35,9 @@ varve ls lab/sub/open
 varve du lab/sub/open -o json
 stdin stdout
 exec jq -e '.coverage == "full" and .unread_entries == 0'
+varve patterns lab/sub/open
+stdout '^work:\S*lab/sub/open  1 file · '
+! stderr .
 varve show lab/sub/open -o json
 stdin stdout
 exec jq -e '.observation | .source == "inventory" and .coverage == "full" and .subtree.file_count == 1'
@@ -46,6 +49,8 @@ stderr '^note: 1 entry could not be read in this inventory$'
 varve du lab/sub -o json
 stdin stdout
 exec jq -e '.coverage == "truncated" and .unread_entries == 1 and .unread_entries_only == 1'
+varve patterns lab/sub
+stderr '^note: 1 entry could not be read in this inventory$'
 varve show lab/sub -o json
 stdin stdout
 exec jq -e '.observation | .coverage == "truncated" and .exclusions.io_error == 1 and .unread_entries_only == 1'

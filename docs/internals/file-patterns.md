@@ -152,10 +152,20 @@ malformed predicates, are refused when loaded and learned again; a stored
 summary keeps the algorithm name it was made with via
 [EncodeStoredPatterns and DecodeStoredPatterns](../../internal/storage/stored_patterns.go),
 and answers as it was stored, marked `outdated_algorithm` where that name is
-not this release's (`PatternsOutdated`), until an analysis replaces it.
+not this release's (`PatternsOutdated`), until an analysis replaces it. Its
+files, sizes and patterns were counted and stand. Its gaps and combinations
+may have meant something else, so the answer leaves them out
+(`Summary.ClaimsOmitted`) and the table says so.
 Loaded rules count a later listing exactly with `Rules.Recount` on one lane,
 or `Rules.Count` on several, whose lanes merge into the same summary.
 [Stored pattern tests](../../internal/storage/stored_patterns_test.go)
+
+The table is printed by `pathshape.WriteTable` from the answer of the API,
+which `tableSummary` turns back into a `Summary` with the version that made it
+(`pathshape.RestoreSummary`). A member of `Summary` that the table reads must
+therefore be in the stored form and in `PathPatterns` too.
+[tableSummary](../../internal/cli/summary.go) ·
+[TestSummaryHTTPToCLIParity](../../internal/cli/summary_test.go)
 
 `inventory analyze` uses these pieces to store every registered path's
 layouts, which `patterns` answers from with no read; see

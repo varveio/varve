@@ -18,39 +18,49 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
 )
 
-const (
-	patternsCommand = "patterns"
+// patternsTableFlags are the flags that choose what the table report of
+// patterns shows. No other format takes them, and a step to another folder
+// keeps them.
+var patternsTableFlags = []string{"values", "full", "outside"}
 
-	// patternsAlias is the name patterns had first. It still runs the
-	// command, which then notes the name it has now.
-	patternsAlias = "summary"
-)
+// patternsRules are the flags patterns refuses together.
+var patternsRules = rules{
+	needs:    [][2]string{{"s3-region", "anonymous"}},
+	excludes: append([][2]string{{"read-large", "live"}, {"read-large", "anonymous"}}, refreshExcludes...),
+	because: map[[2]string]string{
+		{"read-large", "live"}:      "--read-large reads the inventory in use",
+		{"read-large", "anonymous"}: "--read-large reads an inventory, which an unrecorded Bucket does not have",
+	},
+}
 
-// summaryWait bounds the call of summary a little past getPathPatterns's own
+// summaryWait bounds the call of patterns a little past getPathPatterns's own
 // 30-second limit, so that the operation's refusal arrives before the call
 // is given up.
 const summaryWait = 35 * time.Second
 
 func (a *app) newSummary() *cobra.Command {
 	var live liveReadFlags
-	command := &cobra.Command{Use: patternsCommand + " TARGET", Aliases: []string{patternsAlias}, Short: "Find the repeating path patterns under a folder or Bucket prefix", Args: operands([]string{"TARGET"}, 0, false)}
-	command.Flags().Bool("fields", false, "Show the observed fields under each pattern")
-	command.Flags().Bool("all", false, "Show every pattern, and cut no line to fit the terminal")
-	command.Flags().Bool("patterns", false, "Show the patterns without the folders, even where they sum up little")
-	command.Flags().Bool("folders", false, "Show the folders in place of the patterns")
+	command := &cobra.Command{Use: "patterns TARGET", Short: "Find the repeating path patterns under a folder or Bucket prefix", Args: operands([]string{"TARGET"}, 0, false)}
+	command.Flags().Bool("values", false, "Show the values, ranges and file counts of each varying part under each pattern")
+	command.Flags().Bool("full", false, "Show every pattern, and cut no line to fit the terminal")
 	command.Flags().Bool("outside", false, "Show up to 32 files outside the patterns, and README, LICENSE and similar files by name")
 	command.Flags().Bool("read-large", false, "Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds")
 	operationCommand(command)
 	live.add(command)
 	setFormats(command, []outputFormat{formatTable, formatTSV, formatJSON})
 	command.RunE = func(command *cobra.Command, args []string) error {
-		if err := (rules{needs: [][2]string{{"s3-region", "anonymous"}}, excludes: [][2]string{{"anonymous", "refresh"}, {"patterns", "folders"}, {"read-large", "live"}, {"read-large", "anonymous"}}}).check(command); err != nil {
+		if err := patternsRules.check(command); err != nil {
 			return err
 		}
-		if command.CalledAs() == patternsAlias {
-			a.note(command, programName+" "+patternsAlias+" is now "+programName+" "+patternsCommand)
+		if a.format != formatTable {
+			for _, name := range patternsTableFlags {
+				if command.Flags().Changed(name) {
+					return mistakef("--%s applies to the table and cannot be used with -o %s", name, a.format)
+				}
+			}
 		}
 		target, err := a.refreshReadTarget(args[0], live.refresh)
 		if err != nil {
@@ -68,12 +78,12 @@ func (a *app) newSummary() *cobra.Command {
 				word = target.head + ":" + target.tail
 			}
 			readLarge, _ := command.Flags().GetBool("read-large")
+			// Reject a Bucket-only read before a refresh can publish a new listing.
+			if readLarge && at.storage.Kind != apiv1.StorageKindBucket {
+				return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "read_large"},
+					"--read-large reads the inventory of a Bucket alone")
+			}
 			if live.refresh {
-				// Reject a Bucket-only read before the refresh can publish a new listing.
-				if readLarge && at.storage.Kind != apiv1.StorageKindBucket {
-					return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "read_large"},
-						"--read-large reads the inventory of a Bucket alone")
-				}
 				typedPath := at.path
 				if at, target.word, err = s.refreshTargetBeforeRead(ctx, at, target.word); err != nil {
 					return err
@@ -137,6 +147,11 @@ func (a *app) newSummary() *cobra.Command {
 					text := summaryLimitText(a.host, failure.Code(), failureDetails(failure.Details()), at.address(), target.word, word, at.path, at.storage.Kind == apiv1.StorageKindFilesystem, summaryReadFlags(command, source != nil))
 					return explained(failure, text)
 				}
+				if source != nil && at.storage.Kind == apiv1.StorageKindFilesystem && a.format != formatJSON && isReason(err, storage.ReasonNotAFolder) {
+					if refusal := s.summaryTargetRefusal(ctx, at, nil, source, a.format == formatTSV); refusal != nil {
+						return refusal
+					}
+				}
 				return s.liveReadRefusal(at, target.word, err)
 			}
 			if response.JSON200 == nil {
@@ -146,10 +161,10 @@ func (a *app) newSummary() *cobra.Command {
 				return err
 			}
 			if !summaryHasCounts(response.JSON200) {
-				return errors.New("summary response contains a null file count")
+				return errors.New("the patterns answer contains a null file count")
 			}
 			if source == nil && at.storage.Kind == apiv1.StorageKindFilesystem && *response.JSON200.Subtree.FileCount == 0 {
-				if err := s.summaryTargetRefusal(ctx, at, response.JSON200.InventoryID, a.format == formatTSV); err != nil {
+				if err := s.summaryTargetRefusal(ctx, at, response.JSON200.InventoryID, nil, a.format == formatTSV); err != nil {
 					return err
 				}
 			}
@@ -167,7 +182,11 @@ func (a *app) newSummary() *cobra.Command {
 				if response.JSON200.Estimate != nil && at.public == nil && !s.serverReadOnly(ctx) {
 					count = a.connected(command, []step{{text: a.commandLine(programName+" inventory analyze", at.label(), "--pattern-counts", "fresh")}})[0].text
 				}
-				if err := a.writeSummary(command, now, printableTarget(at.shown(response.JSON200.Path)), word, count, response, at.storage.ShownOnDisk(), source != nil); err != nil {
+				label := printableTarget(at.shown(response.JSON200.Path))
+				if live.refresh {
+					a.note(command, "refreshed "+label+" in the inventory in use")
+				}
+				if err := a.writeSummary(command, now, label, word, count, response, at.storage.ShownOnDisk(), source != nil); err != nil {
 					return err
 				}
 				if source != nil {
@@ -191,8 +210,9 @@ func (a *app) newSummary() *cobra.Command {
 	return command
 }
 
-// summaryTargetRefusal is du's refusal of the TARGET of a summary of a
-// Filesystem from an inventory that counts no file there (duRefusal): a
+// summaryTargetRefusal is du's refusal of the TARGET of patterns of a
+// Filesystem (duRefusal) from an inventory that counts no file there, or from
+// source, live, which refused it as no folder: a
 // file, another entry that is no folder, or a path that a complete
 // listing does not have, which getPathPatterns answers with counts of 0.
 // A Bucket prefix with nothing under it is no failure of a summary. It reads getUsage of
@@ -202,15 +222,15 @@ func (a *app) newSummary() *cobra.Command {
 // getUsage fails, as when the inventory was detached in between, it is nil
 // too, and the summary is printed as answered; only the end of ctx is
 // returned.
-func (s *session) summaryTargetRefusal(ctx context.Context, at resolved, inventory *apiv1.InventoryID, wire bool) error {
+func (s *session) summaryTargetRefusal(ctx context.Context, at resolved, inventory *apiv1.InventoryID, source *apiv1.Source, wire bool) error {
 	read, cancel := callContext(ctx, summaryWait)
 	defer cancel()
-	response, err := s.duUsage(read, at, apiv1.GetUsageParams{Path: &at.path, Depth: new(0)})
+	response, err := s.duUsage(read, at, apiv1.GetUsageParams{Path: &at.path, Depth: new(0), Source: source})
 	if err != nil {
 		return ctx.Err()
 	}
 	usage := *response.JSON200
-	if inventory == nil || usage.InventoryID == nil || *usage.InventoryID != *inventory {
+	if source == nil && (inventory == nil || usage.InventoryID == nil || *usage.InventoryID != *inventory) {
 		return nil
 	}
 	return s.duRefusal(ctx, at, usage, wire)
@@ -282,37 +302,35 @@ func summaryLimitText(h host, code apierr.Code, details failureDetails, address,
 	}}
 }
 
+// summaryTSVColumns are the columns of patterns -o tsv, in order.
+var summaryTSVColumns = []string{"pattern", "display_pattern", "file_count", "size_bytes", "example", "unsized_files", "allocated_bytes", "abstained", "coverage"}
+
+// writeSummaryTSV prints every row of the answer, each with the verdict and
+// the coverage of the whole answer. The rows of an estimate have no counts,
+// and it has no verdict.
 func writeSummaryTSV(w io.Writer, r *apiv1.PathPatterns, noHeader bool) error {
+	var out strings.Builder
 	if !noHeader {
-		if _, err := fmt.Fprintln(w, "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes"); err != nil {
-			return err
-		}
+		out.WriteString(strings.Join(summaryTSVColumns, "\t") + "\n")
 	}
 
-	if r.Abstained != nil && *r.Abstained {
-		return nil
-	}
 	for _, row := range r.Rows {
-		if r.Estimate != nil {
-			// An estimate counts no row.
-			var example *string
-			if len(row.Examples) > 0 {
-				example = &row.Examples[0]
-			}
-			if _, err := fmt.Fprintf(w, "%s\t\\N\t\\N\t%s\t\\N\t\\N\n", tsvValue(row.Pattern), tsvValue(example)); err != nil {
-				return err
-			}
-			continue
-		}
 		var example *string
 		if len(row.Examples) > 0 {
 			example = &row.Examples[0]
 		}
-		if _, err := fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%d\t%s\n", tsvValue(row.Pattern), *row.Matched.FileCount, tsvValue(row.Matched.SizeBytes), tsvValue(example), row.Matched.UnsizedFiles, tsvValue(row.Matched.AllocatedBytes)); err != nil {
-			return err
+		var files, size, unsized, allocated any
+		if r.Estimate == nil {
+			files, size, unsized, allocated = row.Matched.FileCount, row.Matched.SizeBytes, row.Matched.UnsizedFiles, row.Matched.AllocatedBytes
 		}
+		cells := []string{
+			tsvValue(row.Pattern), tsvValue(tablePattern(row).Display()), tsvValue(files), tsvValue(size), tsvValue(example),
+			tsvValue(unsized), tsvValue(allocated), tsvValue(r.Abstained), tsvValue(r.Coverage),
+		}
+		out.WriteString(strings.Join(cells, "\t") + "\n")
 	}
-	return nil
+	_, err := io.WriteString(w, out.String())
+	return err
 }
 
 // writeSummary prints a pattern report. disk says that its sizes are the space
@@ -320,8 +338,8 @@ func writeSummaryTSV(w io.Writer, r *apiv1.PathPatterns, noHeader bool) error {
 func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target, count string, response *apiv1.GetPathPatternsResponse, disk, live bool) error {
 	r := response.JSON200
 	flags := command.Flags()
-	fields, _ := flags.GetBool("fields")
-	all, _ := flags.GetBool("all")
+	values, _ := flags.GetBool("values")
+	full, _ := flags.GetBool("full")
 	truncated := inventoryResultIsLowerBound(&apiv1.InventoryResult{
 		Coverage: r.Coverage, UnreadEntriesOnly: r.UnreadEntriesOnly,
 	})
@@ -330,19 +348,16 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 		width = 0
 	}
 	options := pathshape.TableOptions{
-		Fields: fields, Truncated: truncated, Incomplete: r.Coverage == apiv1.CoverageTruncated,
-		Width: width, All: all, Color: a.color(),
-	}
-	if forced, _ := flags.GetBool("patterns"); forced {
-		options.View = pathshape.ViewLayouts
-	}
-	if folders, _ := flags.GetBool("folders"); folders {
-		options.View = pathshape.ViewFolders
+		Values: values, Truncated: truncated, Incomplete: r.Coverage == apiv1.CoverageTruncated,
+		Width: width, Full: full, Color: a.color(), NoHeader: a.flags.noHeader,
+		Names:       pathshape.OptionNames{Values: "--values", Full: "--full"},
+		UnknownSize: unknownSize,
 	}
 	filesystem := strings.HasPrefix(r.StorageID, string(extid.Filesystem)+"_")
 	source := summaryReadFlags(command, live)
-	options.FolderCommand = func(name string) string {
-		folder := step{text: summaryFolderCommand(a.host, target, r.Path, name, filesystem, source...)}
+	folderFlags := slices.Concat(source, tableFlagsGiven(command))
+	options.NextCommand = func(prefix string) string {
+		folder := step{text: summaryFolderCommand(a.host, target, r.Path, strings.TrimSuffix(prefix, "/"), filesystem, folderFlags...)}
 		return a.connected(command, []step{folder})[0].text
 	}
 	sizes := step{text: a.targetLine(a.commandLine(programName+" du", source...), target)}
@@ -363,11 +378,15 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 	// An estimate counts no row: it has its own rows, and the notes of
 	// every answer around them.
 	if r.Estimate != nil {
-		if err := writeEstimate(command.OutOrStdout(), options.Source, label, options.Truncated, count, r); err != nil {
+		if err := writeEstimate(command.OutOrStdout(), options.Source, label, options.Truncated, a.flags.noHeader, count, r); err != nil {
 			return err
 		}
 	} else {
-		if err := pathshape.WriteTable(command.OutOrStdout(), tableSummary(r, disk), label, lineTime(r.ObservedAt), options); err != nil {
+		summary, err := tableSummary(r, disk)
+		if err != nil {
+			return err
+		}
+		if err := pathshape.WriteTable(command.OutOrStdout(), summary, label, lineTime(r.ObservedAt), options); err != nil {
 			return err
 		}
 		if outside, _ := flags.GetBool("outside"); outside {
@@ -441,10 +460,13 @@ func writeSummaryOutside(w io.Writer, r *apiv1.PathPatterns, onDisk, truncated b
 	return nil
 }
 
-// summarySize formats a summary byte figure, or "unknown" when absent.
+// unknownSize stands for a size that a report of patterns does not know.
+const unknownSize = "unknown"
+
+// summarySize formats a summary byte figure, or unknownSize when absent.
 func summarySize(size *int64, truncated bool, mark func(string, bool) string) string {
 	if size == nil {
-		return "unknown"
+		return unknownSize
 	}
 	return mark(formatBytes(*size), truncated)
 }
@@ -480,6 +502,18 @@ func summaryReadFlags(command *cobra.Command, live bool) []string {
 		source = append(source, "--max-duration", duration)
 	}
 	return source
+}
+
+// tableFlagsGiven are the patternsTableFlags typed, which the command of
+// another folder keeps.
+func tableFlagsGiven(command *cobra.Command) []string {
+	var given []string
+	for _, name := range patternsTableFlags {
+		if set, _ := command.Flags().GetBool(name); set {
+			given = append(given, "--"+name)
+		}
+	}
+	return given
 }
 
 // summaryFolderWord is the target of the folder child under target. A Bucket
@@ -572,8 +606,10 @@ func tableExamples(files []apiv1.PathPatternFile, onDisk bool) []pathshape.Examp
 }
 
 // tableSummary gives the renderer the answer as the engine would have made
-// it, with sizes that are the space on disk where onDisk says so.
-func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathshape.Summary {
+// it, with sizes that are the space on disk where onDisk says so. It keeps the
+// version that made it, without which the renderer leaves out the gaps and the
+// combinations, and fails where the answer names none.
+func tableSummary(r *apiv1.PathPatterns, onDisk bool) (pathshape.Summary, error) {
 	s := pathshape.Summary{
 		Total:   tableMeasure(r.Subtree, onDisk),
 		Direct:  tableMeasure(r.Direct, onDisk),
@@ -593,6 +629,16 @@ func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathshape.Summary {
 		FoldersCapped: slices.Contains(r.Caps, "folder_limit"),
 		FolderLayouts: map[string]bool{},
 		OnDisk:        onDisk,
+	}
+	// Counts that are not known print nothing, as none does.
+	if r.OutsideFolderMarkerCount != nil {
+		s.Outside.FolderMarkers = *r.OutsideFolderMarkerCount
+	}
+	if r.OutsideSkippedCount != nil {
+		s.Outside.Skipped = *r.OutsideSkippedCount
+	}
+	if r.NextFolder != nil {
+		s.NextPrefix = *r.NextFolder + "/"
 	}
 	if r.OtherEntries != nil && r.OtherEntries.FileCount != nil {
 		s.Others = tableMeasure(*r.OtherEntries, onDisk)
@@ -620,13 +666,27 @@ func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathshape.Summary {
 		})
 	}
 	for _, row := range r.Rows {
-		item := pathshape.Row{Template: row.Pattern, Group: row.Group, Measure: tableMeasure(row.Matched, onDisk), Examples: row.Examples}
-		for _, f := range row.Fields {
-			item.Fields = append(item.Fields, tableField(f))
+		item := tablePattern(row)
+		item.Measure, item.Examples = tableMeasure(row.Matched, onDisk), row.Examples
+		if row.PossibleCombinationCount != nil {
+			item.PossibleCombinations = *row.PossibleCombinationCount
+		}
+		if row.CombinationCount != nil {
+			item.Combinations = *row.CombinationCount
 		}
 		s.Top = append(s.Top, item)
 	}
-	return s
+	return pathshape.RestoreSummary(r.AlgorithmVersion, s)
+}
+
+// tablePattern reads the pattern of a row back into the engine's row, without
+// its figures.
+func tablePattern(row apiv1.PathPatternRow) pathshape.Row {
+	item := pathshape.Row{Template: row.Pattern, Group: row.Group}
+	for _, f := range row.Fields {
+		item.Fields = append(item.Fields, tableField(f))
+	}
+	return item
 }
 
 // tableField reads a field's profile back into the engine's evidence.
@@ -650,12 +710,15 @@ func tableField(f apiv1.PathPatternField) pathshape.Evidence {
 		return e
 	}
 
-	st := &pathshape.FieldStatistics{Timestamp: f.CalendarTimestamp}
+	st := &pathshape.FieldStatistics{Timestamp: f.CalendarTimestamp, MissingExamples: f.MissingExamples}
 	if f.Distinct != nil {
 		st.Distinct = *f.Distinct
 	}
 	if f.DistinctMoreThan != nil {
 		st.MoreThan = *f.DistinctMoreThan
+	}
+	if f.DistinctNumbers != nil {
+		st.DistinctNumbers = *f.DistinctNumbers
 	}
 	if f.FixedWidth != nil {
 		st.Width = *f.FixedWidth
