@@ -190,7 +190,7 @@ however often its source is closed. A nil admission admits every read at once.
 
 Each of these calls asks once:
 
-- browsing: a page of contents, a key looked up, a level checked or totaled, or an inventory
+- browsing: a page of contents, a key looked up, a level's folders totaled, or an inventory
   checked again;
 - usage reports of a storage and of a machine, patterns and the files under a path, figures and
   groups, and metadata;
@@ -198,6 +198,9 @@ Each of these calls asks once:
 - a range version's capture;
 - an import, a received listing (`Reads.ReadReceived`) and the folder read of a settlement;
 - a runner's measure of the bytes its inventories store (`Reads.Admit`).
+
+A Bucket level read whole for a sort asks once for its names, and then once for each batch of
+its entries that it sums, so other reads take their turns between them.
 
 Live listings are not admitted: a Bucket's children, a key looked up or a level scanned live, and
 a Filesystem's live patterns with the temporary listing they replay.
