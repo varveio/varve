@@ -25,6 +25,8 @@ For an import-only external Filesystem (`filesystem.external_uri`), Varve checks
 
 The scheme of `uri` says a Bucket's or remote Filesystem's protocol, and the rest of it names the storage by the parts its protocol's address lists.
 A `uri` whose scheme no protocol of this server has, whose parts do not match, or that goes on to name a key or path is `INVALID_REQUEST` with the field `uri`. One `/` may end it.
+So is a Bucket whose name, container or account has a `:` or a `%`, which can be a credential or a port. The message does not repeat it.
+A colon is taken in one case: `s3://TENANT:BUCKET`, the bucket of a tenant of a Ceph gateway, with an `options.endpoint_url` that is not Amazon's. TENANT is 1 to 64 letters, digits and `_`, and not an access key's ID (20 capitals and digits). BUCKET is 3 to 63 lowercase letters, digits, `.` and `-`, with a letter or digit at each end, and not a port. A secret of that form cannot be told from a bucket.
 A remote Filesystem (such as `hdfs://NAMESERVICE`) is identified by its URI.
 
 One URI is one Filesystem. Adding a URI that is recorded import-only as a remote Filesystem, or the other way round, gives `STORAGE_CONFLICT` with the field `protocol`.

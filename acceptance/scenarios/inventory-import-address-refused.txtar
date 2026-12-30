@@ -1,0 +1,32 @@
+# The address of a listing or a report that may hold a credential is refused as
+# the member it was given for, before anything is read, and is not printed.
+
+cp $SCENARIO_HELPERS/error.jq error.jq
+
+varve storage add s3://photos --slug photos --s3-region us-east-1
+
+! varve inventory import photos s3://minio:EXAMPLESECRET/listing/ -o json
+! stderr EXAMPLESECRET
+stdin stderr
+exec jq -c -f error.jq --args field
+cmp stdout want/location.json
+
+! varve inventory import photos s3://minio:EXAMPLESECRET/manifest.json --format s3-inventory
+cmp stderr want/report.txt
+! varve inventory import photos s3://reports:9000/manifest.json --format s3-inventory
+cmp stderr want/report.txt
+! varve inventory import photos s3://research:reports/manifest.json --format s3-inventory -o json
+stderr 'needs the endpoint of the store that has the tenant'
+stdin stderr
+exec jq -c -f error.jq --args field
+cmp stdout want/location.json
+
+varve inventory list photos -o json
+stdin stdout
+exec jq -c .items
+stdout '^\[\]$'
+
+-- want/location.json --
+["INVALID_REQUEST","location"]
+-- want/report.txt --
+error: "location" has a query, a fragment, a port or a credential

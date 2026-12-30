@@ -356,10 +356,9 @@ func TestWriteCommandsRefuseDotDotAfterLink(t *testing.T) {
 	}
 }
 
-// TestDisplayWord prints a URI as api/v1/spec/cli/errors.md does: whole
-// when its rest holds no @, ? or #, and otherwise only its scheme, its
-// host and, when it holds no @, its path, then [redacted]; no host when
-// its last @ follows its first /, ? or #.
+// TestDisplayWord prints a URI as api/v1/spec/cli/errors.md does: without its
+// user information, and as its scheme alone where a credential may have no @
+// before the first /, ? or #.
 func TestDisplayWord(t *testing.T) {
 	for word, want := range map[string]string{
 		"http://example.com/atlas":                  "http://example.com/atlas",
@@ -373,10 +372,10 @@ func TestDisplayWord(t *testing.T) {
 		"https://h?to=a@b/c":                        "https://h?to=a@b/c",
 		"ftp://h/x?to=a@b":                          "ftp://h/x?to=a@b",
 		"https://u:p@h/x?view=full":                 "https://[redacted]@h/x?view=full",
-		"https://u:p/w@h/a#frag":                    "https://u:p/w@h/a#frag",
-		"https://u:p?x@h/a":                         "https://u:p?x@h/a",
-		"https://u:p#x@h/a?sig=T":                   "https://u:p#x@h/a?sig=T",
-		"https://u:p?x/y@h/a#frag":                  "https://u:p?x/y@h/a#frag",
+		"https://u:p/w@h/a#frag":                    "https://[redacted]",
+		"https://u:p?x@h/a":                         "https://[redacted]",
+		"https://u:p#x@h/a?sig=T":                   "https://[redacted]",
+		"https://u:p?x/y@h/a#frag":                  "https://[redacted]",
 		"https://u:p@h:8080?view=full":              "https://[redacted]@h:8080?view=full",
 		"https://u:PRIVATE@h/x":                     "https://[redacted]@h/x",
 		"HTTPS://u:p@h/x?view=full":                 "HTTPS://[redacted]@h/x?view=full",
@@ -385,10 +384,15 @@ func TestDisplayWord(t *testing.T) {
 		"file://u:PRIVATE@h/x":                      "file://[redacted]@h/x",
 		"s3://name:pass@bucket/x?view=full#frag":    "s3://[redacted]@bucket/x?view=full#frag",
 		"s3://u:p@bucket/x?view=full":               "s3://[redacted]@bucket/x?view=full",
-		"s3://u:p/w@b/k?q#f":                        "s3://u:p/w@b/k?q#f",
-		"s3://name:PRIVATE/foo@bucket/key":          "s3://name:PRIVATE/foo@bucket/key",
-		"s3://name:PASS/word@bucket/key":            "s3://name:PASS/word@bucket/key",
+		"s3://u:p/w@b/k?q#f":                        "s3://[redacted]",
+		"s3://name:PRIVATE/foo@bucket/key":          "s3://[redacted]",
+		"s3://name:PASS/word@bucket/key":            "s3://[redacted]",
 		"s3://u:PRIVATE@bucket":                     "s3://[redacted]@bucket",
+		"s3://name:PRIVATE/key":                     "s3://[redacted]",
+		"s3://u%3APRIVATE%40bucket/key":             "s3://[redacted]",
+		"s3://bucket:9000/key":                      "s3://[redacted]",
+		"hdfs://nn:8020/key":                        "hdfs://nn:8020/key",
+		"bq://example.com:logs.set":                 "bq://example.com:logs.set",
 		"s3://[red/private@bucket/key":              "s3://[red/private@bucket/key",
 		"s3://bucket/key?view=full":                 "s3://bucket/key?view=full",
 		"gs://my_bucket/key?view=full":              "gs://my_bucket/key?view=full",
@@ -423,7 +427,7 @@ func TestRefusalPrintsTheTypedWord(t *testing.T) {
 		{args: []string{"inventory", "import", "work", "ftp://x"}, want: commandRun{exit: 2, stderr: "error: ftp://x has a scheme Varve does not read\n  see: varve inventory import --help\n"}},
 		{args: []string{"storage", "add", "foo://x"}, want: commandRun{exit: 2, stderr: "error: foo://x has a scheme Varve does not read\n  see: varve storage add --help\n"}},
 		{args: []string{"ls", "https://u:SECRET@h/x?view=full"}, want: commandRun{exit: 2, stderr: "error: https://[redacted]@h/x?view=full has a scheme Varve does not read\n  see: varve ls --help\n"}},
-		{args: []string{"ls", "https://h?to=a@example.com&token=PRIVATE"}, want: commandRun{exit: 2, stderr: "error: https://h?to=a@example.com&token=PRIVATE has a scheme Varve does not read\n  see: varve ls --help\n"}},
+		{args: []string{"ls", "https://h?to=a@example.com&view=full"}, want: commandRun{exit: 2, stderr: "error: https://h?to=a@example.com&view=full has a scheme Varve does not read\n  see: varve ls --help\n"}},
 		{args: []string{"ls", "file://u:SECRET@h/x?view=full"}, want: commandRun{exit: 2, stderr: "error: \"file://[redacted]@h/x?view=full\" is not a TARGET: a file:// URI names an absolute path, file:///…\n  see: varve ls --help\n"}},
 		{args: []string{"ls", "HTTPS://u:SECRET@h/x?view=full"}, want: commandRun{exit: 2, stderr: "error: \"HTTPS://[redacted]@h/x?view=full\" is not a TARGET\n  see: varve ls --help\n"}},
 		{args: []string{"storage", "show", "https://u:SECRET@h/x?view=full"}, want: commandRun{exit: 2, stderr: "error: \"https://[redacted]@h/x?view=full\" is not a STORAGE\n  see: varve storage show --help\n"}},
@@ -435,7 +439,7 @@ func TestRefusalPrintsTheTypedWord(t *testing.T) {
 		{args: []string{"inventory", "show", "https://u:SECRET@h/x?view=full"}, want: commandRun{exit: 2, stderr: "error: \"https://[redacted]@h/x?view=full\" is not an INVENTORY (inv_…)\n  see: varve inventory show --help\n"}},
 		{args: []string{"show", "s3://u:SECRET@bucket/x?view=full#frag"}, want: commandRun{exit: 1, stderr: "error: s3://[redacted]@bucket/x?view=full#frag names no Bucket of this record\n"}, storage: "s3://[redacted]@bucket/x?view=full#frag"},
 		{args: []string{"show", "s3://u:SECRET@bucket/x"}, want: commandRun{exit: 1, stderr: "error: s3://[redacted]@bucket/x names no Bucket of this record\n"}, storage: "s3://[redacted]@bucket/x"},
-		{args: []string{"show", "s3://u:PRIVATE/p@bucket/x"}, want: commandRun{exit: 1, stderr: "error: s3://u:PRIVATE/p@bucket/x names no Bucket of this record\n  to add it: varve storage add s3://u:PRIVATE --s3-region REGION\n"}, storage: "s3://u:PRIVATE/p@bucket/x"},
+		{args: []string{"show", "s3://u:PRIVATE/p@bucket/x"}, want: commandRun{exit: 1, stderr: "error: s3://[redacted] names no Bucket of this record\n"}, storage: "s3://[redacted]"},
 		{args: []string{"show", "s3://[red/private@bucket/key"}, want: commandRun{exit: 1, stderr: "error: s3://[red/private@bucket/key names no Bucket of this record\n  to add it: varve storage add 's3://[red' --s3-region REGION\n"}, storage: "s3://[red/private@bucket/key"},
 		{args: []string{"show", "s3://bucket/x?view=full"}, want: commandRun{exit: 1, stderr: "error: s3://bucket/x?view=full names no Bucket of this record\n  to add it: varve storage add s3://bucket --s3-region REGION\n"}, storage: "s3://bucket/x?view=full"},
 	} {

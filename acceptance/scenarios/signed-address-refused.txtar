@@ -1,0 +1,22 @@
+# The address of a signed URL carries a credential. Every command refuses it
+# before it reads or sends anything, however it was pasted, and prints none of it.
+
+! varve ls --live 's3://photos/2026?X-Amz-Signature=EXAMPLESECRET'
+cmp stderr want/ls.txt
+! varve ls --live 's3://photos/2026#X-Amz-Signature=EXAMPLESECRET'
+cmp stderr want/ls.txt
+! varve ls --live 's3://photos/2026%3FX-Amz-Security-Token=EXAMPLESECRET'
+cmp stderr want/ls.txt
+! varve ls --live 's3:/photos/2026?X-Amz-Signature=EXAMPLESECRET'
+cmp stderr want/ls.txt
+! varve storage add 'gs://photos#X-Goog-Signature=EXAMPLESECRET' --slug photos
+! stderr EXAMPLESECRET
+stderr '^error: Remove the signature query from the address and try again\.$'
+
+# Any other ? or # is part of a key.
+! varve ls --live 's3://photos/2026?design=EXAMPLE'
+stderr '^error: s3://photos/2026\?design=EXAMPLE names no Bucket of this record$'
+
+-- want/ls.txt --
+error: Remove the signature query from the address and try again.
+  see: varve ls --help

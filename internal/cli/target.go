@@ -136,21 +136,19 @@ func (g grammar) readOperand(word string, writing bool) (typedTarget, error) {
 	return typedTarget{word: word, form: formHeadRest, head: head, tail: tail}, nil
 }
 
-// refuseSignature checks the literal query before the address is interpreted.
+// refuseSignature refuses an address with a signed URL's query before it is
+// interpreted. An address begins with a scheme, or with a reserved word and a
+// colon: s3:/BUCKET/KEY has lost a slash and names nothing else.
 func (g grammar) refuseSignature(word string) error {
-	prefix := uriShape.FindString(word)
-	if prefix == "" || (g.windows && len(prefix) == len("c://")) {
+	scheme, _, colon := strings.Cut(word, ":")
+	if g.windows && len(scheme) == 1 {
 		return nil
 	}
-
-	address, _, _ := strings.Cut(word, "#")
-	_, query, _ := strings.Cut(address, "?")
-	for member := range strings.SplitSeq(query, "&") {
-		name, _, _ := strings.Cut(member, "=")
-		switch strings.ToLower(name) {
-		case "sig", "x-amz-signature", "x-goog-signature":
-			return mistake("Remove the signature query from the address and try again.")
-		}
+	if !uriShape.MatchString(word) && !(colon && len(scheme) > 1 && storage.ReservedTargetHead(strings.ToLower(scheme))) {
+		return nil
+	}
+	if storage.SignedAddress(word) {
+		return mistake("Remove the signature query from the address and try again.")
 	}
 
 	return nil
@@ -182,7 +180,9 @@ func displayWord(word string) string {
 	return shown
 }
 
-// redacted masks only user information in the authority of a scheme word.
+// redacted masks what may be a credential in the authority of a scheme word: its
+// user information, or, where one has no @ to end it (storage.HidesCredential),
+// all that follows the scheme.
 func redacted(word string) (shown string, kept int) {
 	if !uriShape.MatchString(word) {
 		return word, len(word)
@@ -196,6 +196,9 @@ func redacted(word string) (shown string, kept int) {
 	}
 	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
 		return word[:start] + "[redacted]" + rest[at:], start
+	}
+	if storage.HidesCredential(scheme, authority) {
+		return word[:start] + "[redacted]", start
 	}
 
 	return word, len(word)

@@ -429,14 +429,14 @@ func writeRemoteFilesystemAdd(body *apiv1.CreateStorageRequest, protocol storage
 // uriBucket is what follows the scheme of a bucket's URI: its first parts
 // components, the bucket, or the account and container. One "/" at the end
 // is no key; anything more is the mistake of a URI that names a key. A
-// bucket or container holding @, ? or # (a user, a query or a fragment) is
-// no Bucket URI, refused without echoing what it holds, whether or not a
-// key follows it.
+// bucket or container holding @, ? or # (a user, a query or a fragment) or %
+// (one of them encoded) is no Bucket URI, refused without echoing what it holds,
+// whether or not a key follows it.
 func uriBucket(word, scheme string, parts int) (string, error) {
 	rest := strings.TrimPrefix(word, scheme)
 	components := strings.SplitN(rest, "/", parts+1)
 	bucket := strings.Join(components[:min(parts, len(components))], "/")
-	if strings.ContainsAny(bucket, "@?#") {
+	if strings.ContainsAny(bucket, "@?#%") {
 		return "", mistakef("%q is not a Bucket URI", displayWord(word))
 	}
 

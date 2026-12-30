@@ -405,6 +405,24 @@ func TestInventoryImportReportRedactsCredentialPaths(t *testing.T) {
 			t.Errorf("the failure says %q, want %q", combined, want)
 		}
 	})
+
+	// Swath words a usage error for its own command. Varve names the option, and
+	// leaves an address Swath redacted as it is.
+	t.Run("usage error names the option", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		cmd := New(nil, nil, &stdout, &stderr, BuildInfo{Version: developmentVersion}, Runners{
+			ImportReport: func(_ context.Context, _ swath.ImportOptions) (swath.ImportResult, error) {
+				return swath.ImportResult{}, fmt.Errorf("%w: --seed-from s3://b/p?[redacted]: want a local path", swath.ErrUsage)
+			},
+		})
+		cmd.SetArgs([]string{"--endpoint", srv.URL, "inventory", "import", "lake", "gs://inv-bucket/manifest.json", "--format", "gcs-inventory", "--option", "seed_from=/old/listing"})
+		if err := cmd.Execute(); err == nil {
+			t.Fatal("expected failure")
+		}
+		if got, want := stderr.String(), "option seed_from s3://b/p?[redacted]: want a local path\n"; !strings.HasSuffix(got, want) || strings.Contains(got, "--seed-from") {
+			t.Errorf("the failure says %q, want it to end %q", got, want)
+		}
+	})
 }
 
 func TestInventoryImportReportServerWaitedOutput(t *testing.T) {

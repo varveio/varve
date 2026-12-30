@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/swath/report"
 	"github.com/varveio/swath/source"
 
@@ -352,6 +353,11 @@ func ValidateReportRequest(formatName, location string, options map[string]strin
 		validated, err = report.Validate(formatName, location, options, policy)
 	}
 	if err == nil {
+		scheme, rest, _ := strings.Cut(validated.Source, "://")
+		if bucket, _, _ := strings.Cut(rest, "/"); strings.EqualFold(scheme, "s3") && tenantName(bucket) && withoutTenants(options[OptionEndpointURL]) {
+			field := fieldPrefix + "location"
+			return report.Validated{}, invalidStorageMember(field, tenantNeedsEndpoint)
+		}
 		return validated, nil
 	}
 	if optErr, ok := errors.AsType[*report.OptionError](err); ok {
@@ -365,7 +371,24 @@ func ValidateReportRequest(formatName, location string, options map[string]strin
 	if _, ok := report.Lookup(formatName); !ok {
 		field = fieldPrefix + "format"
 	}
-	return report.Validated{}, apierr.New(apierr.CodeInvalidRequest, err.Error(), map[string]any{"field": field})
+	return report.Validated{}, apierr.New(apierr.CodeInvalidRequest, reportRefusal(field, location, err), map[string]any{"field": field})
+}
+
+// reportRefusal is the message of err, Swath's refusal of field, a report's
+// format or its location. An address that may hold a credential is refused as a
+// listing's is (ListingLocation).
+func reportRefusal(field, location string, err error) string {
+	problem := strings.TrimPrefix(err.Error(), listing.ErrInvalidRequest.Error()+": ")
+	if scheme, rest, remote := strings.Cut(location, "://"); remote {
+		authority, _, _ := strings.Cut(rest, "/")
+		if SignedAddress(location) || strings.ContainsAny(rest, "?#") || strings.Contains(authority, "@") || HidesCredential(scheme, authority) {
+			problem = "has a query, a fragment, a port or a credential"
+		}
+	}
+	if !strings.HasPrefix(problem, "has ") {
+		problem = "is refused: " + problem
+	}
+	return fmt.Sprintf(`"%s" %s`, field, problem)
 }
 
 // ReportOptionValuesToText validates wire option values against format's

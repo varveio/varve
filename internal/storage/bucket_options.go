@@ -117,7 +117,8 @@ func (record BucketRecord) WithOption(name, value string) BucketRecord {
 }
 
 // address is the Bucket's identity and settings in their stored form.
-// requested says that a request gives them, so that checkCredentialName holds.
+// requested says that a request gives them, so that checkCredentialName and
+// checkTenant hold.
 func (bucket NewBucket) address(requested bool) (BucketRecord, error) {
 	protocol, known := ProtocolOf(bucket.Provider)
 	if !known {
@@ -142,6 +143,11 @@ func (bucket NewBucket) address(requested bool) (BucketRecord, error) {
 		return BucketRecord{}, err
 	}
 	record.Options = options
+	if requested {
+		if err := checkTenant(record); err != nil {
+			return BucketRecord{}, err
+		}
+	}
 
 	for _, member := range record.Pricing.members(BucketPricing{}) {
 		if member.stated && !slices.Contains(protocol.Pricing, member.name) {
@@ -171,6 +177,9 @@ func (protocol BucketProtocol) checkAddress(record BucketRecord) error {
 		// user:password@bucket does, so the refusal does not repeat it.
 		if validateBucketName(parts[i]) != nil {
 			return invalidStorageMember("uri", "must be "+protocol.addressForm(""))
+		}
+		if HidesCredential(protocol.Scheme, parts[i]) && protocol.Provider != BucketProviderS3 {
+			return protocol.credentialInAddress()
 		}
 		if part.Pattern != "" && !regexp.MustCompile(part.Pattern).MatchString(parts[i]) {
 			return invalidStorageMember("uri", fmt.Sprintf("must be %s, and %q is not a valid %s", protocol.addressForm(""), parts[i], strings.ToLower(part.Label)))

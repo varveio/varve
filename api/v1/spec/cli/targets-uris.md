@@ -18,12 +18,13 @@ With or without a recorded Bucket called `hf`, the CLI refuses `hf://x`. It neve
 
 A provider's signed address for one object carries a credential in its query. Varve reads no storage with it.
 
-Check a word only if it begins with a scheme, in any letter case. The operands are TARGET, PATH (the operand of `storage add`, and `--path`), LOCATION and STORAGE.
+Check a word only if it begins with a scheme, in any letter case, or with a [word that cannot be a HEAD](targets-forms.md#look-up-the-head), of two or more letters, and a colon (`s3:/b/k`, which has lost a slash). The operands are TARGET, PATH (the operand of `storage add`, and `--path`), LOCATION and STORAGE.
 Check the word as typed, before cleaning, placement, tracing or sending. The check applies whether Varve reads the scheme or not.
 
-1. Cut the word at its first `#`. If what remains has a `?`, the query follows the first one.
-2. Split the query at each `&`. Take each parameter's name before its first `=`, or the whole parameter if it has none.
-3. Compare the whole name with `sig`, `X-Amz-Signature` and `X-Goog-Signature`, ignoring case. Decode nothing. A matching name counts whatever its value, including an empty one.
+1. Undo the word's percent-encoding, however often it was applied, up to eight times. This is for the check alone.
+2. A parameter starts after a `?`, `#`, `&` or `;`. Its name ends before its `=`, or where the parameter does.
+3. Compare the whole name, ignoring case, with `sig`, `X-Amz-Signature` and `X-Goog-Signature`. A matching name counts whatever its value, including none.
+4. For a parameter with an `=`, compare also with every name that begins `X-Amz-` or `X-Goog-`, and with `AWSAccessKeyId`, `GoogleAccessId`, `Key-Pair-Id`, `Signature`, `se`, `sp`, `sv`, `sr`, `token`, `access_token` and `delegation`.
 
 If a name matches, the CLI reports a [command-line mistake](errors.md#command-line-mistakes) with exit 2. Its sentence is `Remove the signature query from the address and try
 again.`
@@ -34,8 +35,7 @@ On this refusal the CLI never prints the word, including in the sentence, a step
 | Spelling or source | Treatment |
 |---|---|
 | `s3://b/report?designature=x` | The parameter name has no exact match. |
-| `%3F` in place of `?` | The encoded character does not start a query. |
-| Signature text only after `#` | The text is outside the query. |
+| `s3://b/report%3Fsig=x` or `s3://b/report#sig=x` | A match: a signed address can be pasted so. |
 | `HEAD:REST` or a path | `?` is a name character. To address an object with such a key, type `STORAGE:KEY`, as in `archive:report?sig=x`. |
 | A stored name or description containing signature text | Varve prints it as it is in every format. The check applies only to typed addresses. |
 
