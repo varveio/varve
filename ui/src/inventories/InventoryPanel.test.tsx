@@ -425,7 +425,7 @@ describe("states and actions", () => {
     await renderPanel();
 
     expect(screen.getByText("The listing stopped before it finished. Resume carries on where it stopped when it can.")).toBeTruthy();
-    expect(buttonNames()).toEqual(["Resume", "Start again", "Import"]);
+    expect(buttonNames()).toEqual(["Resume", "List again", "Import"]);
 
     await userEvent.click(screen.getByRole("button", { name: "Resume" }));
 
@@ -440,7 +440,7 @@ describe("states and actions", () => {
 
     expect(screen.getByText("stopped")).toBeTruthy();
     expect(screen.getByText("The listing stopped before it finished. It can resume where it stopped.")).toBeTruthy();
-    expect(buttonNames()).toEqual(["Resume", "Start again", "Import"]);
+    expect(buttonNames()).toEqual(["Resume", "List again", "Import"]);
 
     for (const [reason, words] of [
       ["not_started", "The listing stopped before it started."],
@@ -450,16 +450,16 @@ describe("states and actions", () => {
       serve([{ ...archiveInterrupted, resume_reason: reason }]);
       await renderPanel();
       expect(screen.getByText(words)).toBeTruthy();
-      expect(buttonNames()).toEqual(["Resume", "Start again", "Import"]);
+      expect(buttonNames()).toEqual(["Resume", "List again", "Import"]);
     }
   });
 
-  it("offers only Start again where the interrupted listing's working files are gone", async () => {
+  it("offers only List again where the interrupted listing's working files are gone", async () => {
     serve([{ ...archiveInterrupted, resumable: false, resume_reason: "workspace_missing" }]);
     await renderPanel();
 
     expect(screen.getByText("The listing's working files are gone, so it cannot resume.")).toBeTruthy();
-    expect(buttonNames()).toEqual(["Start again", "Import"]);
+    expect(buttonNames()).toEqual(["List again", "Import"]);
   });
 
   it("says whether a completed inventory's files are there to read", async () => {
@@ -475,12 +475,12 @@ describe("states and actions", () => {
     expect(text(".inventory-facts")).not.toContain("files ");
   });
 
-  it("offers only Start again for an interrupted inventory that cannot resume", async () => {
+  it("offers only List again for an interrupted inventory that cannot resume", async () => {
     serve([{ ...archiveInterrupted, resumable: false }]);
     await renderPanel();
 
     expect(screen.getByText("The listing stopped before it finished, and its folder is gone, so it cannot resume.")).toBeTruthy();
-    expect(buttonNames()).toEqual(["Start again", "Import"]);
+    expect(buttonNames()).toEqual(["List again", "Import"]);
   });
 
   it("explains a failure by its reason, never its message, and starts again", async () => {
@@ -490,9 +490,9 @@ describe("states and actions", () => {
     expect(text('[data-slot="badge"]')).toBe("Failed");
     expect(screen.getByText("The provider refused access or no credentials were found on the server.")).toBeTruthy();
     expect(screen.queryByText(/the listing failed/)).toBeNull();
-    expect(buttonNames()).toEqual(["Start again", "Import"]);
+    expect(buttonNames()).toEqual(["List again", "Import"]);
 
-    await userEvent.click(screen.getByRole("button", { name: "Start again" }));
+    await userEvent.click(screen.getByRole("button", { name: "List again" }));
 
     expect(calls.find((call) => call.method === "POST")).toMatchObject({ url: create, body: "{}" });
     await waitFor(() => expect(router.state.location.search).toMatchObject({ inventory: archivePending.id }));
@@ -536,17 +536,17 @@ describe("states and actions", () => {
     const choice = screen.getByRole("checkbox", { name: "List without credentials (public bucket)" }) as HTMLInputElement;
     expect(choice.checked).toBe(true);
     await userEvent.click(choice);
-    await userEvent.click(screen.getByRole("button", { name: "Start again" }));
+    await userEvent.click(screen.getByRole("button", { name: "List again" }));
 
     expect(calls.find((call) => call.method === "POST")).toMatchObject({ url: create, body: "{}" });
   });
 
-  it("offers Start again for a stopped inventory", async () => {
+  it("offers List again for a stopped inventory", async () => {
     serve([{ ...archiveCanceling, status: "canceled", finished_at: "2026-11-26T09:22:00.000000000Z", progress: null }]);
     await renderPanel();
 
     expect(text('[data-slot="badge"]')).toBe("Stopped");
-    expect(buttonNames()).toEqual(["Start again", "Import"]);
+    expect(buttonNames()).toEqual(["List again", "Import"]);
   });
 
   it("browses a completed inventory in use", async () => {

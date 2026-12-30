@@ -23,6 +23,7 @@ import { RelativeTime } from "../paths/RelativeTime";
 import { recordKeys } from "../record/reads";
 import { defaultInventoryID, inventoryState, isActive, listsFromHere, type InventoryAction, type InventoryState, type StorageKind } from "./model";
 import { ReportImportPanel } from "./ReportImport";
+import { type ReportRequest, startedReport } from "./startedReports";
 
 /** POLL_INTERVAL is how often the panel reads an active inventory again. */
 export const POLL_INTERVAL = 2_000;
@@ -237,7 +238,7 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
   const others = recent.filter((item) => item.id !== inventory?.id);
   // Only a Bucket has credentials to list without.
   const offersAnonymous = kind === "bucket" && offered.includes("start");
-  // Start again keeps the shown inventory's access until the person changes it.
+  // List again keeps the shown inventory's access until the person changes it.
   const [anonymous, setAnonymous] = useState(inventory?.anonymous === true);
 
   return <>
@@ -281,11 +282,11 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
 
 /**
  * offeredActions are the actions of an inventory's state the page offers: Files always, the
- * others only on a server that writes (`canWrite`), and Start and Resume only on storage this
- * server lists (`canList`).
+ * others only on a server that writes (`canWrite`), and Start, Resume and Import again only on
+ * storage this server lists (`canList`).
  */
 export function offeredActions(actions: InventoryAction[], canList: boolean, canWrite: boolean) {
-  return actions.filter((action) => action === "browse" || (canWrite && (canList || (action !== "start" && action !== "resume"))));
+  return actions.filter((action) => action === "browse" || (canWrite && (canList || !["start", "resume", "import"].includes(action))));
 }
 
 /**
@@ -308,6 +309,10 @@ export function ActionButton({ action, actions, anonymous, browseHref, inventory
   switch (action) {
     case "start":
       return <Button disabled={busy} onClick={() => actions.start(anonymous)} variant={variant}>{actions.pending === "start" ? "Starting…" : state.startLabel}</Button>;
+    case "import": {
+      const report = inventory && startedReport(inventory.id);
+      return <Button disabled={busy || !report} onClick={() => report && actions.importAgain(report)} variant={variant}>{actions.pending === "import" ? "Importing…" : "Import again"}</Button>;
+    }
     case "stop":
       return <Button aria-describedby={state.stopNote ? "inventory-stop-note" : undefined} disabled={busy} onClick={() => inventory && actions.stop(inventory.id)} variant="outline">{actions.pending === "stop" ? "Stopping…" : "Stop"}</Button>;
     case "resume":
@@ -322,7 +327,8 @@ export function ActionButton({ action, actions, anonymous, browseHref, inventory
 
 /**
  * useInventoryActions runs an inventory's mutations. A response that carries the inventory
- * replaces the followed one at once; `onStarted` is told of a newly started one.
+ * replaces the followed one at once; `onStarted` is told of a newly started one, a listing or a
+ * report import.
  */
 export function useInventoryActions(storageID: string, onStarted?: (inventory: Inventory) => void) {
   const queryClient = useQueryClient();
@@ -334,7 +340,7 @@ export function useInventoryActions(storageID: string, onStarted?: (inventory: I
   }
 
   const start = useMutation({
-    mutationFn: (anonymous: boolean) => createInventory(storageID, anonymous),
+    mutationFn: (request: boolean | { report: ReportRequest }) => createInventory(storageID, request),
     onSuccess: ({ inventory }) => {
       follow(inventory);
       onStarted?.(inventory);
@@ -354,10 +360,11 @@ export function useInventoryActions(storageID: string, onStarted?: (inventory: I
     onError: () => void queryClient.invalidateQueries({ queryKey: inventoryKeys.all }),
   });
 
-  const pending = start.isPending ? "start" : stop.isPending ? "stop" : resume.isPending ? "resume" : use.isPending ? "use" : null;
+  const pending = start.isPending ? (typeof start.variables === "boolean" ? "start" : "import") : stop.isPending ? "stop" : resume.isPending ? "resume" : use.isPending ? "use" : null;
   const reset = () => { start.reset(); stop.reset(); resume.reset(); use.reset(); };
 
   return {
+    importAgain: (report: ReportRequest) => { reset(); start.mutate({ report }); },
     error: start.error ?? stop.error ?? resume.error ?? use.error,
     pending,
     resume: (id: string) => { reset(); resume.mutate(id); },

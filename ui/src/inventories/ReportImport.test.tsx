@@ -3,6 +3,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Inventory } from "../api/v1/inventories";
 import { setClientsRead } from "../api/clientsRead";
 import type { ReportFormat, ReportFormatOption } from "../api/v1/reportFormats";
 import type { Storage } from "../api/v1/storage";
@@ -11,13 +12,14 @@ import { parseRecordSearch } from "../navigation";
 import { AddStoragePage } from "../storage/AddStorage";
 import { toStorageResource } from "../storage/resources";
 import { answerRecord, archive, protocols, record, reportFormats, work } from "../test/v1";
-import { archivePending } from "../test/v1-inventories";
+import { archiveFailed, archivePending } from "../test/v1-inventories";
 import { InventoryPanel } from "./InventoryPanel";
 import type { StorageKind } from "./model";
 
 afterEach(() => {
   cleanup();
   setClientsRead(false);
+  window.sessionStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -118,6 +120,7 @@ async function renderInventoryPanel({
   formats = reportFormats,
   formatsReplies,
   kind = "bucket",
+  inventory,
   postHandler,
   resource,
   storage,
@@ -125,6 +128,8 @@ async function renderInventoryPanel({
   formats?: ReportFormat[];
   formatsReplies?: Answer[];
   kind?: StorageKind;
+  /** The inventory every read of one inventory answers, archivePending unless given. */
+  inventory?: Inventory;
   postHandler?: (path: string, body: unknown) => Promise<Response> | Response;
   resource: StorageResource;
   storage: Storage;
@@ -142,7 +147,7 @@ async function renderInventoryPanel({
     }
     if (path === `/api/v1/storage/${storage.id}`) return Response.json(storage);
     if (path === "/api/v1/inventories") return Response.json({ items: [], total: 0, next_cursor: null });
-    if (path.startsWith("/api/v1/inventories/")) return Response.json({ ...archivePending, storage_id: storage.id });
+    if (path.startsWith("/api/v1/inventories/")) return Response.json(inventory ?? { ...archivePending, storage_id: storage.id });
     if (path === "/api/v1/report-formats") {
       if (queue && queue.length > 0) {
         const next = queue.shift()!;
@@ -430,6 +435,31 @@ describe("InventoryPanel report import", () => {
       },
     }]));
     await waitFor(() => expect(router.state.location.search).toMatchObject({ inventory: archivePending.id }));
+  });
+
+  it("says the report of a failed import was not found, and asks for the same import again", async () => {
+    const failed = { ...archiveFailed, id: "inv_00000000000000000401", storage_id: serverS3.id, error: { code: "LISTING_FAILED" as const, message: "the storage to list could not be found", details: { reason: "not_found" }, request_id: null } };
+    const { posts } = await renderInventoryPanel({
+      resource: toStorageResource(serverS3),
+      storage: serverS3,
+      postHandler: () => Response.json({ inventory: failed, created: true }, { status: 201 }),
+      inventory: failed,
+    });
+
+    await userEvent.type(await screen.findByLabelText("Manifest or directory"), "s3://example-inv/wrong/manifest.json");
+    await userEvent.click(screen.getByText("Report options"));
+    await userEvent.type(screen.getByLabelText("S3 region"), "us-west-2");
+    await userEvent.click(screen.getByRole("button", { name: "Import report" }));
+
+    expect(await screen.findByText("Varve could not import the report at s3://example-inv/wrong/manifest.json.")).toBeTruthy();
+    expect(screen.getByText("The report was not found.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "List again" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /List without credentials/ })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Import again" }));
+
+    const report = { format: "s3-inventory", location: "s3://example-inv/wrong/manifest.json", options: { s3_region: "us-west-2" } };
+    await waitFor(() => expect(posts.map((post) => post.body)).toEqual([{ report }, { report }]));
   });
 
   it("shows DuckDB local-conversion explanation and CLI command for server-unavailable S3 Metadata with no submit button", async () => {

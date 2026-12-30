@@ -38,6 +38,11 @@ it("has a sentence for every reason the contract gives a failed listing, and sho
   expect(inventoryState(host).shown).toBe("The host archive.s3.example.net was not found, so the listing did not start.");
 });
 
+it("does not call a missing report missing storage where it cannot tell which a failed inventory read", () => {
+  const missing = { ...archiveFailed, error: { ...archiveFailed.error, details: { reason: "not_found" } } };
+  expect(inventoryState(missing).shown).toBe("The storage to list was not found. For a report import, it is the report that was not found.");
+});
+
 it("says a refused listing without credentials was made without them", () => {
   expect(inventoryState({ ...archiveFailed, anonymous: true }).shown).toBe("Access was refused to a listing without credentials: the storage may not be public.");
 });
