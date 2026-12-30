@@ -15,14 +15,16 @@ import { LabeledInput } from "../components/ui/field";
 import { LoadingRegion } from "../components/ui/region";
 import { rowKeys } from "../explorer/legacyRows";
 import type { StorageResource } from "../explorer/StorageExplorer";
-import { recordHref, type RecordSearch } from "../navigation";
+import { recordHref, type RecordSearch, resourceHref } from "../navigation";
 import { cn } from "../lib/utils";
 import { sizeLabel } from "../overview/cost";
 import { apparentSizeFact, formatBytes, savedSizeBound, sizeFacts } from "../paths/metrics";
 import { RelativeTime } from "../paths/RelativeTime";
 import { recordKeys } from "../record/reads";
 import { defaultInventoryID, inventoryState, isActive, listsFromHere, type InventoryAction, type InventoryState, type StorageKind } from "./model";
+import { linkAddress } from "../storage/addresses";
 import { ReportImportPanel } from "./ReportImport";
+import { scopeAddress, ScopeNote } from "./scope";
 import { type ReportRequest, startedReport } from "./startedReports";
 
 /** POLL_INTERVAL is how often the panel reads an active inventory again. */
@@ -272,6 +274,9 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
       <LocationLink href={recordHref({ ...search, inventory: unlisted }, base)}><code className="inventory-id">{unlisted}</code></LocationLink>
     </p>}
     {state.shown && <p>{state.shown}</p>}
+    {inventory && typeof inventory.scope_prefix === "string" && <p>
+      This inventory covers only <LocationLink href={resourceHref(kind, linkAddress(resource, inventory.scope_prefix), inventory.scope_prefix)}><code className="inventory-id">{scopeAddress(kind, resource, inventory.scope_prefix)}</code></LocationLink>, not the whole {kind === "filesystem" ? "filesystem" : resource.provider === "azblob" ? "container" : "bucket"}.
+    </p>}
     {inventory && state.showProgress && <ProgressLine inventory={inventory} kind={kind} />}
     {inventory?.status === "completed" && <ResultLine inventory={inventory} kind={kind} />}
     {state.detail && <p className="secondary inventory-detail">{state.detail}</p>}
@@ -489,6 +494,7 @@ function RecentInventories({ base, items, search, selectedID }: { base: string; 
             <code className="inventory-id">{item.id}</code>
           </LocationLink>
           <span className="meta"><RelativeTime value={item.created_at} /></span>
+          <ScopeNote inventory={item} />
         </li>;
       })}
     </ul>

@@ -74,6 +74,7 @@ export function InventoryChipDetails({ kind, resource }: BarProps) {
   return <section aria-label="Inventory in use" className="inventory-chip-details" id={INVENTORY_DETAILS_ID}>
     <dl className="inventory-chip-facts">
       <Fact label="Inventory"><code className="inventory-id">{inventoryID}</code></Fact>
+      {typeof inventory?.scope_prefix === "string" && <Fact label={kind === "bucket" ? "Prefix" : "Folder"}><code className="inventory-id">{inventory.scope_prefix}</code></Fact>}
       {inventory && <Fact label="Origin">{originFacts[inventory.origin]}</Fact>}
       {inventory && <Fact label="Files kept">{filesKeptFacts[inventory.files_kept]}</Fact>}
       {inventory?.location && canWrite && <Fact label="Location"><code className="inventory-id">{inventory.location}</code></Fact>}

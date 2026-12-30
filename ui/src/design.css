@@ -1198,12 +1198,16 @@ a.overview-path:hover, .overview-link:hover { color: var(--link); text-decoratio
 /* Every inventory: the contents table's canvas rows; below 768 px each row stacks its facts under their labels. */
 .inventories-summary { font-size: 14px; line-height: 20px; }
 .all-inventories-table td { white-space: nowrap; }
+.all-inventories-table .inventory-scope { min-width: 176px; max-width: 360px; white-space: normal; overflow-wrap: anywhere; }
+.all-inventories-table td:has(.inventory-scope) { padding-block: 6px; }
 @media (max-width: 767px) {
   .all-inventories-table thead { display: none; }
   .all-inventories-table, .all-inventories-table tbody, .all-inventories-table tr { display: block; width: 100%; }
   .all-inventories-table tr { padding: 8px 12px; border-bottom: 1px solid var(--row-divider); }
   .all-inventories-table tbody tr:last-child { border-bottom: 0; }
   .all-inventories-table td { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; height: auto; min-height: 28px; padding: 2px 0; background-image: none; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+  .all-inventories-table td:has(.inventory-scope) { flex-wrap: wrap; }
+  .all-inventories-table .inventory-scope { flex-basis: 100%; min-width: 0; max-width: none; }
   .all-inventories-table td::before { content: attr(data-label); flex-shrink: 0; font-size: 13px; line-height: 18px; color: var(--secondary-text); text-align: left; }
 }
 .inventory-chip-details { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 16px; border: 1px solid var(--divider); border-radius: 8px; font-size: 14px; line-height: 20px; }

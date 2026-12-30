@@ -556,6 +556,15 @@ describe("states and actions", () => {
     expect(calls.find((call) => call.method === "POST")).toMatchObject({ url: create, body: JSON.stringify({ anonymous: true }) });
   });
 
+  it("says which one prefix the inventory shown covers", async () => {
+    serve([{ ...archiveInUse, origin: "imported", scope_prefix: "atlas/2026/" }]);
+    await renderPanel();
+
+    const covered = screen.getByText(/^This inventory covers only/);
+    expect(covered.textContent).toBe("This inventory covers only archive:atlas/2026/, not the whole bucket.");
+    expect(covered.querySelector("a")?.getAttribute("href")).toBe("/s/archive/atlas/2026");
+  });
+
   it("offers List again for a stopped inventory", async () => {
     serve([{ ...archiveCanceling, status: "canceled", finished_at: "2026-11-26T09:22:00.000000000Z", progress: null }]);
     await renderPanel();

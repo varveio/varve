@@ -16,6 +16,7 @@ import { RelativeTime } from "../paths/RelativeTime";
 import { recordFilesystems } from "../storage/machines";
 import { namedStorage, storageName, storageRef } from "../storage/storageLabels";
 import { inventoryState } from "./model";
+import { ScopeNote } from "./scope";
 
 /** ALL_INVENTORIES_PAGE_SIZE is how many inventories one Load more adds. */
 export const ALL_INVENTORIES_PAGE_SIZE = 50;
@@ -116,6 +117,7 @@ function InventoriesTable({ items, names }: { items: Inventory[]; names: Map<str
 
 /**
  * InventoryRow is one inventory; a storage the storage list does not name shows its ID, unlinked.
+ * An inventory of one key prefix or folder says which under its storage.
  * A Filesystem's result counts files and gives its allocated size, a Bucket's objects and their size;
  * the listing's coverage and qualifier determine whether its size is bounded. On disk is what
  * the inventory's own files take where they are kept.
@@ -133,6 +135,7 @@ function InventoryRow({ item, storage }: { item: Inventory; storage: StorageName
       {storage
         ? <LocationLink aria-label={`${storage.name}: inventory ${item.id}`} href={inventoriesHref(storage.ref, item.id)}>{storage.name}</LocationLink>
         : <code className="inventory-id">{item.storage_id}</code>}
+      <ScopeNote className="block" inventory={item} />
     </TableCell>
     <TableCell data-label="Status">{state.status && <Badge variant={state.tone}>{state.status}</Badge>}</TableCell>
     <TableCell className="contents-number" data-label={bucket ? "Objects" : "Files"}>{result ? `${countOf(result.file_count, bucket)}${partial}` : "—"}</TableCell>

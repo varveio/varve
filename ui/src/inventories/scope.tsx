@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { inventoryQuery } from "../api/v1/inventories";
+import { type Inventory, inventoryQuery } from "../api/v1/inventories";
 import { APIFailure } from "../api/v1/request";
 import { LocationLink } from "../components/LocationLink";
 import { pathSelector } from "../components/PathRowParts";
 import { Notice } from "../components/ui/region";
 import type { StorageResource } from "../explorer/StorageExplorer";
+import { cn } from "../lib/utils";
 import { resourceHref } from "../navigation";
 import { linkAddress, rowAddress } from "../storage/addresses";
 
@@ -22,6 +23,17 @@ export function useAncestorScope(storageID: string, inventoryID: string | null, 
 /** scopeAddress pairs the storage name with the folder or key prefix the inventory reads. */
 export function scopeAddress(kind: "filesystem" | "bucket", resource: StorageResource, scope: string) {
   return pathSelector(kind, rowAddress(resource, scope), scope, resource.id);
+}
+
+/**
+ * ScopeNote says which one key prefix or folder an inventory covers, where a list names its
+ * storage; nothing for an inventory of the whole storage.
+ */
+export function ScopeNote({ className, inventory }: { className?: string; inventory: Inventory }) {
+  const scope = inventory.scope_prefix ?? null;
+  if (scope === null) return null;
+
+  return <span className={cn("meta inventory-scope", className)}>only <code className="inventory-id">{scope}</code></span>;
 }
 
 /** outsideInventoryScope extracts the scope from the refusal of this particular read. */
