@@ -3,12 +3,15 @@ import { vocabulary } from "../api/vocabulary.gen";
 import { useRouter } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useState } from "react";
 import { clientsRead } from "../api/clientsRead";
-import { createInventory, importListing } from "../api/v1/inventories";
+import { createInventory, type CreateInventoryRequest, importListing } from "../api/v1/inventories";
 import { listMachineMounts, machineKeys, machineListQuery, type Mount, recordQuery } from "../api/v1/machines";
+import { type ReportFormat, reportFormatsQuery } from "../api/v1/reportFormats";
 import { APIFailure } from "../api/v1/request";
 import { protocolsQuery, type Protocol } from "../api/v1/protocols";
 import { addStorage, checkNewStorage, type NewStorage, storageKeys, storageListQuery } from "../api/v1/storage";
 import { invalidateAfterUse } from "../inventories/InventoryPanel";
+import { ReportFormatsUnavailable, ReportImportError, ReportImportFields } from "../inventories/ReportImport";
+import { emptyReportDraft, formatsForStorage, type ReportDraft, type ReportErrors, reportExecutionMode, reportImportCommand, reportRequest, type ReportTarget, selectedReportFormat, serverEligibility } from "../inventories/reportDraft";
 import { AppError, isUnreachable, Unreachable, useOffline } from "../app/App";
 import { CommandLineOnly } from "../components/CommandLineOnly";
 import { LocationLink } from "../components/LocationLink";
@@ -28,8 +31,8 @@ import { namedStorage, storageName, storageRef } from "./storageLabels";
 
 type Kind = "filesystem" | "bucket";
 
-/** Contents says what the new storage starts with: a listing, an existing inventory, or nothing. */
-type Contents = "list" | "existing" | "none";
+/** Contents says what the new storage starts with: a listing, a native provider report, an existing inventory, or nothing. */
+type Contents = "list" | "report" | "existing" | "none";
 
 /** StorageDraft is the form's text as typed; names, options and paths are sent exactly, never trimmed. */
 export type StorageDraft = {
@@ -41,11 +44,13 @@ export type StorageDraft = {
   contents: Contents;
   /** The existing inventory's location, when `contents` is `existing`. */
   inventoryLocation: string;
+  /** The native provider report selection and options, when `contents` is `report`. */
+  report: ReportDraft;
 };
 
-type FieldErrors = { bucket?: BucketErrors; path?: string; inventoryLocation?: string };
+type FieldErrors = { bucket?: BucketErrors; path?: string; inventoryLocation?: string; report?: ReportErrors };
 
-const emptyDraft: StorageDraft = { kind: "bucket", path: "", bucket: { protocol: "", preset: "", address: {}, options: {}, cloudAccount: "", anonymous: false }, slug: "", contents: "none", inventoryLocation: "" };
+const emptyDraft: StorageDraft = { kind: "bucket", path: "", bucket: { protocol: "", preset: "", address: {}, options: {}, cloudAccount: "", anonymous: false }, slug: "", contents: "none", inventoryLocation: "", report: emptyReportDraft() };
 
 /**
  * filesystemRequest sends an absolute folder path as typed, with the optional slug and the
@@ -74,7 +79,7 @@ async function readFilesystems(queryClient: QueryClient) {
  * inside it that was registered ("" for none), and the second step it then tried, kept so that
  * step can be tried again.
  */
-type Added = { address: StorageAddress; folder: string; id: string; kind: Kind; name: string; ref: string; then: Contents };
+type Added = { address: StorageAddress; folder: string; id: string; kind: Kind; name: string; openInventories?: boolean; ref: string; then: Contents };
 
 /**
  * AddStoragePage is `/add-storage`: it adds a Filesystem or a Bucket and optionally starts a listing
@@ -104,15 +109,23 @@ export function typedPathMarker(path: string, proposal: Mount[] | undefined): Ma
  * names the Bucket by the slug the add gives explicitly, the typed one or else the last part of
  * the address when that can be a slug, since a repeat add compares only a slug it is given.
  */
-export function addCommands(protocol: Protocol, { bucket, slug, inventoryLocation }: Pick<StorageDraft, "bucket" | "slug" | "inventoryLocation">, contents: Contents, system?: ShellSystem) {
+export function addCommands(
+  protocol: Protocol,
+  { bucket, slug, inventoryLocation, report }: Pick<StorageDraft, "bucket" | "slug" | "inventoryLocation"> & { report?: ReportDraft },
+  contents: Contents,
+  system?: ShellSystem,
+  reportFormat?: ReportFormat,
+) {
   const last = bucket.address[protocol.address.at(-1)?.name ?? ""] ?? "";
-  const storage = commandWord(slug || (isSlug(last) ? last : ""), "SLUG", system);
+  const rawSlug = slug || (isSlug(last) ? last : "");
+  const storage = commandWord(rawSlug, "SLUG", system);
   const named = slug || contents !== "none" ? [`--slug ${storage}`] : [];
   const add = ["varve storage add", ...bucketWords(protocol, bucket, true, system), ...named].join(" ");
   // The second command runs only when the add succeeded; a Bucket recorded under another slug
   // fails the add with STORAGE_CONFLICT, so the second never runs against a Bucket of that name.
   if (contents === "list") return `${add} && varve inventory create ${storage}`;
   if (contents === "existing") return `${add} && varve inventory import ${storage} ${commandWord(inventoryLocation, vocabulary["location"].term, system)}`;
+  if (contents === "report" && reportFormat && report) return `${add} && ${reportImportCommand(reportFormat, rawSlug, report, system, "SLUG")}`;
 
   return add;
 }
@@ -123,11 +136,13 @@ function AddStorageForm() {
   const [markerTick, setMarkerTick] = useState<boolean>();
   const [errors, setErrors] = useState<FieldErrors>({});
   const [added, setAdded] = useState<Added>();
+  const [forceCli, setForceCli] = useState(false);
   const queryClient = useQueryClient();
   const router = useRouter();
   const offline = useOffline();
   const bucket = draft.kind === "bucket";
   const protocols = useQuery({ ...protocolsQuery, enabled: bucket });
+  const reportFormats = useQuery({ ...reportFormatsQuery, enabled: bucket, retry: false });
   const protocol = protocols.data?.find(({ name }) => name === draft.bucket.protocol) ?? protocols.data?.[0];
   const cliSetup = bucket && protocol !== undefined && needsCommandLine(protocol, draft.bucket);
   const noun = bucket ? "bucket" : "folder";
@@ -137,7 +152,20 @@ function AddStorageForm() {
   const clientsBucket = protocol !== undefined && leftToClients(check, bucketRequest(protocol, draft.bucket).uri);
   const serverReads = !clientsBucket && (!clientsRead() || (defaults.isSuccess && defaults.data.server?.default_bucket_reader !== "client"));
   const lists = !bucket || cliSetup || serverReads;
-  const contents = draft.contents === "list" && !lists ? "none" : draft.contents;
+  const compatibleReports = bucket && protocol ? formatsForStorage(reportFormats.data, { kind: "bucket", protocol: protocol.name }) : [];
+  const hasReports = compatibleReports.length > 0;
+  const selectedReport = selectedReportFormat(compatibleReports, draft.report);
+  const reportTarget: ReportTarget = {
+    kind: "bucket",
+    protocol: protocol?.name ?? null,
+    reader: serverReads ? "server" : "client",
+    canCreateInventory: serverReads,
+    canWrite: true,
+    storageRef: "",
+  };
+  const reportBase = selectedReport ? serverEligibility(selectedReport, reportTarget) : undefined;
+  const reportMode = selectedReport ? reportExecutionMode(selectedReport, reportTarget, draft.report, forceCli) : undefined;
+  const contents = (draft.contents === "list" && !lists) || (draft.contents === "report" && !hasReports) ? "none" : draft.contents;
   const canMark = !bucket;
   // Generation 0 is this page's own read of the proposal, which no setup list shares.
   const proposal = useQuery({
@@ -150,7 +178,7 @@ function AddStorageForm() {
   const writesMarker = marker.offered && (markerTick ?? marker.ticked);
 
   const add = useMutation({
-    mutationFn: async (request: NewStorage) => {
+    mutationFn: async ({ request, reportReq }: { request: NewStorage; reportReq?: CreateInventoryRequest }) => {
       const { storage: created, marker, registration_result } = await addStorage(request);
       // A folder inside the mount is registered in the Filesystem, and the page opens on it.
       const folder = registration_result?.registration?.path ?? "";
@@ -179,19 +207,26 @@ function AddStorageForm() {
           name = storageName(named);
         }
       }
-      const storage: Added = { address, folder, id: created.id, kind, name, ref, then: contents };
+      const openInventories = contents === "report" && !reportReq;
+      const then: Contents = openInventories ? "none" : contents;
+      const storage: Added = { address, folder, id: created.id, kind, name, openInventories, ref, then };
       // The storage exists from here on; a failure below leaves it added.
       setAdded(storage);
 
-      if (contents === "list") await createInventory(storage.id, false);
-      if (contents === "existing") {
+      if (then === "list") await createInventory(storage.id, false);
+      if (then === "report" && reportReq) await createInventory(storage.id, reportReq);
+      if (then === "existing") {
         await importListing(storage.id, draft.inventoryLocation);
         // The storage may have existed, with reads of another inventory still cached.
         await invalidateAfterUse(queryClient, storage.id);
       }
       return storage;
     },
-    onSuccess: (storage) => router.navigate({ href: resourceHref(storage.kind, storage.address, storage.folder) }),
+    onSuccess: (storage) => router.navigate({
+      href: storage.openInventories
+        ? inventoriesHref(storage.ref)
+        : resourceHref(storage.kind, storage.address, storage.folder),
+    }),
   });
 
   // The page says once that the server cannot be reached; the form stays, so Add can try again.
@@ -210,16 +245,28 @@ function AddStorageForm() {
   }
 
   function updateBucket(change: Partial<BucketDraft>) {
-    const bucket = { ...draft.bucket, ...change };
-    update({ bucket });
+    const nextBucket = { ...draft.bucket, ...change };
+    const protocolChanged = Boolean(change.protocol && protocol && change.protocol !== protocol.name);
+    const targetChanged = protocolChanged
+      || (change.preset !== undefined && change.preset !== draft.bucket.preset)
+      || ("alias" in change && change.alias !== draft.bucket.alias);
+    update(targetChanged ? { bucket: nextBucket, report: emptyReportDraft() } : { bucket: nextBucket });
+    if (targetChanged) setForceCli(false);
     // A shown error follows the field it is about; those of another store no longer apply.
-    if (errors.bucket) setErrors({ ...errors, bucket: protocol && (!change.protocol || change.protocol === protocol.name) ? bucketErrors(protocol, bucket) : undefined });
+    if (errors.bucket || targetChanged) {
+      setErrors({
+        ...errors,
+        bucket: protocol && !protocolChanged ? bucketErrors(protocol, nextBucket) : undefined,
+        ...(targetChanged ? { report: undefined } : {}),
+      });
+    }
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const found: FieldErrors = {};
     let request: NewStorage | undefined;
+    let reportReq: CreateInventoryRequest | undefined;
     if (bucket) {
       if (!protocol || cliSetup) return;
       found.bucket = bucketErrors(protocol, draft.bucket);
@@ -230,11 +277,16 @@ function AddStorageForm() {
       else request = result.request;
     }
     if (contents === "existing" && !draft.inventoryLocation) found.inventoryLocation = "Enter where the inventory is.";
+    if (contents === "report" && selectedReport && reportMode?.mode === "server") {
+      const built = reportRequest(selectedReport, draft.report);
+      if ("errors" in built) found.report = built.errors;
+      else reportReq = built.request;
+    }
     setErrors(found);
-    if (!request || found.bucket || found.inventoryLocation) return;
+    if (!request || found.bucket || found.inventoryLocation || found.report) return;
 
     setAdded(undefined);
-    add.mutate(request);
+    add.mutate({ request, reportReq });
   }
 
   return <form aria-labelledby="add-storage-title" className="add-storage-form" noValidate onSubmit={submit}>
@@ -279,9 +331,35 @@ function AddStorageForm() {
       <legend className="section-title">Its contents</legend>
       <div className="add-storage-choices">
         {lists && <ContentsChoice checked={contents === "list"} label="List it now" note="Varve lists the storage for Files and Overview. The listing can omit entries it could not read." onChoose={() => update({ contents: "list" })} />}
+        {hasReports && <ContentsChoice checked={contents === "report"} label="Import a report" note="Convert a native provider report into an inventory without live listing." onChoose={() => update({ contents: "report" })} />}
         <ContentsChoice checked={contents === "existing"} label="Use an existing inventory" note={`A Swath listing of this ${noun} that already exists.`} onChoose={() => update({ contents: "existing" })} />
         <ContentsChoice checked={contents === "none"} label="Nothing yet" note={lists ? `Add the ${noun} now and list it later.` : `Add the ${noun} now. The client that runs a command reads it: run varve inventory create to list it.`} onChoose={() => update({ contents: "none" })} />
       </div>
+      {bucket && reportFormats.isError && !unreachable && !isUnreachable(reportFormats.error) && (
+        <ReportFormatsUnavailable onRetry={() => void reportFormats.refetch()} />
+      )}
+      {contents === "report" && hasReports && selectedReport && reportMode && reportBase && (
+        <ReportImportFields
+          baseEligible={reportBase.eligible}
+          deferCliCommand={!cliSetup}
+          disabled={add.isPending}
+          draft={draft.report}
+          errors={errors.report}
+          format={selectedReport}
+          formats={compatibleReports}
+          hideCliCommand={cliSetup}
+          mode={reportMode}
+          onChange={(report) => {
+            update({ report });
+            if (errors.report) setErrors({ ...errors, report: undefined });
+          }}
+          onForceCliChange={(next) => {
+            setForceCli(next);
+            if (errors.report) setErrors({ ...errors, report: undefined });
+          }}
+          target={reportTarget}
+        />
+      )}
       {contents === "existing" && <div className="flex flex-col gap-1">
         <LabeledInput aria-describedby="add-storage-inventory-hint" autoComplete="off" className="font-mono" error={errors.inventoryLocation} label="Inventory location" onChange={(event) => update({ inventoryLocation: event.target.value })} placeholder="s3://example-inventories/archive/2026-11-20/" spellCheck={false} value={draft.inventoryLocation} />
         <p className="meta" id="add-storage-inventory-hint">A Swath listing at an <code>s3://</code>, <code>gs://</code> or <code>az://</code> prefix. {vocabulary["import"].sentence} Import one in a folder with <code>varve inventory import</code>.</p>
@@ -289,11 +367,19 @@ function AddStorageForm() {
     </fieldset>
 
     {cliSetup
-      ? <CommandLineOnly command={addCommands(protocol, draft, contents)}>
+      ? <CommandLineOnly command={addCommands(protocol, draft, contents, undefined, selectedReport)}>
         A browser session cannot set an endpoint, named credentials or a cloud account. Run this in a terminal that uses the same Varve record, with a value for each word in capitals.
       </CommandLineOnly>
       : <>
-        {add.error && (added || !isUnreachable(add.error)) && <AddError added={added} error={add.error} onSlug={(slug) => update({ slug })} />}
+        {add.error && (added || !isUnreachable(add.error)) && (
+          <AddError
+            added={added}
+            error={add.error}
+            onSlug={(slug) => update({ slug })}
+            reportCommand={added && selectedReport ? reportImportCommand(selectedReport, added.ref, draft.report) : undefined}
+            reportFormat={selectedReport}
+          />
+        )}
         <div className="add-storage-actions">
           <Button disabled={add.isPending || (bucket && !protocol)} type="submit">{add.isPending ? "Adding…" : added ? "Try again" : "Add"}</Button>
         </div>
@@ -316,14 +402,16 @@ function ContentsChoice({ checked, label, note, onChoose }: { checked: boolean; 
  * would suggest, which `onSlug` puts in the slug field. A disk that is a Filesystem recorded at
  * another path gets the line that moves it here.
  */
-function AddError({ added, error, onSlug }: { added?: Added; error: Error; onSlug(slug: string): void }) {
+function AddError({ added, error, onSlug, reportCommand, reportFormat }: { added?: Added; error: Error; onSlug(slug: string): void; reportCommand?: string; reportFormat?: ReportFormat }) {
   if (added) {
     return <>
       <Notice kind="warning">
-        {added.name} was added, but {added.then === "list" ? "its listing did not start" : "the inventory was not imported"}. <LocationLink href={resourceHref(added.kind, added.address, "")}>Open {added.name}</LocationLink>
+        {added.name} was added, but {added.then === "list" ? "its listing did not start" : added.then === "report" ? "the report import did not start" : "the inventory was not imported"}. <LocationLink href={resourceHref(added.kind, added.address, "")}>Open {added.name}</LocationLink>
         {" "}or <LocationLink href={inventoriesHref(added.ref)}>its inventories</LocationLink>.
       </Notice>
-      {!isUnreachable(error) && <AppError error={error} />}
+      {!isUnreachable(error) && (added.then === "report" && reportCommand
+        ? <ReportImportError command={reportCommand} error={error} format={reportFormat} />
+        : <AppError error={error} />)}
     </>;
   }
   if (error instanceof APIFailure && error.code === "SLUG_REQUIRED" && error.body.details.resource === "machine") {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { APIFailure } from "../api/v1/request";
-import { markerMove, markerSentence } from "./marker";
+import { markerMove, markerSentence, shellWord } from "./marker";
 
 /** recordedElsewhere is the refusal of adding a disk whose marker names work, recorded at another path. */
 function recordedElsewhere(found: string) {
@@ -47,5 +47,18 @@ describe("markerSentence", () => {
       .toBe("Marker not written: the mount is read-only, or Varve may not write there");
     expect(markerSentence({ path: "/mnt/work/.varveio-fs", outcome: "failed", error: error("busy", "the marker /mnt/work/.varveio-fs could not be created: device busy") }))
       .toBe("Marker not written: the marker /mnt/work/.varveio-fs could not be created: device busy");
+  });
+});
+
+describe("shellWord", () => {
+  it("quotes leading @ on Windows to avoid PowerShell splatting, while leaving inner @ bare", () => {
+    expect(shellWord("@manifest.json", "windows")).toBe('"@manifest.json"');
+    expect(shellWord("@manifest.json", "posix")).toBe("@manifest.json");
+    expect(shellWord("user@host", "windows")).toBe("user@host");
+  });
+
+  it("quotes hostile control characters combined with apostrophes safely on POSIX and refuses them on Windows", () => {
+    expect(shellWord("/tmp/it's\nhere", "posix")).toBe("$'/tmp/it\\'s\\nhere'");
+    expect(shellWord("/tmp/it's\nhere", "windows")).toBeUndefined();
   });
 });
