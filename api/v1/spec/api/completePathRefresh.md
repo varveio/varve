@@ -71,6 +71,7 @@ A read that did not reach a path, or that is `blocked` there, cannot say the pat
 The read *left something out* when the path named was not reached, or its observation is `truncated` ([*Decide what the read left out*](refreshPath-publication.md#decide-what-the-read-left-out)).
 
 `storage_empty` says that the read found no file at the path named and that the client then found none in the whole storage, as [*The whole storage is empty*](refreshPath-publication.md#the-whole-storage-is-empty) tells it. The completion is then refused with `INVENTORY_NOT_USABLE` (`empty_listing`) while the inventory in use has files.
+`unread_path` is the first path of a Filesystem that this look could not read. Given without `storage_empty` `true`, or for a Bucket, it is `INVALID_REQUEST`.
 
 An observation must be one the record can hold of the storage, as a live read of the server's own makes:
 

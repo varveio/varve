@@ -6,7 +6,9 @@ package storage
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -40,7 +42,7 @@ func (service *Refresher) inUseWithFiles(ctx context.Context, id extid.StorageID
 // found the storage without a file, and a version that lists none, while the
 // inventory in use has files.
 func (service *Refresher) publishRead(ctx context.Context, read PathRead, version *InventoryVersionUpdate) (PathRefreshResult, error) {
-	if read.StorageEmpty || version != nil && version.Totals.ObjectCount != nil && *version.Totals.ObjectCount == 0 {
+	if read.StorageEmpty != nil || version != nil && version.Totals.ObjectCount != nil && *version.Totals.ObjectCount == 0 {
 		inUse, found, err := service.inUseWithFiles(ctx, read.StorageID)
 		if err != nil {
 			return PathRefreshResult{}, err
@@ -59,12 +61,60 @@ func (service *Refresher) publishRead(ctx context.Context, read PathRead, versio
 // emptiesInventory is the refusal of read, which found no file, for inUse, the
 // inventory in use that has some.
 func emptiesInventory(read PathRead, inUse extid.Payload) error {
-	return apierr.New(codeInventoryNotUsable, "the refresh found no files, and the inventory in use has some, so nothing was written", map[string]any{
+	details := map[string]any{
 		"storage_id":   read.StorageID.String(),
 		"inventory_id": extid.NewInventoryID(inUse).String(),
 		"path":         read.Path,
 		"reason":       UseRefusedEmptyListing,
-	})
+	}
+	message := "the refresh found no files, and the inventory in use has some, so nothing was written"
+	if read.StorageEmpty != nil && read.StorageEmpty.Unread != nil {
+		details["unread_path"] = *read.StorageEmpty.Unread
+		message = "the refresh found no files, a part of the storage could not be read, and the inventory in use has files, so nothing was written"
+	}
+	return apierr.New(codeInventoryNotUsable, message, details)
+}
+
+// EmptyStorage is a storage in which a look found no file (FoundStorageEmpty).
+type EmptyStorage struct {
+	// Unread is the path of the first folder or entry the look could not read,
+	// which may hold files, "" for the whole Filesystem and nil when it read
+	// everything. An entry whose name is no path is given by its folder.
+	Unread *string
+}
+
+// FileLooker looks for one regular file on a whole Filesystem.
+type FileLooker interface {
+	LookForFile(context.Context, observation.Limits) (FileLook, error)
+}
+
+// FileLook is what a look for a file on a Filesystem found.
+type FileLook struct {
+	Found bool
+	// Stopped is whether a limit ended the look before it found a file or read
+	// everything.
+	Stopped bool
+	// Unread is EmptyStorage.Unread.
+	Unread *string
+}
+
+// NoteUnread notes that the look could not read what is at key, unless it noted
+// another before.
+func (look *FileLook) NoteUnread(key string) {
+	if look.Unread != nil {
+		return
+	}
+	if !utf8.ValidString(key) {
+		folder := ""
+		for part := range strings.SplitSeq(key, "/") {
+			if !utf8.ValidString(part) {
+				break
+			}
+			folder = strings.TrimPrefix(folder+"/"+part, "/")
+		}
+		key = folder
+	}
+	look.Unread = &key
 }
 
 // The most entries FoundStorageEmpty reads of a storage. A Bucket's first
@@ -75,46 +125,65 @@ const (
 	emptyLookFilesystem = 1000
 )
 
-// FoundStorageEmpty reports whether results, a live read's of the path named
-// and those under it, hold no file and the whole storage, a Bucket or a
-// Filesystem by kind, holds none either, by one more read of it with observer
-// from its top. That read ends at its first entries, or after within when it is
-// above zero, and then says nothing. Nor does one of a Bucket whose credentials
-// may not list it whole.
-func FoundStorageEmpty(ctx context.Context, kind extid.Type, observer observation.MultiSource, results []observation.TargetResult, within time.Duration) (bool, error) {
+// FoundStorageEmpty says whether results, a live read's of the path named and
+// those under it, hold no file and the whole storage of kind holds none either,
+// by one more look at it with observer from its top: nil when there is a file,
+// or when the look ended at its limit of entries, or after within when that is
+// above zero, before it could tell.
+//
+// What a look at a Filesystem may not read counts as no file: a disk made anew
+// can hold a folder that only its administrator reads. Credentials that may not
+// list a Bucket whole are usual, and say nothing of it.
+func FoundStorageEmpty(ctx context.Context, kind extid.Type, observer observation.MultiSource, results []observation.TargetResult, within time.Duration) (*EmptyStorage, error) {
 	if len(results) == 0 || !holdsNoFile(results[0]) {
-		return false, nil
+		return nil, nil
+	}
+	limits := observation.Limits{MaxDuration: max(within, 0)}
+	if kind == extid.Filesystem {
+		looker, ok := observer.(FileLooker)
+		if !ok {
+			return nil, errors.New("storage: the Filesystem's observer cannot look for a file")
+		}
+		limits.MaxEntries = emptyLookFilesystem
+		look, err := looker.LookForFile(ctx, limits)
+		if err != nil || look.Found || look.Stopped {
+			return nil, err
+		}
+		return &EmptyStorage{Unread: look.Unread}, nil
 	}
 
-	limits := observation.Limits{MaxEntries: emptyLookBucket, MaxDuration: max(within, 0)}
-	if kind == extid.Filesystem {
-		limits.MaxEntries = emptyLookFilesystem
-	}
+	limits.MaxEntries = emptyLookBucket
 	whole, err := observation.ObserveMany(ctx, observer, observation.Target{}, []string{""}, limits)
 	if err == nil {
-		return holdsNoFile(whole[0]), nil
+		if !holdsNoFile(whole[0]) {
+			return nil, nil
+		}
+		return &EmptyStorage{}, nil
 	}
 	var failure *apierr.Error
 	var unreachable *BucketUnreachableError
 	if errors.As(err, &failure) && failure.Code() == apierr.CodeNoMeaningfulResult ||
 		errors.As(err, &unreachable) && unreachable.Reason == "access_denied" {
-		return false, nil
+		return nil, nil
 	}
-	return false, err
+	return nil, err
 }
 
-// holdsNoFile reports whether result was read in full and holds no file: there
-// is nothing at its path, or a folder or prefix without one.
+// holdsNoFile reports whether result holds no file: there is nothing at its
+// path, or a folder or prefix without one that no limit cut short. A folder may
+// have parts that could not be read, a prefix was read in full.
 func holdsNoFile(result observation.TargetResult) bool {
 	found := result.Result
-	if !result.Meaningful || found.Coverage != observation.CoverageFull {
+	if !result.Meaningful {
 		return false
 	}
 	switch found.Kind {
 	case observation.KindAbsent:
 		return true
-	case observation.KindDirectory, observation.KindPrefix:
-		return found.Stats != nil && found.Stats.Count == 0
+	case observation.KindDirectory:
+		return found.Stats != nil && found.Stats.Count == 0 && (found.Coverage == observation.CoverageFull || found.Exclusions.Budget == 0)
+	case observation.KindPrefix:
+		return found.Stats != nil && found.Stats.Count == 0 && found.Coverage == observation.CoverageFull
 	}
 	return false
 }

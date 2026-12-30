@@ -21,6 +21,9 @@ func (service *Refresher) checkClientInputs(ctx context.Context, id extid.Storag
 	if err := checkClientResults(id.Type, refresh); err != nil {
 		return err
 	}
+	if empty := refresh.StorageEmpty; empty != nil && empty.Unread != nil && (id.Type != extid.Filesystem || ValidatePath(id, *empty.Unread) != nil) {
+		return refusedMember("unread_path", "is not a path of a Filesystem")
+	}
 	if !refresh.Plan.Registered && id.Type == extid.Filesystem && clientResultNotFolder(refresh.Results) {
 		return ErrPathRecordNotFound
 	}

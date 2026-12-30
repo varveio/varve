@@ -79,6 +79,12 @@ the disk's listing is in use, a refresh also writes the folder into it.
 not registered can be refreshed too
 ([Known limits](known-limits.md#a-refresh-does-not-update-every-inventory)).
 
+If you added the disk without `--write-marker`, Varve knows a missing disk
+only by its missing files. A refresh then removes files from the listing when
+the folder at `/workspace` holds a file of its own, or over 1,000 folders at
+its top and no file among the first 1,000. A marker prevents both. See
+[A disk that reads as empty](../concepts/inventories.md#a-disk-that-reads-as-empty).
+
 ## Replace the disk
 
 When a new disk takes the place of the old one for good, Varve refuses it:

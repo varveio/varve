@@ -49,6 +49,12 @@ properties:
       `empty_listing` (*The whole storage is empty* in
       spec/api/refreshPath-publication.md). A client leaves it out when it
       could not tell.
+  unread_path:
+    type: string
+    description: >-
+      With `storage_empty` `true` of a Filesystem, the first path that this
+      look could not read, empty for the whole of it. Left out when it read
+      everything.
   handle:
     allOf:
       - $ref: 'DropOffHandle.yaml'

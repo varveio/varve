@@ -244,9 +244,20 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 // where the inventory in use for slug has some. See
 // api/v1/spec/cli/errors-inventories.md#a-refresh-that-found-no-files.
 func (s *session) describeEmptied(ctx context.Context, details failureDetails, slug string) failureText {
-	text := failureText{sentence: fmt.Sprintf("%s was not refreshed: no files were found, and the inventory in use for %s has some", printableTarget(s.pathTarget(ctx, details)), slug)}
+	target, unread := printableTarget(s.pathTarget(ctx, details)), ""
+	if path, ok := details["unread_path"].(string); ok {
+		unread = printableTarget(s.addressIn(ctx, details, path))
+	}
+	found := "no files were found"
+	if unread != "" {
+		found += " (" + unread + " could not be read)"
+	}
+	text := failureText{sentence: fmt.Sprintf("%s was not refreshed: %s, and the inventory in use for %s has some", target, found, slug)}
 	if named, err := s.getStorage(ctx, details.text("storage_id")); err == nil && named.Filesystem != nil {
 		text.steps = append(text.steps, mountStep(named.Filesystem.Path))
+	}
+	if unread != "" {
+		text.steps = append(text.steps, step{"if " + unread + " holds files", "run Varve as a user that can read it"})
 	}
 	text.steps = append(text.steps, step{"if its files are gone", s.app.commandLine(programName+" inventory create", slug)})
 	return text

@@ -67,7 +67,7 @@ type ClientRefresh struct {
 	RequireFull           bool
 	AllowNewRegistrations bool
 	// StorageEmpty is PathRead.StorageEmpty, as the client found it.
-	StorageEmpty bool
+	StorageEmpty *EmptyStorage
 	Patch        *ClientPatchDropOff
 }
 

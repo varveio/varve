@@ -165,8 +165,9 @@ func (s *session) readPlanned(ctx context.Context, job clientRefreshJob, plan ap
 		}
 	}
 	body.Results = results
-	if empty {
+	if empty != nil {
 		body.StorageEmpty = new(true)
+		body.UnreadPath = empty.Unread
 	}
 	return body, nil
 }
@@ -291,10 +292,10 @@ func completeRetryOnce(err error) bool {
 
 // readDiskOnClient reads path and paths in one walk. It enters no other device
 // and follows no symbolic link.
-func readDiskOnClient(ctx context.Context, disk *clientDisk, path string, paths []string, limits clientLimits, patch *patchCapture) ([]apiv1.PathReadResult, bool, error) {
+func readDiskOnClient(ctx context.Context, disk *clientDisk, path string, paths []string, limits clientLimits, patch *patchCapture) ([]apiv1.PathReadResult, *storage.EmptyStorage, error) {
 	bound, err := localfs.NewSource(readerVersion).Bind(storage.FormatFilesystemLocator(disk.path))
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	// The root the read opens by name must be the top clientDiskFor checked.
 	bound.RequireRoot(disk.top)
@@ -303,35 +304,35 @@ func readDiskOnClient(ctx context.Context, disk *clientDisk, path string, paths 
 
 // observeOnClient reads path and paths of a storage of kind with observer
 // within limits. A read that a limit stopped before it found anything at path
-// gives no result. empty is storage.FoundStorageEmpty of the read, false for a
-// path read alone.
-func observeOnClient(ctx context.Context, kind extid.Type, observer observation.MultiSource, path string, paths []string, limits clientLimits, patch *patchCapture) (results []apiv1.PathReadResult, empty bool, err error) {
+// gives no result. empty is storage.FoundStorageEmpty of the read, nil for a path
+// read alone.
+func observeOnClient(ctx context.Context, kind extid.Type, observer observation.MultiSource, path string, paths []string, limits clientLimits, patch *patchCapture) (results []apiv1.PathReadResult, empty *storage.EmptyStorage, err error) {
 	var collect func() ([]byte, error)
 	if patch != nil && patch.arm != nil {
 		collect, err = patch.arm(observer, path, patch.base, patch.baseListsFolder, patch.mode, patch.dir)
 		if err != nil {
-			return nil, false, err
+			return nil, nil, err
 		}
 	}
 	bounds := observation.Limits{MaxEntries: limits.maxEntries, MaxDuration: limits.remaining()}
 	found, err := observation.ObserveMany(ctx, observer, observation.Target{Path: path}, paths, bounds)
 	var failure *apierr.Error
 	if errors.As(err, &failure) && failure.Code() == apierr.CodeNoMeaningfulResult {
-		return []apiv1.PathReadResult{}, false, nil
+		return []apiv1.PathReadResult{}, nil, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	if collect != nil {
 		written, err := collect()
 		if err != nil {
-			return nil, false, err
+			return nil, nil, err
 		}
 		patch.written = written
 	}
 	if !limits.alone {
 		if empty, err = storage.FoundStorageEmpty(ctx, kind, observer, found, limits.remaining()); err != nil {
-			return nil, false, err
+			return nil, nil, err
 		}
 	}
 

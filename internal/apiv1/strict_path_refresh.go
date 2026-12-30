@@ -52,14 +52,15 @@ var (
 		{name: "require_full"},
 		{name: "allow_new_registrations"},
 		{name: "storage_empty"},
+		{name: "unread_path"},
 		{name: "handle"},
 		{name: "patch_manifest_digest"},
 	}
 )
 
 // UnmarshalJSON requires non-null plan_token, paths and results, and
-// refuses a null require_full, allow_new_registrations, storage_empty, handle
-// or patch_manifest_digest. It rejects unknown members of the body, of each
+// refuses a null require_full, allow_new_registrations, storage_empty,
+// unread_path, handle or patch_manifest_digest. It rejects unknown members of the body, of each
 // result and of its observation, and validates required subtree and
 // exclusions fields.
 func (request *CompletePathRefreshRequest) UnmarshalJSON(data []byte) error {
@@ -74,6 +75,7 @@ func (request *CompletePathRefreshRequest) UnmarshalJSON(data []byte) error {
 		RequireFull           *bool             `json:"require_full"`
 		AllowNewRegistrations *bool             `json:"allow_new_registrations"`
 		StorageEmpty          *bool             `json:"storage_empty"`
+		UnreadPath            *string           `json:"unread_path"`
 		Handle                *DropOffHandle    `json:"handle"`
 		PatchManifestDigest   *ManifestDigest   `json:"patch_manifest_digest"`
 	}
@@ -94,6 +96,7 @@ func (request *CompletePathRefreshRequest) UnmarshalJSON(data []byte) error {
 		RequireFull:           body.RequireFull,
 		AllowNewRegistrations: body.AllowNewRegistrations,
 		StorageEmpty:          body.StorageEmpty,
+		UnreadPath:            body.UnreadPath,
 		Handle:                body.Handle,
 		PatchManifestDigest:   body.PatchManifestDigest,
 	}

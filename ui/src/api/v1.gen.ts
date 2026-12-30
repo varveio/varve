@@ -7465,6 +7465,8 @@ export interface components {
              * @default false
              */
             storage_empty?: boolean;
+            /** @description With `storage_empty` `true` of a Filesystem, the first path that this look could not read, empty for the whole of it. Left out when it read everything. */
+            unread_path?: string;
             /** @description The handle of the drop-off reserved with `plan_token` where the client uploaded the refresh patch (`patch.json` and its parts). Given together with `patch_manifest_digest`, or both omitted. */
             handle?: components["schemas"]["DropOffHandle"];
             /** @description The SHA-256 of the bytes of `patch.json` at the drop-off: `sha256:` and 64 lowercase hexadecimal digits. Given together with `handle`, or both omitted. */

@@ -46,12 +46,17 @@ So a refresh takes no last file out of the inventory in use, and none at all fro
 While the inventory in use lists a file, or its number of files is not known, a live read publishes nothing and is refused in either case:
 
 - the new version of that inventory would list no file; or
-- the read found nothing at the path named, or a folder or prefix without a file, left nothing out, and the whole storage holds no file either.
+- the read found nothing at the path named, or a folder or prefix without a file, no limit cut it short, and the whole storage holds no file either.
 
-To tell the second, read the storage once more from its top, by the same credentials, before publishing.
-End that read at the first entry of a Bucket or 1,000 entries of a Filesystem, or at the request's own time limit. When it stops there, or may not list the storage whole, the storage is not known to be empty and the refresh publishes.
+To tell the second, look at the storage once more from its top, by the same credentials, before publishing.
+The look ends at the request's own time limit, and:
 
-The refusal is `INVENTORY_NOT_USABLE` with the reason `empty_listing` and the details `storage_id`, `inventory_id` (the inventory in use, which stays as it was) and `path`.
+- **Bucket:** at the first entry. When it ends early, or the credentials may not list the Bucket whole, the Bucket is not known to be empty and the refresh publishes. The prefix must have been read in full.
+- **Filesystem:** at the first regular file or after 1,000 entries, level by level. When a limit ends it, the refresh publishes. An entry it cannot read counts as no file: the refresh is refused and `unread_path` names the first one.
+
+The look at a Filesystem enters no other filesystem and follows no link. It passes over these folders, which systems make by themselves, at the top only: `lost+found`, `System Volume Information` and `$RECYCLE.BIN` in any letter case, `.fseventsd`, `.Spotlight-V100`, `.DocumentRevisions-V100`, `.TemporaryItems`, `.Trashes`, and `.Trash-` followed by digits.
+
+The refusal is `INVENTORY_NOT_USABLE` with the reason `empty_listing` and the details `storage_id`, `inventory_id` (the inventory in use, which stays as it was), `path`, and `unread_path` when there is one.
 It holds for registered paths and others, for a read of the server's own and a client's (`storage_empty` in [`completePathRefresh`](completePathRefresh.md#the-results)).
 The first observation of a path being registered replaces nothing and is not refused.
 To confirm that the storage is empty, list it whole and put that inventory in use ([*Automatic use of an empty listing*](createInventory.md#automatic-use-of-an-empty-listing)).

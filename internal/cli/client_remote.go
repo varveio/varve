@@ -79,8 +79,8 @@ func (remote *clientRemoteFilesystem) named() apiv1.Storage {
 	return remote.storage
 }
 
-func (remote *clientRemoteFilesystem) read(context.Context, string, []string, clientLimits, *patchCapture, string) ([]apiv1.PathReadResult, bool, error) {
-	return nil, false, storage.RemoteFilesystemNotLiveListable(remote.id, remote.binding)
+func (remote *clientRemoteFilesystem) read(context.Context, string, []string, clientLimits, *patchCapture, string) ([]apiv1.PathReadResult, *storage.EmptyStorage, error) {
+	return nil, nil, storage.RemoteFilesystemNotLiveListable(remote.id, remote.binding)
 }
 
 func (remote *clientRemoteFilesystem) recheck(context.Context, string) error {

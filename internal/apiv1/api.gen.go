@@ -2341,6 +2341,9 @@ type CompletePathRefreshRequest struct {
 
 	// StorageEmpty The read found no file at the path named, nor any by a look at the whole storage from its top. While the inventory in use has files, it refuses the completion with `INVENTORY_NOT_USABLE` and the reason `empty_listing` (*The whole storage is empty* in spec/api/refreshPath-publication.md). A client leaves it out when it could not tell.
 	StorageEmpty *bool `json:"storage_empty,omitempty"`
+
+	// UnreadPath With `storage_empty` `true` of a Filesystem, the first path that this look could not read, empty for the whole of it. Left out when it read everything.
+	UnreadPath *string `json:"unread_path,omitempty"`
 }
 
 // Coverage `full` when every in-scope entry was read. A verified folder at the top of another mount and its contents are outside the Filesystem. `truncated` when the read stopped early or left something out; its figures are then a lower bound. It says which entries were read, not which of their facts the listing records: a listing that read every entry and records no lengths is `full`, with a null `size_bytes`. A `size_bytes` that is null is not known under either value, and is no lower bound. Where the only known reason for `truncated` is entries that were counted and could not be read, `unread_entries_only` beside it says so and how many (`UnreadEntriesOnly`).

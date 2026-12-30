@@ -908,12 +908,20 @@ func TestVarveMachineKeepsTheFilesOfAnEmptiedDisk(t *testing.T) {
 		files  []string
 		inUse  string
 		remain bool
+		// locked is a folder left that Varve may not read, and unread what the
+		// refusal says of it.
+		locked, unread string
 	}{
 		{name: "all in the folder", files: []string{"lab/a.bin", "lab/sub/b.bin"}, inUse: "Files:        2\n"},
 		{name: "some elsewhere", files: []string{"lab/a.bin", "lab/sub/b.bin", "c.bin"}, inUse: "Files:        3\n"},
 		{name: "folders left", files: []string{"lab/a.bin", "lab/sub/b.bin", "c.bin"}, inUse: "Files:        3\n", remain: true},
+		{name: "a new disk's own folder left", files: []string{"lab/a.bin", "lab/sub/b.bin", "c.bin"}, inUse: "Files:        3\n", locked: "lost+found"},
+		{name: "a folder left that cannot be read", files: []string{"lab/a.bin", "lab/sub/b.bin", "c.bin"}, inUse: "Files:        3\n", locked: "private", unread: "work:private"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			if test.locked != "" && os.Geteuid() == 0 {
+				t.Skip("root reads any folder")
+			}
 			disks, listener := newMachineRecord(t)
 			h := disksHost(disks)
 			t.Setenv("TMPDIR", t.TempDir())
@@ -949,6 +957,18 @@ func TestVarveMachineKeepsTheFilesOfAnEmptiedDisk(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			found, readable := "no files were found", ""
+			if test.locked != "" {
+				locked := filepath.Join(disks[0], test.locked)
+				if err := os.Mkdir(locked, 0); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+			}
+			if test.unread != "" {
+				found += " (" + test.unread + " could not be read)"
+				readable = "  if " + test.unread + " holds files: run Varve as a user that can read it\n"
+			}
 
 			refreshes := [][]string{
 				{"refresh", "work:lab"},
@@ -962,7 +982,7 @@ func TestVarveMachineKeepsTheFilesOfAnEmptiedDisk(t *testing.T) {
 			}
 			for _, args := range refreshes {
 				refused := runAgainstOn(t, h, listener, args...)
-				if want := " was not refreshed: no files were found, and the inventory in use for work has some\n  if its disk is not mounted at " + disks[0] + ": mount it, then run the command again\n  if its files are gone: varve inventory create work\n"; refused.exit != 1 || !strings.Contains(refused.stderr, want) {
+				if want := " was not refreshed: " + found + ", and the inventory in use for work has some\n  if its disk is not mounted at " + disks[0] + ": mount it, then run the command again\n" + readable + "  if its files are gone: varve inventory create work\n"; refused.exit != 1 || !strings.Contains(refused.stderr, want) {
 					t.Errorf("%q = %+v, want exit 1 and %q", args, refused, want)
 				}
 			}

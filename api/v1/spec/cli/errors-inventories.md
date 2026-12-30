@@ -28,10 +28,11 @@ In a `use_error`, the reason `empty_listing` means that a listing without a file
 
 ## A refresh that found no files
 
-Reason `empty_listing` on any command that refreshes one path: the read found no file where the inventory in use has some ([*The whole storage is empty*](../api/refreshPath-publication.md#the-whole-storage-is-empty)). Print `TARGET was not refreshed: no files were found, and the inventory in use for SLUG has some`, TARGET from `details.path`, then these steps:
+Reason `empty_listing` on any command that refreshes one path: the read found no file where the inventory in use has some ([*The whole storage is empty*](../api/refreshPath-publication.md#the-whole-storage-is-empty)). Print `TARGET was not refreshed: no files were found, and the inventory in use for SLUG has some`, TARGET from `details.path`. With `details.unread_path`, `no files were found` is followed by ` (UNREAD could not be read)`, UNREAD being that path as a target. Then print these steps:
 
 1. For a Filesystem, `if its disk is not mounted at PATH: mount it, then run the command again`.
-2. `if its files are gone: varve inventory create SLUG`. That listing is not put in use by itself, and its own step confirms it.
+2. With `details.unread_path`, `if UNREAD holds files: run Varve as a user that can read it`.
+3. `if its files are gone: varve inventory create SLUG`. That listing is not put in use by itself, and its own step confirms it.
 
 ## Steps outside the inventory prefix
 

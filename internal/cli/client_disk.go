@@ -31,7 +31,7 @@ type clientReader interface {
 	// A read that a limit stopped before it found anything at path gives no
 	// result. empty is storage.FoundStorageEmpty of the read. A failure carries
 	// the code the server gives for the same read; label names the storage in it.
-	read(ctx context.Context, path string, paths []string, limits clientLimits, patch *patchCapture, label string) (results []apiv1.PathReadResult, empty bool, err error)
+	read(ctx context.Context, path string, paths []string, limits clientLimits, patch *patchCapture, label string) (results []apiv1.PathReadResult, empty *storage.EmptyStorage, err error)
 
 	// recheck fails when the storage is no longer the one found before the read.
 	// What was read must then not be sent.
@@ -225,13 +225,13 @@ func (disk *clientDisk) named() apiv1.Storage {
 	return disk.storage
 }
 
-func (disk *clientDisk) read(ctx context.Context, path string, paths []string, limits clientLimits, patch *patchCapture, label string) ([]apiv1.PathReadResult, bool, error) {
+func (disk *clientDisk) read(ctx context.Context, path string, paths []string, limits clientLimits, patch *patchCapture, label string) ([]apiv1.PathReadResult, *storage.EmptyStorage, error) {
 	results, empty, err := readDiskOnClient(ctx, disk, path, paths, limits, patch)
 	if errors.Is(err, localfs.ErrRootChanged) {
-		return nil, false, disk.changedTo(nil, label)
+		return nil, nil, disk.changedTo(nil, label)
 	}
 	if err != nil {
-		return nil, false, clientReadFailure(ctx, string(disk.storage.ID), label, err)
+		return nil, nil, clientReadFailure(ctx, string(disk.storage.ID), label, err)
 	}
 	return results, empty, nil
 }

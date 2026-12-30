@@ -181,9 +181,9 @@ type PathRead struct {
 	// (WrittenInto) and without RequireFull.
 	UnregisteredTarget bool
 
-	// StorageEmpty is a live read that found no file at Path nor anywhere in
-	// the storage (FoundStorageEmpty).
-	StorageEmpty bool
+	// StorageEmpty is of a live read that found no file at Path nor anywhere in
+	// the storage (FoundStorageEmpty), nil for any other.
+	StorageEmpty *EmptyStorage
 
 	// ClientRead is a read a client made and sent. It publishes only while a
 	// client reads the storage (CheckClientRead), as the publishing transaction
