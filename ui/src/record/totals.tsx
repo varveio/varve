@@ -6,7 +6,7 @@ import type { RowColumns } from "../components/PathList";
 import { Skeleton } from "../components/ui/skeleton";
 import { sizeLabel, bytesOf } from "../overview/cost";
 import type { Field } from "./fields";
-import type { SizeBasis } from "../paths/metrics";
+import { type SizeBasis, unsizedNote } from "../paths/metrics";
 import { insideFilter, type PathSummary, type RecordFilters, type RecordRow, rowDisplaySize, rowFiles } from "./model";
 import { recordKeys } from "./reads";
 
@@ -52,13 +52,16 @@ export function keyTotal(key: string, figures: GroupAttribute | undefined): { va
 
 /**
  * AllRow is the list's first row, pinned above the paths: how many match, the objects under them
- * each counted once, and each attribute column's total by its key's natural operation.
+ * each counted once, and each attribute column's total by its key's natural operation. Its figures
+ * hold every row's, so a line under it says what the sizes here leave out.
  */
-export function AllRow({ basis, columns, filters, total }: {
+export function AllRow({ basis, columns, filters, headerNote, total }: {
   /** The one size the listed storages show; undefined where they show both. */
   basis?: SizeBasis;
   columns: RowColumns;
   filters: RecordFilters;
+  /** What the page's header already says its size leaves out: it is said again here only of another count. */
+  headerNote?: string;
   total: number;
 }) {
   const keys = columns.fields.filter((field) => field.kind === "attribute").map((field) => field.key);
@@ -67,6 +70,7 @@ export function AllRow({ basis, columns, filters, total }: {
   const size = !value || !basis ? null : bytesOf(value, basis);
   const unmeasured = value ? Math.max(value.truncated_count, value.size_unknown_count) : 0;
   const bound = unmeasured > 0;
+  const unsized = unsizedNote(basis, value);
   const sizeTitle = !basis ? "Some storage here shows space on disk and some shows size, so they are not added together"
     : `Objects under these paths, each counted once, under the outermost path its last refresh measured${size !== null ? `: ${size.toLocaleString()} bytes` : ""}${bound ? `, at least, since ${unmeasured.toLocaleString()} ${unmeasured === 1 ? "path is" : "paths are"} not fully measured` : ""}`;
   // Placeholders stand in until the first totals arrive; totals of the filters before are dimmed while the new ones are read.
@@ -82,7 +86,7 @@ export function AllRow({ basis, columns, filters, total }: {
     return <span key={`a:${field.key}`} className="numeric-cell key-cell" data-label={field.key} title={title}>{totals.isPending ? figure.op && loading("3.5em") : text}</span>;
   };
 
-  return <div aria-label="Totals of the matching paths" className="path-subgrid path-list-row all-row" data-stale={totals.isPlaceholderData || undefined} data-testid="all-row" role="group">
+  return <><div aria-label="Totals of the matching paths" className="path-subgrid path-list-row all-row" data-stale={totals.isPlaceholderData || undefined} data-testid="all-row" role="group">
     <div className="path-identity"><span className="all-row-name">All</span> <span className="secondary">{total.toLocaleString()} registered {total === 1 ? "path" : "paths"}</span></div>
     {columns.kindTag && <span />}
     {columns.project && <span className="project-cell" />}
@@ -94,7 +98,8 @@ export function AllRow({ basis, columns, filters, total }: {
     {columns.registered && <span />}
     {columns.modified && <span />}
     {columns.refreshed && <span />}
-  </div>;
+  </div>
+  {unsized && unsized !== headerNote && <p className="meta px-3 py-2">{unsized}</p>}</>;
 }
 
 /**

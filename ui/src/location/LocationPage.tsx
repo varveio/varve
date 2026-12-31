@@ -6,7 +6,7 @@ import { inventoryQuery } from "../api/v1/inventories";
 import { APIFailure } from "../api/v1/request";
 import { useInUse } from "../inventories/InventoryPanel";
 import { storageListQuery, storageQuery } from "../api/v1/storage";
-import { sizeBasisFor } from "../paths/metrics";
+import { sizeBasisFor, unsizedNote } from "../paths/metrics";
 import { useCanEdit, useCanWrite } from "../app/access";
 import { useTitleLead } from "../app/pageTitle";
 import { buttonVariants } from "../components/ui/button";
@@ -243,7 +243,13 @@ export function LocationPage({ location, now, search }: {
     </>;
   }
 
+  // What the header says its size leaves out, of the figures it shows: a registered path's own, else
+  // the inventory's, which a root's header does not show. A lens says it again only of another count.
+  const headed = aboutRow ? aboutRow.stats : showsInventory && current.data === null ? undefined : usage.data?.subtree;
+  const headerNote = location && unsizedNote(sizeBasisFor(location.kind, location.resource), headed);
+
   const paths = <RecordPage
+    headerNote={headerNote}
     now={now}
     scope={location ? { attributes: current.data?.attributes, base, byID: location.resource.byID, coverage: current.data?.coverage, description: current.data?.description, kind: current.data?.kind, path: location.relativePath, exact: current.data?.exact, observedAt: current.data?.observed_at, registeredAt: current.data?.registered_at, selfRegistered: current.data?.registered ?? false, stats: current.data?.stats, storageID: location.resource.id, tags: current.data?.tags, otherMachine: Boolean(location.resource.machine) } : undefined}
     search={pathsSearch}
@@ -283,11 +289,12 @@ export function LocationPage({ location, now, search }: {
           hasRun={hasRun}
           search={search}
           inventoryView={(controls, noInventory) => location.kind === "bucket"
-            ? <StorageOverview {...location} asks controls={controls} search={search} sectionLabel="Overview" />
-            : <StorageOverview {...location} asks controls={controls} noInventory={noInventory} search={search} />}
+            ? <StorageOverview {...location} asks controls={controls} headerNote={headerNote} search={search} sectionLabel="Overview" />
+            : <StorageOverview {...location} asks controls={controls} headerNote={headerNote} noInventory={noInventory} search={search} />}
         />
         : view === "patterns"
         ? <PatternsLens
+            headerNote={headerNote}
             inventoryID={inventoryID}
             key={JSON.stringify([location.resource.id, location.relativePath])}
             kind={location.kind}

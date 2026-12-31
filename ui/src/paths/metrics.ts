@@ -1,4 +1,5 @@
 import type { PathRow, Stats } from "../explorer/legacyRows";
+import { countOf } from "../lib/count";
 
 /** savedSizeBound reports whether a saved subtree measurement is a lower bound. */
 export function savedSizeBound(observation: { coverage?: string | null; unread_entries_only?: number | null } | null | undefined) {
@@ -103,6 +104,18 @@ function usesAllocated(basis: SizeBasis | "filesystem" | "bucket" | undefined) {
 /** idSizeBasis is the size a storage shows as far as its ID says: a page that holds its storage list asks storageSizeBasis. */
 export function idSizeBasis(storageID: string): SizeBasis {
   return storageID.toLowerCase().startsWith("bk_") ? "logical" : "allocated";
+}
+
+/**
+ * unsizedNote says how many files the lengths a page shows leave out, those with no recorded length
+ * (`Measure.unsized_files`); undefined where they leave out none. The sizes themselves carry no mark
+ * for it: a page says it once, for the measurement that holds the others (*A sum of what is known*
+ * in api/v1/spec/api/schemas/Measure.md). An allocated storage leads with space on disk, which this
+ * does not count; a list of both sizes has no one `basis` and shows lengths.
+ */
+export function unsizedNote(basis: SizeBasis | undefined, measure: { unsized_files?: number } | null | undefined) {
+  const unsized = measure?.unsized_files ?? 0;
+  return basis === "allocated" || unsized === 0 ? undefined : `Sizes exclude ${countOf(unsized, "file")} with no recorded length.`;
 }
 
 /** sizeHeading labels the size column for the storage it measures. */

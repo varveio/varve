@@ -18,6 +18,7 @@ import { TagsPart } from "../paths/PathRecord";
 import { machineFilesystems } from "../storage/machines";
 import { entryPage, folder } from "../test/overview-page";
 import { archive, archiveRoot, devbox, Failure, fakeAPI, page, readOnlyRecord, record, work } from "../test/v1";
+import { archiveExternal } from "../test/v1-inventories";
 import { archiveOverview, atlasUsage, directFiles, measure, usageChild, unpricedCost, workUsage as workUsageFixture } from "../test/v1-usage";
 import { registered } from "../test/v1-record";
 import { MeasureSwitch, StorageOverview } from "./StorageOverview";
@@ -1055,6 +1056,25 @@ it("shows unknown sizes and shares as dashes while keeping file counts and known
   const drafts = screen.getByRole("link", { name: "drafts/" }).closest("tr");
   expect(drafts?.getAttribute("title")).toBe("Size: — · 10 files");
   expect(drafts?.querySelector(".overview-fill")).toBeNull();
+});
+
+it("says once how many files of no recorded length its sizes leave out, and folds folders of unknown size as unknown", async () => {
+  const unsized = (path: string) => usageChild(path, "prefix", { ...measure(3, null), unsized_files: 3 });
+  const sized = Array.from({ length: 10 }, (_, index) => usageChild(`atlas/s${index}/`, "prefix", measure(1, 100)));
+  const overview = { ...atlasUsage, subtree: { ...measure(16, 1000), unsized_files: 6 }, direct: directFiles(measure(0, 0)), children: [...sized, unsized("atlas/u1/"), unsized("atlas/u2/")] } satisfies PathUsage;
+  renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: overview }, { relativePath: "atlas/" });
+
+  expect(await screen.findByText("Sizes exclude 6 files with no recorded length.")).toBeTruthy();
+  expect(rows("Folders").at(-1)).toEqual(["+ 2 smaller folders6 files", "", "—", "—", ""]);
+});
+
+it("says what its sizes leave out above the one prefix an inventory covers", async () => {
+  const inventory = { ...archiveExternal, storage_id: archive.id, scope_prefix: "atlas/" };
+  const overview = { ...atlasUsage, path: "", inventory_id: inventory.id, coverage: "truncated", subtree: { ...measure(322, 8250000000), unsized_files: 5 }, children: [usageChild("atlas/", "prefix", measure(322, 8250000000))] };
+  renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: overview, [`/api/v1/inventories/${inventory.id}`]: inventory });
+
+  expect(await screen.findByText(/^Inventory covers /)).toBeTruthy();
+  expect(screen.getByText("Sizes exclude 5 files with no recorded length.")).toBeTruthy();
 });
 
 it("renders paths and descriptions as text and links a Bucket prefix with a dot segment to its own address", async () => {

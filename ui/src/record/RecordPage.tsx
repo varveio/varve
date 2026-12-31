@@ -266,7 +266,9 @@ export type RecordMachineScope = { base: string; storageIDs: string[] };
  * RecordPage renders one searchable, filterable, sortable registered-path population: the whole
  * record, one location's (`scope`) or one machine's (`machine`).
  */
-export function RecordPage({ machine: machineScope, now, scope, search, views, where }: {
+export function RecordPage({ headerNote, machine: machineScope, now, scope, search, views, where }: {
+  /** What the page's header already says its size leaves out (unsizedNote): it is said again here only of another count. */
+  headerNote?: string;
   machine?: RecordMachineScope;
   now: () => number;
   scope?: RecordScope;
@@ -572,7 +574,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
       />
     </div>
     {automaticLine}
-    {group ? groupedMessage ?? <GroupTable answer={grouped} basis={listBasis} group={group} hrefFor={(next) => recordHref(next, base)} loading={view === "loading"} search={search} />
+    {group ? groupedMessage ?? <GroupTable answer={grouped} basis={listBasis} group={group} headerNote={headerNote} hrefFor={(next) => recordHref(next, base)} loading={view === "loading"} search={search} />
       // The column headings stick under the toolbar while the list fits; a list wider than the page scrolls sideways instead.
       : <section aria-labelledby="registered-paths-heading" data-testid="record-grid" className="path-list-grid" data-scrolls={gridScrolls || undefined} ref={setGrid} style={pathListStyle(columns)}>
       <div aria-busy={kept || staleRows ? true : undefined} data-testid="record-list-panel" className="path-subgrid path-list-panel" data-stale={kept || staleRows ? "" : undefined}>
@@ -582,7 +584,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
           : pending && !kept ? <LoadingRows display={display} />
           : loadError && !kept ? failed
             : listed.length === 0 ? empty
-              : <><AllRow basis={listBasis} columns={columns} filters={filters} total={listedTotal} />
+              : <><AllRow basis={listBasis} columns={columns} filters={filters} headerNote={headerNote} total={listedTotal} />
                 <ul aria-label="Registered path list" className="path-subgrid m-0 p-0">
                   {nested ? nestedList.items.map((item) => {
                     if (item.kind !== "row") return <NestLine item={item} key={`${item.kind}:${item.path}`} location={scope?.path ?? ""} onMore={() => nestedList.loadMore(item.path)} onRetry={() => nestedList.retry(item.path)} />;

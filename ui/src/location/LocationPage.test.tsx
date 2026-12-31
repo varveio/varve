@@ -8,7 +8,7 @@ import { parseRecordSearch, parseSearch, stringifySearch } from "../navigation";
 import { storageResource } from "../storage/machines";
 import { archive, archiveRoot, Failure, fakeAPI, page, record, storyAnswers, work } from "../test/v1";
 import { v1Entry } from "../test/v1-explorer";
-import { atlasUsage } from "../test/v1-usage";
+import { atlasUsage, measure } from "../test/v1-usage";
 import { StorageLocationPage } from "./LocationPage";
 
 afterEach(() => {
@@ -872,4 +872,44 @@ it("arrives with the Registered panel hidden at a storage's root and shown on a 
   await waitFor(() => expect(document.querySelector(".location-grid")).toBeTruthy());
   expect(document.querySelector(".location-grid")?.hasAttribute("data-panel")).toBe(false);
   window.localStorage.clear();
+});
+
+it.each([
+  // `own` is what the registered path's measurement leaves out, `listed` what the inventory's figures and the lens's do;
+  // `ready` is text the lens shows with its figures.
+  { page: "Inside of a path that is not registered", own: undefined, listed: 69, query: "?view=files", ready: "164", said: [69] },
+  { page: "Overview", own: 69, listed: 69, query: "?view=overview", ready: "Folders", said: [69] },
+  { page: "Overview of a newer inventory", own: 69, listed: 70, query: "?view=overview", ready: "Folders", said: [69, 70] },
+  { page: "Patterns", own: 69, listed: 69, query: "?view=patterns", ready: "See what it holds on Inside", said: [69] },
+  { page: "Patterns of a newer inventory", own: 69, listed: 70, query: "?view=patterns", ready: "See what it holds on Inside", said: [69, 70] },
+  { page: "Registered paths", own: 69, listed: 69, query: "?view=paths", ready: "All", said: [69] },
+  { page: "Registered paths that hold fewer of them", own: 69, listed: 14, query: "?view=paths", ready: "All", said: [69, 14] },
+  { page: "Registered paths by tag", own: 69, listed: 69, query: "?view=paths&group=t:kind&measure=size", ready: "All", said: [69] },
+  { page: "Registered paths by tag that hold fewer of them", own: 69, listed: 14, query: "?view=paths&group=t:kind&measure=size", ready: "All", said: [69, 14] },
+  { page: "Overview with every length known", own: 0, listed: 0, query: "?view=overview", ready: "Folders", said: [] },
+])("says each count of the files its sizes leave out once: $page", async ({ own, listed, query, ready, said }) => {
+  const part = (unsized_files: number) => ({ ...measure(164, 8250000000), unsized_files });
+  const total = {
+    ...part(listed), path_count: 1, size_unknown_count: 0, allocation_unknown_count: 0, cost_unknown_count: 0, estimated_storage_cost: null, last_modified_at: null, unobserved_count: 0,
+    without_stored_totals_count: 0, totals_in_ancestor_count: 0, truncated_count: 0, oldest_observed_at: null, newest_observed_at: null,
+  };
+  const grouped = { basis: "subtree", storages: [] };
+  openKey("atlas/", () => ({ ...atlasUsage, subtree: part(listed) }), 1, {
+    answers: {
+      "/api/v1/record": { ...record, server: { features: ["path-patterns"], read_only: false } },
+      "/api/v1/paths/query": {
+        ...page([{ ...archiveRoot, path: "atlas/2026/", match: null }]), summary: { ...grouped, ...total },
+        groups: { kind: { ...grouped, overlaps: false, total_values: 1, values: [{ ...total, value: "run" }] } },
+      },
+      [`/api/v1/storage/${archive.id}/path-patterns`]: {
+        ...atlasUsage, subtree: part(listed), outside: part(listed), covered: measure(0, 0), abstained: true, caps: [], sampled_file_count: 164,
+        immediate_folders: [], uncovered_branches: [], largest_files: [], outside_examples: [], rows: [],
+      },
+    },
+    pathOf: own === undefined ? undefined : () => ({ ...archiveRoot, path: "atlas/", observation: { ...archiveRoot.observation, subtree: { ...part(own), last_modified_at: null } } }),
+    query,
+  });
+
+  await screen.findAllByText(ready);
+  await waitFor(() => expect(screen.queryAllByText(/with no recorded length/).map((note) => note.textContent)).toEqual(said.map((count) => `Sizes exclude ${count} files with no recorded length.`)));
 });

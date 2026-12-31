@@ -6,7 +6,7 @@ import { countOf } from "./lib/count";
 import { isSlug, SLUG_SHAPE } from "./lib/slug";
 import { aboutShare } from "./location/PatternMap";
 import { amountOf, sizeLabel } from "./overview/cost";
-import { formatBytes, shareLabel } from "./paths/metrics";
+import { formatBytes, shareLabel, unsizedNote } from "./paths/metrics";
 import { bucketNoun, storageLabel } from "./storage/storageLabels";
 
 // Each rule the browser shows one answer by has one owner. The tables hold what the owner says;
@@ -33,6 +33,19 @@ it.each([
 
 it("writes an unknown size as a dash, or as the word the caller gives", () => {
   expect([formatBytes(null), formatBytes(null, "unknown"), sizeLabel(null, true)]).toEqual(["—", "unknown", "—"]);
+});
+
+// The counts are those of `du`'s note, "69 files under mix: have no recorded length and are not in SIZE".
+it.each([
+  ["every length known", "logical", { size_bytes: 99955000, unsized_files: 0 }, undefined],
+  ["some lengths unknown", "logical", { size_bytes: 599762848, unsized_files: 69 }, "Sizes exclude 69 files with no recorded length."],
+  ["every length unknown", "logical", { size_bytes: null, unsized_files: 1400 }, "Sizes exclude 1,400 files with no recorded length."],
+  ["an empty file beside an unknown length", "logical", { size_bytes: 0, unsized_files: 1 }, "Sizes exclude 1 file with no recorded length."],
+  ["a list that shows both sizes", undefined, { size_bytes: 307, unsized_files: 4 }, "Sizes exclude 4 files with no recorded length."],
+  ["a storage that shows space on disk", "allocated", { size_bytes: 307, unsized_files: 4 }, undefined],
+  ["nothing measured", "logical", null, undefined],
+] as const)("says how many files a size leaves out: %s", (_, basis, measure, note) => {
+  expect(unsizedNote(basis, measure)).toBe(note);
 });
 
 it.each([
@@ -134,6 +147,7 @@ const sources = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./**/*.test.{ts,t
 it.each<[string, RegExp, string[]]>([
   // record/query.ts writes a size as a query takes it, `10GiB`, which is not a figure to read.
   ["a size in binary units", /\}iB|[[,] *"KiB"|\/=? *1024\b.*toFixed/, ["./paths/metrics.ts", "./record/query.ts"]],
+  ["what a size leaves out", /with no recorded length/, ["./paths/metrics.ts"]],
   ["a share in words", SHARE_COPY, ["./location/PatternMap.tsx", "./paths/metrics.ts"]],
   // A literal that is a command, or one with a value put into it; a sentence that names a command is not a copy.
   ["a varve command", /"varve (?:storage|inventory|du|show|patterns|register|refresh|find|ls|search)\b|`varve (?:storage|inventory|du|show|patterns|register|refresh|find|ls|search)\b[^`\n]*\$\{|--endpoint \$\{/, ["./lib/command.ts"]],

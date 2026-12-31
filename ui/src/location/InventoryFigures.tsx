@@ -3,13 +3,14 @@ import { useCanWrite } from "../app/access";
 import { FilesystemSizeText } from "../components/PathList";
 import { SizeText } from "../components/PathRowParts";
 import { headerCost, sizeLabel } from "../overview/cost";
-import { savedSizeBound, type SizeBasis } from "../paths/metrics";
+import { savedSizeBound, type SizeBasis, unsizedNote } from "../paths/metrics";
 import { RelativeTime } from "../paths/RelativeTime";
 
 /**
  * InventoryFigures is the header line of a path that is not registered, and so has no figures of
  * its own in the record: what the inventory in use counts under it (the path's usage read), and
- * when that inventory was taken; for a file, the file's own size and time. It shows nothing until the read answers, and nothing where it
+ * when that inventory was taken, and under it what its size leaves out (unsizedNote); for a file,
+ * the file's own size and time. It shows nothing until the read answers, and nothing where it
  * fails; Inside says why.
  */
 export function InventoryFigures({ basis, usage, error }: {
@@ -38,11 +39,15 @@ export function InventoryFigures({ basis, usage, error }: {
   const bound = savedSizeBound(usage);
   const cost = headerCost(null, usage);
   const files = usage.subtree.file_count ?? 0;
-  return <p aria-label="Path facts" className="header-line">
-    <span className="header-figure">{basis === "allocated"
-      ? <FilesystemSizeText length={usage.subtree.size_bytes} onDisk={usage.subtree.allocated_bytes} />
-      : <SizeText value={sizeLabel(usage.subtree.size_bytes, bound)} />}</span> in <span className="header-figure">{bound ? "≥" : ""}{files.toLocaleString()}</span> {files === 1 ? "file" : "files"}
-    {" · "}inventory of <RelativeTime value={usage.observed_at} />
-    {cost && <>{" · "}{cost}</>}
-  </p>;
+  const leftOut = unsizedNote(basis, usage.subtree);
+  return <>
+    <p aria-label="Path facts" className="header-line">
+      <span className="header-figure">{basis === "allocated"
+        ? <FilesystemSizeText length={usage.subtree.size_bytes} onDisk={usage.subtree.allocated_bytes} />
+        : <SizeText value={sizeLabel(usage.subtree.size_bytes, bound)} />}</span> in <span className="header-figure">{bound ? "≥" : ""}{files.toLocaleString()}</span> {files === 1 ? "file" : "files"}
+      {" · "}inventory of <RelativeTime value={usage.observed_at} />
+      {cost && <>{" · "}{cost}</>}
+    </p>
+    {leftOut && <p className="meta mt-1">{leftOut}</p>}
+  </>;
 }
