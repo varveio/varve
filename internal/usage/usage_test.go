@@ -331,7 +331,7 @@ func TestComputeBillsEachObjectAtLeastItsClassMinimum(t *testing.T) {
 		row("c", 10, 0, "STANDARD"),
 	})
 
-	result, err := Compute(context.Background(), run, Request{Parts: AllParts, ClassMinimums: map[string]int64{"STANDARD_IA": 128}})
+	result, err := Compute(context.Background(), run, Request{Parts: AllParts, Largest: true, ClassMinimums: map[string]int64{"STANDARD_IA": 128}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,6 +345,14 @@ func TestComputeBillsEachObjectAtLeastItsClassMinimum(t *testing.T) {
 	}
 	if got := group(t, classGroups(result.Classes), "STANDARD_IA"); got.Bytes != 510 {
 		t.Fatalf("STANDARD_IA bytes = %+v, want its stored 510", got)
+	}
+
+	heaviest := result.Heaviest.Files
+	if len(heaviest) != 3 || heaviest[1].Key != "a" {
+		t.Fatalf("heaviest files = %+v, want b, a and c", heaviest)
+	}
+	if got := heaviest[1].Classes; len(got) != 1 || got[0].Billable != 128 || got[0].AtMinimum != 1 {
+		t.Errorf("classes of the file a = %+v, want 128 billed and 1 at the minimum", got)
 	}
 }
 

@@ -45,13 +45,14 @@ type Heaviest struct {
 	Files   []HeavyFile
 }
 
-// HeavyFile is one name of a file in Heaviest.Files, with its own space on
-// disk in File.Allocation. Measure is the file alone: a length the listing
-// does not record is in Measure.Unsized, and File.Size is then 0.
+// HeavyFile is one name of a file in Heaviest.Files. Measure is the file
+// alone, with its own space on disk. Modified is nil when the listing
+// records no modification time.
 type HeavyFile struct {
-	File
-	Measure Measure
-	Classes []ClassGroup
+	Key      string
+	Modified *time.Time
+	Measure  Measure
+	Classes  []ClassGroup
 
 	// ObservedAt is the finish of the read that listed this name.
 	ObservedAt *time.Time
@@ -140,7 +141,7 @@ func (kept heavyFile) file() HeavyFile {
 	measure.Allocation = kept.allocation
 
 	file := HeavyFile{
-		File:    File{Key: kept.key, Size: measure.Bytes, Allocation: kept.allocation},
+		Key:     kept.key,
 		Measure: measure,
 		Classes: []ClassGroup{{
 			Group:     Group{Label: kept.class, Measure: class.Measure},
