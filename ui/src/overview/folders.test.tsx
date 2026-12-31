@@ -205,3 +205,23 @@ it("adds up the known sizes of the folded folders where one of them has none", (
   expect(other?.subtree.allocated_bytes).toBe(10);
   expect(other?.subtree.size_bytes).toBe(200);
 });
+
+it.each([
+  // Each folder and the sum: files, bytes, files of no recorded length.
+  ["an empty folder", [[0, 0, 0]], [0, 0, 0]],
+  ["an unknown length", [[1, null, 1]], [1, null, 1]],
+  ["an unknown length, then an empty folder", [[1, null, 1], [0, 0, 0]], [1, null, 1]],
+  ["an empty folder, then an unknown length", [[0, 0, 0], [1, null, 1]], [1, null, 1]],
+  ["an empty file and an unknown length", [[1, 0, 0], [1, null, 1]], [2, 0, 1]],
+  ["two unknown lengths", [[1, null, 1], [1, null, 1]], [2, null, 2]],
+  ["16 bytes and an unknown length", [[1, 16, 0], [1, null, 1]], [2, 16, 1]],
+  ["16 bytes and an empty folder", [[1, 16, 0], [0, 0, 0]], [1, 16, 0]],
+  ["two empty folders", [[0, 0, 0], [0, 0, 0]], [0, 0, 0]],
+] as const)("gives the folded folders no size where they hold files and the length of none is known: %s", (_, folded, [files, bytes, unsized]) => {
+  const leading = Array.from({ length: 10 }, () => ({ subtree: measure(1, 100) }));
+  const rows = folded.map((folder) => ({ subtree: { ...measure(folder[0], folder[1]), unsized_files: folder[2] } }));
+
+  // One figure for every row keeps their order.
+  const { other } = foldFolders([...leading, ...rows], () => 1);
+  expect(other?.subtree).toEqual({ ...measure(files, bytes), unsized_files: unsized });
+});

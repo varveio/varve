@@ -30,6 +30,15 @@ func folder(files, size int64, allocated *int64) *storage.ObservationRecord {
 	}
 }
 
+// unsizedFolder is a folder of files of no recorded length.
+func unsizedFolder(files int64, allocated *int64) *storage.ObservationRecord {
+	record := folder(files, 0, allocated)
+	record.Stats.SizeBytes = nil
+	record.Stats.UnsizedFiles = files
+
+	return record
+}
+
 func sized(value int64) *int64 { return &value }
 
 func text(value string) *string { return &value }
@@ -129,8 +138,9 @@ func TestGroupBySubtree(t *testing.T) {
 	}
 }
 
-// TestGroupBySubtreeCountsTruncatedChild counts a truncated path under a
-// refreshed parent with the same value, though its figure does not add.
+// TestGroupBySubtreeCountsTruncatedChild counts two truncated paths under
+// one fully refreshed parent with the same value, though their figures do
+// not add.
 func TestGroupBySubtreeCountsTruncatedChild(t *testing.T) {
 	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
 	child := folder(4, 40, nil)
@@ -138,6 +148,7 @@ func TestGroupBySubtreeCountsTruncatedChild(t *testing.T) {
 	members := []storage.GroupMember{
 		{StorageID: filesystem, Path: "atlas", Observation: folder(10, 100, nil), Values: []*string{text("keep")}},
 		{StorageID: filesystem, Path: "atlas/runs/42", Observation: child, Values: []*string{text("keep")}},
+		{StorageID: filesystem, Path: "atlas/runs/43", Observation: child, Values: []*string{text("keep")}},
 	}
 
 	group, err := GroupPaths(members, GroupPrices{}, 0, GroupSortSizeBytes, 10)
@@ -146,8 +157,8 @@ func TestGroupBySubtreeCountsTruncatedChild(t *testing.T) {
 	}
 
 	value := group.Values[0]
-	if value.SizeBytes == nil || *value.SizeBytes != 100 || value.TruncatedCount != 1 {
-		t.Fatalf("got %+v, want 100 bytes and 1 truncated", value)
+	if value.SizeBytes == nil || *value.SizeBytes != 100 || value.TruncatedCount != 2 {
+		t.Fatalf("got %+v, want 100 bytes and 2 truncated", value)
 	}
 }
 
@@ -189,18 +200,25 @@ func TestGroupBySubtreeWithUnknownLength(t *testing.T) {
 	}
 }
 
-// TestGroupSortPutsUnmeasuredLast puts a value no path measured after a
-// measured empty one under either figure, before the limit cuts the list.
-func TestGroupSortPutsUnmeasuredLast(t *testing.T) {
+// TestGroupSortPutsUnknownLast puts a value of no known figure after one
+// whose figure is 0, before the limit cuts the list: a value no path
+// measured, and by size one whose only file has no recorded length, though
+// an empty folder is beside that file.
+func TestGroupSortPutsUnknownLast(t *testing.T) {
 	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
 	members := []storage.GroupMember{
 		{StorageID: filesystem, Path: "atlas", Observation: folder(5, 50, nil), Values: []*string{text("a")}},
 		{StorageID: filesystem, Path: "notes", Values: []*string{text("b")}},
-		{StorageID: filesystem, Path: "empty", Observation: folder(0, 0, nil), Values: []*string{text("c")}},
+		{StorageID: filesystem, Path: "boreal", Observation: unsizedFolder(1, nil), Values: []*string{text("c")}},
+		{StorageID: filesystem, Path: "zenith", Observation: folder(0, 0, nil), Values: []*string{text("c")}},
+		{StorageID: filesystem, Path: "empty", Observation: folder(0, 0, nil), Values: []*string{text("d")}},
 	}
 
-	for _, order := range []GroupSort{GroupSortSizeBytes, GroupSortFileCount} {
-		group, err := GroupPaths(members, GroupPrices{}, 0, order, 2)
+	for order, want := range map[GroupSort]string{
+		GroupSortSizeBytes: " a d b",
+		GroupSortFileCount: " a c d",
+	} {
+		group, err := GroupPaths(members, GroupPrices{}, 0, order, 3)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -208,8 +226,8 @@ func TestGroupSortPutsUnmeasuredLast(t *testing.T) {
 		for _, value := range group.Values {
 			got += " " + *value.Value
 		}
-		if got != " a c" || group.TotalValues != 3 {
-			t.Errorf("under %s got%s of %d values, want a c of 3", order, got, group.TotalValues)
+		if got != want || group.TotalValues != 4 {
+			t.Errorf("under %s got%s of %d values, want%s of 4", order, got, group.TotalValues, want)
 		}
 	}
 }
@@ -348,6 +366,56 @@ func TestGroupByPartitionMeasuredAfterInventory(t *testing.T) {
 	}
 }
 
+// TestGroupSizeOfUnknownLengths gives a value and the summary a null size
+// where they count files and the length of none is known, whatever else
+// adds (Measure, "A sum of what is known"): the 0 of an empty folder is not
+// the size of the files beside it.
+func TestGroupSizeOfUnknownLengths(t *testing.T) {
+	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	file := func(size *int64) *storage.ObservationRecord {
+		return &storage.ObservationRecord{Kind: observation.KindFile, Coverage: observation.CoverageFull, Exact: &storage.ExactRecord{SizeBytes: size}}
+	}
+	unknown, empty := file(nil), folder(0, 0, nil)
+
+	for _, test := range []struct {
+		name  string
+		paths []*storage.ObservationRecord
+		want  string
+	}{
+		{"no path adds", []*storage.ObservationRecord{nil}, "<nil> files <nil> bytes 0 unsized"},
+		{"an empty folder", []*storage.ObservationRecord{empty}, "0 files 0 bytes 0 unsized"},
+		{"an unknown length", []*storage.ObservationRecord{unknown}, "1 files <nil> bytes 1 unsized"},
+		{"an unknown length, then an empty folder", []*storage.ObservationRecord{unknown, empty}, "1 files <nil> bytes 1 unsized"},
+		{"an empty folder, then an unknown length", []*storage.ObservationRecord{empty, unknown}, "1 files <nil> bytes 1 unsized"},
+		{"an empty file and an unknown length", []*storage.ObservationRecord{file(sized(0)), unknown}, "2 files 0 bytes 1 unsized"},
+		{"two unknown lengths", []*storage.ObservationRecord{unknown, unknown}, "2 files <nil> bytes 2 unsized"},
+		{"16 bytes and an unknown length", []*storage.ObservationRecord{file(sized(16)), unknown}, "2 files 16 bytes 1 unsized"},
+		{"16 bytes and an empty folder", []*storage.ObservationRecord{file(sized(16)), empty}, "1 files 16 bytes 0 unsized"},
+		{"two empty folders", []*storage.ObservationRecord{empty, empty}, "0 files 0 bytes 0 unsized"},
+		{"a folder of an unknown length and a folder of an empty file", []*storage.ObservationRecord{unsizedFolder(1, nil), folder(1, 0, nil)}, "2 files 0 bytes 1 unsized"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var members []storage.GroupMember
+			for at, record := range test.paths {
+				members = append(members, storage.GroupMember{StorageID: filesystem, Path: fmt.Sprintf("path%d", at), Observation: record, Values: []*string{text("keep")}})
+			}
+			group, err := GroupPaths(members, GroupPrices{}, 0, GroupSortSizeBytes, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			summary, err := SummarizePaths(members, GroupPrices{}, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, value := range map[string]PathGroupValue{"group": group.Values[0], "summary": summary.Values[0]} {
+				if got := fmt.Sprintf("%s files %s bytes %d unsized", figureText(value.FileCount), figureText(value.SizeBytes), value.UnsizedFiles); got != test.want {
+					t.Errorf("%s = %s, want %s", name, got, test.want)
+				}
+			}
+		})
+	}
+}
+
 // TestGroupSumsTheKnownValues adds what is known of each path's sizes
 // and counts what it leaves out (PathGroup, Sizes): a measured 6 B path
 // and one whose only file has no recorded length give 6 B and one unsized
@@ -359,9 +427,7 @@ func TestGroupByPartitionMeasuredAfterInventory(t *testing.T) {
 func TestGroupSumsTheKnownValues(t *testing.T) {
 	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
 	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
-	unsized := folder(1, 0, sized(4096))
-	unsized.Stats.SizeBytes = nil
-	unsized.Stats.LeftOut = storage.LeftOut{UnsizedFiles: 1}
+	unsized := unsizedFolder(1, sized(4096))
 	rootless := folder(1, 6, sized(4096))
 	rootless.Stats.LeftOut = storage.LeftOut{UnmeasuredEntries: 1}
 	object := folder(2, 10, nil)
