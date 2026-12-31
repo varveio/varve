@@ -97,20 +97,14 @@ func TestImportRemoteBucketChecksEveryPart(t *testing.T) {
 
 // editFooters replaces each old text of oldnew, pairs as strings.NewReplacer
 // takes them, in the footer of every part of the listing at directory, and
-// states the parts' new sizes in its manifest. Several parts can be ranges of
-// one file.
+// states the parts' new sizes in its manifest.
 func editFooters(t *testing.T, directory string, oldnew ...string) {
 	t.Helper()
-	sizes := map[string]int{}
 	swathtest.EditManifest(t, directory, func(manifest map[string]any) {
 		for _, entry := range manifest["parts"].([]any) {
 			part := entry.(map[string]any)
 			delete(part, "sha256")
 			path := filepath.Join(directory, part["path"].(string))
-			if size, edited := sizes[path]; edited {
-				part["bytes"] = size
-				continue
-			}
 			data, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
@@ -132,33 +126,22 @@ func editFooters(t *testing.T, directory string, oldnew ...string) {
 			if err := os.WriteFile(path, data, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			sizes[path] = len(data)
 			part["bytes"] = len(data)
 		}
 	})
 }
 
-// repeatKeys makes the listing at directory one whose manifest and parts all
-// declare that its keys may repeat.
-func repeatKeys(t *testing.T, directory string) {
-	t.Helper()
-	editFooters(t, directory, "seekparquet.key_unique\x18\x04true", "seekparquet.key_unique\x18\x05false")
-	swathtest.EditManifest(t, directory, func(manifest map[string]any) { manifest["key"].(map[string]any)["unique"] = false })
-}
-
-// The bytes of the s3 fixture's footers that say how a column is stored, in
-// Thrift's compact encoding: a schema element's repetition and name, then its
-// converted and logical types. A group is an element more, which the list's
-// header counts, and a step more in the column's path.
+// Schema elements of the s3 fixture's footers in Thrift's compact encoding:
+// repetition and name, then converted and logical types. A group adds an
+// element, which the list's header counts, and a step to the column's path.
 const (
 	sizeElement     = "\x15\x02\x18\x04size%$L\xac\x13@\x11\x00\x00\x00"
 	modifiedElement = "\x15\x02\x18\rlast_modified%\x14L\x8c\x11\x1c,\x00\x00\x00\x00\x00"
 	etagElement     = "\x15\x0c%\x02\x18\x04etag%\x00L\x1c\x00\x00\x00"
 )
 
-// TestImportRemoteBucketChecksColumns imports remote whole Bucket listings
-// whose parts all store a column in the same other way, which no read of
-// their keys shows.
+// TestImportRemoteBucketChecksColumns edits a column alike in every part, so
+// that only the check against the schema can refuse it.
 func TestImportRemoteBucketChecksColumns(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -187,10 +170,8 @@ func TestImportRemoteBucketChecksColumns(t *testing.T) {
 }
 
 // TestImportRemoteBucketChecksRequiredColumns imports the s3 fixture as a
-// listing of a Vercel Blob store, whose schema requires a size and a
-// modification time and has none of the fixture's six columns after etag: it
-// is refused while those two are optional, and taken with the six once they
-// are required.
+// Vercel Blob listing, whose schema requires size and last_modified, optional
+// in the fixture, and lacks the fixture's columns after etag.
 func TestImportRemoteBucketChecksRequiredColumns(t *testing.T) {
 	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: "vercel_blob", Namespace: "vercel_blob", Name: "store_a1B2"})
 	if err != nil {
@@ -216,9 +197,8 @@ func TestImportRemoteBucketChecksRequiredColumns(t *testing.T) {
 	}
 }
 
-// TestImportRemoteFilesystemChecksUnsignedColumns imports a remote listing of
-// a Filesystem, and refuses it once the inodes, unsigned, are stored as
-// integers with no annotation, which are signed.
+// TestImportRemoteFilesystemChecksUnsignedColumns uses a Filesystem listing for
+// its unsigned inode column: an integer with no annotation is signed.
 func TestImportRemoteFilesystemChecksUnsignedColumns(t *testing.T) {
 	root := t.TempDir()
 	binding, err := storage.NewFilesystemRefreshBinding(storage.FormatFilesystemLocator(root))
@@ -238,63 +218,47 @@ func TestImportRemoteFilesystemChecksUnsignedColumns(t *testing.T) {
 	}
 }
 
-// TestImportRemoteBucketChecksTheKeyFirst imports remote listings of current
-// objects with a part that cannot be read. One whose keys may repeat is
-// refused for that before any request for a part.
-func TestImportRemoteBucketChecksTheKeyFirst(t *testing.T) {
+// TestImportRemoteBucketPartFaults imports remote listings with a part that
+// cannot be read, or with key indexes past the import's allowance.
+func TestImportRemoteBucketPartFaults(t *testing.T) {
 	t.Setenv("AWS_MAX_ATTEMPTS", "1")
 	const first, last = "part-00000.parquet", "part-00001.parquet"
-	whole := func(t *testing.T) string { return swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects)) }
+	whole := swathtest.Dataset(t, swathtest.S3Objects)
 	for _, test := range []struct {
-		name    string
-		listing func(*testing.T) string
-		part    string
-		status  int
-		index   int64
-
-		// unique is the answer when the listing declares its keys unique.
-		unique error
+		name      string
+		directory string
+		part      string
+		status    int
+		index     int64
+		want      error
 	}{
-		{"every part read", whole, last, 0, 0, nil},
 		{"the first part unavailable", whole, first, http.StatusServiceUnavailable, 0, storage.ErrListingUnreachable},
 		{"the last part unavailable", whole, last, http.StatusServiceUnavailable, 0, storage.ErrListingUnreachable},
 		{"a part missing", whole, last, http.StatusNotFound, 0, &storage.ListingRefusal{Reason: "part_missing", Part: "data/part-00001.parquet"}},
 		{"a part denied", whole, last, http.StatusForbidden, 0, &storage.ListingRefusal{Reason: "location_unreadable"}},
 		// Measured: the check of the first range of the fixture's rows keeps
 		// 192 bytes of key index, and of each later one 201.
-		{"later parts past the index limit", func(t *testing.T) string { return slicedListing(t, nil) }, last, 0, partChecks * 195, storage.ErrIndexLimit},
+		{"later parts past the index limit", slicedListing(t, nil), "", 0, partChecks * 195, storage.ErrIndexLimit},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			directory := test.listing(t)
-			read := func() (*swathtest.FakeS3, error) {
-				remote := swathtest.ServeS3(t, directory)
-				remote.FailPart(test.part, test.status)
-				_, err := (importListings{limits: &settings{importIndex: test.index}}).ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest)
-				return remote, err
-			}
-			if _, err := read(); !reflect.DeepEqual(err, test.unique) {
-				t.Errorf("import with unique keys = %v, want %v", err, test.unique)
-			}
-
-			repeatKeys(t, directory)
-			remote, err := read()
-			if !errors.Is(err, storage.ErrNotAListing) {
-				t.Errorf("import = %v, want ErrNotAListing", err)
-			}
-			if requests := remote.RequestCount(); requests != 1 {
-				t.Errorf("requests = %d (%d for a part), want 1, for the manifest", requests, remote.PartReads())
+			swathtest.ServeS3(t, test.directory).FailPart(test.part, test.status)
+			_, err := (importListings{limits: &settings{importIndex: test.index}}).ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest)
+			if !reflect.DeepEqual(err, test.want) {
+				t.Errorf("import = %v, want %v", err, test.want)
 			}
 		})
 	}
 }
 
-// TestImportRemoteBucketChecksTheManifestsKey refuses, from the manifest
-// alone, a remote listing whose manifest names another key column, and one of
-// no parts whose keys may repeat.
+// TestImportRemoteBucketChecksTheManifestsKey refuses a wrong key declaration
+// from the manifest alone. A part that cannot be read would answer otherwise.
 func TestImportRemoteBucketChecksTheManifestsKey(t *testing.T) {
 	for name, edit := range map[string]func(manifest map[string]any){
 		"another column": func(manifest map[string]any) {
 			manifest["key"] = map[string]any{"column": "etag", "unique": true}
+		},
+		"repeated keys": func(manifest map[string]any) {
+			manifest["key"] = map[string]any{"column": "key", "unique": false}
 		},
 		"repeated keys and no parts": func(manifest map[string]any) {
 			manifest["key"] = map[string]any{"column": "key", "unique": false}
@@ -305,6 +269,7 @@ func TestImportRemoteBucketChecksTheManifestsKey(t *testing.T) {
 			directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
 			swathtest.EditManifest(t, directory, edit)
 			remote := swathtest.ServeS3(t, directory)
+			remote.FailPart("part-00000.parquet", http.StatusForbidden)
 
 			if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest); !errors.Is(err, storage.ErrNotAListing) {
 				t.Errorf("import = %v, want ErrNotAListing", err)

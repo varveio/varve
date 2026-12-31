@@ -77,12 +77,9 @@ func countReads(harness browseHarness, stalled func(string) bool) (named *[]bool
 	}
 }
 
-// TestBucketNamePageReadsItsPageAlone lists the first few entries of a
-// level of hundreds: one page of the inventory is read, and only the
-// prefixes on the page are summed; the level's names past it are counted
-// for its total, a page of names alone that sums nothing.
-// Reading the whole level, as every order but name does, reads every page
-// of it and sums every prefix.
+// TestBucketNamePageReadsItsPageAlone reads a page in name order with only its
+// own prefixes summed, and names alone past it for the total. Any other order
+// sums every prefix of the level.
 func TestBucketNamePageReadsItsPageAlone(t *testing.T) {
 	harness := newBrowseHarness(t)
 	id := harness.Bucket(t, "fixture-bucket")
@@ -107,9 +104,8 @@ func TestBucketNamePageReadsItsPageAlone(t *testing.T) {
 	}
 }
 
-// TestBucketSortCountsNamesAlone orders a level of as many entries as a sort
-// orders: its names alone are paged for the limit, and then its one page is
-// read with the values the order needs.
+// TestBucketSortCountsNamesAlone sorts a level exactly at the entry limit: the
+// limit is checked on names alone, before any value is read.
 func TestBucketSortCountsNamesAlone(t *testing.T) {
 	harness := newBrowseHarness(t)
 	id := harness.Bucket(t, "fixture-bucket")
@@ -126,9 +122,8 @@ func TestBucketSortCountsNamesAlone(t *testing.T) {
 	}
 }
 
-// invalidSize is an inventory whose object at key has a negative size: as
-// swath's does, it refuses a page that holds the object unless the page is
-// of names alone.
+// invalidSize gives the object at key a negative size: as swath does, it
+// refuses a page that holds the object unless the page is of names alone.
 type invalidSize struct {
 	swathsource.Inventory
 	key string
@@ -145,9 +140,8 @@ func (inventory invalidSize) Page(ctx context.Context, request listing.PageReque
 	return page, err
 }
 
-// TestBucketLevelWithAnInvalidSize lists a level whose last object has an
-// invalid size: a first page before it is answered, with a total that counts
-// its name, and the page that shows it, and a sort of the level, are refused.
+// TestBucketLevelWithAnInvalidSize counts an object of an invalid size in the
+// total, and refuses only the reads that need the size.
 func TestBucketLevelWithAnInvalidSize(t *testing.T) {
 	harness := newBrowseHarness(t)
 	id := harness.Bucket(t, "fixture-bucket")
