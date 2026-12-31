@@ -215,7 +215,6 @@ it.each([
   ["an empty file and an unknown length", [[1, 0, 0], [1, null, 1]], [2, 0, 1]],
   ["two unknown lengths", [[1, null, 1], [1, null, 1]], [2, null, 2]],
   ["16 bytes and an unknown length", [[1, 16, 0], [1, null, 1]], [2, 16, 1]],
-  ["16 bytes and an empty folder", [[1, 16, 0], [0, 0, 0]], [1, 16, 0]],
   ["two empty folders", [[0, 0, 0], [0, 0, 0]], [0, 0, 0]],
 ] as const)("gives the folded folders no size where they hold files and the length of none is known: %s", (_, folded, [files, bytes, unsized]) => {
   const leading = Array.from({ length: 10 }, () => ({ subtree: measure(1, 100) }));

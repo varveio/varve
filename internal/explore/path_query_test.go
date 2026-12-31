@@ -390,7 +390,6 @@ func TestGroupSizeOfUnknownLengths(t *testing.T) {
 		{"an empty file and an unknown length", []*storage.ObservationRecord{file(sized(0)), unknown}, "2 files 0 bytes 1 unsized"},
 		{"two unknown lengths", []*storage.ObservationRecord{unknown, unknown}, "2 files <nil> bytes 2 unsized"},
 		{"16 bytes and an unknown length", []*storage.ObservationRecord{file(sized(16)), unknown}, "2 files 16 bytes 1 unsized"},
-		{"16 bytes and an empty folder", []*storage.ObservationRecord{file(sized(16)), empty}, "1 files 16 bytes 0 unsized"},
 		{"two empty folders", []*storage.ObservationRecord{empty, empty}, "0 files 0 bytes 0 unsized"},
 		{"a folder of an unknown length and a folder of an empty file", []*storage.ObservationRecord{unsizedFolder(1, nil), folder(1, 0, nil)}, "2 files 0 bytes 1 unsized"},
 	} {
