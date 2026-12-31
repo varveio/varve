@@ -204,7 +204,7 @@ func cheaperThanScan(targets int, rows, perTarget int64) bool {
 // summaryEntryLimit entries.
 func summaryChildren(ctx context.Context, summaries Summarizer, scope []byte) ([][]byte, bool, error) {
 	var children [][]byte
-	request := listing.PageRequest{Prefix: scope, Limit: summaryPageEntries}
+	request := listing.PageRequest{Prefix: scope, OmitValues: true, Limit: summaryPageEntries}
 	for entries := 0; ; {
 		page, err := summaries.Page(ctx, request)
 		if err != nil {

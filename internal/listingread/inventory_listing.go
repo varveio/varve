@@ -142,12 +142,13 @@ const levelTotalLimit = 10_000
 
 // levelTotal is how many entries the level of request has, the first page
 // having kept shown of them and ended before next: the names after it
-// counted as the page keeps them, nil where they are more than
-// levelTotalLimit or a page of them cannot be read in the page's time.
+// counted as the page keeps them, without reading their values, nil where
+// they are more than levelTotalLimit or a page of them cannot be read in
+// the page's time.
 func levelTotal(ctx context.Context, inventory swathsource.Inventory, request explore.BucketChildrenRequest, next string, shown int64) *int64 {
 	total := shown
 	for next != "" {
-		page, err := inventory.Page(ctx, listing.PageRequest{Prefix: []byte(request.Scope), Token: next, Limit: 1024})
+		page, err := inventory.Page(ctx, listing.PageRequest{Prefix: []byte(request.Scope), Token: next, OmitValues: true, Limit: 1024})
 		if err != nil {
 			return nil
 		}
