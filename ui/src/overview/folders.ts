@@ -13,18 +13,21 @@ const COLLAPSE_LEVELS = 16;
 
 /**
  * sumMeasures adds measures up: the file count is unknown where any part's is, a size is the sum of
- * the parts that know it and unknown only where none does, and the counts of what is left out add up.
+ * the parts that know it and unknown where none does, and the counts of what is left out add up. The
+ * length is unknown too where that of every counted file is: the 0 of an empty folder is not their size.
  */
 function sumMeasures(parts: Measure[]): Measure {
   const count = (values: number[]) => values.reduce((total, value) => total + value, 0);
   const all = (values: (number | null)[]) => values.every((value) => value !== null) ? count(values as number[]) : null;
   const known = (values: (number | null)[]) => values.some((value) => value !== null) ? count(values.filter((value) => value !== null)) : null;
 
+  const unsized_files = count(parts.map((part) => part.unsized_files));
+
   return {
     file_count: all(parts.map((part) => part.file_count)),
-    size_bytes: known(parts.map((part) => part.size_bytes)),
+    size_bytes: unsized_files > 0 && unsized_files === known(parts.map((part) => part.file_count)) ? null : known(parts.map((part) => part.size_bytes)),
     allocated_bytes: known(parts.map((part) => part.allocated_bytes)),
-    unsized_files: count(parts.map((part) => part.unsized_files)),
+    unsized_files,
     unmeasured_entries: count(parts.map((part) => part.unmeasured_entries)),
   };
 }

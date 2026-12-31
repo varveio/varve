@@ -30,6 +30,15 @@ func folder(files, size int64, allocated *int64) *storage.ObservationRecord {
 	}
 }
 
+// unsizedFolder is a folder of files of no recorded length.
+func unsizedFolder(files int64, allocated *int64) *storage.ObservationRecord {
+	record := folder(files, 0, allocated)
+	record.Stats.SizeBytes = nil
+	record.Stats.UnsizedFiles = files
+
+	return record
+}
+
 func sized(value int64) *int64 { return &value }
 
 func text(value string) *string { return &value }
@@ -45,6 +54,8 @@ func figureText(figure *int64) string {
 
 // TestGroupBySubtree is the subtree rule of PathGroup in api/v1/openapi.yaml
 // on its own example, a parent of 100 bytes and a child of 40, and its edges.
+// The size of files of which no length is known is null, whatever empty
+// folder is beside them (Measure, "A sum of what is known").
 func TestGroupBySubtree(t *testing.T) {
 	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
 	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket}}
@@ -108,6 +119,30 @@ func TestGroupBySubtree(t *testing.T) {
 			},
 			want: "keep:2 paths 0 files 0 bytes 0 allocated",
 		},
+		{
+			name: "two files of unknown length, then an empty folder: no length is known",
+			members: []storage.GroupMember{
+				member(filesystem, "boreal", text("keep"), unsizedFolder(2, nil)),
+				member(filesystem, "empty", text("keep"), folder(0, 0, nil)),
+			},
+			want: "keep:2 paths 2 files <nil> bytes <nil> allocated 2 unsized",
+		},
+		{
+			name: "an empty folder, then a file of unknown length: no length is known",
+			members: []storage.GroupMember{
+				member(filesystem, "empty", text("keep"), folder(0, 0, nil)),
+				member(filesystem, "boreal", text("keep"), &storage.ObservationRecord{Kind: observation.KindFile, Coverage: observation.CoverageFull, Exact: &storage.ExactRecord{}}),
+			},
+			want: "keep:2 paths 1 files <nil> bytes <nil> allocated 1 unsized",
+		},
+		{
+			name: "a folder of an unknown length, then one of an empty file: the known 0 adds",
+			members: []storage.GroupMember{
+				member(filesystem, "boreal", text("keep"), unsizedFolder(1, nil)),
+				member(filesystem, "zero", text("keep"), folder(1, 0, nil)),
+			},
+			want: "keep:2 paths 2 files 0 bytes <nil> allocated 1 unsized",
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			group, err := GroupPaths(test.members, GroupPrices{}, 0, GroupSortSizeBytes, 10)
@@ -121,6 +156,9 @@ func TestGroupBySubtree(t *testing.T) {
 					name = *value.Value
 				}
 				got += fmt.Sprintf(" %s:%d paths %s files %s bytes %s allocated", name, value.PathCount, figureText(value.FileCount), figureText(value.SizeBytes), figureText(value.AllocatedBytes))
+				if value.UnsizedFiles != 0 {
+					got += fmt.Sprintf(" %d unsized", value.UnsizedFiles)
+				}
 			}
 			if got[1:] != test.want || group.Overlaps != test.overlaps || group.TotalValues != int64(len(group.Values)) {
 				t.Fatalf("got %s, overlaps %v\nwant %s, overlaps %v", got[1:], group.Overlaps, test.want, test.overlaps)
@@ -129,8 +167,9 @@ func TestGroupBySubtree(t *testing.T) {
 	}
 }
 
-// TestGroupBySubtreeCountsTruncatedChild counts a truncated path under a
-// refreshed parent with the same value, though its figure does not add.
+// TestGroupBySubtreeCountsTruncatedChild counts two truncated paths under
+// one fully refreshed parent with the same value, though their figures do
+// not add.
 func TestGroupBySubtreeCountsTruncatedChild(t *testing.T) {
 	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
 	child := folder(4, 40, nil)
@@ -138,6 +177,7 @@ func TestGroupBySubtreeCountsTruncatedChild(t *testing.T) {
 	members := []storage.GroupMember{
 		{StorageID: filesystem, Path: "atlas", Observation: folder(10, 100, nil), Values: []*string{text("keep")}},
 		{StorageID: filesystem, Path: "atlas/runs/42", Observation: child, Values: []*string{text("keep")}},
+		{StorageID: filesystem, Path: "atlas/runs/43", Observation: child, Values: []*string{text("keep")}},
 	}
 
 	group, err := GroupPaths(members, GroupPrices{}, 0, GroupSortSizeBytes, 10)
@@ -146,8 +186,8 @@ func TestGroupBySubtreeCountsTruncatedChild(t *testing.T) {
 	}
 
 	value := group.Values[0]
-	if value.SizeBytes == nil || *value.SizeBytes != 100 || value.TruncatedCount != 1 {
-		t.Fatalf("got %+v, want 100 bytes and 1 truncated", value)
+	if value.SizeBytes == nil || *value.SizeBytes != 100 || value.TruncatedCount != 2 {
+		t.Fatalf("got %+v, want 100 bytes and 2 truncated", value)
 	}
 }
 
@@ -189,18 +229,25 @@ func TestGroupBySubtreeWithUnknownLength(t *testing.T) {
 	}
 }
 
-// TestGroupSortPutsUnmeasuredLast puts a value no path measured after a
-// measured empty one under either figure, before the limit cuts the list.
-func TestGroupSortPutsUnmeasuredLast(t *testing.T) {
+// TestGroupSortPutsUnknownLast puts a value of no known figure after one
+// whose figure is 0, before the limit cuts the list: a value no path
+// measured, and by size one whose only file has no recorded length, though
+// an empty folder is beside that file.
+func TestGroupSortPutsUnknownLast(t *testing.T) {
 	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
 	members := []storage.GroupMember{
 		{StorageID: filesystem, Path: "atlas", Observation: folder(5, 50, nil), Values: []*string{text("a")}},
 		{StorageID: filesystem, Path: "notes", Values: []*string{text("b")}},
-		{StorageID: filesystem, Path: "empty", Observation: folder(0, 0, nil), Values: []*string{text("c")}},
+		{StorageID: filesystem, Path: "boreal", Observation: unsizedFolder(1, nil), Values: []*string{text("c")}},
+		{StorageID: filesystem, Path: "zenith", Observation: folder(0, 0, nil), Values: []*string{text("c")}},
+		{StorageID: filesystem, Path: "empty", Observation: folder(0, 0, nil), Values: []*string{text("d")}},
 	}
 
-	for _, order := range []GroupSort{GroupSortSizeBytes, GroupSortFileCount} {
-		group, err := GroupPaths(members, GroupPrices{}, 0, order, 2)
+	for order, want := range map[GroupSort]string{
+		GroupSortSizeBytes: " a d b",
+		GroupSortFileCount: " a c d",
+	} {
+		group, err := GroupPaths(members, GroupPrices{}, 0, order, 3)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -208,8 +255,8 @@ func TestGroupSortPutsUnmeasuredLast(t *testing.T) {
 		for _, value := range group.Values {
 			got += " " + *value.Value
 		}
-		if got != " a c" || group.TotalValues != 3 {
-			t.Errorf("under %s got%s of %d values, want a c of 3", order, got, group.TotalValues)
+		if got != want || group.TotalValues != 4 {
+			t.Errorf("under %s got%s of %d values, want%s of 4", order, got, group.TotalValues, want)
 		}
 	}
 }
@@ -359,9 +406,7 @@ func TestGroupByPartitionMeasuredAfterInventory(t *testing.T) {
 func TestGroupSumsTheKnownValues(t *testing.T) {
 	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
 	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
-	unsized := folder(1, 0, sized(4096))
-	unsized.Stats.SizeBytes = nil
-	unsized.Stats.LeftOut = storage.LeftOut{UnsizedFiles: 1}
+	unsized := unsizedFolder(1, sized(4096))
 	rootless := folder(1, 6, sized(4096))
 	rootless.Stats.LeftOut = storage.LeftOut{UnmeasuredEntries: 1}
 	object := folder(2, 10, nil)
