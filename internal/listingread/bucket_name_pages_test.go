@@ -314,9 +314,8 @@ func TestBucketNamePageSumsWithinItsTime(t *testing.T) {
 	}
 }
 
-// TestBucketNamePageEndsWithItsCaller ends the request while the page sums
-// its prefixes, before the page's time does: the page ends as canceled, and
-// is not answered with the prefixes not sized.
+// TestBucketNamePageEndsWithItsCaller cancels the request while the page
+// sums its prefixes: the page ends as canceled, and does not panic.
 func TestBucketNamePageEndsWithItsCaller(t *testing.T) {
 	harness := newBrowseHarness(t)
 	id := harness.Bucket(t, "fixture-bucket")

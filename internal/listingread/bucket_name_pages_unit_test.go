@@ -19,7 +19,7 @@ import (
 // none: the page fails with the count's error, and is not answered with the
 // prefix unsized as if its time had ended. It calls boundedSummaries, as
 // the count reads the dataset itself: no reader given from outside the
-// package makes it alone fail.
+// package makes a read of the count alone fail.
 func TestBucketNamePageReportsACountingFailure(t *testing.T) {
 	source := &listingSource{sizeRows: sizeRowLimit, sizeTime: time.Minute, sizeBatch: sizeBatchRows}
 	failure := errors.New("the key pages of a part cannot be read")
