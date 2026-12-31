@@ -17,9 +17,11 @@
 package testrecord
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/storage"
@@ -49,6 +51,20 @@ type Store interface {
 	storage.StorageRemovalRepository
 	storage.FiguresRepository
 	server.Store
+	seedStore
+}
+
+// seedStore writes in one call what the rules need a record to hold already.
+// The product records inventories by InsertCommit and SettleCommit alone.
+type seedStore interface {
+	// InsertExternalInventory records a completed external inventory. When the
+	// storage has one of its location and manifest, it writes nothing and returns
+	// that one with false.
+	InsertExternalInventory(ctx context.Context, row storage.ExternalInventory) (storage.InventoryRecord, bool, error)
+
+	// PutInventoryInUse puts a completed inventory in use as the settlement of
+	// its listing would.
+	PutInventoryInUse(ctx context.Context, use storage.InventoryUse, now time.Time) (storage.InventoryUseResult, error)
 }
 
 // Open returns a new store that holds nothing, for t alone, with an absolute

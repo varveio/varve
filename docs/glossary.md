@@ -22,7 +22,7 @@ When this page and a contract disagree, the contract is right.
 | **cloud account** | The level a provider bills and grants access by: an AWS account, a Google Cloud project or an Azure subscription. Buckets say which one they belong to. It is not storage, has no paths and holds no credential. Always "cloud account", never "account" alone. | [`CloudAccount`](../api/v1/spec/api/schemas/CloudAccount.md), `varve cloud-account` |
 | **storage account** | The Azure account a container is named within. It is not a cloud account; what is recorded of it is on each of its containers. | `Storage.uri`, `PricingSettings` |
 | **slug** | The short handle a person types for a machine, a Bucket or a cloud account, and for a Filesystem that is given one. It can be changed; `slug:path` names one path. A Filesystem without one is named `machine:/path`. | [`Slug`](../api/v1/spec/api/schemas/Slug.md) |
-| **ID** | A resource's identifier, which never changes: `mch_`, `fs_`, `bk_`, `ca_` or `inv_` and twenty characters. A registered path has no ID: its storage and its path identify it. | `MachineID`, `StorageID`, `CloudAccountID`, `InventoryID` |
+| **ID** | A resource's identifier, which never changes: `mch_`, `fs_`, `bk_`, `ca_` or `inv_` and twenty characters. An analysis has one too, `ana_`, which only the server that makes it knows. A registered path has no ID: its storage and its path identify it. | `MachineID`, `StorageID`, `CloudAccountID`, `InventoryID` |
 | **feature** | A name the server lists for something it can do. | [`Server.features`](../api/v1/spec/api/schemas/Server.md#features) |
 
 ## Paths

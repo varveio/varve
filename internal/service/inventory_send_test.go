@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,8 +27,6 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
-	"github.com/varveio/varve/internal/sqlite"
-	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
 	"github.com/varveio/varve/internal/swathtest"
 )
@@ -237,7 +234,7 @@ func TestRetentionOfListingsSent(t *testing.T) {
 	if got, want := sortedFolders(fixture.folders(t)), sortedFolders(ids[1:]); !slices.Equal(got, want) {
 		t.Fatalf("storage folder holds %q, want %q", got, want)
 	}
-	if _, err := fixture.client.GetInventoryWithResponse(ctx, ids[0]); !swathtest.HasCode(err, apierr.CodeInventoryNotFound) {
+	if _, err := fixture.client.GetInventoryWithResponse(ctx, ids[0], nil); !swathtest.HasCode(err, apierr.CodeInventoryNotFound) {
 		t.Fatalf("getInventory of the first = %v, want INVENTORY_NOT_FOUND", err)
 	}
 
@@ -277,41 +274,6 @@ func sortedFolders(names []string) []string {
 	return sorted
 }
 
-// uncertainStore is the record of a store whose write of a received
-// inventory fails, as when the store's connection is lost while it
-// commits: insert decides what came of the write, committing it with
-// commit or not, and returns the error the write fails with; commit fails
-// when it records no new inventory. A store whose lookupFails is set cannot
-// read an inventory by its ID.
-type uncertainStore struct {
-	*sqlite.Store
-	insert      func(ctx context.Context, row storage.ExternalInventory, commit func() error) error
-	lookupFails *atomic.Bool
-}
-
-func (store uncertainStore) UsableInventory(ctx context.Context, id extid.Payload) (storage.UsableInventory, error) {
-	if store.lookupFails != nil && store.lookupFails.Load() {
-		return storage.UsableInventory{}, errors.New("the record could not be read")
-	}
-	return store.Store.UsableInventory(ctx, id)
-}
-
-func (store uncertainStore) InsertReceivedInventory(ctx context.Context, row storage.ExternalInventory) (storage.InventoryRecord, bool, error) {
-	commit := func() error {
-		// It can come once the call it was made in has ended.
-		_, created, err := store.Store.InsertReceivedInventory(context.WithoutCancel(ctx), row)
-		if err == nil && !created {
-			err = fmt.Errorf("the write of %s found the listing recorded", extid.NewInventoryID(row.ID))
-		}
-		return err
-	}
-	return storage.InventoryRecord{}, false, store.insert(ctx, row, commit)
-}
-
-// errLostAcknowledgement is the failure of a write whose commit was not
-// acknowledged.
-var errLostAcknowledgement = errors.New("the connection was lost before the commit was acknowledged")
-
 // keptListing writes what a send of listing that stopped after it kept
 // the listing, and before the record named it, leaves in the storage's
 // folder: the inventory's folder and its owner lock, made at made. It
@@ -335,31 +297,24 @@ func (fixture sendFixture) keptListing(t *testing.T, listing string, made time.T
 	return id
 }
 
-// TestACommitSweepsWhatAStoppedOneKept has what a commit left that stopped
-// between the publication of its copy and the record's write, once over an
-// hour ago and once just now. A copy also stopped over an hour ago. The
-// next commit removes the two old ones. It keeps the other, which may be under
-// way. removeStorage removes the storage's folder once that one is old too.
-func TestACommitSweepsWhatAStoppedOneKept(t *testing.T) {
+// TestACommitSweepsWhatAStoppedOneStaged has a copy that stopped over an hour ago,
+// and beside it, as old, a whole one that the record does not name. The next
+// commit removes the first alone, and removeStorage the storage's folder.
+func TestACommitSweepsWhatAStoppedOneStaged(t *testing.T) {
 	fixture := newSendFixture(t)
 	listing := fixture.list(t)
 	used := fixture.send(t, listing, true)["id"].(string)
-	fixture.keptListing(t, listing, time.Now().Add(-2*swathlist.AbandonedStagingAge))
-	young := fixture.keptListing(t, listing, time.Now())
+	unknown := fixture.keptListing(t, listing, time.Now().Add(-2*swathlist.AbandonedStagingAge))
 	stale := ".received-" + strconv.FormatInt(time.Now().Add(-2*swathlist.AbandonedStagingAge).Unix(), 16) + "-00"
 	staged := filepath.Join(fixture.record.home.InventoriesDirectory(), fixture.id, stale)
 	writeFile(t, filepath.Join(staged, "manifest.json"), "{}")
 	lastWritten(t, staged, time.Now().Add(-2*swathlist.AbandonedStagingAge))
 
 	again := fixture.send(t, listing, true)["id"].(string)
-	if got, want := sortedFolders(fixture.folders(t)), sortedFolders([]string{used, again, young}); !slices.Equal(got, want) {
+	if got, want := sortedFolders(fixture.folders(t)), sortedFolders([]string{used, again, unknown}); !slices.Equal(got, want) {
 		t.Fatalf("storage folder holds %q, want %q", got, want)
 	}
 
-	old := time.Now().Add(-2 * swathlist.AbandonedStagingAge)
-	if err := os.Chtimes(filepath.Join(fixture.record.home.InventoriesDirectory(), fixture.id, young+".owner"), old, old); err != nil {
-		t.Fatal(err)
-	}
 	force := true
 	if removed, err := fixture.client.RemoveStorageWithResponse(t.Context(), "scratch", &apiv1.RemoveStorageParams{Force: &force}); err != nil || removed.JSON200 == nil {
 		t.Fatalf("removeStorage = %v", err)
@@ -393,18 +348,18 @@ func (*failingHost) AdmitWrite(context.Context) error { return nil }
 
 // TestAHostsFailureIsNotTheListings commits a listing on a server whose host
 // (listingread.Options.Admit) fails to admit one of the reads of the listing,
-// each in turn. A read before the inventory is recorded fails the commit as
-// the server's, and the same commit is then taken. A later one leaves the
-// inventory recorded, whose use did not finish, and updateStorage uses it.
+// each in turn. One of its checks fails the inventory as the server's, and the
+// same commit is then taken. A later one leaves the inventory completed, whose
+// use did not finish, and updateStorage uses it.
 func TestAHostsFailureIsNotTheListings(t *testing.T) {
 	counting := &failingHost{}
 	fixture := newSendFixtureOver(t, newWiredRecordReading(t, listingread.Options{Admit: counting}))
 	fixture.send(t, fixture.list(t), true)
 	reads := counting.asked
-	// The manifest and the whole copy are read before the record's write.
-	const before = 2
-	if reads < before+3 {
-		t.Fatalf("a commit asked %d admissions, want at least two for its checks and those of its publication time, space and use", reads)
+	// The manifest and the whole copy are read to be checked.
+	const checks = 2
+	if reads <= checks {
+		t.Fatalf("a commit asked %d admissions, want %d for its checks and more for its use", reads, checks)
 	}
 
 	for failAt := 1; failAt <= reads; failAt++ {
@@ -412,14 +367,9 @@ func TestAHostsFailureIsNotTheListings(t *testing.T) {
 			host := &failingHost{failAt: failAt}
 			fixture := commitFixture{sendFixture: newSendFixtureOver(t, newWiredRecordReading(t, listingread.Options{Admit: host}))}
 			at := fixture.drop(t, "scratch", "upload", "client", fixture.list(t))
-			if failAt <= before {
-				status, answer := commit(t.Context(), t, fixture.record.Handler, at, nil)
-				if failure, _ := answer["error"].(map[string]any); status != http.StatusInternalServerError || failure["code"] != "INTERNAL" {
-					t.Fatalf("a commit with the host failing = %d %v, want 500 INTERNAL", status, answer)
-				}
-				if ids, left := fixture.inventories(t, "scratch"), fixture.left(t, fixture.id); len(ids)+len(left) != 0 {
-					t.Fatalf("there are the inventories %q and the files %q, want none", ids, left)
-				}
+			if failAt <= checks {
+				failed(t, fixture.record.Handler, at, nil, "LISTING_FAILED", map[string]any{"reason": "unknown"})
+				fixture.wantNoCopy(t, fixture.id)
 				if inventory := committed(t, fixture.record.Handler, at, nil, true); inventory["in_use"] != true {
 					t.Fatalf("the same commit again = %v, want it in use", inventory)
 				}

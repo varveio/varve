@@ -287,20 +287,22 @@ type FakeS3 struct {
 	// versioning suspended answers "null".
 	Version string
 
-	// deny, when set, is the body of the 403 that answers every request,
-	// or with denyParts every part read, as a store answers a caller its
-	// policy refuses; drop, when set,
+	// failure, when set, is the status that answers every request, with the
+	// body failureBody, or with failParts every part read. drop, when set,
 	// closes the connection of every request unanswered, as a store that
 	// cannot be reached.
-	deny      string
-	denyParts bool
-	drop      bool
+	failure     int
+	failureBody string
+	failParts   bool
+	drop        bool
 
 	// block, when set, holds part reads until hold closes or the request
 	// ends, and signals held once a part read waits.
-	block bool
-	held  chan struct{}
-	hold  chan struct{}
+	// With blockPart only the reads of the part at that name wait.
+	block     bool
+	blockPart string
+	held      chan struct{}
+	hold      chan struct{}
 	// connections counts the connections clients opened to it.
 	connections int
 }
@@ -391,9 +393,15 @@ func (store *FakeS3) HeadCount() int {
 // DenyAll answers every later request 403 with body; with parts, only
 // those of a part.
 func (store *FakeS3) DenyAll(body string, parts bool) {
+	store.FailAll(http.StatusForbidden, body, parts)
+}
+
+// FailAll is DenyAll with another status than 403. Status 0 answers requests
+// again.
+func (store *FakeS3) FailAll(status int, body string, parts bool) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	store.deny, store.denyParts = body, parts
+	store.failure, store.failureBody, store.failParts = status, body, parts
 }
 
 // DropAll closes the connection of every later request unanswered.
@@ -409,6 +417,13 @@ func (store *FakeS3) SetBlocking(block bool) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	store.block = block
+}
+
+// HoldPart is SetBlocking of the part name alone.
+func (store *FakeS3) HoldPart(name string) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	store.block, store.blockPart = true, name
 }
 
 // Release lets every part read held while blocking go on (SetBlocking).
@@ -431,9 +446,13 @@ func (store *FakeS3) serve(response http.ResponseWriter, request *http.Request) 
 		store.parts++
 	}
 	data, found := store.files[request.URL.Path]
-	etag, block, version, deny, drop := store.etags[request.URL.Path], store.block, store.Version, store.deny, store.drop
-	if store.denyParts && !strings.HasSuffix(request.URL.Path, ".parquet") {
-		deny = ""
+	etag, block, version, drop := store.etags[request.URL.Path], store.block, store.Version, store.drop
+	failure, failureBody := store.failure, store.failureBody
+	if store.blockPart != "" && !strings.HasSuffix(request.URL.Path, "/"+store.blockPart) {
+		block = false
+	}
+	if store.failParts && !strings.HasSuffix(request.URL.Path, ".parquet") {
+		failure = 0
 	}
 	store.mu.Unlock()
 	if drop {
@@ -442,10 +461,10 @@ func (store *FakeS3) serve(response http.ResponseWriter, request *http.Request) 
 		}
 		return
 	}
-	if deny != "" {
+	if failure != 0 {
 		response.Header().Set("Content-Type", "application/xml")
-		response.WriteHeader(http.StatusForbidden)
-		_, _ = response.Write([]byte(deny))
+		response.WriteHeader(failure)
+		_, _ = response.Write([]byte(failureBody))
 		return
 	}
 	if !found {

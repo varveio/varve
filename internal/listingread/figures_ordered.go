@@ -13,6 +13,7 @@ import (
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -117,6 +118,7 @@ func (read orderedRange) Scan(ctx context.Context, fn func(usage.Batch) error) e
 		if err := batch.load(b); err != nil {
 			return err
 		}
+		storage.CountEntries(ctx, batch.Len(), batch.bytes)
 		return fn(batch)
 	})
 }
@@ -129,6 +131,9 @@ type objectBatch struct {
 	size     seekparquet.ColumnView
 	modified seekparquet.ColumnView
 	class    seekparquet.ColumnView
+
+	// bytes is the sum of its known lengths.
+	bytes int64
 }
 
 // errRow refuses a row of the listing that swath's inventory view refuses:
@@ -165,6 +170,7 @@ func (batch *objectBatch) load(b *seekparquet.Batch) error {
 			return err
 		}
 	}
+	batch.bytes = 0
 	for i := range b.Len() {
 		switch {
 		case bytes.IndexByte(b.Key(i), 0) >= 0:
@@ -175,6 +181,9 @@ func (batch *objectBatch) load(b *seekparquet.Batch) error {
 			return fmt.Errorf("%w: a negative length", errRow)
 		case shape.modified >= 0 && shape.modifiedRequired && batch.modified.IsNull(i):
 			return fmt.Errorf("%w: a null modification time", errRow)
+		}
+		if !batch.size.IsNull(i) {
+			batch.bytes += batch.size.Int64(i)
 		}
 	}
 	return nil

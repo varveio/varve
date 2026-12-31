@@ -1,6 +1,7 @@
 type: string
 description: >-
-  Why the listing of an `interrupted` inventory
+  Why the listing of an `interrupted` inventory, or the commit of
+  one that a client made,
   stopped (`Inventory.interruption_reason`). `stopped`: the lister
   was told to stop, by a signal or by the process that carried
   it, as a command line that is interrupted while it waits tells
@@ -9,6 +10,6 @@ description: >-
   `configuration`: the lister met what the same word names as
   the `reason` of `LISTING_FAILED`, and another attempt can
   carry its listing on. `process_lost`: the process that carried
-  the listing ended and the lister left no account of how the
-  listing ended. `unknown`: anything else.
+  the listing or the commit ended and left no account of how it
+  ended. `unknown`: anything else.
 enum: [stopped, folder_in_use, network, timeout, disk, configuration, process_lost, unknown]

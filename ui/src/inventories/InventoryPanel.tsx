@@ -22,7 +22,7 @@ import { sizeLabel } from "../overview/cost";
 import { apparentSizeFact, formatBytes, savedSizeBound, type SizeBasis, sizeBasisFor, sizeFacts } from "../paths/metrics";
 import { RelativeTime } from "../paths/RelativeTime";
 import { recordKeys } from "../record/reads";
-import { defaultInventoryID, inventoryState, isActive, listsFromHere, type InventoryAction, type InventoryState, type StorageKind } from "./model";
+import { defaultInventoryID, inventoryState, isActive, isCommitted, listsFromHere, type InventoryAction, type InventoryState, type StorageKind } from "./model";
 import { linkAddress } from "../storage/addresses";
 import { ReportImportPanel } from "./ReportImport";
 import { scopeAddress, ScopeNote } from "./scope";
@@ -386,7 +386,7 @@ export function useInventoryActions(storageID: string, onStarted?: (inventory: I
 }
 
 /**
- * ProgressLine is an active listing's latest report: a Bucket's objects and their size, or a
+ * ProgressLine is the latest report of an active listing, or of the server's read of one that was committed: a Bucket's objects and their size, or a
  * Filesystem's entries, which include its folders, and the size it shows (`basis`).
  */
 export function ProgressLine({ basis, inventory, kind }: { basis: SizeBasis; inventory: Inventory; kind: StorageKind }) {
@@ -394,7 +394,7 @@ export function ProgressLine({ basis, inventory, kind }: { basis: SizeBasis; inv
   if (!progress) return <p className="secondary">No progress reported yet.</p>;
 
   return <div className="inventory-progress">
-    <span className="inventory-number">{progress.entry_count.toLocaleString()}</span> {entryWord(kind, progress.entry_count)} listed
+    <span className="inventory-number">{progress.entry_count.toLocaleString()}</span> {entryWord(kind, progress.entry_count)} {isCommitted(inventory) ? "read" : "listed"}
     <> · <span className="inventory-number" title={basis === "allocated" ? sizeFacts(basis, formatBytes(progress.size_bytes), formatBytes(progress.allocated_bytes ?? null)) : undefined}>{basis === "logical" ? formatBytes(progress.size_bytes) : formatBytes(progress.allocated_bytes ?? null)}</span></>
     {basis === "allocated" && <span className="phone-facts"> · {apparentSizeFact(formatBytes(progress.size_bytes))}</span>}
     <span className="meta"> · sampled <RelativeTime value={progress.updated_at} /></span>
@@ -431,12 +431,12 @@ function ResultLine({ basis, inventory, kind }: { basis: SizeBasis; inventory: I
  * its listing ended, which may be long before.
  */
 function InventoryFacts({ inventory, location }: { inventory: Inventory; location: boolean }) {
-  // A listing a client made or imported is recorded whole at once, when it is committed.
+  // A listing a client made or imported existed before the server read it.
   const committed = inventory.origin !== "server";
   const attempt = inventory.attempt;
   const finished = inventory.finished_at;
   const result = inventory.result;
-  // An import's finished_at repeats its import time; the listing's own end is in its result.
+  // An import's finished_at is when the server had read it; the listing's own end is in its result.
   const listingEnded = committed ? result?.listing_finished_at : undefined;
   const report = result?.report;
   return <p className="meta inventory-facts">
@@ -455,18 +455,20 @@ function InventoryFacts({ inventory, location }: { inventory: Inventory; locatio
 }
 
 /**
- * ImportForm records an existing Swath listing in an object store as one of the resource's
- * inventories, by its address, sent as typed. The browser sends no listing in a folder.
+ * ImportForm imports an existing Swath listing in an object store as one of the resource's
+ * inventories, by its address, sent as typed. The server answers before it has read the listing, so
+ * `onImported` is told of an inventory to follow, as of a listing that was started. The browser
+ * sends no listing in a folder.
  */
 function ImportForm({ onImported, storageID }: { onImported(inventory: Inventory): void; storageID: string }) {
   const [location, setLocation] = useState("");
   const queryClient = useQueryClient();
   const add = useMutation({
     mutationFn: () => importListing(storageID, location),
-    onSuccess: async ({ inventory }) => {
+    onSuccess: ({ inventory }) => {
       queryClient.setQueryData(inventoryKeys.one(inventory.id), inventory);
       setLocation("");
-      await invalidateAfterUse(queryClient, storageID);
+      void queryClient.invalidateQueries({ queryKey: inventoryKeys.forStorage(storageID) });
       onImported(inventory);
     },
   });

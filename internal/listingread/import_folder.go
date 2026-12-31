@@ -260,7 +260,8 @@ func openRemoteManifest(ctx context.Context, location string, options seekparque
 
 // unopenedPlace is the refusal of err, met opening the place of a listing or
 // reading its manifest. A place that holds no manifest, or one too long, holds
-// no listing. A failure that says nothing of what is there is
+// no listing. A store that does not answer now is storage.ErrListingUnreachable,
+// and any other failure that says nothing of what is there
 // storage.InventoryLocationUnreadable.
 func unopenedPlace(ctx context.Context, err error) error {
 	switch {
@@ -271,6 +272,8 @@ func unopenedPlace(ctx context.Context, err error) error {
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, listing.ErrNotDirectory), isNameTooLong(err),
 		errors.Is(err, seekparquet.ErrObjectTooLarge), errors.Is(err, storage.ErrNotAListing):
 		return storage.ErrNotAListing
+	case storeOutage(err):
+		return storage.ErrListingUnreachable
 	}
 	return &storage.ListingRefusal{Reason: storage.InventoryLocationUnreadable}
 }

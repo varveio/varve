@@ -2,12 +2,16 @@
 
 # varve inventory cancel
 
-Ask an active listing to stop.
+Stop a listing, an import or an analysis.
 
 Varve records the stop request and returns immediately with the
 inventory's status. A listing that has already written its full
 result can still complete. The stop request leaves any listing
 files in place.
+
+For an import, Varve stops reading the listing and keeps no copy
+of it. For an inventory being analyzed (varve inventory analyze),
+Varve stops the analysis and stores nothing.
 
 ## Usage
 

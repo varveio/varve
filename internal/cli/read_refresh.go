@@ -195,7 +195,7 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 		return newFailure(apierr.CodeInvalidRequest, nil, "--refresh needs a Bucket prefix ending in /", s.liveReadStep(ctx, at, word))
 	}
 
-	response, err := s.client.GetInventoryWithResponse(ctx, *st.InventoryID)
+	response, err := s.client.GetInventoryWithResponse(ctx, *st.InventoryID, nil)
 	if err != nil {
 		return err
 	}

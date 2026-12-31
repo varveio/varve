@@ -17,9 +17,9 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// TestAReceivedInventoryIsNotWrittenPastItsContext ends the context while the
+// TestACommitIsNotWrittenPastItsContext ends the context while the
 // write waits, for this process's connection and for another's write lock.
-func TestAReceivedInventoryIsNotWrittenPastItsContext(t *testing.T) {
+func TestACommitIsNotWrittenPastItsContext(t *testing.T) {
 	for _, waits := range []string{"the connection", "the write lock"} {
 		t.Run(waits, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "varve.db")
@@ -42,14 +42,12 @@ func TestAReceivedInventoryIsNotWrittenPastItsContext(t *testing.T) {
 			}
 			ctx, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
 			defer stop()
-			now := time.Now()
-			_, _, err = store.InsertReceivedInventory(ctx, storage.ExternalInventory{
-				ID: extid.Payload{7}, StorageID: id, ImportedAt: now, Origin: storage.OriginImported, CommitKey: "key",
-				Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(0)), ListingStartedAt: new(now), ListingFinishedAt: now, ManifestSHA256: strings.Repeat("a", 64)},
+			_, _, err = store.InsertCommit(ctx, storage.PendingCommit{
+				ID: extid.Payload{7}, StorageID: id, RequestedAt: time.Now(), Origin: storage.OriginImported, CommitKey: strings.Repeat("b", 64), ManifestSHA256: strings.Repeat("a", 64),
 			})
 			var coded *apierr.Error
 			if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &coded) {
-				t.Errorf("InsertReceivedInventory = %v, want the context's error and no code", err)
+				t.Errorf("InsertCommit = %v, want the context's error and no code", err)
 			}
 			if err := held.Rollback(); err != nil {
 				t.Fatal(err)

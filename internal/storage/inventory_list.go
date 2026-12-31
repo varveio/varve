@@ -39,8 +39,8 @@ type InventoryListStore interface {
 	// or canceling, and false when it has none.
 	ActiveInventory(ctx context.Context, id extid.StorageID) (InventoryRecord, bool, error)
 
-	// ActiveManagedInventories are every managed inventory that is active.
-	ActiveManagedInventories(ctx context.Context) ([]InventoryRecord, error)
+	// ActiveInventories are every inventory that is active.
+	ActiveInventories(ctx context.Context) ([]InventoryRecord, error)
 
 	// InsertPendingInventory records a new managed inventory, pending at
 	// its first attempt. When the storage has an active one already, it
@@ -73,7 +73,7 @@ type InventoryListStore interface {
 	// the record has none.
 	GetInventoryRecord(ctx context.Context, id extid.Payload) (InventoryRecord, error)
 
-	// RequestListingCancel makes a pending or running managed inventory
+	// RequestListingCancel makes a pending or running inventory
 	// canceling, asked to stop at at, and returns it as that write left
 	// it, with true; false when it was neither.
 	RequestListingCancel(ctx context.Context, id extid.Payload, at time.Time) (InventoryRecord, bool, error)
@@ -87,6 +87,8 @@ type InventoryListStore interface {
 	// active inventory, it returns that one with false; when the
 	// inventory is no longer interrupted at that attempt, false alone.
 	ResumeListing(ctx context.Context, resume ListingResume) (InventoryRecord, bool, error)
+
+	CommitSettler
 }
 
 // PendingInventory is a managed inventory as createInventory records it.
@@ -306,6 +308,15 @@ type InventoryLister struct {
 
 	carried carriedListings
 
+	// commits shows which process carries a commit; nil settles none
+	// (SettlingCommits).
+	commits CommitHolds
+
+	// analyzer makes the analyses that this process carries; nil makes none
+	// (Analyzing).
+	analyzer *Service
+	analyses inventoryAnalyses
+
 	// deletions are what the retention of this lister's settlements deleted.
 	deletions *InventoryDeletions
 }
@@ -327,7 +338,7 @@ func NewInventoryLister(store InventoryListStore, support ListingSupport, listin
 		random:       rand.Reader,
 		poll:         cancelPoll,
 		deletions:    newInventoryDeletions(),
-		carried:      carriedListings{running: map[extid.Payload]*carriedListing{}, lifetime: lifetime, stop: stop},
+		carried:      carriedListings{running: map[carriedWork]*carriedListing{}, lifetime: lifetime, stop: stop},
 	}
 }
 

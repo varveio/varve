@@ -20,8 +20,12 @@ post:
     unregisters the automatic registrations no rule keeps, in the same
     write and the same one read of the listing.
 
-    The read can take minutes for a large Bucket. Reading a remote
-    listing can bill the account that hosts it.
+    The read can take minutes for a large Bucket, so the call starts it
+    and answers at once, with the inventory in use and the state of the
+    analysis in its `analysis`. Follow it with `getInventory` until
+    `analysis.status` is no longer `running` or `canceling`; the result
+    is then in `analysis.result`. `cancelInventory` stops it. Reading a
+    remote listing can bill the account that hosts it.
 
     The full rules are in spec/api/analyzeInventory.md, beside this file.
   requestBody:
@@ -32,13 +36,13 @@ post:
           $ref: '../components/schemas/AnalyzeInventoryRequest.yaml'
   responses:
     '200':
-      description: What was counted and stored.
+      description: The inventory in use, its analysis running, and whether this call started it.
       content:
         application/json:
           schema:
-            $ref: '../components/schemas/InventoryAnalysis.yaml'
+            $ref: '../components/schemas/InventoryChangeResult.yaml'
           examples:
-            archive:
-              $ref: '../components/examples/storage-by-storage-inventories-analyze.yaml#/InventoryAnalysisArchive'
+            started:
+              $ref: '../components/examples/storage-by-storage-inventories-analyze.yaml#/AnalyzeInventoryResultStarted'
     default:
       $ref: '../components/responses.yaml#/Error'

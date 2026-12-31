@@ -5,9 +5,14 @@ record for its registered paths. `getUsage` answers the root and the
 registered paths from them (*Stored totals* in getUsage.md), and
 `queryPaths` totals a Bucket's paths by them (`PathGroup`).
 
+The read can take minutes, so the call starts the analysis and answers at
+once, and the caller [polls it](wire-rules.md#long-work-is-polled):
+[*Following it*](#following-it).
+
 ## The checks
 
-The checks come in this order, and the first that fails decides the answer:
+These checks come before the answer, in this order, and the first that
+fails decides it:
 
 1. A body that is not an `AnalyzeInventoryRequest`, a member below its
    minimum, or `register_limit` with `register_parents` false and
@@ -22,8 +27,77 @@ The checks come in this order, and the first that fails decides the answer:
 5. An imported listing of one prefix in use: `INVENTORY_NOT_USABLE` with
    the reason `outside_prefix`, `scope_prefix`, and `path` `""`. The root
    and the paths above the prefix cannot be counted from it.
-6. A listing that cannot be read as recorded, or that names more than 256
-   storage classes: `INVENTORY_NOT_USABLE` with the reason `unreadable`.
+6. An analysis of the storage on its way already, with other options or of
+   the inventory in use before: `INVENTORY_IN_PROGRESS` with `storage_id`
+   and `inventory_id`. One with the same options is answered with
+   `changed` false.
+
+What only the read can find is the `error` of an analysis that `failed`:
+
+- a listing that cannot be read as recorded, or that names more than 256
+  storage classes: `INVENTORY_NOT_USABLE` with the reason `unreadable`, and
+  with `cause` `client_reader` too where only the client may read the
+  Bucket it is in;
+- more automatic registrations than `register_limit`:
+  `REGISTRATION_LIMIT` ([*Registering by object count*](#registering-by-object-count));
+- a change of the inventory in use or of the registered paths meanwhile:
+  `INVENTORY_CONFLICT` ([*When nothing is stored*](#when-nothing-is-stored)).
+
+## Following it
+
+The answer is 200 with the inventory in use and `changed`, true when this
+call started the analysis. The inventory's `analysis` is the one started, or
+the one joined, and its `id` (`ana_…`) names it. A client follows that one:
+it asks `getInventory` with that ID as the parameter `analysis`, until
+`analysis.status` has ended:
+
+| `analysis.status` | Meaning |
+|---|---|
+| `running` | The listing is being read. `progress` counts the objects read; with a second read, those of both. |
+| `canceling` | `cancelInventory` of the inventory asked it to stop, and it has not yet. |
+| `completed` | The totals are stored, and `result` is the `InventoryAnalysis`. |
+| `failed` | Nothing was stored. `error` says why. |
+| `canceled` | Nothing was stored. |
+| `interrupted` | Nothing was stored, as the server was stopping. |
+
+The inventory stays `completed` and in use throughout, and answers every
+read as before. An analysis does not keep the storage from being listed, nor
+another inventory from being put in use, which makes the analysis fail with
+`INVENTORY_CONFLICT`.
+
+A repeat while an analysis with the same options runs starts nothing, and
+answers that one, with its `id`. Once it has ended, however it did, a repeat
+starts a new one, with an `id` of its own.
+
+### How long it is kept
+
+The server process that makes an analysis keeps it in memory, and nothing of
+it is in the record but the totals that a completed one stored. It keeps the
+last of each storage until another of that storage starts. It keeps one that
+ended before for ten minutes after its end, at most the newest 16 of a
+storage, so that another client's analysis does not hide it from the client
+that follows it.
+
+`getInventory` with the parameter `analysis` shows the analysis of that ID
+while it is kept, and otherwise answers as without the parameter: the last
+analysis of the storage when it was of this inventory, or else null. A client
+compares the `id`:
+
+| `analysis` in the answer | What the client knows |
+|---|---|
+| The `id` it asked for | How its analysis stands or ended. |
+| Another `id` | Another analysis has started since, and the server no longer knows how the client's ended. |
+| Null | The server knows of no analysis of this inventory. While following one: it has restarted since, or another inventory of the storage was analyzed since. |
+
+Null alone never tells which of these is the case: the inventory was never
+analyzed; the server has restarted since, also after an analysis that stored
+its totals; another process of the record makes or made the analysis; or
+another inventory of the storage was analyzed since. It never says that there
+are no stored totals. A command that opens the record itself, with no
+endpoint, is such another process: it sees no analysis that a running server
+makes, and `cancelInventory` through it stops none.
+
+A client that cannot learn how its analysis ended runs it again.
 
 ## What it stores
 
@@ -61,8 +135,8 @@ is counted among the objects directly in the path, as `getUsage` counts
 it. Past 8,192 extensions under a path, it keeps those that come first by
 a fixed order: names with a letter before names of digits alone, then
 shorter first, then in byte order. A list that left something out says
-so, and the answer counts the paths whose stored totals have one in
-`capped_path_count`. The answer is an `InventoryAnalysis`.
+so, and the result counts the paths whose stored totals have one in
+`capped_path_count`. The result is an `InventoryAnalysis`.
 
 The analysis also gives the inventory its `file_count`, `size_bytes` and
 `unsized_files` where the inventory has no sum of the lengths. Such an
@@ -90,7 +164,7 @@ from them with no read of the listing:
   reads a path of fewer (*What is read* in getPathPatterns.md).
 
 A path's sample is bounded: it holds at most `sample_limit` names, which
-the answer reports and which is lower where the paths are many, and some
+the result reports and which is lower where the paths are many, and some
 of the path's largest files besides. The figures and the patterns do not
 depend on how many workers read the listing.
 
@@ -183,7 +257,7 @@ The analysis applies the rules anew each time:
 
 - A folder a rule names that is not registered is registered, unless
   no path can name its key prefix, which is not UTF-8 or holds a NUL
-  byte; the answer counts those in `invalid_name_count`.
+  byte; the result counts those in `invalid_name_count`.
 - An automatic registration is kept when a rule the analysis applies keeps
   it. `register_parents` keeps it while it lies above a manual
   registration. `register_min_objects` keeps it while it holds at least
@@ -201,7 +275,7 @@ The analysis applies the rules anew each time:
   make.
 - A manual registration is never unregistered, whatever it holds.
 
-The answer counts what it registered and unregistered, and names the first
+The result counts what it registered and unregistered, and names the first
 1,000 of each in `registered_paths` and `removed_paths`.
 
 A request that registers the path, or writes a description, a tag or an
@@ -217,7 +291,7 @@ registration as its path, as it refuses a folder that is not registered.
 On a truncated listing, a count is a lower bound, which shows no folder
 smaller than it was, nor gone. The rule by object count then registers
 and unregisters nothing, and takes no registration from the rule of
-parents, and the answer says `truncated`. The rule of parents needs no
+parents, and the result says `truncated`. The rule of parents needs no
 count and applies.
 
 The folders the rule by object count finds do not depend on how the
@@ -228,12 +302,12 @@ to the nearest registered path above it, with no second read of the
 listing (`InventoryAnalysis.read_count` counts a second one only for
 patterns). An analysis that would leave the Bucket with more automatic
 registrations than `register_limit`, 10,000 unless the request says,
-stores nothing and answers `REGISTRATION_LIMIT` after its read.
+stores nothing and fails with `REGISTRATION_LIMIT` after its read.
 
 The registrations, and the removals, are written in the one write of
 the totals. An analysis that fails, is canceled, or stores nothing,
 registers and unregisters nothing. When a path it would unregister was
-made a manual one while it read, it stores nothing and answers
+made a manual one while it read, it stores nothing and fails with
 `INVENTORY_CONFLICT` with the reason `registrations`.
 
 Registering a folder automatically changes no total of a request that
@@ -248,7 +322,7 @@ Nothing is stored until every object is read, and the read locks nothing:
 other requests go on while it reads. The write can find that the
 inventory in use, or its manifest, is not the one read, or that a path
 was registered or unregistered since the read began. It then stores
-nothing and answers `INVENTORY_CONFLICT` with `storage_id`,
+nothing and fails with `INVENTORY_CONFLICT`, with `storage_id`,
 `expected_inventory_id` (the inventory read), `inventory_id` (the one in
 use, or null), and `reason`: `inventory` or `registrations`. Running it
 again analyzes the current ones.

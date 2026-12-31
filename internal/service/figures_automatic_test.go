@@ -76,14 +76,25 @@ func largeLake(t *testing.T, objects map[string]testobjectstore.Object, register
 	return record
 }
 
-// build runs analyzeInventory of lake with body and answers its answer.
+// build runs analyzeInventory of lake with body and answers its result.
 func (record bucketRecord) build(t *testing.T, body string) map[string]any {
 	t.Helper()
-	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", body)
-	if status != http.StatusOK {
-		t.Fatalf("analyzeInventory %s = %d %v", body, status, answer)
+	return swathtest.Analyzed(t, record.Lister.Serve, "lake", body)
+}
+
+// refusedPastLimit runs analyzeInventory of lake with body, whose analysis must
+// fail for REGISTRATION_LIMIT with details.
+func (record bucketRecord) refusedPastLimit(t *testing.T, body string, details map[string]any) {
+	t.Helper()
+	analysis := swathtest.Analyze(t, record.Lister.Serve, "lake", body)
+	failure, _ := analysis["error"].(map[string]any)
+	if analysis["status"] != "failed" || analysis["result"] != nil || failure["code"] != "REGISTRATION_LIMIT" {
+		t.Fatalf("the analysis %s ended as %v, want it failed for REGISTRATION_LIMIT", body, analysis)
 	}
-	return answer
+	details["register_parents"] = true
+	if !reflect.DeepEqual(failure["details"], details) {
+		t.Errorf("the analysis %s failed for %v, want %v", body, failure["details"], details)
+	}
 }
 
 // registrations are lake's registered paths, each with whether it is
@@ -462,17 +473,14 @@ func TestPathQueriesLeaveAutomaticRegistrationsOut(t *testing.T) {
 // stores nothing, and registers nothing.
 func TestAnalyzeInventoryRefusesPastTheRegistrationLimit(t *testing.T) {
 	record := automaticLake(t)
-	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", `{"register_min_objects": 2500, "register_limit": 2}`)
-	swathtest.WantError(t, "analyzeInventory past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
+	record.refusedPastLimit(t, `{"register_min_objects": 2500, "register_limit": 2}`,
 		map[string]any{"storage_id": record.ID.String(), "register_min_objects": float64(2500), "register_limit": float64(2), "automatic_path_count": float64(3)})
 
 	// The count it refuses with is a limit that the same build passes.
 	enough := automaticLake(t)
-	if status, answer := enough.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", `{"register_min_objects": 2500, "register_limit": 3}`); status != http.StatusOK {
-		t.Errorf("analyzeInventory at the limit = %d %v, want it accepted", status, answer)
-	}
+	enough.build(t, `{"register_min_objects": 2500, "register_limit": 3}`)
 
-	status, answer = record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", `{"register_parents": false, "register_min_objects": null, "register_limit": 2}`)
+	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", `{"register_parents": false, "register_min_objects": null, "register_limit": 2}`)
 	swathtest.WantError(t, "analyzeInventory with a limit and no rule", status, answer, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "register_limit"})
 
 	status, listed := record.Lister.Serve(http.MethodPost, "/api/v1/paths/query", `{"filter": {"query": "automatic:true"}}`)
@@ -489,8 +497,7 @@ func TestAnalyzeInventoryCountsEveryFolderPastTheLimit(t *testing.T) {
 		objects[fmt.Sprintf("f%04d/x", folder)] = testobjectstore.Object{Size: 1}
 	}
 	record := largeLake(t, objects, "f0003/")
-	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", `{"register_min_objects": 1, "register_limit": 5}`)
-	swathtest.WantError(t, "analyzeInventory past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
+	record.refusedPastLimit(t, `{"register_min_objects": 1, "register_limit": 5}`,
 		map[string]any{"storage_id": record.ID.String(), "register_min_objects": float64(1), "register_limit": float64(5), "automatic_path_count": float64(1499)})
 }
 

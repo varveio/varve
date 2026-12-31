@@ -47,24 +47,21 @@ func (phase InventoryProgressPhase) Valid() bool {
 	return false
 }
 
-// Deletions is what this lister's process remembers of the inventories it
-// deleted. The receiver of the same process shares it (NewInventoryReceiver).
-func (lister *InventoryLister) Deletions() *InventoryDeletions {
-	return lister.deletions
-}
-
 // WithDetails answers record with the workspace facts that its status
 // admits, and with what its settlement deleted. These facts can change after
 // the row was read.
 func (lister *InventoryLister) WithDetails(ctx context.Context, record InventoryRecord) InventoryRecord {
-	switch {
-	case record.Ownership == InventoryExternal:
-		record.Deleted = []extid.Payload{} // Recording a listing kept in place deletes none.
-	case record.Status == InventoryCompleted && record.Deleted == nil:
+	if record.Status == InventoryCompleted && record.Deleted == nil {
 		record.Deleted = lister.deletions.of(ctx, record.ID)
 	}
+	if record.Status == InventoryCompleted {
+		record.Analysis = lister.lastAnalysisOf(record)
+	}
 	if record.Ownership != InventoryManaged {
-		return record
+		if !record.Status.Active() {
+			_ = lister.deletions.of(ctx, record.ID) // Once its commit holds nothing any more.
+		}
+		return lister.WithProgress(record)
 	}
 
 	if record.Status.Listing() && record.Attempt != nil && lister.importingAttempt(record.ID, *record.Attempt) {
@@ -90,14 +87,22 @@ func (lister *InventoryLister) importingAttempt(id extid.Payload, attempt int64)
 	carried := &lister.carried
 	carried.mu.Lock()
 	defer carried.mu.Unlock()
-	listing := carried.running[id]
+	listing := carried.running[carriedWork{inventory: id}]
 	return attempt > 0 && listing != nil && listing.importing == attempt
 }
 
 // WithProgress answers record with the current attempt's latest sample,
-// its time an Instant.
+// its time an Instant. That of a commit is of what this process has read of its
+// listing, and none of one that another process carries.
 func (lister *InventoryLister) WithProgress(record InventoryRecord) InventoryRecord {
-	if !record.Status.Listing() || record.Ownership != InventoryManaged || record.AttemptStartedAt == nil || lister.runner == nil {
+	if !record.Status.Listing() || record.AttemptStartedAt == nil {
+		return record
+	}
+	if record.Ownership != InventoryManaged {
+		record.Progress = lister.readProgress(carriedWork{inventory: record.ID})
+		return record
+	}
+	if lister.runner == nil {
 		return record
 	}
 	progress := lister.runner.Progress(record.StorageID, record.ID)

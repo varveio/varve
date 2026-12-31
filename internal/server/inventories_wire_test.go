@@ -568,7 +568,7 @@ func TestInventoryDistinguishesStartingAndImporting(t *testing.T) {
 	}
 	show := func(status apiv1.InventoryStatus, stage apiv1.InventoryStage) apiv1.Inventory {
 		t.Helper()
-		shown, err := client.GetInventoryWithResponse(ctx, id)
+		shown, err := client.GetInventoryWithResponse(ctx, id, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -671,7 +671,7 @@ func TestGetInventoryTellsWhyItIsNotInUse(t *testing.T) {
 			record.backend.Home = t.TempDir()
 			client := testLocalClient(t, responsecheck.Handler(t, NewHandler(record.backend)))
 
-			answer, err := client.GetInventoryWithResponse(t.Context(), extid.NewInventoryID(inventory.ID).String())
+			answer, err := client.GetInventoryWithResponse(t.Context(), extid.NewInventoryID(inventory.ID).String(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

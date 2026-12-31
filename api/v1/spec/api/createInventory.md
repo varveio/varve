@@ -28,7 +28,7 @@ Apply these checks in order. The first failure decides the answer.
    If the storage has an inventory `pending`, `running` or `canceling`:
    - Live listing + active live listing: return 200 with that inventory and `created: false`. Do not apply the request's settings to it.
    - Pinned report conversion (`s3-inventory`, `gcs-inventory`, or `s3-metadata` with `snapshot`) + active pinned report conversion with the exact same canonical `(format, location, effective_options)` key: return 200 with that inventory and `created: false`.
-   - Every other combination (live listing vs active report conversion, report conversion vs active live listing, different pinned report conversion, or any unpinned report conversion such as `gcs-insights` or `s3-metadata` without `snapshot`): return 409 `INVENTORY_IN_PROGRESS` naming `storage_id` and `inventory_id`.
+   - Every other combination (live listing vs active report conversion, report conversion vs active live listing, different pinned report conversion, or any unpinned report conversion such as `gcs-insights` or `s3-metadata` without `snapshot`): return 409 `INVENTORY_IN_PROGRESS` naming `storage_id` and `inventory_id`. So does an inventory that `commitInventory` is recording, whatever the request asks for.
 6. If the server cannot reach a Filesystem, return `STORAGE_UNREACHABLE` with one of the reasons of [`UnreachableReason`](../../openapi/components/schemas/UnreachableReason.yaml).
 7. For a Filesystem, inspect the storage's root on disk. If a symbolic link has replaced the root, return `INVALID_PATH`.
    No listing follows a link. This one would list what the link names as the Filesystem.

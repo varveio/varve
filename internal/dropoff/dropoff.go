@@ -24,13 +24,11 @@
 //	STORAGE-ID/NAME/ended    the same file once the drop-off is over.
 //	STORAGE-ID/NAME/used     file count and byte total for Upload drop-offs.
 //	STORAGE-ID/NAME/lock     held shared by uploads, exclusive by a commit.
-//	STORAGE-ID/NAME/recording
-//	                         created just before a commit writes the inventory.
 //	STORAGE-ID/NAME/files/   the staged listing files.
 //
-// NAME is derived from the handle's digest so no path exposes a handle. A
-// drop-off with a recording file that no commit holds is over: its commit
-// stopped mid-record and may have written an inventory.
+// NAME is derived from the handle's digest so no path exposes a handle. No file
+// here says that a listing was recorded: a commit can stop between writing the
+// record and ending the drop-off, and only the record tells (Options.Over).
 //
 // A drop-off without a state file waits to be removed. Its bytes continue to
 // count against limits until its files are deleted.
@@ -141,7 +139,7 @@ type Options struct {
 	Now func() time.Time
 
 	// Over reports whether the record no longer needs an open drop-off for
-	// storage: either a commit with commitKey recorded its listing, or the
+	// storage: either a commit with commitKey completed its inventory, or the
 	// storage no longer exists. OverByRecord adapts a record store.
 	Over func(ctx context.Context, storage extid.StorageID, commitKey string) (bool, error)
 }
@@ -155,19 +153,21 @@ type CommittedInventories interface {
 }
 
 // OverByRecord builds Options.Over backed by record. A drop-off is over when
-// record has an inventory for commitKey or returns storage.ErrStorageNotFound.
-// Any other error is returned and the drop-off is kept.
+// record has a completed inventory for commitKey or returns
+// storage.ErrStorageNotFound. One whose commit is on its way is not, as it can
+// still fail and be made again. Any other error is returned and the drop-off is
+// kept.
 //
 // record must be the current primary record for this drop-offs folder; a stale
 // replica could report ErrStorageNotFound for a live storage and cause staged
 // files to be removed before commit.
 func OverByRecord(record CommittedInventories) func(ctx context.Context, id extid.StorageID, commitKey string) (bool, error) {
 	return func(ctx context.Context, id extid.StorageID, commitKey string) (bool, error) {
-		_, recorded, err := record.FindCommittedInventory(ctx, id, commitKey)
+		inventory, found, err := record.FindCommittedInventory(ctx, id, commitKey)
 		if errors.Is(err, storage.ErrStorageNotFound) {
 			return true, nil
 		}
-		return recorded, err
+		return found && inventory.Status == storage.InventoryCompleted, err
 	}
 }
 

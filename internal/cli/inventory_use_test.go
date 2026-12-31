@@ -114,6 +114,19 @@ func TestInventoryCancel(t *testing.T) {
 	const cancelRoute = "POST /api/v1/inventories/" + standInInventoryID + "/cancel"
 	disk := testtemp.NewDisk(t)
 	canceling := strings.Replace(standInRunning, `"running"`, `"canceling"`, 1)
+	analyzing := func(status string) string {
+		completed := strings.Replace(standInRunning, `"running"`, `"completed"`, 1)
+		return strings.TrimSuffix(completed, "}") + `, "analysis": {"id": "ana_d6jgb1gfctc5g3p2m7l0", "status": "` + status + `", "started_at": "2026-11-26T09:18:40Z", "progress": null, "result": null, "error": null}}`
+	}
+	const analyzed = standInInventoryID + " completed\n" +
+		"ID:           inv_d6jf8q0fctc5g3p2m7k0\n" +
+		"Storage:      work\n" +
+		"Origin:       server\n" +
+		"Files kept:   in record\n" +
+		"Refreshable:  no\n" +
+		"Status:       completed\n" +
+		"In use:       no\n" +
+		"Created:      0001-01-01 00:00 UTC\n"
 
 	for _, test := range []struct {
 		name   string
@@ -194,6 +207,21 @@ func TestInventoryCancel(t *testing.T) {
 				"Ended:           2026-11-24 03:10 UTC\n" +
 				"Stop requested:  2026-11-24 03:09 UTC\n",
 		},
+		{
+			name:   "the analysis of a completed inventory",
+			answer: changedInventory(analyzing("canceling"), true),
+			stdout: "Requested stop of the analysis of " + standInInventoryID + "\n" + analyzed,
+		},
+		{
+			name:   "an analysis that is stopping already",
+			answer: changedInventory(analyzing("canceling"), false),
+			stdout: "the analysis of " + standInInventoryID + " is stopping already; nothing changed\n" + analyzed,
+		},
+		{
+			name:   "not active: an analysis that has ended",
+			answer: changedInventory(analyzing("completed"), false),
+			stdout: standInInventoryID + " is not active; nothing changed\n" + analyzed,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			routes := map[string][]standInAnswer{workByID: {ok(standInWork)}}
@@ -205,6 +233,34 @@ func TestInventoryCancel(t *testing.T) {
 
 			runAgainst(t, server, "inventory", "cancel", standInInventoryID).check(t, commandRun{stdout: test.stdout})
 			sameWrites(t, stand, cancelRoute)
+		})
+	}
+}
+
+// TestInventoryCancelWithoutItsServer checks that inventory cancel on the record
+// itself says that it cannot see what a server of the record analyzes. That can
+// only be the inventory in use of a Bucket.
+func TestInventoryCancelWithoutItsServer(t *testing.T) {
+	const note = "note: this command cannot see an analysis that a running server makes\n" +
+		"  to stop one: varve inventory cancel inv_d6jd41gfctc5g3p2m7j0 --endpoint URL\n"
+	inUse := analyzedInventory("null")
+	for _, test := range []struct{ name, inventory, want string }{
+		{"in use, of a Bucket", inUse, note},
+		{"not in use", strings.Replace(inUse, `"in_use": true`, `"in_use": false`, 1), ""},
+		{"of a Filesystem", strings.Replace(inUse, "bk_d6jc2u0fctc5g3p2m7hg", "fs_d6jc2s8fctc5g3p2m7g0", 1), ""},
+		{"an analysis that this process knows", analyzedInventory(strings.Replace(runningAnalysis, "running", "completed", 1)), ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server, _ := serveRoutes(t, map[string][]standInAnswer{
+				"POST /api/v1/inventories/inv_d6jd41gfctc5g3p2m7j0/cancel": {ok(changedInventory(test.inventory, false))},
+			})
+			args := []string{"inventory", "cancel", "inv_d6jd41gfctc5g3p2m7j0"}
+			if got := runLocal(t, thisHost(), server, args...); got.exit != 0 || got.stderr != test.want {
+				t.Errorf("without a server it notes %q, want %q", got.stderr, test.want)
+			}
+			if got := runAgainst(t, server, args...); got.exit != 0 || got.stderr != "" {
+				t.Errorf("through the server it notes %q, want nothing", got.stderr)
+			}
 		})
 	}
 }
