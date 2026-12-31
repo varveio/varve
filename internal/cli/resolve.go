@@ -38,7 +38,7 @@ func (a *app) readWriteTarget(word string) (typedTarget, error) {
 // cleaning or the map can drop a byte.
 func (a *app) readTargetOperand(word string, writing bool) (typedTarget, error) {
 	g := a.grammar()
-	notUTF8 := mistakef("%q is not a TARGET: its path is not UTF-8", displayWord(word))
+	notUTF8 := mistakef("%q is not a TARGET: its path is not UTF-8", displayOperand(word))
 	if !utf8.ValidString(word) {
 		if err := g.refuseTargetAddress(word); err != nil {
 			return typedTarget{}, err

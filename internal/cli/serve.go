@@ -57,11 +57,11 @@ func (a *app) newServeCommand(run func(context.Context, ServeOptions) error) *co
 				if serveOptions.ReadOnly {
 					return mistake("--allow-import-from cannot be used with --read-only")
 				}
-				if err := a.grammar().refuseAddress(serveOptions.AllowImportFrom); err != nil {
+				if err := a.grammar().refuseAddress(serveOptions.AllowImportFrom, false); err != nil {
 					return err
 				}
 				if !storage.ValidImportFromPrefix(serveOptions.AllowImportFrom) {
-					return mistakef("--allow-import-from needs s3://BUCKET, gs://BUCKET, az://ACCOUNT/CONTAINER, or bq://PROJECT[.DATASET], got %q", displayWord(serveOptions.AllowImportFrom))
+					return mistakef("--allow-import-from needs s3://BUCKET, gs://BUCKET, az://ACCOUNT/CONTAINER, or bq://PROJECT[.DATASET], got %q", displayOperand(serveOptions.AllowImportFrom))
 				}
 			}
 			serveOptions.Stderr = command.ErrOrStderr()

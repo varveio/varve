@@ -181,6 +181,7 @@ func TestStorageAddMachineChecksTheDiskHere(t *testing.T) {
 		{"below the top", inside, unknown, inside + " is not the top of a mount; its disk is mounted at " + disks[0]},
 		{"no folder", missing, unknown, missing + " is not an existing folder on this machine, or is reached through a symbolic link"},
 		{"no folder, and a name that may hold a credential", "KEY:SECRET@bucket", unknown, "[redacted]@bucket is not an existing folder on this machine, or is reached through a symbolic link"},
+		{"a name too long to look for, that may hold a credential", "KEY:" + strings.Repeat("SECRET", 50) + "@bucket", unknown, "[redacted]@bucket could not be opened on this machine"},
 		{"an unknown marker", disks[1], unknown, "the marker " + marker + " names " + unknown + ", which this record does not have; if the disk is a copy or comes from another record, remove the file by hand"},
 		{"a marker of a disk recorded elsewhere", disks[1], scratchID, "the marker " + marker + " names the Filesystem scratch, which is recorded at " + disks[0]},
 	} {

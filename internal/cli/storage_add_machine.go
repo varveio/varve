@@ -122,6 +122,9 @@ func (s *session) hereDiskFailure(path string, err error) error {
 	if errors.Is(err, storage.ErrDirectoryUnreachable) {
 		return s.notAFolderHere(path)
 	}
+	if shown := s.shownPath(path); shown != path {
+		return newFailure(apierr.CodeUnavailable, nil, shown+" could not be opened on this machine")
+	}
 	return newFailure(apierr.CodeUnavailable, nil, fmt.Sprintf("%s could not be opened on this machine: %s", path, printableError(err)))
 }
 
@@ -213,15 +216,20 @@ func bootVolumeGroupToSend(group *storage.BootVolumeGroup) *apiv1.BootVolumeGrou
 	return sent
 }
 
-// notAFolderHere refuses the PATH of storage add, absolute as path, that is no
-// folder of this machine reached through no symbolic link. It prints a word that
-// may hold a credential as displayWord does.
-func (s *session) notAFolderHere(path string) error {
-	if typed := s.command.Flags().Arg(0); displayWord(typed) != typed {
-		path = displayWord(typed)
+// shownPath is path, the PATH of storage add made absolute, as a refusal prints
+// it: the typed word as displayOperand prints it where that may hold a credential.
+func (s *session) shownPath(path string) string {
+	if typed := s.command.Flags().Arg(0); displayOperand(typed) != typed {
+		return displayOperand(typed)
 	}
+	return path
+}
+
+// notAFolderHere refuses a PATH that is no folder of this machine reached
+// through no symbolic link.
+func (s *session) notAFolderHere(path string) error {
 	return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "filesystem.path"},
-		fmt.Sprintf("%s is not an existing folder on this machine, or is reached through a symbolic link", path))
+		fmt.Sprintf("%s is not an existing folder on this machine, or is reached through a symbolic link", s.shownPath(path)))
 }
 
 // otherDiskConflict is MARKER_CONFLICT for reason at top, with the details

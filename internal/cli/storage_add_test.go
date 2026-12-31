@@ -299,7 +299,6 @@ func TestStorageAddSends(t *testing.T) {
 		{[]string{"vercel://store_a1B2c3D4", "--vercel-token-env", "MEDIA_READ_WRITE_TOKEN"}, `POST /api/v1/storage {"options":{"token_env":"MEDIA_READ_WRITE_TOKEN"},"uri":"vercel://store_a1B2c3D4"}`},
 		{[]string{"az://mediastore"}, `POST /api/v1/storage {"uri":"az://mediastore"}`},
 		{[]string{"KEY:SECRET@bucket"}, addsPath("KEY:SECRET@bucket")},
-		{[]string{"./s3//KEY:SECRET@bucket"}, addsPath("s3/KEY:SECRET@bucket")},
 	} {
 		server, stand := serveRoutes(t, map[string][]standInAnswer{
 			"POST /api/v1/storage": {refusal(400, "INVALID_REQUEST", `{}`)},

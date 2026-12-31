@@ -11,7 +11,7 @@ import (
 )
 
 func inventoryStorageOperand(h host, word string) (string, error) {
-	if err := h.grammar().refuseAddress(word); err != nil {
+	if err := h.grammar().refuseAddress(word, false); err != nil {
 		return "", err
 	}
 

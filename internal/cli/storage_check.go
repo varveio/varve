@@ -44,7 +44,7 @@ func (a *app) newStorageCheck() *cobra.Command {
 		if err := storageCheckRules.check(command); err != nil {
 			return err
 		}
-		if err := a.host.grammar().refuseAddress(args[0]); err != nil {
+		if err := a.host.grammar().refuseAddress(args[0], false); err != nil {
 			return err
 		}
 		typed, form := typedFlags(command.Flags()), storageAddForm(args[0])

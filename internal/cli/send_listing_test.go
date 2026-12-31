@@ -717,6 +717,7 @@ func TestImportOfAFolderIsRefused(t *testing.T) {
 		{corrupt, "", "not_a_listing", corrupt + " holds no listing: manifest.json is not a listing's manifest", false},
 		{listing, other, "digest_mismatch", "the manifest at " + listing + " has the digest " + digest + ", not " + other, false},
 		{"//user%3ADEMO_TOKEN@host/listing", "", "location_unreadable", "the location cannot be read: ", true},
+		{"USER:DEMO_TOKEN@host/listing", "", "location_unreadable", "the location cannot be read: ", true},
 		{"HTTPS://user:DEMO_TOKEN@host/listing", "", "", "", true},
 	} {
 		t.Run(test.sentence, func(t *testing.T) {

@@ -58,10 +58,9 @@ func TestReadTarget(t *testing.T) {
 		{unixGrammar(), "../up", local("/home/dana/up")},
 		// What a mistyped address is refused for, in a word that says it is a path.
 		{unixGrammar(), "./s3//KEY:a@b", local("/home/dana/proj/s3/KEY:a@b")},
-		{unixGrammar(), "./s3/KEY:a@b", local("/home/dana/proj/s3/KEY:a@b")},
-		{unixGrammar(), "./data//KEY:a@b", local("/home/dana/proj/data/KEY:a@b")},
 		{unixGrammar(), "../data//KEY:a@b", local("/home/dana/data/KEY:a@b")},
 		{unixGrammar(), "/data//KEY:a@b", local("/data/KEY:a@b")},
+		{unixGrammar(), "varve//a", local("/home/dana/proj/varve/a")},
 		{unixGrammar(), "a//b", local("/home/dana/proj/a/b")},
 		{unixGrammar(), "s3/data@v2", local("/home/dana/proj/s3/data@v2")},
 		{unixGrammar(), "work:data//run:2026@host", headRest("work", "data//run:2026@host")},
@@ -367,8 +366,7 @@ func TestWriteCommandsRefuseDotDotAfterLink(t *testing.T) {
 
 // TestDisplayWord prints a URI as api/v1/spec/cli/errors.md does: without its
 // user information, and as its scheme alone where a credential may have no @
-// before the first /, ? or #. Of another word it hides the NAME:SECRET@ at the
-// start, unless NAME can be a slug, an ID or a drive.
+// before the first /, ? or #.
 func TestDisplayWord(t *testing.T) {
 	for word, want := range map[string]string{
 		"http://example.com/atlas":                  "http://example.com/atlas",
@@ -428,15 +426,32 @@ func TestDisplayWord(t *testing.T) {
 		"archive:/u:p@h/x":                          "archive:/u:p@h/x",
 		`c:\u:p@h`:                                  `c:\u:p@h`,
 		"/work/s3:/u:p@h":                           "/work/s3:/u:p@h",
-		"KEY:/PRIVATE@bucket":                       "[redacted]@bucket",
-		"me@example.org:PRIVATE@/PRIVATE@bucket":    "[redacted]@bucket",
-		"backup:2026@host":                          "backup:2026@host",
-		"fs_d6jc2s8fctc5g3p2m7g0:a@b":               "fs_d6jc2s8fctc5g3p2m7g0:a@b",
-		"FILE:/home/u@h":                            "FILE:/home/u@h",
-		`C:\u:p@h`:                                  `C:\u:p@h`,
+		"Owner: alice@example.com":                  "Owner: alice@example.com",
 	} {
 		if got := displayWord(word); got != want {
 			t.Errorf("displayWord(%q) = %q, want %q", word, got, want)
+		}
+	}
+}
+
+// TestDisplayOperand prints a word typed for a storage or a path in it. Of one that
+// is no address it hides the NAME:SECRET@ at the start, unless NAME can be a slug,
+// an ID or a drive (api/v1/spec/cli/targets-uris.md#refuse-an-address-without-its-colon).
+func TestDisplayOperand(t *testing.T) {
+	for word, want := range map[string]string{
+		"KEY://PRIVATE@bucket":                   "[redacted]@bucket",
+		"me@example.org:PRIVATE@/PRIVATE@bucket": "[redacted]@bucket",
+		`DOMAIN\user:PRIVATE@bucket`:             "[redacted]@bucket",
+		"file:PRIVATE@bucket":                    "[redacted]@bucket",
+		"FILE:/home/u@h":                         "FILE:/home/u@h",
+		"HTTPS://h/x@y":                          "HTTPS://h/x@y",
+		"S3:/u:PRIVATE@bucket":                   "S3:/[redacted]@bucket",
+		"fs_d6jc2s8fctc5g3p2m7g0:a@b":            "fs_d6jc2s8fctc5g3p2m7g0:a@b",
+		`C:\u:p@h`:                               `C:\u:p@h`,
+		"dir/A:b@c":                              "dir/A:b@c",
+	} {
+		if got := displayOperand(word); got != want {
+			t.Errorf("displayOperand(%q) = %q, want %q", word, got, want)
 		}
 	}
 }
@@ -480,12 +495,13 @@ func TestRefusalPrintsTheTypedWord(t *testing.T) {
 		{args: []string{"inventory", "import", "work", "s3:u:SECRET@bucket/x"}, want: commandRun{exit: 2, stderr: "error: \"s3:[redacted]@bucket/x\" is not a LOCATION\n  see: varve inventory import --help\n"}},
 		{args: []string{"du", "s3//KEY:SECRET@bucket"}, want: commandRun{exit: 2, stderr: "error: \"s3//[redacted]\" has no colon after its scheme: an address begins s3://[redacted]\n  to name a local folder: type it with ./ before it, or its full path\n  see: varve du --help\n"}},
 		{args: []string{"ls", "S3///bucket/x?X-Amz-Signature=SECRET"}, want: commandRun{exit: 2, stderr: "error: \"S3///[redacted]\" has no colon after its scheme: an address begins s3://[redacted]\n  to name a local folder: type it with ./ before it, or its full path\n  see: varve ls --help\n"}},
-		{args: []string{"storage", "show", "r2//bucket/SECRET"}, want: commandRun{exit: 2, stderr: "error: \"r2//[redacted]\" has no colon after its scheme: an address begins r2://[redacted]\n  to name a local folder: type it with ./ before it, or its full path\n  see: varve storage show --help\n"}},
-		{args: []string{"storage", "add", "https//u:SECRET@h/x"}, want: commandRun{exit: 2, stderr: "error: \"https//[redacted]\" has no colon after its scheme: an address begins https://[redacted]\n  to name a local folder: type it with ./ before it, or its full path\n  see: varve storage add --help\n"}},
+		{args: []string{"storage", "show", "r2//bucket/SECRET"}, want: commandRun{exit: 2, stderr: "error: \"r2//[redacted]\" has no colon after its scheme: an address begins r2://[redacted]\n  see: varve storage show --help\n"}},
+		{args: []string{"storage", "add", "file//u:SECRET@h/x"}, want: commandRun{exit: 2, stderr: "error: \"file//[redacted]\" has no colon after its scheme: an address begins file://[redacted]\n  to name a local folder: type it with ./ before it, or its full path\n  see: varve storage add --help\n"}},
 		{args: []string{"register", "s3/KEY:PRIVATE/SECRET@bucket"}, want: commandRun{exit: 2, stderr: "error: \"s3/[redacted]\" may hold a credential, so it is not read as a path\n  to name a local folder: type it with ./ before it, or its full path\n  see: varve register --help\n"}},
-		{args: []string{"show", "work/data//me@example.org:SECRET@bucket/x@y"}, want: commandRun{exit: 2, stderr: "error: \"work/data//[redacted]\" may hold a credential, so it is not read as a path\n  to name a local folder: type it with ./ before it, or its full path\n  see: varve show --help\n"}},
+		{args: []string{"show", "work/data//me@example.org:PRIVATE/SECRET@bucket"}, want: commandRun{exit: 2, stderr: "error: \"work/data//[redacted]\" may hold a credential, so it is not read as a path\n  to name a local folder: type it with ./ before it, or its full path\n  see: varve show --help\n"}},
 		{args: []string{"inventory", "import", "work", "//KEY:SECRET@bucket"}, want: commandRun{exit: 2, stderr: "error: \"//[redacted]\" may hold a credential, so it is not read as a path\n  to name a local folder: type it with ./ before it, or its full path\n  see: varve inventory import --help\n"}},
 		{args: []string{"ls", "KEY:SECRET@bucket"}, want: commandRun{exit: 2, stderr: "error: \"[redacted]@bucket\" is not a TARGET\n  see: varve ls --help\n"}},
+		{args: []string{"storage", "show", "KEY:SECRET@bucket"}, want: commandRun{exit: 2, stderr: "error: \"[redacted]@bucket\" is not a STORAGE\n  see: varve storage show --help\n"}},
 		{args: []string{"inventory", "show", "https://u:SECRET@h/x?view=full"}, want: commandRun{exit: 2, stderr: "error: \"https://[redacted]@h/x?view=full\" is not an INVENTORY (inv_…)\n  see: varve inventory show --help\n"}},
 		{args: []string{"show", "s3://u:SECRET@bucket/x?view=full#frag"}, want: commandRun{exit: 1, stderr: "error: s3://[redacted]@bucket/x?view=full#frag names no Bucket of this record\n"}, storage: "s3://[redacted]@bucket/x?view=full#frag"},
 		{args: []string{"show", "s3://u:SECRET@bucket/x"}, want: commandRun{exit: 1, stderr: "error: s3://[redacted]@bucket/x names no Bucket of this record\n"}, storage: "s3://[redacted]@bucket/x"},

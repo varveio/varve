@@ -28,45 +28,6 @@ func SignedAddress(address string) bool {
 	return query >= 0 && signedParameter.MatchString(plain[query:])
 }
 
-var (
-	// explicitPath is the start of a word that says it is a path: ./, ../ or one
-	// slash.
-	explicitPath = regexp.MustCompile(`^(?:\.{1,2}/|/[^/])`)
-
-	// A NAME:SECRET@ at the start of a word, and one after two slashes. SECRET may
-	// have a / or an @ of its own.
-	credentialFirst       = regexp.MustCompile(`(?s)^[^/:]+:.+@`)
-	credentialAfterDouble = regexp.MustCompile(`(?s)//[^/:]+:.+@`)
-)
-
-// MistypedAddress reports whether word is an address that lost the colon of its
-// scheme, or has a credential where a path has none
-// (api/v1/spec/cli/targets-uris.md#refuse-an-address-without-its-colon). What
-// follows its first start bytes may be a secret. scheme, in lower case, is the one
-// to suggest, and is empty where word may have had another. Only a word that reads
-// as a local path is one: no HEAD:REST is, nor a word that begins as a path does.
-func MistypedAddress(word string) (scheme string, start int, mistyped bool) {
-	slash := strings.IndexByte(word, '/')
-	if slash < 0 || strings.Contains(word[:slash], ":") || explicitPath.MatchString(word) {
-		return "", 0, false
-	}
-
-	if first := strings.ToLower(word[:slash]); len(first) > 1 && ReservedSlug(first) {
-		start = len(word) - len(strings.TrimLeft(word[slash:], "/"))
-		if start-slash >= len("//") {
-			return first, start, true
-		}
-		if credentialFirst.MatchString(word[start:]) {
-			return "", start, true
-		}
-	}
-	if found := credentialAfterDouble.FindStringIndex(word); found != nil {
-		return "", found[0] + len("//"), true
-	}
-
-	return "", 0, false
-}
-
 // addressStart is a scheme, its colon and the slashes after it: two, or as many
 // as were typed.
 var addressStart = regexp.MustCompile(`(?i)^\s*([a-z][a-z0-9+.-]*):([/\\]*)`)
@@ -80,26 +41,14 @@ var addressStart = regexp.MustCompile(`(?i)^\s*([a-z][a-z0-9+.-]*):([/\\]*)`)
 // s3:/USER:SECRET@BUCKET; with another word there, or file, the word is a target
 // or a path, whose name may have an @. So may the path of an hdfs address without
 // an authority, unless a colon is before the @.
-//
-// It masks all of a MistypedAddress that may be a secret, and the NAME:SECRET@ a
-// word begins with where NAME can be no slug or ID, as an access key or an email
-// address cannot. That last mask alone keeps no byte, and its word may still be a
-// local name.
 func RedactAddress(word string) (shown string, kept int) {
-	if _, start, mistyped := MistypedAddress(word); mistyped {
-		return word[:start] + "[redacted]", start
-	}
-
 	match := addressStart.FindStringSubmatchIndex(word)
 	if match == nil {
-		return redactName(word)
-	}
-	scheme, slashes, start := strings.ToLower(word[match[2]:match[3]]), word[match[4]:match[5]], match[1]
-	if slashes != "//" && scheme == "file" {
 		return word, len(word)
 	}
-	if !strings.HasPrefix(slashes, "//") && (len(scheme) == 1 || !ReservedSlug(scheme)) {
-		return redactName(word)
+	scheme, slashes, start := strings.ToLower(word[match[2]:match[3]]), word[match[4]:match[5]], match[1]
+	if slashes != "//" && (scheme == "file" || !strings.HasPrefix(slashes, "//") && (len(scheme) == 1 || !ReservedSlug(scheme))) {
+		return word, len(word)
 	}
 
 	rest := word[start:]
@@ -119,18 +68,6 @@ func RedactAddress(word string) (shown string, kept int) {
 	}
 
 	return word, len(word)
-}
-
-// redactName is RedactAddress for a word that begins with no scheme. A single
-// letter may be a drive of Windows, and a name with a separator is a path's.
-func redactName(word string) (shown string, kept int) {
-	name, rest, _ := strings.Cut(word, ":")
-	at := strings.LastIndexByte(rest, '@')
-	if at < 0 || len(name) == 1 || strings.ContainsAny(name, `/\`) || slugPattern.MatchString(name) {
-		return word, len(word)
-	}
-
-	return "[redacted]" + rest[at:], 0
 }
 
 // HidesCredential reports whether what is before the first / of an address of
