@@ -64,6 +64,13 @@ func NewBoundHandler(bind func(*http.Request) (Backend, error), logger *slog.Log
 // refused with 408.
 type HandlerLimits struct {
 	SendAllowance time.Duration
+
+	// PlanSecret, when non-empty, derives the handler's refresh-plan signing
+	// key deterministically instead of generating a process-local random key,
+	// so multiple handlers configured with the same secret and a shared
+	// PlanUses implementation can verify one another's refresh plan tokens.
+	// When empty, a fresh random key is generated per handler.
+	PlanSecret []byte
 }
 
 // life is the handlerLife of a new handler with limits. It panics for
@@ -76,7 +83,11 @@ func (limits HandlerLimits) life() handlerLife {
 	if limits.SendAllowance != 0 {
 		uploads.sendAllowance = limits.SendAllowance
 	}
-	return handlerLife{planKey: newPlanKey(), planUses: NewPlanTable(maxUsedPlans), uploads: uploads}
+	key := newPlanKey()
+	if len(limits.PlanSecret) > 0 {
+		key = planKeyFromSecret(limits.PlanSecret)
+	}
+	return handlerLife{planKey: key, planUses: NewPlanTable(maxUsedPlans), uploads: uploads}
 }
 
 // NewLimitedBoundHandler is NewBoundHandler with the limits a host

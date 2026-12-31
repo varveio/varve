@@ -341,3 +341,42 @@ func TestAPlanWhosePublicationFailedIsSpentUnlessTheStoreRefusedIt(t *testing.T)
 		})
 	}
 }
+
+// TestSharedPlanSecretVerifiesAcrossHandlers proves that two bound handlers
+// sharing PlanSecret and PlanUses verify one another's refresh plan tokens and
+// reject replays across handlers, while a third handler with a different secret
+// refuses the token.
+func TestSharedPlanSecretVerifiesAcrossHandlers(t *testing.T) {
+	record := newPushRecord(t)
+	record.register(t, "scratch", "a")
+	record.backend.PlanUses = server.NewPlanTable(16)
+
+	secret := []byte("shared-plan-secret-for-two-handlers")
+	first, _ := record.bound(t, server.HandlerLimits{PlanSecret: secret})
+	second, _ := record.bound(t, server.HandlerLimits{PlanSecret: secret})
+	other, _ := record.bound(t, server.HandlerLimits{PlanSecret: []byte("different-plan-secret")})
+
+	plan := first.begin(t, "scratch", "a")
+	req := apiv1.CompletePathRefreshRequest{
+		PlanToken: plan.PlanToken,
+		Paths:     plan.Paths,
+		Results:   []apiv1.PathReadResult{folderFound("a", 2, 16)},
+	}
+
+	if _, err := other.publish(t, "a", req); err == nil {
+		t.Fatal("handler with different PlanSecret accepted plan_token")
+	} else if code, details := failure(t, err); code != "PATH_REFRESH_CONFLICT" || details["reason"] != "plan_unknown" {
+		t.Fatalf("different PlanSecret error = %s %v, want PATH_REFRESH_CONFLICT plan_unknown", code, details)
+	}
+
+	res, err := second.publish(t, "a", req)
+	if err != nil || res.JSON200 == nil {
+		t.Fatalf("second handler with same PlanSecret = %v %v, want 200 OK", err, res)
+	}
+
+	if _, err := first.publish(t, "a", req); err == nil {
+		t.Fatal("first handler accepted already-consumed plan_token")
+	} else if code, details := failure(t, err); code != "PATH_REFRESH_CONFLICT" || details["reason"] != "plan_used" {
+		t.Fatalf("replay on first handler = %s %v, want PATH_REFRESH_CONFLICT plan_used", code, details)
+	}
+}

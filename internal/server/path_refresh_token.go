@@ -37,6 +37,14 @@ func newPlanKey() planKey {
 	return key
 }
 
+const planSecretLabel = "varve refresh plan secret v1\x00"
+
+func planKeyFromSecret(secret []byte) planKey {
+	sum := hmac.New(sha256.New, secret)
+	sum.Write([]byte(planSecretLabel))
+	return planKey(sum.Sum(nil))
+}
+
 // planSignerLabel names what a key derived from a planKey is for.
 const planSignerLabel = "varve refresh plan scope v1\x00"
 
