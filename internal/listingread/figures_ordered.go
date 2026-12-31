@@ -50,7 +50,7 @@ type bucketShape struct {
 func newOrderedListing(dataset *reader.Dataset, workers int) (orderedListing, error) {
 	metadata := dataset.Metadata()
 	spec, ok := reader.Schema(metadata.SchemaID)
-	if !ok || spec.ID == reader.LocalV1 || !spec.UniqueKeys {
+	if !ok || !spec.RowsAreCurrentObjects() {
 		return orderedListing{}, fmt.Errorf("a build of stored totals reads a Bucket's listing of objects, and this one is %s", metadata.SchemaID)
 	}
 	size, ok := spec.Column("size")
