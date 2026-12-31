@@ -54,7 +54,7 @@ func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem 
 	}
 
 	opened := lease.openInventory.listing
-	metadata := opened.dataset.Metadata()
+	metadata := opened.Metadata()
 	if collectedTier(metadata) == namesTier {
 		return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, apierr.New(apierr.CodeNotImplemented,
 			"patterns are not supported for a listing of names alone", map[string]any{"storage_id": id.String(), "kind": "filesystem"})
@@ -64,7 +64,7 @@ func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem 
 		return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, err
 	}
 
-	lister, err := source.listingInventory(opened)
+	lister, err := source.openInventory(opened)
 	if err != nil {
 		return pathshape.Summary{}, explore.FilesystemPatternsGaps{}, usageCause(err)
 	}

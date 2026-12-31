@@ -79,7 +79,7 @@ func (source *listingSource) countFigures(ctx context.Context, id extid.StorageI
 		listing.shape = bucketShape{columns: shape.columns[:1], modified: -1, class: -1, sizeRequired: shape.sizeRequired}
 	}
 	listing.span = keySpan(path)
-	request.UnreadEntries = unreadEntries(opened.dataset.Metadata())
+	request.UnreadEntries = unreadEntries(opened.Metadata())
 	return usage.AnalyzeInventory(ctx, listing, request)
 }
 
