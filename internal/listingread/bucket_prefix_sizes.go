@@ -122,15 +122,10 @@ func (source *listingSource) boundedSummaries(ctx, limited context.Context, inve
 
 	sizing, cancel := context.WithTimeout(limited, source.sizeTime)
 	defer cancel()
-	// Every prefix not summed by the time this returns is unsized.
-	done := make([]bool, len(keys))
-	defer func() {
-		for key := range keys {
-			if !done[key] {
-				unsized[string(keys[key])] = true
-			}
-		}
-	}()
+	// Each prefix is unsized until it is summed.
+	for _, key := range keys {
+		unsized[string(key)] = true
+	}
 	if exact < len(keys) {
 		found, err := rows(sizing, keys[exact:])
 		switch {
@@ -177,7 +172,8 @@ func (source *listingSource) boundedSummaries(ctx, limited context.Context, inve
 			return nil, nil, nil, err
 		}
 		for target, key := range small[start:end] {
-			summaries[at[key]], done[key] = &found[target], true
+			summaries[at[key]] = &found[target]
+			delete(unsized, string(keys[key]))
 		}
 		start = end
 	}
