@@ -8,7 +8,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"sync"
 	"sync/atomic"
@@ -34,8 +33,8 @@ const partChecks = 64
 const importFooterWindow = 64 << 10
 
 // checkRemoteParts checks every part of dataset, a listing read through
-// objects, several at once (partCheck), and then the manifest's key against
-// the dataset's schema, as reader.Dataset.CheckSchema does. Unlike
+// objects, several at once (partCheck), and the manifest's key against the
+// dataset's schema, as reader.Dataset.CheckSchema does. Unlike
 // CheckSchema it does not verify the parts in dataset
 // (seekparquet.Dataset.Verify, CHECK-3), which would keep the key page
 // index of every row group of every part under one Limits.IndexMemory:
@@ -53,8 +52,7 @@ func checkRemoteParts(ctx context.Context, dataset *reader.Dataset, objects *swa
 	spec, _ := reader.Schema(metadata.SchemaID)
 
 	limits.IndexMemory = max(limits.IndexMemory/partChecks, 1)
-	check := partCheck{shared: dataset.SeekParquet(), objects: objects, spec: spec, limits: limits}
-	check.manifest = check.shared.Metadata()
+	check := partCheck{dataset: dataset, manifest: dataset.SeekParquet().Metadata(), objects: objects, limits: limits}
 	errs := make([]error, len(check.manifest.Parts))
 	var (
 		wg     sync.WaitGroup
@@ -86,6 +84,7 @@ func checkRemoteParts(ctx context.Context, dataset *reader.Dataset, objects *swa
 	if err := firstPartFault(errs); err != nil {
 		return err
 	}
+	// Each part's check has checked the key too; a listing may have no part.
 	if key := metadata.Manifest.Key; key.Column != spec.Key.Name || key.Unique != spec.UniqueKeys {
 		return storage.ErrNotAListing
 	}
@@ -199,13 +198,12 @@ func checkPartFile(ctx context.Context, source seekparquet.Source, file seekparq
 }
 
 // partCheck is what checkRemoteParts checks each part with: the listing's
-// dataset, its manifest and objects, its schema, and the reader's limits of
-// each part's own dataset.
+// dataset, its manifest and objects, and the reader's limits of each part's
+// own dataset.
 type partCheck struct {
-	shared   *seekparquet.Dataset
+	dataset  *reader.Dataset
 	manifest seekparquet.Metadata
 	objects  *swathremote.ObjectSource
-	spec     reader.SchemaSpec
 	limits   seekparquet.Limits
 }
 
@@ -214,8 +212,9 @@ type partCheck struct {
 // its footer as the first read to touch it would
 // (seekparquet.Dataset.Columns, CHECK-1: its size, footer, stamps, key
 // column, row groups, row count against the manifest's, and columns
-// consistent with those of the parts checked before it, COL-5), and its
-// columns against the schema (checkPartColumns); this keeps no key index.
+// consistent with those of the parts checked before it, COL-5), and the
+// manifest's key and its columns against the schema
+// (reader.Dataset.CheckPartSchema); this keeps no key index.
 // In a dataset of the part alone, it checks the part's keys against its
 // manifest entry's bounds, which route every read of a key to the part
 // that holds it: its first row has min_key, and the row at max_key is its
@@ -231,7 +230,7 @@ func (check partCheck) part(ctx context.Context, i int) error {
 	if err := check.keys(ctx, part); err != nil {
 		return err
 	}
-	return checkPartColumns(ctx, check.shared, i, part.File.Path, check.spec)
+	return check.dataset.CheckPartSchema(ctx, i)
 }
 
 func (check partCheck) keys(ctx context.Context, part seekparquet.PartEntry) error {
@@ -274,73 +273,4 @@ type objectsOfManifest struct {
 // ReadManifest is the manifest given.
 func (source objectsOfManifest) ReadManifest(context.Context, int64) ([]byte, string, error) {
 	return bytes.Clone(source.manifest), "", nil
-}
-
-// checkPartColumns checks part i of dataset, at path, and its columns
-// against spec: every column of the spec, the key included, is a
-// top-level, non-repeated column of the spec's physical and logical type,
-// stored REQUIRED where the spec requires a value. Columns the spec does
-// not define are ignored.
-func checkPartColumns(ctx context.Context, dataset *seekparquet.Dataset, i int, path string, spec reader.SchemaSpec) error {
-	columns, err := dataset.Columns(ctx, i, nil)
-	if err != nil {
-		return err
-	}
-	byName := make(map[string]*seekparquet.Column, len(columns))
-	for j := range columns {
-		byName[columns[j].Name] = &columns[j]
-	}
-	for _, column := range append([]reader.ColumnSpec{spec.Key}, spec.Columns...) {
-		if err := columnMatches(byName[column.Name], column); err != nil {
-			return &reader.SemanticError{Kind: reader.KindSchema, Column: column.Name, Err: fmt.Errorf("part %s: %w", path, err)}
-		}
-	}
-	return nil
-}
-
-// columnMatches checks a part's column, nil when the part has none of that
-// name, against its spec.
-func columnMatches(column *seekparquet.Column, spec reader.ColumnSpec) error {
-	switch {
-	case column == nil:
-		return errors.New("absent from the part")
-	case column.Group || column.Repetition == seekparquet.RepetitionRepeated:
-		return errors.New("not a top-level, non-repeated column")
-	case spec.Required && column.Repetition != seekparquet.RepetitionRequired:
-		return errors.New("optional; the schema requires a value")
-	case !storesType(column, spec.Type):
-		return fmt.Errorf("a %s column (%s), not the schema's type", column.Type, column.Logical)
-	}
-	return nil
-}
-
-// storesType reports whether column stores values of the schema's type: its
-// physical type, and the logical type that gives the values their meaning.
-// A signed integer may be unannotated.
-func storesType(column *seekparquet.Column, want reader.ColumnType) bool {
-	logical := column.Logical
-	none := logical.Kind == seekparquet.LogicalNone
-	integer := func(width int8, signed bool) bool {
-		return logical.Kind == seekparquet.LogicalInt && logical.BitWidth == width && logical.Signed == signed || none && signed
-	}
-	switch want {
-	case reader.TypeString:
-		return column.Type == seekparquet.KindByteArray && logical.Kind == seekparquet.LogicalString
-	case reader.TypeBinary:
-		return column.Type == seekparquet.KindByteArray && none
-	case reader.TypeBool:
-		return column.Type == seekparquet.KindBoolean && none
-	case reader.TypeInt32:
-		return column.Type == seekparquet.KindInt32 && integer(32, true)
-	case reader.TypeUint32:
-		return column.Type == seekparquet.KindInt32 && integer(32, false)
-	case reader.TypeInt64:
-		return column.Type == seekparquet.KindInt64 && integer(64, true)
-	case reader.TypeUint64:
-		return column.Type == seekparquet.KindInt64 && integer(64, false)
-	case reader.TypeTimestampMicros:
-		return column.Type == seekparquet.KindInt64 && logical.Kind == seekparquet.LogicalTimestamp &&
-			logical.AdjustedToUTC && logical.Unit == seekparquet.TimeUnitMicros
-	}
-	return false
 }

@@ -6,6 +6,7 @@ package listingread
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,11 +14,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/command"
-	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
@@ -94,31 +95,172 @@ func TestImportRemoteBucketChecksEveryPart(t *testing.T) {
 	wantPartRefused(t, err, "part_mismatch", "data/part-00001.parquet")
 }
 
-// TestColumnMatchesTheSchema checks a part's column against the schema's
-// type, as swath's schema check does, logical annotation included.
-func TestColumnMatchesTheSchema(t *testing.T) {
-	timestamp := seekparquet.Logical{Kind: seekparquet.LogicalTimestamp, AdjustedToUTC: true, Unit: seekparquet.TimeUnitMicros}
-	millis := timestamp
-	millis.Unit = seekparquet.TimeUnitMillis
-	required := seekparquet.RepetitionRequired
-	optional := seekparquet.RepetitionOptional
-	for name, test := range map[string]struct {
-		column *seekparquet.Column
-		spec   reader.ColumnSpec
-		ok     bool
-	}{
-		"micro timestamps":         {&seekparquet.Column{Type: seekparquet.KindInt64, Logical: timestamp, Repetition: optional}, reader.ColumnSpec{Type: reader.TypeTimestampMicros}, true},
-		"milli timestamps":         {&seekparquet.Column{Type: seekparquet.KindInt64, Logical: millis, Repetition: optional}, reader.ColumnSpec{Type: reader.TypeTimestampMicros}, false},
-		"an unannotated int64":     {&seekparquet.Column{Type: seekparquet.KindInt64, Repetition: required}, reader.ColumnSpec{Type: reader.TypeInt64, Required: true}, true},
-		"an unannotated uint64":    {&seekparquet.Column{Type: seekparquet.KindInt64, Repetition: required}, reader.ColumnSpec{Type: reader.TypeUint64, Required: true}, false},
-		"an optional required one": {&seekparquet.Column{Type: seekparquet.KindInt64, Repetition: optional}, reader.ColumnSpec{Type: reader.TypeInt64, Required: true}, false},
-		"binary for a string":      {&seekparquet.Column{Type: seekparquet.KindByteArray, Repetition: required}, reader.ColumnSpec{Type: reader.TypeString}, false},
-		"an absent column":         {nil, reader.ColumnSpec{Type: reader.TypeString}, false},
-	} {
-		if err := columnMatches(test.column, test.spec); (err == nil) != test.ok {
-			t.Errorf("%s: %v, want a match %t", name, err, test.ok)
+// editFooters replaces each old text of oldnew, pairs as strings.NewReplacer
+// takes them, in the footer of every part of the listing at directory, and
+// states the parts' new sizes in its manifest. Several parts can be ranges of
+// one file.
+func editFooters(t *testing.T, directory string, oldnew ...string) {
+	t.Helper()
+	sizes := map[string]int{}
+	swathtest.EditManifest(t, directory, func(manifest map[string]any) {
+		for _, entry := range manifest["parts"].([]any) {
+			part := entry.(map[string]any)
+			delete(part, "sha256")
+			path := filepath.Join(directory, part["path"].(string))
+			if size, edited := sizes[path]; edited {
+				part["bytes"] = size
+				continue
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A Parquet file ends in its footer, the footer's length and PAR1.
+			end := len(data) - 8
+			start := end - int(binary.LittleEndian.Uint32(data[end:]))
+			footer := string(data[start:end])
+			for i := 0; i < len(oldnew); i += 2 {
+				if !strings.Contains(footer, oldnew[i]) {
+					t.Fatalf("the footer of %s has no %q", path, oldnew[i])
+				}
+			}
+			footer = strings.NewReplacer(oldnew...).Replace(footer)
+
+			data = append(data[:start], footer...)
+			data = binary.LittleEndian.AppendUint32(data, uint32(len(footer)))
+			data = append(data, "PAR1"...)
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			sizes[path] = len(data)
+			part["bytes"] = len(data)
 		}
+	})
+}
+
+// repeatKeys makes the listing at directory one whose manifest and parts all
+// declare that its keys may repeat.
+func repeatKeys(t *testing.T, directory string) {
+	t.Helper()
+	editFooters(t, directory, "seekparquet.key_unique\x18\x04true", "seekparquet.key_unique\x18\x05false")
+	swathtest.EditManifest(t, directory, func(manifest map[string]any) { manifest["key"].(map[string]any)["unique"] = false })
+}
+
+// The bytes of the s3 fixture's footers that say how a column is stored, in
+// Thrift's compact encoding: a schema element's repetition and name, then its
+// converted and logical types. A group is an element more, which the list's
+// header counts, and a step more in the column's path.
+const (
+	sizeElement     = "\x15\x02\x18\x04size%$L\xac\x13@\x11\x00\x00\x00"
+	modifiedElement = "\x15\x02\x18\rlast_modified%\x14L\x8c\x11\x1c,\x00\x00\x00\x00\x00"
+	etagElement     = "\x15\x0c%\x02\x18\x04etag%\x00L\x1c\x00\x00\x00"
+)
+
+// TestImportRemoteBucketChecksColumns imports remote whole Bucket listings
+// whose parts all store a column in the same other way, which no read of
+// their keys shows.
+func TestImportRemoteBucketChecksColumns(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		footer []string
+		want   error
+	}{
+		{"a missing column", []string{"\x18\x04etag", "\x18\x04gate"}, storage.ErrNotAListing},
+		{"a string for an integer", []string{"\x18\x04etag", "\x18\x04size", "\x18\x04size", "\x18\x04etag"}, storage.ErrNotAListing},
+		{"milliseconds for microseconds", []string{modifiedElement, "\x15\x02\x18\rlast_modified%\x12L\x8c\x11\x1c\x1c\x00\x00\x00\x00\x00"}, storage.ErrNotAListing},
+		{"an unsigned integer for a signed one", []string{sizeElement, "\x15\x02\x18\x04size%\x1cL\xac\x13@\x12\x00\x00\x00"}, storage.ErrNotAListing},
+		{"an integer with no annotation", []string{sizeElement, "\x15\x02\x18\x04size\x00"}, nil},
+		{"binary for a string", []string{etagElement, "\x15\x0c%\x02\x18\x04etag\x00"}, storage.ErrNotAListing},
+		{"a repeated column", []string{etagElement, "\x15\x0c%\x04\x18\x04etag%\x00L\x1c\x00\x00\x00"}, storage.ErrNotAListing},
+		{"a column inside a group", []string{"\x19\xacH", "\x19\xbcH", etagElement, "5\x02\x18\x04etag\x15\x02\x00" + etagElement, "\x19\x18\x04etag", "\x19\x28\x04etag\x04etag"}, storage.ErrNotAListing},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+			editFooters(t, directory, test.footer...)
+			swathtest.ServeS3(t, directory)
+
+			if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest); !errors.Is(err, test.want) {
+				t.Errorf("import = %v, want %v", err, test.want)
+			}
+		})
 	}
+}
+
+// TestImportRemoteBucketChecksRequiredColumns imports the s3 fixture as a
+// listing of a Vercel Blob store, whose schema requires a size and a
+// modification time and has none of the fixture's six columns after etag: it
+// is refused while those two are optional, and taken with the six once they
+// are required.
+func TestImportRemoteBucketChecksRequiredColumns(t *testing.T) {
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: "vercel_blob", Namespace: "vercel_blob", Name: "store_a1B2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+	editFooters(t, directory, "\x18\x13swath/s3-objects/v1", "\x18\x17swath/vercel-objects/v1")
+	swathtest.EditManifest(t, directory, func(manifest map[string]any) {
+		manifest["schema_id"] = "swath/vercel-objects/v1"
+		swathtest.Extension(manifest)["source"] = map[string]any{"kind": "vercel", "uri": "vercel://store_a1B2", "container": "store_a1B2"}
+	})
+
+	swathtest.ServeS3(t, directory)
+	if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest); !errors.Is(err, storage.ErrNotAListing) {
+		t.Errorf("import with optional columns = %v, want ErrNotAListing", err)
+	}
+
+	editFooters(t, directory, "\x15\x02\x18\x04size", "\x15\x00\x18\x04size", "\x15\x02\x18\rlast_modified", "\x15\x00\x18\rlast_modified")
+	swathtest.ServeS3(t, directory)
+	read, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest)
+	if err != nil || read.FileCount != 1109 {
+		t.Errorf("import with required and extra columns = %d files, %v; want 1109 files", read.FileCount, err)
+	}
+}
+
+// TestImportRemoteBucketChecksTheKeyOfEachPart refuses a remote listing of
+// current objects whose keys may repeat. That fault, which the first part's
+// check meets, comes before a later part that cannot be read now or whose key
+// indexes are too large, and after one that is not there or that the store
+// denies.
+func TestImportRemoteBucketChecksTheKeyOfEachPart(t *testing.T) {
+	t.Setenv("AWS_MAX_ATTEMPTS", "1")
+	for _, test := range []struct {
+		name   string
+		status int
+		want   error
+	}{
+		{"alone", 0, storage.ErrNotAListing},
+		{"and a later part unavailable", http.StatusServiceUnavailable, storage.ErrNotAListing},
+		{"and a later part missing", http.StatusNotFound, &storage.ListingRefusal{Reason: "part_missing", Part: "data/part-00001.parquet"}},
+		{"and a later part denied", http.StatusForbidden, &storage.ListingRefusal{Reason: "location_unreadable"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+			repeatKeys(t, directory)
+			remote := swathtest.ServeS3(t, directory)
+			remote.FailPart("part-00001.parquet", test.status)
+
+			if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest); !reflect.DeepEqual(err, test.want) {
+				t.Errorf("import = %v, want %v", err, test.want)
+			}
+		})
+	}
+
+	t.Run("and later parts past the index limit", func(t *testing.T) {
+		// Measured: the check of the first range of the fixture's rows keeps
+		// 192 bytes of key index, and of each later one 201.
+		limits := &settings{importIndex: partChecks * 195}
+		directory := slicedListing(t, nil)
+		swathtest.ServeS3(t, directory)
+		if _, err := (importListings{limits: limits}).ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest); !errors.Is(err, storage.ErrIndexLimit) {
+			t.Fatalf("import with unique keys = %v, want ErrIndexLimit", err)
+		}
+
+		repeatKeys(t, directory)
+		swathtest.ServeS3(t, directory)
+		if _, err := (importListings{limits: limits}).ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest); !errors.Is(err, storage.ErrNotAListing) {
+			t.Errorf("import = %v, want ErrNotAListing", err)
+		}
+	})
 }
 
 // TestIndexLimitOfARecordedListing reports a recorded listing whose key
