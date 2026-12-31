@@ -148,9 +148,10 @@ func Walked(walker Walker) Scanner {
 	return walkedObjects{walker: walker}
 }
 
-// WalkedPublicBucket scans a transient Bucket. A provider that reports a
-// missing Bucket fails the read, even when the walk emitted no entries.
-func WalkedPublicBucket(walker Walker) Scanner {
+// WalkedLiveBucket scans a Bucket as its provider lists it now. A provider
+// that reports a missing Bucket fails the read, even when the walk emitted
+// no entries.
+func WalkedLiveBucket(walker Walker) Scanner {
 	return walkedObjects{walker: walker, requireBucket: true}
 }
 

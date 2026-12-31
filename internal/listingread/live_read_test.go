@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -408,5 +410,30 @@ func TestLiveBucketPatternsStopsAtTheRowLimit(t *testing.T) {
 	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit ||
 		refusal.Details()["entries_read"] != int64(3) || refusal.Details()["limit_entries"] != int64(2) {
 		t.Fatalf("summary past the limit = %v, want PATH_PATTERNS_READ_LIMIT with entries_read 3 and limit_entries 2", err)
+	}
+}
+
+// TestLiveBucketUsageOfAMissingBucket reads the usage of a Bucket its
+// provider says does not exist, as a prefix, which it lists, and as an
+// exact key, which it looks up: each is STORAGE_UNREACHABLE with the reason
+// not_found, not a Bucket with nothing in it.
+func TestLiveBucketUsageOfAMissingBucket(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, "<Error><Code>NoSuchBucket</Code></Error>")
+	}))
+	defer provider.Close()
+	bucket := testBucketRecord().WithOption(storage.OptionEndpointURL, provider.URL)
+	source := &liveReads{openLive: func(ctx context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
+		return swathsource.Open(ctx, swathsource.Request{Bucket: &bucket, Anonymous: true})
+	}}
+
+	want := map[string]any{"storage_id": testBucketStorageID().String(), "reason": "not_found"}
+	for _, path := range []string{"", "logs"} {
+		result, _, err := source.LiveBucketUsage(t.Context(), bucket, testBucketStorageID(), path, usage.Request{Scope: path}, 0)
+		var refusal *apierr.Error
+		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeStorageUnreachable || !maps.Equal(refusal.Details(), want) {
+			t.Errorf("usage of %q = %d objects, %v; want STORAGE_UNREACHABLE with details %v", path, result.Scoped.Objects, err, want)
+		}
 	}
 }
