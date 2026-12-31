@@ -99,8 +99,20 @@ func CheckReportLocation(placement Placement, formatName, location string) error
 	return placement.checkReportLocation(formatName, location)
 }
 
+// KeptUnusedReceived is the maximum number of completed unused received
+// inventories retained per origin after a commit when retention is not
+// RetentionAll.
+const KeptUnusedReceived = keptUnusedReceived
+
 // FiguresConflict builds the contract's INVENTORY_CONFLICT error for a
 // FiguresChangedError encountered while analyzing expected inventory of id.
 func FiguresConflict(id extid.StorageID, expected extid.Payload, changed *FiguresChangedError) error {
 	return figuresConflict(id, expected, changed)
+}
+
+// AnalysisInProgressError builds the contract's INVENTORY_IN_PROGRESS error
+// when storage id already has an active analysis of inventory with different
+// options or for a different inventory.
+func AnalysisInProgressError(id extid.StorageID, inventory extid.Payload) error {
+	return analysisInProgress(id, inventory)
 }
