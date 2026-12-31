@@ -314,6 +314,22 @@ func TestBucketNamePageSumsWithinItsTime(t *testing.T) {
 	}
 }
 
+// TestBucketNamePageEndsWithItsCaller ends the request while the page sums
+// its prefixes, before the page's time does: the page ends as canceled, and
+// is not answered with the prefixes not sized.
+func TestBucketNamePageEndsWithItsCaller(t *testing.T) {
+	harness := newBrowseHarness(t)
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.KeyListing(t, map[string]int64{"s1/1": 1, "s2/1": 1}))
+	ctx, leave := context.WithCancel(t.Context())
+	countReads(harness, func(string) bool { leave(); return true })
+
+	page, err := harness.Inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 10})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("page = %+v, %v, want the request's cancellation", page, err)
+	}
+}
+
 // TestBucketSortOfALargeLevelIsRefused orders a level of few entries that
 // holds more objects than a page in name order sums under one prefix, and
 // refuses every order but name ascending of a level that holds more
