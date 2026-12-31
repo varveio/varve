@@ -14,14 +14,25 @@ it("offers Retry use and List again for a names-only import, with the reason it 
   expect(state.detail).toBe("This listing cannot be used as it is. Try another listing for this storage.");
 });
 
-it("says why the import of a report was interrupted, and offers the import again", () => {
-  rememberReport(archiveInterrupted.id, { format: "s3-inventory", location: "s3://reports/manifest.json" });
-  const state = inventoryState({ ...archiveInterrupted, interruption_reason: "network" });
+it.each([
+  {
+    ended: "was interrupted",
+    inventory: { ...archiveInterrupted, interruption_reason: "network" as const },
+    shown: "The import of the report at s3://reports/manifest.json stopped before it finished.",
+    detail: "It could not reach the storage over the network.",
+  },
+  {
+    ended: "failed for an unknown reason",
+    inventory: { ...archiveFailed, error: { ...archiveFailed.error, details: { reason: "unknown" } } },
+    shown: "Varve could not import the report at s3://reports/manifest.json.",
+    detail: "The report could not be converted. The lister's log on the server's machine may say why.",
+  },
+])("says why the import of a report $ended, and offers the import again", ({ inventory, shown, detail }) => {
+  rememberReport(inventory.id, { format: "s3-inventory", location: "s3://reports/manifest.json" });
+  const state = inventoryState(inventory);
   window.sessionStorage.clear();
 
-  expect(state.shown).toBe("The import of the report at s3://reports/manifest.json stopped before it finished.");
-  expect(state.detail).toBe("It could not reach the storage over the network.");
-  expect(state.actions).toEqual(["import"]);
+  expect(state).toMatchObject({ shown, detail, actions: ["import"] });
 });
 
 it("names the code of a refused use whose reason it has no sentence for", () => {
