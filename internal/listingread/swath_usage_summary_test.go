@@ -73,10 +73,10 @@ func TestCollapsedUsageWalksItsInventoryTwice(t *testing.T) {
 		source := newListingSource(staticHandleReader{handle: handle})
 		t.Cleanup(func() { _ = source.Close() })
 		var prefixes []string
-		source.openInventory = func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+		source.openInventory = openedPerRead(func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 			inventory, err := swathsource.OpenInventory(dataset)
 			return walkedPrefixes{inventory, &prefixes}, err
-		}
+		})
 		opened, err := source.openUsageListing(t.Context(), bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket"), testBucketStorageID(), handle, false)
 		if err != nil {
 			t.Fatal(err)
