@@ -269,8 +269,10 @@ func (service *Refresher) checkEmptyUse(ctx context.Context, inventory Inventory
 // the root and every path of the storage registered now, as one read that
 // began and ended when the listing did; of a whole Bucket's listing of
 // more than ScanFileLimit files it reads none, and each keeps the
-// observation it has until an inventory analysis (unmeasured). It writes nothing: the write
-// transaction settles the read by refreshPath's rules
+// observation it has until an inventory analysis (unmeasured). A listing that
+// ended before it covered its scope is refused first, whatever its size
+// (ListingPublication). It writes nothing: the write transaction settles the
+// read by refreshPath's rules
 // (api/v1/spec/api/refreshPath-publication.md#what-a-read-publishes). A listing that
 // cannot be opened or read as recorded is INVENTORY_NOT_USABLE with the
 // reason unreadable, and one of a Filesystem whose volume changed with the

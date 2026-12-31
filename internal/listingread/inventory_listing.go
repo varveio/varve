@@ -650,8 +650,9 @@ func inventoryChildrenError(ctx context.Context, outcome listingOutcomeClass, er
 // recorded, or that the reader or handle check refuses (invalidInventory),
 // except a Bucket whose provider this binary does not know
 // (errUnknownProviderSchema). So is one that only the server's clients may
-// read (storage.ClientBucketError), or that is past a limit of the reader
-// (readerLimit, indexLimit).
+// read (storage.ClientBucketError), one that ended early
+// (storage.ErrListingIncomplete), each with its cause, or one that is past a
+// limit of the reader (readerLimit, indexLimit).
 func inventoryListingRefusal(id extid.StorageID, handle storage.InventoryHandleRecord, err error) error {
 	if handle.InventoryID == nil {
 		return err
@@ -659,7 +660,7 @@ func inventoryListingRefusal(id extid.StorageID, handle storage.InventoryHandleR
 	if indexLimit(err) {
 		return indexLimitRefusal(id, handle, err)
 	}
-	if _, ok := errors.AsType[*storage.ClientBucketError](err); ok {
+	if _, ok := errors.AsType[*storage.ClientBucketError](err); ok || errors.Is(err, storage.ErrListingIncomplete) {
 		return storage.InventoryUnreadable(id, *handle.InventoryID, err)
 	}
 	if errors.Is(err, errUnknownProviderSchema) {

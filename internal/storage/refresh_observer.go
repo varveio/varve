@@ -259,7 +259,9 @@ type InventoryRefreshObserverResolver interface {
 }
 
 // ListingPublication reads publication details from the manifest pinned by
-// a listing handle.
+// a listing handle. ListingPublishedAt refuses a listing that ended before it
+// covered its scope with ErrListingIncomplete, so that one is refused whether
+// or not its files are then read.
 type ListingPublication interface {
 	ListingPublishedAt(ctx context.Context, handle InventoryHandleRecord) (time.Time, error)
 	ListingSpace(ctx context.Context, handle InventoryHandleRecord) (*usage.FilesystemSpace, error)

@@ -220,6 +220,17 @@ func TestRefresh(t *testing.T) {
 			exit: 1,
 		},
 		{
+			name:   "the inventory in use is of a listing that ended early",
+			args:   []string{"work:atlas"},
+			answer: refusal(409, "INVENTORY_NOT_USABLE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "unreadable", "cause": "incomplete"}`),
+			sent:   `{}`,
+			stderr: "error: the inventory in use for work cannot be read (inv_d6jf8q0fctc5g3p2m7k0): its listing ended before it covered the storage\n" +
+				"  to list it anew: varve inventory create work\n" +
+				"  to use a complete listing: find its ID with varve inventory list work, then varve inventory use ID\n" +
+				"  to use none: varve storage edit work --no-inventory\n",
+			exit: 1,
+		},
+		{
 			name:   "the inventory in use has more key indexes than a read keeps",
 			args:   []string{"work:atlas"},
 			answer: refusal(409, "INVENTORY_NOT_USABLE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "index_too_large"}`),

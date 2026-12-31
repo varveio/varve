@@ -5,6 +5,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,7 +13,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
 )
@@ -379,5 +382,128 @@ func TestTheReaderChangesBeforeALocationIsInUse(t *testing.T) {
 	want := map[string]any{"storage_id": fixture.id, "inventory_id": inventory["id"], "reason": "unreadable", "cause": "client_reader", "bucket_storage_id": held}
 	if inventory["in_use"] != false || !reflect.DeepEqual(useError["details"], want) {
 		t.Errorf("inventory = %v, want it not in use for %v", inventory, want)
+	}
+}
+
+// s3ListingAt copies the listing swathtest.S3Objects as one made at at, which says
+// whether it is complete.
+func s3ListingAt(t *testing.T, at time.Time, complete bool) string {
+	t.Helper()
+	folder := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+	swathtest.EditManifest(t, folder, func(manifest map[string]any) {
+		swath := swathtest.Extension(manifest)
+		coverage := swath["coverage"].(map[string]any)
+		coverage["listing_started_at"], coverage["listing_finished_at"] = at.Format(time.RFC3339Nano), at.Format(time.RFC3339Nano)
+		coverage["complete"] = complete
+		swath["published_at"] = at.Format(time.RFC3339Nano)
+	})
+	return folder
+}
+
+// TestAnIncompleteListingOfManyFilesIsRefused commits, on each route, a listing
+// that says it ended early and holds more files than a use reads
+// (storage.ScanFileLimit), with a complete one in use and with none. It is
+// refused as incomplete, then and when it is asked for by name, and what is in
+// use stays.
+func TestAnIncompleteListingOfManyFilesIsRefused(t *testing.T) {
+	inUseSince := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+
+	for _, test := range []struct {
+		name string
+		// origin is that of the drop-off, "" for a listing named by location.
+		origin string
+		at     time.Time
+	}{
+		{"imported, newer", "imported", inUseSince.Add(time.Hour)},
+		{"imported, older", "imported", inUseSince.Add(-time.Hour)},
+		{"made by the client", "client", inUseSince.Add(time.Hour)},
+		{"in place", "", inUseSince.Add(time.Hour)},
+	} {
+		for _, withFull := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, a complete one in use %t", test.name, withFull), func(t *testing.T) {
+				partial := s3ListingAt(t, test.at, false)
+				swathtest.ServeS3(t, partial)
+				fixture := commitFixture{sendFixture: sendFixture{record: newWiredRecordReadingWithLimits(t, listingread.Options{}, new(int64(1)))}}
+				handler := fixture.record.Handler
+				reader := "server"
+				if test.origin == "client" {
+					reader = "client"
+				}
+				added := mustCall(t, handler, http.MethodPost, "/api/v1/storage", `{"slug": "archive", "uri": "s3://fixture-bucket", "reader": "`+reader+`", "options": {"region": "us-east-1"}}`, http.StatusCreated)
+				id := added["storage"].(map[string]any)["id"]
+				var inUse any
+				if withFull {
+					full := committed(t, handler, fixture.drop(t, "archive", "upload", "imported", s3ListingAt(t, inUseSince, true)), nil, true)
+					if full["in_use"] != true {
+						t.Fatalf("the complete listing = %v, want it in use", full)
+					}
+					inUse = full["id"]
+				}
+
+				at := datasetsRun
+				if test.origin != "" {
+					at = fixture.drop(t, "archive", "upload", test.origin, partial)
+				}
+				inventory := committed(t, handler, at, nil, true)
+				refusal, _ := inventory["use_error"].(map[string]any)
+				details := map[string]any{"storage_id": id, "inventory_id": inventory["id"], "reason": "unreadable", "cause": "incomplete"}
+				if inventory["in_use"] != false || refusal["code"] != "INVENTORY_NOT_USABLE" || !reflect.DeepEqual(refusal["details"], details) {
+					t.Errorf("the partial listing has in_use %v and use_error %v, want it refused with %v", inventory["in_use"], refusal, details)
+				}
+
+				status, answer := call(t.Context(), t, handler, http.MethodPatch, "/api/v1/storage/archive", "application/merge-patch+json", `{"inventory_id": "`+inventory["id"].(string)+`"}`)
+				wantRefusal(t, status, answer, http.StatusConflict, "INVENTORY_NOT_USABLE", details)
+				if shown := mustCall(t, handler, http.MethodGet, "/api/v1/storage/archive", "", http.StatusOK); shown["inventory_id"] != inUse {
+					t.Errorf("in use is %v, want %v", shown["inventory_id"], inUse)
+				}
+			})
+		}
+	}
+}
+
+// incompleteUse puts in use whatever listing is committed, reading none of it, as
+// a record that has an incomplete one in use does.
+type incompleteUse struct{ storage.InventoryUsePreparer }
+
+func (incompleteUse) PrepareAutomaticUse(_ context.Context, inventory storage.UsableInventory, location string) (storage.InventoryUse, error) {
+	id, result := inventory.Record.ID, inventory.Record.Result
+	handle := storage.InventoryHandleRecord{InventoryID: &id, Location: location, PublishedAt: result.ListingFinishedAt, ManifestSHA256: result.ManifestSHA256, Received: true}
+	return storage.InventoryUse{StorageID: inventory.Record.StorageID, InventoryID: id, Handle: handle, Read: storage.PathRead{
+		StorageID: inventory.Record.StorageID, Source: storage.ObservationSourceInventory, InventoryID: &id, Run: handle.ManifestSHA256,
+		BeganAt: *result.ListingStartedAt, EndedAt: result.ListingFinishedAt, LeftOut: true, Captured: map[string]bool{},
+	}}, nil
+}
+
+// TestReadsSayTheListingInUseIsIncomplete reads a storage that already has an
+// incomplete listing in use. Each read refuses it with that cause, and a
+// complete listing put in use by name answers again.
+func TestReadsSayTheListingInUseIsIncomplete(t *testing.T) {
+	fixture := newLocationFixture(t)
+	at := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage/archive/paths", `{"path": "nulls/", "refresh": false}`, http.StatusCreated)
+	fixture.uses = incompleteUse{}
+	partial := committed(t, fixture.over(t, fixture.record.store, nil), fixture.drop(t, "archive", "upload", "imported", s3ListingAt(t, at, false)), nil, true)
+	if partial["in_use"] != true {
+		t.Fatalf("the partial listing = %v, want it in use", partial)
+	}
+	handler := fixture.record.Handler
+	refusal := map[string]any{"storage_id": fixture.id, "inventory_id": partial["id"], "reason": "unreadable", "cause": "incomplete"}
+	reads := []struct{ method, target, body string }{
+		{http.MethodGet, "/api/v1/storage/archive/entries", ""},
+		{http.MethodGet, "/api/v1/storage/archive/usage?path=&depth=1", ""},
+		{http.MethodGet, "/api/v1/storage/archive/path-patterns?path=", ""},
+		{http.MethodPost, "/api/v1/storage/archive/path/refresh?path=nulls/", `{"source": "inventory"}`},
+	}
+	for _, read := range reads {
+		status, answer := call(t.Context(), t, handler, read.method, read.target, "application/json", read.body)
+		wantRefusal(t, status, answer, http.StatusConflict, "INVENTORY_NOT_USABLE", refusal)
+	}
+
+	full := committed(t, handler, fixture.drop(t, "archive", "upload", "imported", s3ListingAt(t, at.Add(-time.Hour), true)), nil, true)
+	mustCall(t, handler, http.MethodPatch, "/api/v1/storage/archive", `{"inventory_id": "`+full["id"].(string)+`"}`, http.StatusOK)
+	for _, read := range reads {
+		if status, answer := call(t.Context(), t, handler, read.method, read.target, "application/json", read.body); status != http.StatusOK {
+			t.Errorf("%s %s = %d %v, want 200", read.method, read.target, status, answer)
+		}
 	}
 }

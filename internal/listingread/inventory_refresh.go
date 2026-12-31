@@ -44,11 +44,14 @@ type inventoryObserver struct {
 }
 
 // ListingPublishedAt reads when the listing handle names was published, as
-// its manifest says, refusing a manifest other than the one handle names
-// (storage.ListingPublication).
+// its manifest says, refusing a manifest other than the one handle names and
+// a listing that is incomplete (incompleteCoverage, storage.ListingPublication).
 func (resolver *inventoryResolver) ListingPublishedAt(ctx context.Context, handle storage.InventoryHandleRecord) (time.Time, error) {
 	metadata, err := resolver.pinnedListingMetadata(ctx, handle)
 	if err != nil {
+		return time.Time{}, err
+	}
+	if err := incompleteCoverage(metadata); err != nil {
 		return time.Time{}, err
 	}
 	if metadata.PublishedAt == nil {
