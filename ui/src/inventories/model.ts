@@ -134,6 +134,23 @@ const unusableReasons: Record<string, string> = {
   index_too_large: vocabulary["inventory-not-usable-index-too-large"].sentence,
 };
 
+/** refusedReasons say why a listing that a client committed was not taken, by the `reason` of its INVALID_INVENTORY. */
+const refusedReasons: Record<string, string> = {
+  location_unreadable: "The server could not read the listing at that address.",
+  not_a_listing: "No listing that Varve can read is there.",
+  not_a_regular_file: "One of its files is a link or a special file.",
+  digest_mismatch: "Its manifest is not the one expected.",
+  versions_unsupported: "It lists the versions of objects, not the current objects alone.",
+  too_large: "It is larger than Varve takes.",
+  other_storage: unusableReasons.other_storage,
+  scoped: "It covers only a part of the storage that Varve does not take alone.",
+  report_time_missing: "It was made from a report, and does not say when the report was.",
+  ends_in_future: "It gives a time later than now.",
+  part_missing: "One of its files is missing.",
+  part_mismatch: "One of its files is not the one its manifest names.",
+  index_too_large: unusableReasons.index_too_large,
+};
+
 /**
  * reasonOf is the sentence this page has for an error body of `code` by its `reason`, or else the
  * code itself. The message is never shown: it is fixed text, and the code and reason say the same.
@@ -222,7 +239,7 @@ const settled: Omit<InventoryState, "status" | "tone" | "shown" | "actions"> = {
 export function inventoryState(inventory: Inventory | null): InventoryState {
   if (!inventory) return { ...settled, status: null, tone: "neutral", shown: null, actions: ["start"], startLabel: "Start" };
 
-  const state = statusState(inventory);
+  const state = committedState(statusState(inventory), inventory);
   const report = state.actions.includes("start") && inventory.status !== "completed" ? startedReport(inventory.id) : null;
   if (report) return importState(state, inventory, report);
 
@@ -250,6 +267,39 @@ function statusState(inventory: Inventory): InventoryState {
 }
 
 /**
+ * committedState is the state of an inventory that a client committed, sent or imported: the server
+ * reads a listing made elsewhere, which cannot be resumed.
+ */
+function committedState(state: InventoryState, inventory: Inventory): InventoryState {
+  if (!isCommitted(inventory)) return state;
+  switch (inventory.status) {
+    case "running":
+      return { ...state, status: runningActivity(inventory), shown: "Varve is reading the listing." };
+    case "failed":
+      return { ...state, shown: "Varve could not take the listing.", detail: refusedDetail(inventory.error) };
+    case "interrupted":
+      return { ...state, shown: "Varve stopped before it had read the listing. Import it or send it again." };
+    default:
+      return state;
+  }
+}
+
+/** isCommitted reports whether a client committed the inventory, sent or imported, rather than the server listing it. */
+export function isCommitted({ origin }: Inventory): boolean {
+  return origin === "client" || origin === "imported";
+}
+
+/** refusedDetail says why a committed listing was not taken. */
+function refusedDetail(error: ErrorBody | null): string | null {
+  if (!error) return null;
+  if (error.code === "UNAVAILABLE") return "The server could not copy or read it then. The same import can succeed later.";
+  if (error.code === "LISTING_FAILED") return failureReasons.unknown;
+
+  const { sentence, code } = reasonOf(error, "INVALID_INVENTORY", refusedReasons);
+  return sentence ?? code;
+}
+
+/**
  * unsupervisedState is an active state when no varve process supervises the listing: Stop then
  * only records the wish, and a recorded wish is not a stop, so a stopping listing still shows as
  * listing. A settled inventory is unchanged.
@@ -273,7 +323,7 @@ function runningPhase(inventory: Inventory): InventoryPhase | null {
  * the live progress line both lead with it, so the two never disagree.
  */
 export function runningActivity(inventory: Inventory): string {
-  return phaseActivity(runningPhase(inventory));
+  return isCommitted(inventory) ? "Reading" : phaseActivity(runningPhase(inventory));
 }
 
 function phaseActivity(phase: InventoryPhase | null): string {

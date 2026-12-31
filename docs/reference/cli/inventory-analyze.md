@@ -16,7 +16,9 @@ twice with --pattern-counts fresh, and stores, for the root and
 each registered path, its own totals, its totals by storage class
 and totals of everything under it. The read can take minutes for
 a large Bucket. Reads of a remote listing can incur charges for
-the account that hosts it.
+the account that hosts it. The command waits for it. When you
+interrupt the command, a server carries the analysis on: the same
+command waits for it again, and varve inventory cancel stops it.
 
 Nothing is stored when the inventory in use or the registered paths
 change during the read: run the command again. Registering a path
@@ -93,12 +95,13 @@ varve inventory analyze STORAGE
 
 ## Operation
 
-It calls [`analyzeInventory`](../api.md#analyzeinventory).
+- always: [`analyzeInventory`](../api.md#analyzeinventory), then [`getInventory`](../api.md#getinventory) until the analysis has ended (*Wait for an analysis* in spec/cli/waiting-for-a-listing.md)
 
 ## Output
 
 Formats: `table` and `json` ([output formats](../output-formats.md)).
 
+- With `-o json`, the `InventoryAnalysis`, which is the `result` of the inventory's `analysis`
 - `Analyzed N objects into P registered paths and A automatic registrations of STORAGE from INVENTORY in S s`, A being `automatic_path_count` and P the rest of `path_count`, the manual registrations and the root, as status counts them; `object`, `registered path` and `automatic registration` for one, and nothing after P for no automatic registration; STORAGE as it was typed, N, P and A with thousands separators, S with one decimal
 - then `Bytes: ` and `size_bytes` as a size, with `, U without a length` when `unsized_files` is above 0
 - then `Coverage: truncated` when `coverage` is `truncated`
@@ -107,6 +110,10 @@ Formats: `table` and `json` ([output formats](../output-formats.md)).
 - then, with `automatic`, unless every count of it is 0 and `truncated` is false, `Folders RULES: R registered, D unregistered, K kept`, or `Folders RULES: K kept` when R and D are 0, each number with thousands separators, RULES `of at least N objects` with `register_min_objects`, `1 object` for one, `above registered paths` with `register_parents`, both joined by ` or `; then `, U with names no path can take, left unregistered` when `invalid_name_count` is above 0, and `; the inventory is truncated, so none was registered or unregistered by its objects` when `truncated`
 - then a line for each folder registered, `  registered    PATH`, and each unregistered, `  unregistered  PATH`, in path order: the first ten of each, then `and N more` in place of a path
 - then, when it registered more than ten, the note `the folders above are the first 10 registered` on standard error, with the step `to list every automatic registration: varve find STORAGE: --query automatic:true`; when it unregistered more than ten, the note `the folders above are the first 10 unregistered`, with the step `to have the next analysis name up to 1,000: add -o json`
+
+## Exit code
+
+It exits 1 when the analysis did not end `completed`, as well as for an error ([exit codes](../exit-codes.md)).
 
 ## Examples
 

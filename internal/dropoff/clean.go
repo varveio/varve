@@ -212,36 +212,6 @@ func (removing *removal) endClean(ctx context.Context, now time.Time) ([]ended, 
 				over = append(over, ended{name: name, place: place})
 				return errKept
 			}
-			_, recErr := place.Look(recordingName)
-			if recErr == nil {
-				free, err := isFree(place)
-				if err != nil {
-					removing.seen[name] = true
-					errs = append(errs, fmt.Errorf("end the drop-off %s: %w", name, err))
-					return nil
-				}
-				if !free {
-					// A commit is actively holding the drop-off.
-					removing.seen[name] = true
-					return nil
-				}
-				if len(over) == removedAtOnce {
-					return nil
-				}
-				removing.seen[name] = true
-				if err := endState(place); err != nil {
-					errs = append(errs, fmt.Errorf("end the drop-off %s: %w", name, err))
-					return nil
-				}
-				over = append(over, ended{name: name, place: place})
-				return errKept
-			}
-			if !errors.Is(recErr, fs.ErrNotExist) {
-				removing.seen[name] = true
-				errs = append(errs, fmt.Errorf("end the drop-off %s: %w", name, recErr))
-				return nil
-			}
-
 			removing.seen[name] = true
 			storageID, err := extid.ParseStorageID(path.Dir(name))
 			if err != nil {

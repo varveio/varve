@@ -142,9 +142,43 @@ func NewStoredRecord(t *testing.T, open OpenBackend, check CheckInventoryFunc) (
 // CountFigures triggers inventory analysis on the Bucket priced of record.
 func CountFigures(t *testing.T, record *ListerRecord) {
 	t.Helper()
-	if status, answer := record.Serve(http.MethodPost, "/api/v1/storage/priced/inventories/analyze", ""); status != http.StatusOK {
-		t.Fatalf("inventory analyze: %d %v", status, answer)
+	Analyzed(t, record.Serve, "priced", "")
+}
+
+// Analyze asks serve for an analysis of the inventory in use of storage, with
+// body, and returns the inventory's analysis once it has ended.
+func Analyze(t *testing.T, serve func(method, target, body string) (int, map[string]any), storage, body string) map[string]any {
+	t.Helper()
+	status, answer := serve(http.MethodPost, "/api/v1/storage/"+storage+"/inventories/analyze", body)
+	if status != http.StatusOK {
+		t.Fatalf("analyzeInventory %s = %d %v", body, status, answer)
 	}
+	inventory := answer["inventory"].(map[string]any)
+	id := inventory["id"].(string)
+	var analysis map[string]any
+	Poll(t, "the analysis of "+id, func() bool {
+		if analysis, _ = inventory["analysis"].(map[string]any); analysis == nil {
+			t.Fatalf("the inventory %s has no analysis", id)
+		}
+		if analysis["status"] != "running" && analysis["status"] != "canceling" {
+			return true
+		}
+		if status, inventory = serve(http.MethodGet, "/api/v1/inventories/"+id, ""); status != http.StatusOK {
+			t.Fatalf("getInventory of the inventory analyzed = %d %v", status, inventory)
+		}
+		return false
+	})
+	return analysis
+}
+
+// Analyzed is Analyze of an analysis that must complete, and returns its result.
+func Analyzed(t *testing.T, serve func(method, target, body string) (int, map[string]any), storage, body string) map[string]any {
+	t.Helper()
+	analysis := Analyze(t, serve, storage, body)
+	if analysis["status"] != "completed" {
+		t.Fatalf("the analysis %s ended as %v, want it completed", body, analysis)
+	}
+	return analysis["result"].(map[string]any)
 }
 
 // LeaveFiguresIncomplete clears the stamp of the stored totals of priced, as a

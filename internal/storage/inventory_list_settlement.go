@@ -43,7 +43,7 @@ const (
 	SettledByList
 )
 
-// SettleStopped settles, as SettledByList, every active managed inventory
+// SettleStopped settles, as SettledByList, every active inventory
 // of the storage id, of every storage when id is nil, whose listing no
 // process carries any more, by createInventory's four rules. An inventory
 // read for id that belongs to another storage, one that took id's key when
@@ -52,7 +52,7 @@ func (lister *InventoryLister) SettleStopped(ctx context.Context, id *extid.Stor
 	var records []InventoryRecord
 	var err error
 	if id == nil {
-		records, err = lister.store.ActiveManagedInventories(ctx)
+		records, err = lister.store.ActiveInventories(ctx)
 	} else {
 		var record InventoryRecord
 		var found bool
@@ -75,7 +75,7 @@ func (lister *InventoryLister) ReadSettled(ctx context.Context, read func() ([]I
 }
 
 // ReadSettledBy reads records with read and answers them once no active
-// managed inventory among them is one that no process carries: each that
+// inventory among them is one that no process carries: each that
 // is, a process recorded after SettleStopped's sweep and died with since,
 // is settled and the records are read again. A read that still meets one
 // after settledReads reads is UNAVAILABLE, and the caller may ask again.
@@ -96,12 +96,12 @@ func (lister *InventoryLister) ReadSettledBy(ctx context.Context, by SettledBy, 
 // settledReads bounds ReadSettled's reads.
 const settledReads = 4
 
-// settleStoppedAmong settles each active managed inventory of records
+// settleStoppedAmong settles each active inventory of records
 // whose listing no process carries, and reports whether it settled any.
 func (lister *InventoryLister) settleStoppedAmong(ctx context.Context, records []InventoryRecord, by SettledBy) (bool, error) {
 	settled := false
 	for _, record := range records {
-		if !record.Status.Active() || record.Ownership != InventoryManaged {
+		if !record.Status.Active() {
 			continue
 		}
 		done, err := lister.settleUncarried(ctx, record, by)
@@ -113,15 +113,18 @@ func (lister *InventoryLister) settleStoppedAmong(ctx context.Context, records [
 	return settled, nil
 }
 
-// settleUncarried settles record, an active managed inventory, when no
+// settleUncarried settles record, an active inventory, when no
 // process carries its listing, and reports whether it did. It reads the
 // lock and the evidence through the same files Inspect opened. Files that
 // cannot be read, a folder missing or replaced among them, are settled
 // failed (settleUnreadable), so that they never keep the storage being
 // listed, even when the listing goes on in the folder it was held in.
 func (lister *InventoryLister) settleUncarried(ctx context.Context, record InventoryRecord, by SettledBy) (bool, error) {
-	if lister.carries(record.ID) {
+	if lister.carries(carriedWork{inventory: record.ID}) {
 		return false, nil
+	}
+	if record.Ownership != InventoryManaged {
+		return lister.settleUncarriedCommit(ctx, record, by)
 	}
 	inspection, err := lister.runner.Inspect(ctx, record.StorageID, record.ID)
 	var unreadable *fs.PathError

@@ -6,12 +6,38 @@ package cli
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
 
+// analysisEnded is the answer of getInventory once the analysis of the inventory
+// in use of archive has ended as answer: completed with its body as the result,
+// or failed with its error.
+func analysisEnded(answer standInAnswer) standInAnswer {
+	status, result, failure := "completed", answer.body, "null"
+	if answer.status != http.StatusOK {
+		status, result = "failed", "null"
+		failure = strings.TrimSuffix(strings.TrimPrefix(answer.body, `{"error": `), "}")
+	}
+	return ok(analyzedInventory(`{"id": "ana_d6jgb1gfctc5g3p2m7l0", "status": "` + status + `", "started_at": "2026-11-26T09:18:40Z", "progress": null, "result": ` + result + `, "error": ` + failure + `}`))
+}
+
+// analyzedInventory is the inventory in use of archive with the member analysis.
+func analyzedInventory(analysis string) string {
+	return `{"id": "inv_d6jd41gfctc5g3p2m7j0", "storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "origin": "server", "files_kept": "in_record", "refreshable": true, "status": "completed", "in_use": true, "progress": null, "result": null, "error": null, "use_error": null, "analysis": ` + analysis + `}`
+}
+
+// jsonError is what -o json writes on standard error for a failure with no
+// details.
+func jsonError(code, message string) string {
+	return "{\n  \"error\": {\n    \"code\": \"" + code + "\",\n    \"details\": {},\n    \"message\": \"" + message + "\",\n    \"request_id\": null\n  }\n}\n"
+}
+
+const runningAnalysis = `{"id": "ana_d6jgb1gfctc5g3p2m7l0", "status": "running", "started_at": "2026-11-26T09:18:40Z", "progress": null, "result": null, "error": null}`
+
 // TestInventoryAnalyze checks the rules inventory analyze sends and what
-// it prints of the analysis: only what it kept when it changed nothing,
+// it prints of the analysis, which has ended when it is asked for again: only what it kept when it changed nothing,
 // the folders it registered and unregistered, the first ten of more, and a
 // count of one in the singular; past the limit of automatic
 // registrations, the steps of a larger N or a larger limit; after a
@@ -139,10 +165,11 @@ func TestInventoryAnalyze(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server, stand := serveRoutes(t, map[string][]standInAnswer{
-				route:                         {test.answer},
-				"GET /api/v1/storage/archive": {ok(standInArchive)},
+				route: {ok(changedInventory(analyzedInventory(runningAnalysis), true))},
+				"GET /api/v1/inventories/inv_d6jd41gfctc5g3p2m7j0": {analysisEnded(test.answer)},
+				"GET /api/v1/storage/archive":                      {ok(standInArchive)},
 				"GET /api/v1/storage/" + "bk_d6jc2u0fctc5g3p2m7hg": {ok(standInArchive)},
-				"GET /api/v1/record": {ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": []}}`, test.readOnly))},
+				"GET /api/v1/record":                               {ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": []}}`, test.readOnly))},
 			})
 
 			runAgainst(t, server, append([]string{"inventory", "analyze", "archive"}, test.args...)...).check(t, test.want)
@@ -151,6 +178,69 @@ func TestInventoryAnalyze(t *testing.T) {
 				want = append(want, route+" "+test.body)
 			}
 			sameWrites(t, stand, want...)
+		})
+	}
+}
+
+// TestInventoryAnalyzeWaits checks how inventory analyze ends when the analysis
+// it waited for ends in each way that prints no totals, when the server does not
+// know it any more or shows another in its place, and when another one is on its
+// way. With -o json it prints the result alone, as the server answered it. It asks
+// for the analysis that analyzeInventory answered, by its ID.
+func TestInventoryAnalyzeWaits(t *testing.T) {
+	const (
+		route     = "POST /api/v1/storage/archive/inventories/analyze"
+		inventory = "GET /api/v1/inventories/inv_d6jd41gfctc5g3p2m7j0"
+		again     = "\n  to analyze it again: varve inventory analyze archive\n"
+	)
+	started := ok(changedInventory(analyzedInventory(runningAnalysis), true))
+	ended := func(status string) []standInAnswer {
+		return []standInAnswer{ok(analyzedInventory(runningAnalysis)), ok(analyzedInventory(strings.Replace(runningAnalysis, "running", status, 1)))}
+	}
+	other := analysisEnded(ok(`{"file_count": 7}`))
+	other.body = strings.Replace(other.body, "ana_d6jgb1gfctc5g3p2m7l0", "ana_d6jgb30fctc5g3p2m7lg", 1)
+	for _, test := range []struct {
+		name   string
+		args   []string
+		start  standInAnswer
+		polled []standInAnswer
+		want   commandRun
+	}{
+		{"canceled", nil, started, ended("canceled"), commandRun{stderr: "error: the analysis of archive was canceled, and nothing was stored" + again, exit: 1}},
+		{"interrupted", nil, started, ended("interrupted"), commandRun{stderr: "error: the server stopped before the analysis of archive ended, and nothing was stored" + again, exit: 1}},
+		{
+			"not known after a restart", nil, started, []standInAnswer{ok(analyzedInventory(runningAnalysis)), ok(analyzedInventory("null"))},
+			commandRun{stderr: "error: the server no longer knows how the analysis of archive ended, as after a restart" + again, exit: 1},
+		},
+		{
+			"another in its place", []string{"-o", "json"}, started, []standInAnswer{ok(analyzedInventory(runningAnalysis)), other},
+			commandRun{stderr: jsonError("UNAVAILABLE", "another analysis of archive has started since, and the server no longer knows how this one ended"), exit: 1},
+		},
+		{
+			"canceled, -o json", []string{"-o", "json"}, started, ended("canceled"),
+			commandRun{stderr: jsonError("CANCELED", "the analysis of archive was canceled, and nothing was stored"), exit: 1},
+		},
+		{
+			"another on its way", nil,
+			refusal(http.StatusConflict, "INVENTORY_IN_PROGRESS", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0"}`), nil,
+			commandRun{stderr: "error: archive already has another analysis in progress (of inv_d6jd41gfctc5g3p2m7j0)\n  to stop that analysis: varve inventory cancel inv_d6jd41gfctc5g3p2m7j0\n", exit: 1},
+		},
+		{
+			"-o json", []string{"-o", "json"}, started, []standInAnswer{ok(analyzedInventory(runningAnalysis)), analysisEnded(ok(`{"file_count": 7, "a_later_member": 1}`))},
+			commandRun{stdout: "{\n  \"file_count\": 7,\n  \"a_later_member\": 1\n}\n"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server, stand := serveRoutes(t, map[string][]standInAnswer{
+				route:                         {test.start},
+				inventory:                     test.polled,
+				"GET /api/v1/storage/archive": {ok(standInArchive)},
+				"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg": {ok(standInArchive)},
+			})
+			runAgainst(t, server, append([]string{"inventory", "analyze", "archive"}, test.args...)...).check(t, test.want)
+			if asked, want := stand.queries(inventory), slices.Repeat([]string{"analysis=ana_d6jgb1gfctc5g3p2m7l0"}, len(test.polled)); !slices.Equal(asked, want) {
+				t.Errorf("the inventory was asked for with %q, want %q", asked, want)
+			}
 		})
 	}
 }

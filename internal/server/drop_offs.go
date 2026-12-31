@@ -272,11 +272,12 @@ func commitRequest(body *apiv1.CommitInventoryRequest) (storage.InventoryCommitR
 	return request, nil
 }
 
-// CommitInventory records the listing at a drop-off, or at an address in an
-// object store, as an inventory of the storage
+// CommitInventory starts to record the listing at a drop-off, or at an address
+// in an object store, as an inventory of the storage, and answers it running
 // (storage.InventoryReceiver.Commit). Each commit to a storage found is one
-// line of the log at Info: the inventory, or the code of the refusal.
-// Neither the handle, the address nor a name the listing holds is logged.
+// line of the log at Info: the inventory, or the code of the refusal; how it
+// ended is another, the lister's. Neither the handle, the address nor a name the
+// listing holds is logged.
 func (ops *operations) CommitInventory(ctx context.Context, request apiv1.CommitInventoryRequestObject) (apiv1.CommitInventoryResponseObject, error) {
 	if !ops.servesInventories() || ops.backend.Receiver == nil || ops.backend.DropOffs == nil {
 		return nil, errNotImplemented
@@ -292,28 +293,16 @@ func (ops *operations) CommitInventory(ctx context.Context, request apiv1.Commit
 
 	committed, err := ops.backend.Receiver.Commit(ctx, ops.backend.DropOffs, id, committing)
 	logger := requestLogger(ctx)
-	if committed.Cleanup != nil {
-		logger.ErrorContext(ctx, "files not all removed after a commit", "request_id", newRequestID(), "storage_id", id.String(), "error", committed.Cleanup.Error())
-	}
 	if err != nil {
-		if committed.Checked {
-			// The end of the request no longer stopped it.
-			err = detachedError(err, request.Storage)
-		} else {
-			err = domainError(err, request.Storage)
-		}
+		err = domainError(err, request.Storage)
 		logger.InfoContext(ctx, "commit refused", "storage_id", id.String(), "use", committing.Use, "code", string(errorCode(err)))
 		return nil, err
 	}
 	recorded := committed.Inventory
-	inventoryID := extid.NewInventoryID(recorded.ID).String()
-	if committed.NotUsed != nil {
-		logger.WarnContext(ctx, "a committed inventory was not put in use", "storage_id", id.String(), "inventory_id", inventoryID, "error", committed.NotUsed.Error())
-	}
-	logger.InfoContext(ctx, "inventory committed", "storage_id", id.String(), "inventory_id", inventoryID, "origin", string(recorded.Origin),
-		"created", committed.Created, "use", committing.Use, "in_use", recorded.InUse, "manifest_digest", storage.ManifestDigest(recorded.CommittedManifestSHA256))
+	logger.InfoContext(ctx, "commit answered", "storage_id", id.String(), "inventory_id", extid.NewInventoryID(recorded.ID).String(), "origin", string(recorded.Origin),
+		"created", committed.Created, "use", committing.Use, "status", string(recorded.Status), "manifest_digest", storage.ManifestDigest(recorded.CommittedManifestSHA256))
 
-	// The listing is recorded whatever comes of the request.
+	// The commit is on its way whatever comes of the request.
 	inventory, err := ops.backend.showInventory(ops.withInventoryDetails(context.WithoutCancel(ctx), recorded))
 	if err != nil {
 		return nil, err

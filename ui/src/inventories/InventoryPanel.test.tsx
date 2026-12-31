@@ -623,9 +623,10 @@ describe("states and actions", () => {
     expect(document.querySelectorAll(".inventory-recent li .meta")).toHaveLength(2);
   });
 
-  it("imports an existing dataset by its location alone and shows its inventory", async () => {
+  it("imports an existing dataset by its location alone and follows its inventory until it is in use", async () => {
+    const reading = { ...archiveRunning, id: archiveExternal.id, origin: "imported", files_kept: "in_place", attempt: null, attempt_started_at: null } satisfies Inventory;
     const imported = { ...archiveExternal, in_use: true };
-    const { calls } = serve([], { [`POST ${create}/commit`]: { status: 201, body: { inventory: imported, created: true } } });
+    const { calls, current } = serve([], { [`POST ${create}/commit`]: { status: 201, body: { inventory: reading, created: true } } });
     const router = await renderPanel();
 
     expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(true);
@@ -634,7 +635,26 @@ describe("states and actions", () => {
 
     await waitFor(() => expect(calls.find((call) => call.method === "POST")).toMatchObject({ url: `${create}/commit`, body: JSON.stringify({ location: "s3://example-inventories/archive/2026-11-20/" }) }));
     await waitFor(() => expect(router.state.location.search.inventory).toBe(imported.id));
-    await waitFor(() => expect(text('[data-slot="badge"]')).toBe("In use"));
+    await waitFor(() => expect(text('[data-slot="badge"]')).toBe("Reading"));
+    expect(text(".inventory-progress")).toContain("31,200 objects read");
+    expect(buttonNames()).toEqual(["Stop", "Import"]);
+
+    current.set(imported.id, imported);
+    await waitFor(() => expect(text('[data-slot="badge"]')).toBe("In use"), { timeout: 5000 });
+  });
+
+  it.each([
+    ["a listing it refuses", { status: "failed", error: { code: "INVALID_INVENTORY", message: "no listing that Varve can read is at s3://listings/run/", details: { reason: "not_a_listing" }, request_id: null } }, "Failed", "Varve could not take the listing.", "No listing that Varve can read is there."],
+    ["one it could not read then", { status: "failed", error: { code: "UNAVAILABLE", message: "the server could not copy or read the listing then; commit it again", details: {}, request_id: null } }, "Failed", "Varve could not take the listing.", "The server could not copy or read it then. The same import can succeed later."],
+    ["one cut short by a restart", { status: "interrupted", interruption_reason: "process_lost" }, "Interrupted", "Varve stopped before it had read the listing. Import it or send it again.", "The process that made it ended."],
+  ] as const)("says why an import of %s ended, and offers no Resume", async (_, end, badge, words, detail) => {
+    serve([{ ...archiveExternal, result: null, ...end } as Inventory]);
+    await renderPanel();
+
+    expect(text('[data-slot="badge"]')).toBe(badge);
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(text(".inventory-detail")).toBe(detail);
+    expect(buttonNames()).toEqual(["List again", "Import"]);
   });
 
   it("offers an Azure container Start, Resume and Import as any Bucket", async () => {

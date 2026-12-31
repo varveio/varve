@@ -35,7 +35,8 @@ func (store *Store) FindExternalInventory(ctx context.Context, id extid.StorageI
 // handle, no selection and no path. When the storage records the same
 // location and manifest already, the unique index refuses the row; nothing
 // is written, and the recorded inventory is returned with false. A row that
-// its Check refuses is refused first.
+// its Check refuses is refused first. It is for tests that need a recorded
+// inventory: a commit is recorded by InsertCommit and SettleCommit.
 func (store *Store) InsertExternalInventory(ctx context.Context, row storage.ExternalInventory) (storage.InventoryRecord, bool, error) {
 	if err := row.Check(); err != nil {
 		return storage.InventoryRecord{}, false, err

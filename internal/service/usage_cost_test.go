@@ -278,8 +278,23 @@ func assertInventoryCost(t *testing.T, cost *apiv1.EstimatedStorageCost, amount 
 func countPricedFigures(t *testing.T, client *apiv1.ClientWithResponses, slug string) {
 	t.Helper()
 	got, err := client.AnalyzeInventoryWithResponse(t.Context(), slug, apiv1.AnalyzeInventoryRequest{})
-	if err != nil || got.JSON200 == nil {
-		t.Fatalf("inventory analyze: %v %v", got, err)
+	if err != nil {
+		t.Fatalf("inventory analyze: %v", err)
+	}
+	inventory := got.JSON200.Inventory
+	swathtest.Poll(t, "the analysis of "+inventory.ID, func() bool {
+		if inventory.Analysis == nil || inventory.Analysis.Status != apiv1.InventoryStatusRunning {
+			return true
+		}
+		shown, err := client.GetInventoryWithResponse(t.Context(), inventory.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inventory = *shown.JSON200
+		return false
+	})
+	if inventory.Analysis == nil || inventory.Analysis.Status != apiv1.InventoryStatusCompleted {
+		t.Fatalf("the analysis ended as %+v, want it completed", inventory.Analysis)
 	}
 }
 

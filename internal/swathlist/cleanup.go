@@ -619,18 +619,19 @@ func (files ListingFiles) RemoveListings(ctx context.Context, listings []storage
 
 // RemoveStorageFolder removes the storage's folder of inventories when it holds
 // nothing. It first sweeps what sends that crashed left there
-// (SweepAbandonedStaging, SweepUnrecordedInventories). What a send still under
-// way staged or kept stays, and keeps this folder too.
+// (SweepAbandonedStaging, SweepInventories), whether or not the record had its
+// inventory. What a send still under way staged or kept stays, and keeps this
+// folder too.
 func (files ListingFiles) RemoveStorageFolder(ctx context.Context, storageID extid.StorageID) error {
 	now := time.Now()
 	if files.Home != nil {
 		invDir := files.inventoriesDir()
 		swept := SweepAbandonedStagingIn(files.Home, invDir, storageID.String(), now)
-		kept := SweepUnrecordedInventoriesIn(ctx, files.Home, invDir, storageID.String(), now, func(string) (bool, error) { return false, nil })
+		kept := SweepInventoriesIn(ctx, files.Home, invDir, storageID.String(), now, func(string) (bool, error) { return true, nil })
 		return errors.Join(swept, kept, RemoveStorageFolderIn(files.Home, invDir, storageID.String()))
 	}
 	home, inventories := filepath.Dir(files.InventoriesDirectory), filepath.Base(files.InventoriesDirectory)
 	swept := SweepAbandonedStaging(home, inventories, storageID.String(), now)
-	kept := SweepUnrecordedInventories(ctx, home, inventories, storageID.String(), now, func(string) (bool, error) { return false, nil })
+	kept := SweepInventories(ctx, home, inventories, storageID.String(), now, func(string) (bool, error) { return true, nil })
 	return errors.Join(swept, kept, RemoveStorageFolder(files.InventoriesDirectory, storageID.String()))
 }

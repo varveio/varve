@@ -26,8 +26,6 @@ type fakePatchDropOff struct {
 	mu           sync.Mutex
 	files        map[string]string
 	ended        int
-	recording    int
-	notRecorded  int
 	closed       int
 	endErr       error
 	openErr      error
@@ -43,18 +41,6 @@ func (d *fakePatchDropOff) OpenFile(name string) (*os.File, error) {
 	return nil, os.ErrNotExist
 }
 func (d *fakePatchDropOff) Reserve(context.Context, int64) error { return nil }
-func (d *fakePatchDropOff) Recording(context.Context) error {
-	d.mu.Lock()
-	d.recording++
-	d.mu.Unlock()
-	return nil
-}
-func (d *fakePatchDropOff) NotRecorded(context.Context) error {
-	d.mu.Lock()
-	d.notRecorded++
-	d.mu.Unlock()
-	return nil
-}
 func (d *fakePatchDropOff) End(context.Context) error {
 	d.mu.Lock()
 	d.ended++
@@ -141,7 +127,7 @@ func TestReadPatchManifestC14(t *testing.T) {
 }
 
 // fakePatchRepo is a minimal RefreshRepository for unit testing C5-C13,
-// patchTurn ordering, 30-minute timeout, and drop-off End/Recording invariants.
+// patchTurn ordering, 30-minute timeout, and drop-off End invariants.
 type fakePatchRepo struct {
 	RefreshRepository
 	mu         sync.Mutex
@@ -390,7 +376,7 @@ func TestBeginPathRefreshVersionPlanning(t *testing.T) {
 // TestCompletePathRefreshPatchLifecycleAndOrder verifies C10 before C11 during
 // patchTurn wait, automatic registrations not refusing C10, C13 require_full
 // with rule 2 before CaptureRange, 30-minute timeout returning 408 without
-// spending the plan, no Recording/NotRecorded marks, and End called only on
+// spending the plan, and End called only on
 // success.
 func TestCompletePathRefreshPatchLifecycleAndOrder(t *testing.T) {
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
@@ -430,15 +416,15 @@ func TestCompletePathRefreshPatchLifecycleAndOrder(t *testing.T) {
 		return ref, repo, drop, req
 	}
 
-	t.Run("success calls End once and never calls Recording or NotRecorded", func(t *testing.T) {
+	t.Run("success calls End once", func(t *testing.T) {
 		ref, _, drop, req := newFixture(true)
 		var state PublicationState
 		outcome, err := ref.CompletePathRefresh(t.Context(), id, "logs/", req, &state)
 		if err != nil || state != PublicationPublished || outcome.State != PublicationPublished {
 			t.Fatalf("CompletePathRefresh = (%+v, %v), state=%v", outcome, err, state)
 		}
-		if drop.ended != 1 || drop.recording != 0 || drop.notRecorded != 0 || drop.closed != 1 {
-			t.Errorf("drop counts = ended:%d recording:%d notRecorded:%d closed:%d, want 1,0,0,1", drop.ended, drop.recording, drop.notRecorded, drop.closed)
+		if drop.ended != 1 || drop.closed != 1 {
+			t.Errorf("drop counts = ended:%d closed:%d, want 1,1", drop.ended, drop.closed)
 		}
 	})
 
@@ -450,8 +436,8 @@ func TestCompletePathRefreshPatchLifecycleAndOrder(t *testing.T) {
 		if err == nil || state != PublicationUncertain {
 			t.Fatalf("CompletePathRefresh = %v, state=%v, want err + PublicationUncertain", err, state)
 		}
-		if drop.ended != 0 || drop.recording != 0 || drop.notRecorded != 0 {
-			t.Errorf("drop counts = ended:%d recording:%d notRecorded:%d, want 0,0,0", drop.ended, drop.recording, drop.notRecorded)
+		if drop.ended != 0 {
+			t.Errorf("the drop-off was ended %d times, want none", drop.ended)
 		}
 	})
 

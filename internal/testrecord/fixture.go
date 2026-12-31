@@ -304,25 +304,88 @@ func (r *record) committed(id extid.StorageID, origin storage.InventoryOrigin, n
 	}
 }
 
-// receive records row as a received inventory (InsertReceivedInventory).
-func (r *record) receive(row storage.ExternalInventory) (storage.InventoryRecord, bool) {
+// pendingCommit is the commit that row, from committed, is the end of.
+func pendingCommit(row storage.ExternalInventory) storage.PendingCommit {
+	return storage.PendingCommit{
+		ID:             row.ID,
+		StorageID:      row.StorageID,
+		RequestedAt:    row.ImportedAt,
+		Origin:         row.Origin,
+		ManifestSHA256: row.Result.ManifestSHA256,
+		CommitKey:      row.CommitKey,
+		ImportedFrom:   row.ImportedFrom,
+		Location:       row.Location,
+	}
+}
+
+// completing is the settlement that completes the commit of row at the time it
+// began, with neither a use nor a refusal of one.
+func completing(row storage.ExternalInventory) storage.CommitSettlement {
+	return storage.CommitSettlement{ID: row.ID, StorageID: row.StorageID, Status: storage.InventoryCompleted, FinishedAt: row.ImportedAt, Listing: &row}
+}
+
+// using is completing of row put in use at minutes.
+func using(row storage.ExternalInventory, minutes int) storage.CommitSettlement {
+	settlement := completing(row)
+	settlement.FinishedAt, settlement.Use = at(minutes), new(useOfRow(row, minutes))
+	return settlement
+}
+
+// begin records the commit of row, running (InsertCommit).
+func (r *record) begin(row storage.ExternalInventory) (storage.InventoryRecord, bool) {
 	r.t.Helper()
-	inventory, created, err := r.store.InsertReceivedInventory(r.ctx(), row)
+	inventory, created, err := r.store.InsertCommit(r.ctx(), pendingCommit(row))
 	if err != nil {
-		r.t.Fatalf("InsertReceivedInventory = %v", err)
+		r.t.Fatalf("InsertCommit = %v", err)
 	}
 	return inventory, created
 }
 
-// useReceived puts inventory in use at minutes (PutReceivedInventoryInUse) and
-// returns the files of those retention deleted.
-func (r *record) useReceived(id extid.StorageID, inventory storage.InventoryRecord, minutes int) []storage.ListingFiles {
+// settleCommit settles a commit (SettleCommit), and returns the inventory as it
+// reads then and the files deleted.
+func (r *record) settleCommit(settlement storage.CommitSettlement) (storage.InventoryRecord, []storage.ListingFiles) {
 	r.t.Helper()
-	result, dropped, err := r.store.PutReceivedInventoryInUse(r.ctx(), useOf(id, inventory, minutes), at(minutes), "")
-	if err != nil || !result.Changed || result.Refusal != nil {
-		r.t.Fatalf("PutReceivedInventoryInUse = (%s, %v), want it put in use", format(result), err)
+	settled, dropped, err := r.store.SettleCommit(r.ctx(), settlement, "")
+	if err != nil || !settled {
+		r.t.Fatalf("SettleCommit = (%t, %v), want it settled", settled, err)
 	}
-	return dropped
+	return r.readInventory(settlement.ID), dropped
+}
+
+// receive records row as a completed received inventory not put in use. The
+// inventory that row repeats is returned as it is, with false.
+func (r *record) receive(row storage.ExternalInventory) (storage.InventoryRecord, bool) {
+	r.t.Helper()
+	inventory, created := r.begin(row)
+	if !created {
+		return inventory, false
+	}
+	inventory, _ = r.settleCommit(completing(row))
+	return inventory, true
+}
+
+// receiveInUse is receive of row put in use at minutes by its settlement. It
+// also returns the files of those deleted.
+func (r *record) receiveInUse(row storage.ExternalInventory, minutes int) (storage.InventoryRecord, []storage.ListingFiles) {
+	r.t.Helper()
+	r.begin(row)
+	inventory, dropped := r.settleCommit(using(row, minutes))
+	if !inventory.InUse || inventory.UseError != nil {
+		r.t.Fatalf("the inventory committed reads %s, want it in use", format(inventory))
+	}
+	return inventory, dropped
+}
+
+// useOfRow is useOf of the inventory that the commit of row records.
+func useOfRow(row storage.ExternalInventory, minutes int) storage.InventoryUse {
+	inventory := storage.InventoryRecord{ID: row.ID, StorageID: row.StorageID, Result: &row.Result}
+	if row.ScopePrefix != "" {
+		inventory.ScopePrefix = &row.ScopePrefix
+	}
+	if row.Location != "" {
+		inventory.Location = &row.Location
+	}
+	return useOf(row.StorageID, inventory, minutes)
 }
 
 // readInventory reads the inventory id.

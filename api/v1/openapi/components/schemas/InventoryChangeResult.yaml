@@ -1,7 +1,8 @@
 type: object
 description: >-
   An inventory, and whether this call changed it. It is the
-  answer of `cancelInventory` and of `resumeInventory`.
+  answer of `cancelInventory`, `resumeInventory` and
+  `analyzeInventory`.
 required: [inventory, changed]
 properties:
   inventory:
@@ -10,10 +11,11 @@ properties:
     type: boolean
     description: >-
       True when this call did what it asks for: `cancelInventory`
-      recorded the request to stop (`cancel_requested_at`), or
-      `resumeInventory` started the attempt. False when the
+      recorded the request to stop (`cancel_requested_at`) or asked
+      the inventory's analysis to stop, `resumeInventory` started the
+      attempt, or `analyzeInventory` started the analysis. False when the
       inventory is answered as the call found it: `canceling`
-      already, or ended. Settling a listing that had stopped,
+      already, ended, or with the same analysis on its way. Settling a listing that had stopped,
       which any call does first (`createInventory`, *Who carries
       the listing* in spec/api/createInventory.md), is not this call's
       change.
@@ -41,4 +43,5 @@ example:
     error: null
     use_error: null
     deleted_inventory_ids: null
+    analysis: null
   changed: true

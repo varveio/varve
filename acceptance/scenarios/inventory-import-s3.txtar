@@ -1,6 +1,6 @@
 # An S3 listing that identifies its Bucket by name alone is matched so at each
-# import, and each import of its folder is an inventory of its own. A Bucket of
-# another name refuses it and records nothing.
+# import, and each import of its folder is an inventory of its own. For a Bucket
+# of another name the import fails, and the inventory it leaves holds nothing.
 
 cp $SCENARIO_HELPERS/s3-inventory-listing.zip.b64 listing.zip.b64
 
@@ -45,7 +45,7 @@ exec jq -e --slurpfile shown shown.json '.created == true and .inventory.id != $
 varve inventory import sample listing
 cmp stderr want/name-only.txt
 
-# Another bucket name is other storage: refused, with no word of a match.
+# Another bucket name is other storage: the import fails, with no word of a match.
 ! varve inventory import other listing
 status 1
 empty stdout
@@ -62,8 +62,7 @@ exec jq -e '.inventory_id == null' other.json
 
 varve inventory list other -o json
 stdin stdout
-exec jq -S .
-cmp stdout want/no-inventories.json
+exec jq -e '[.items[] | [.status, .in_use, .result, .error.details.reason]] == [["failed", false, null, "other_storage"], ["failed", false, null, "other_storage"]]'
 
 -- want/show.txt --
 ID:             @ID@
@@ -86,9 +85,3 @@ Artifact:       available
 note: this listing does not record which S3 partition or endpoint it was made against; it was matched to sample by name
 -- want/other-storage.txt --
 error: the listing at the drop-off is not of this storage
--- want/no-inventories.json --
-{
-  "items": [],
-  "next_cursor": null,
-  "total": 0
-}

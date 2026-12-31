@@ -1,0 +1,9 @@
+type: string
+description: >-
+  An analysis's ID (`analyzeInventory`). It is given when the
+  analysis starts and is not used again. The server knows it only as
+  long as it keeps the analysis (spec/api/analyzeInventory.md,
+  *How long it is kept*). Read in either letter case and answered in
+  lowercase (*IDs and slugs* in spec/api/wire-rules.md).
+pattern: '^[Aa][Nn][Aa]_[0-9A-Va-v]{19}[0Gg]$'
+example: ana_d6jgb1gfctc5g3p2m7l0

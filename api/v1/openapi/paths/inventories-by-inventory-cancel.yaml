@@ -3,13 +3,18 @@ parameters:
 post:
   operationId: cancelInventory
   tags: [inventories]
-  summary: Request cancellation of an inventory listing
+  summary: Request cancellation of an inventory listing, commit or analysis
   description: >-
     Varve asks a pending or running listing to stop and returns
     immediately with `changed: true`, status `canceling` and
     `cancel_requested_at` set. The listing can still complete if it has
     already written its full result. Its files stay until you delete the
     inventory.
+
+    A commit on its way (`commitInventory`) stops the same way, and keeps
+    no files. For a `completed` inventory whose analysis is `running`
+    (`analyzeInventory`), the call asks the analysis to stop: `changed` is
+    true and `analysis.status` is `canceling`.
 
     Varve records the outcome of any already stopped listing first. For an
     inventory that has ended or is already canceling, it returns

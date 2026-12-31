@@ -426,6 +426,18 @@ InventoryParam:
   schema:
     type: string
   example: inv_d6jd41gfctc5g3p2m7j0
+InventoryAnalysisParam:
+  name: analysis
+  in: query
+  description: >-
+    The analysis to show in `analysis`, by its ID. A client that follows
+    an analysis gives it, so that one that starts later does not take its
+    place in the answer. When the server does not keep that one, the last
+    is shown, as without the parameter: compare the IDs. What is no
+    analysis's ID is `INVALID_REQUEST` with `details.field` `analysis`.
+  schema:
+    $ref: 'schemas/AnalysisID.yaml'
+  example: ana_d6jgb1gfctc5g3p2m7l0
 InventoryStorageParam:
   name: storage
   in: query

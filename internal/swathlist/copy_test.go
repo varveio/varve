@@ -317,8 +317,8 @@ func TestACopyThatCannotBeTakenBackIsSwept(t *testing.T) {
 		t.Fatalf("the storage's folder holds %q, want the folder and its owner file", tree)
 	}
 	later := time.Now().Add(2 * AbandonedStagingAge)
-	none := func(string) (bool, error) { return false, nil }
-	if err := errors.Join(SweepUnrecordedInventories(t.Context(), home, "inventories", receiveStorage, later, none), SweepAbandonedStaging(home, "inventories", receiveStorage, later)); err != nil {
+	all := func(string) (bool, error) { return true, nil }
+	if err := errors.Join(SweepInventories(t.Context(), home, "inventories", receiveStorage, later, all), SweepAbandonedStaging(home, "inventories", receiveStorage, later)); err != nil {
 		t.Fatal(err)
 	}
 	if tree := testTree(t, storageFolder); len(tree) != 0 {

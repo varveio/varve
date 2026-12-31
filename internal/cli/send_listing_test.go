@@ -391,7 +391,8 @@ func TestPersistently(t *testing.T) {
 
 // TestGivingUpOnACommit has the server fail the commit for the whole minute.
 // The command says that the listing may have been recorded and how to look,
-// not to run it again. A file answered INTERNAL is not sent again, and nothing
+// not to run it again, but for a commit whose inventory failed: that one is
+// sent again too, and nothing is in doubt. A file answered INTERNAL is not sent again, and nothing
 // of it was recorded.
 func TestGivingUpOnACommit(t *testing.T) {
 	const (
@@ -402,6 +403,7 @@ func TestGivingUpOnACommit(t *testing.T) {
 		fault = "  this is a fault in varve; --verbose shows the request\n" +
 			"  report it with varve version output at https://github.com/varveio/varve/issues\n"
 	)
+	const failedSend = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "imported", "files_kept": "in_record", "refreshable": false, "status": "failed", "in_use": false, "progress": null, "result": null, "use_error": null, "error": {"code": "UNAVAILABLE", "message": "the server's own words", "details": {}, "request_id": null}}`
 	listing := testtemp.ResolvedDir(t)
 	if err := os.WriteFile(filepath.Join(listing, "manifest.json"), []byte(`{"parts": []}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -415,6 +417,7 @@ func TestGivingUpOnACommit(t *testing.T) {
 	}{
 		{"INTERNAL", commit, refusal(http.StatusInternalServerError, "INTERNAL", `{}`), "error: the server's own words" + look + fault, 61, time.Minute},
 		{"UNAVAILABLE", commit, refusal(http.StatusServiceUnavailable, "UNAVAILABLE", `{}`), "error: the server's own words" + look, 61, time.Minute},
+		{"an inventory failed with UNAVAILABLE", commit, standInAnswer{http.StatusCreated, started(failedSend)}, "error: the server's own words\n", 61, time.Minute},
 		{"INTERNAL to a file", file, refusal(http.StatusInternalServerError, "INTERNAL", `{}`), "error: the server's own words\n" + fault, 1, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -528,25 +531,35 @@ func TestWhatACommitAnswersIsPrinted(t *testing.T) {
 	runAgainst(t, refused, "inventory", "create", "lake").check(t, commandRun{
 		stderr: "error: a part is not the one the manifest names\n", exit: 1})
 
-	deleted := at(func(w http.ResponseWriter, r *http.Request, _ http.Handler) {
-		refuseWith(w, http.StatusNotFound, "INVENTORY_NOT_FOUND", "the inventory was deleted before it was put in use", `{"inventory": "inv_d6jf8q0fctc5g3p2m7k0"}`)
+	deleted, _ := proxied(t, served, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
+		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/inventories/inv_") {
+			refuseWith(w, http.StatusNotFound, "INVENTORY_NOT_FOUND", "no inventory has this ID", `{"inventory": "inv_d6jf8q0fctc5g3p2m7k0"}`)
+			return
+		}
+		forward.ServeHTTP(w, r)
 	})
 	runAgainst(t, deleted, "inventory", "create", "lake").check(t, commandRun{
-		stderr: "error: the inventory was deleted before it was put in use\n  to see what is recorded: varve inventory list lake\n", exit: 1})
+		stderr: "error: no inventory has this ID\n  to see what is recorded: varve inventory list lake\n", exit: 1})
 
 	var id string
-	unfinished := at(func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
+	unfinished, _ := proxied(t, served, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
+		if r.Method != http.MethodGet || !strings.Contains(r.URL.Path, "/inventories/inv_") {
+			forward.ServeHTTP(w, r)
+			return
+		}
 		forwardEdited(w, r, forward, func(body []byte) []byte {
-			var answer map[string]any
-			if err := json.Unmarshal(body, &answer); err != nil {
+			var inventory map[string]any
+			if err := json.Unmarshal(body, &inventory); err != nil {
 				t.Error(err)
 			}
-			inventory := answer["inventory"].(map[string]any)
+			if inventory["status"] != "completed" {
+				return body
+			}
 			id = inventory["id"].(string)
 			inventory["in_use"] = false
 			inventory["use_error"] = map[string]any{"code": "INVENTORY_NOT_USABLE", "message": "the server did not finish putting it in use",
 				"details": map[string]any{"storage_id": inventory["storage_id"], "inventory_id": id, "reason": "use_not_finished"}, "request_id": nil}
-			edited, _ := json.Marshal(answer)
+			edited, _ := json.Marshal(inventory)
 			return edited
 		})
 	})

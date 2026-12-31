@@ -23,6 +23,10 @@ func TestAutomaticScopedUseKeepsWholeListingSelectedBeforePublication(t *testing
 		Location:    "gs://listings/lab/",
 		ScopePrefix: "lab/",
 		ImportedAt:  ended,
+		UseError: &storage.InventoryError{
+			Code:    "INVENTORY_NOT_USABLE",
+			Details: map[string]any{"reason": storage.UseRefusedUnreadable},
+		},
 		Result: storage.InventoryResult{
 			Coverage:          storage.InventoryCoverageFull,
 			ListingStartedAt:  &useBegan,
@@ -34,13 +38,6 @@ func TestAutomaticScopedUseKeepsWholeListingSelectedBeforePublication(t *testing
 	if _, created, err := record.store.InsertExternalInventory(ctx, scoped); err != nil || !created {
 		t.Fatalf("record scoped listing: created = %t, error = %v", created, err)
 	}
-	refusal := storage.InventoryError{
-		Code:    "INVENTORY_NOT_USABLE",
-		Details: map[string]any{"reason": storage.UseRefusedUnreadable},
-	}
-	if err := record.store.RecordInventoryUseRefusal(ctx, scoped.ID, refusal); err != nil {
-		t.Fatal(err)
-	}
 
 	prepared := record.use(t, scoped.ID, ended)
 	prepared.Handle.Location = scoped.Location
@@ -48,14 +45,6 @@ func TestAutomaticScopedUseKeepsWholeListingSelectedBeforePublication(t *testing
 		t.Fatalf("publish whole listing: changed = %t, error = %v", result.Changed, err)
 	}
 	if _, err := record.store.PutInventoryInUse(ctx, prepared, ended); err != nil {
-		t.Fatal(err)
-	}
-
-	newRefusal := storage.InventoryError{
-		Code:    "INVENTORY_NOT_USABLE",
-		Details: map[string]any{"reason": storage.UseRefusedVolumeChanged},
-	}
-	if err := record.store.RecordInventoryUseRefusal(ctx, scoped.ID, newRefusal); err != nil {
 		t.Fatal(err)
 	}
 

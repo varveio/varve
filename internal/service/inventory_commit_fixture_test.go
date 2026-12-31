@@ -6,6 +6,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -17,7 +18,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/varveio/varve/internal/dropoff"
@@ -38,6 +38,9 @@ type commitFixture struct {
 
 	// listings reads what a location names, nil for the server's own reader.
 	listings storage.ListingReader
+
+	// uses prepares the use of an inventory, nil for the server's own.
+	uses storage.InventoryUsePreparer
 
 	// inPlace makes listing name a location, and no drop-off.
 	inPlace bool
@@ -147,8 +150,24 @@ func commit(ctx context.Context, t *testing.T, handler http.Handler, at namedLis
 	return call(ctx, t, handler, http.MethodPost, "/api/v1/storage/"+at.storage+"/inventories/commit", "application/json", string(body))
 }
 
-// committed is the inventory that handler answers, with created, to a commit.
+// committed is the inventory that handler answers, with created, to a commit. One
+// that the commit created is waited for, and must complete.
 func committed(t *testing.T, handler http.Handler, at namedListing, more map[string]any, created bool) map[string]any {
+	t.Helper()
+	inventory := started(t, handler, at, more, created)
+	if !created {
+		return inventory
+	}
+	inventory = ended(t, handler, inventory["id"].(string))
+	if inventory["status"] != "completed" {
+		t.Fatalf("the inventory committed ended as %v, want it completed", inventory)
+	}
+	return inventory
+}
+
+// started is the inventory that handler answers, with created, to a commit, as
+// it is then.
+func started(t *testing.T, handler http.Handler, at namedListing, more map[string]any, created bool) map[string]any {
 	t.Helper()
 	status, answer := commit(t.Context(), t, handler, at, more)
 	want := http.StatusOK
@@ -159,6 +178,27 @@ func committed(t *testing.T, handler http.Handler, at namedListing, more map[str
 		t.Fatalf("commitInventory = %d %v, want %d", status, answer, want)
 	}
 	return answer["inventory"].(map[string]any)
+}
+
+// ended reads the inventory id until its commit has ended.
+func ended(t *testing.T, handler http.Handler, id string) map[string]any {
+	t.Helper()
+	return swathtest.WaitEnded(t, func(method, target, body string) (int, map[string]any) {
+		return call(t.Context(), t, handler, method, target, "application/json", body)
+	}, id)
+}
+
+// failed commits at with more members, checks that its inventory fails with the
+// error code, of the whole details, and returns it. Nil details are any.
+func failed(t *testing.T, handler http.Handler, at namedListing, more map[string]any, code string, details map[string]any) map[string]any {
+	t.Helper()
+	inventory := ended(t, handler, started(t, handler, at, more, true)["id"].(string))
+	failure, _ := inventory["error"].(map[string]any)
+	got, _ := failure["details"].(map[string]any)
+	if inventory["status"] != "failed" || inventory["result"] != nil || inventory["in_use"] != false || failure["code"] != code || details != nil && !reflect.DeepEqual(got, details) {
+		t.Fatalf("the inventory committed ended as %v, want it failed for %s %v", inventory, code, details)
+	}
+	return inventory
 }
 
 // wantRefusal checks a refusal's status, code and whole details.
@@ -241,16 +281,10 @@ func (fixture commitFixture) left(t *testing.T, id string) []string {
 }
 
 // folderReader reads the listing in folder for any location, as an object
-// store's is read, after it calls before. The listing was made just now.
-type folderReader struct {
-	folder string
-	before func(ctx context.Context)
-}
+// store's is read. The listing was made just now.
+type folderReader struct{ folder string }
 
 func (reader folderReader) ReadListing(ctx context.Context, _ string, binding storage.RefreshBinding, check storage.ManifestCheck) (storage.ImportedListing, error) {
-	if reader.before != nil {
-		reader.before(ctx)
-	}
 	anyManifest := func(storage.ImportedListing) error { return nil }
 	open := func() (*os.Root, error) { return os.OpenRoot(reader.folder) }
 	read, err := listingread.New(nil, listingread.Options{}).ReadReceived(ctx, open, binding, anyManifest)
@@ -261,6 +295,21 @@ func (reader folderReader) ReadListing(ctx context.Context, _ string, binding st
 	read.Snapshot = []byte("pins")
 	read.ListingStartedAt, read.ListingFinishedAt, read.PublishedAt = &now, &now, &now
 	return read, check(read)
+}
+
+// pausedReader calls during as it reads a listing whose manifest passes check, so
+// not in the read before a commit's answer.
+type pausedReader struct {
+	storage.ListingReader
+	during func(ctx context.Context)
+}
+
+func (reader pausedReader) ReadListing(ctx context.Context, location string, binding storage.RefreshBinding, check storage.ManifestCheck) (storage.ImportedListing, error) {
+	read, err := reader.ListingReader.ReadListing(ctx, location, binding, check)
+	if err == nil {
+		reader.during(ctx)
+	}
+	return read, err
 }
 
 // bothWays runs test for each way that a commit names a listing, over a record
@@ -274,34 +323,6 @@ func bothWays(t *testing.T, test func(t *testing.T, fixture commitFixture)) {
 	})
 }
 
-// bothWaysTimed is bothWays, each on a clock of its own. A location's listing is
-// read from a folder there, so it can be recorded and not be put in use.
-func bothWaysTimed(t *testing.T, test func(t *testing.T, fixture commitFixture)) {
-	t.Helper()
-	t.Run("handle", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) { test(t, newCommitFixture(t)) })
-	})
-	t.Run("location", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			fixture := newLocationFixture(t)
-			fixture.listings = folderReader{folder: swathtest.Dataset(t, swathtest.S3Objects)}
-			fixture.record.Handler = fixture.over(t, fixture.record.store, nil)
-			test(t, fixture)
-		})
-	})
-}
-
-// timed is how long request takes on the clock of the synctest bubble it runs
-// in. The cleanup that the fixture's own requests left in the background ends
-// first (synctest.Wait): while it held the drop-offs' lock, request would wait
-// for it, and the clock would count that wait too.
-func timed(request func()) time.Duration {
-	synctest.Wait()
-	began := time.Now()
-	request()
-	return time.Since(began)
-}
-
 // listing is a listing to commit in the fixture's own way: put at a new
 // drop-off, or at the location of that name.
 func (fixture commitFixture) listing(t *testing.T, name string) namedListing {
@@ -312,15 +333,24 @@ func (fixture commitFixture) listing(t *testing.T, name string) namedListing {
 	return fixture.drop(t, "scratch", "upload", "client", fixture.list(t))
 }
 
-// whileRead is the fixture's API, which calls during as it reads a listing.
+// whileRead is the fixture's API, which calls during as a commit reads its
+// listing, after its answer.
 func (fixture commitFixture) whileRead(t *testing.T, during func(ctx context.Context)) http.Handler {
 	t.Helper()
 	if fixture.inPlace {
-		fixture.listings = folderReader{folder: swathtest.Dataset(t, swathtest.S3Objects), before: during}
+		fixture.listings = pausedReader{listingread.New(fixture.record.store, listingread.Options{RecordHome: fixture.record.backend.Home}).Importer(), during}
 	}
 	return fixture.over(t, fixture.record.store, func(inbox storage.ListingInbox) storage.ListingInbox {
 		return faultInbox{ListingInbox: inbox, copying: during}
 	})
+}
+
+// wantNoCopy checks that commits left no file in the folder of the storage id.
+func (fixture commitFixture) wantNoCopy(t *testing.T, id string) {
+	t.Helper()
+	if left := fixture.left(t, id); len(left) != 0 {
+		t.Errorf("there are the files %q, want none", left)
+	}
 }
 
 // wantNothing checks that a commit left no inventory of the storage slug, whose
@@ -354,24 +384,51 @@ func (fixture commitFixture) receiver(store storage.InventoryReceiveStore, shape
 	if listings == nil {
 		listings = reads.Importer()
 	}
-	importer := storage.NewInventoryImporter(store, listings, backend.Refresher, nil, nil)
-	return storage.NewInventoryReceiver(importer, store, inbox, files, backend.Lister.Deletions(), backend.ListingHome, backend.Home)
+	uses := fixture.uses
+	if uses == nil {
+		uses = backend.Refresher
+	}
+	importer := storage.NewInventoryImporter(store, listings, uses, nil, nil)
+	return storage.NewInventoryReceiver(importer, store, inbox, files, backend.Lister, backend.ListingHome, backend.Home)
+}
+
+// unprepared prepares no use of an inventory.
+type unprepared struct{ storage.InventoryUsePreparer }
+
+func (unprepared) PrepareAutomaticUse(context.Context, storage.UsableInventory, string) (storage.InventoryUse, error) {
+	return storage.InventoryUse{}, errors.New("the listing could not be read then")
+}
+
+// usesAfter calls before as it prepares a use.
+type usesAfter struct {
+	storage.InventoryUsePreparer
+	before func()
+}
+
+func (uses usesAfter) PrepareAutomaticUse(ctx context.Context, inventory storage.UsableInventory, location string) (storage.InventoryUse, error) {
+	uses.before()
+	return uses.InventoryUsePreparer.PrepareAutomaticUse(ctx, inventory, location)
 }
 
 // eventStore is the record of a commit during which other things happen. insert
-// and use run before the write they are named after. usable runs before an
-// inventory is read by its ID, and find before one is looked for by its handle
-// or place. The error of each is the call's.
+// and settle run before the write they are named after, get before an inventory
+// is read by its ID, and find before one is looked for by its handle or place.
+// The error of each is the call's.
 type eventStore struct {
 	*sqlite.Store
-	insert, use, usable, find func(ctx context.Context) error
+	insert, settle, get, find func(ctx context.Context) error
 
-	// inserted runs once the row is written, before its writer knows.
-	inserted func()
+	// lost is what the write of a row fails with once the row is written, and
+	// settleLost the same of a settlement.
+	lost, settleLost error
 
-	// lost is what the write of a row fails with once the row is written.
-	lost error
+	// settled runs once a settlement is written.
+	settled func()
 }
+
+// errLostAcknowledgement is the failure of a write whose commit was not
+// acknowledged.
+var errLostAcknowledgement = errors.New("the connection was lost before the commit was acknowledged")
 
 // before is the error of event, which runs when there is one.
 func before(ctx context.Context, event func(ctx context.Context) error) error {
@@ -381,40 +438,36 @@ func before(ctx context.Context, event func(ctx context.Context) error) error {
 	return event(ctx)
 }
 
-func (store eventStore) InsertReceivedInventory(ctx context.Context, row storage.ExternalInventory) (storage.InventoryRecord, bool, error) {
-	return store.inserting(ctx, row, store.Store.InsertReceivedInventory)
-}
-
-func (store eventStore) InsertExternalInventory(ctx context.Context, row storage.ExternalInventory) (storage.InventoryRecord, bool, error) {
-	return store.inserting(ctx, row, store.Store.InsertExternalInventory)
-}
-
-func (store eventStore) inserting(ctx context.Context, row storage.ExternalInventory, insert func(context.Context, storage.ExternalInventory) (storage.InventoryRecord, bool, error)) (storage.InventoryRecord, bool, error) {
+func (store eventStore) InsertCommit(ctx context.Context, row storage.PendingCommit) (storage.InventoryRecord, bool, error) {
 	if err := before(ctx, store.insert); err != nil {
 		return storage.InventoryRecord{}, false, err
 	}
-	recorded, created, err := insert(ctx, row)
-	if store.inserted != nil {
-		store.inserted()
-	}
+	recorded, created, err := store.Store.InsertCommit(ctx, row)
 	if err == nil && store.lost != nil {
 		return storage.InventoryRecord{}, false, store.lost
 	}
 	return recorded, created, err
 }
 
-func (store eventStore) PutReceivedInventoryInUse(ctx context.Context, use storage.InventoryUse, now time.Time, home string) (storage.InventoryUseResult, []storage.ListingFiles, error) {
-	if err := before(ctx, store.use); err != nil {
-		return storage.InventoryUseResult{}, nil, err
+func (store eventStore) SettleCommit(ctx context.Context, settlement storage.CommitSettlement, home string) (bool, []storage.ListingFiles, error) {
+	if err := before(ctx, store.settle); err != nil {
+		return false, nil, err
 	}
-	return store.Store.PutReceivedInventoryInUse(ctx, use, now, home)
+	settled, dropped, err := store.Store.SettleCommit(ctx, settlement, home)
+	if store.settled != nil {
+		store.settled()
+	}
+	if err == nil && store.settleLost != nil {
+		return false, nil, store.settleLost
+	}
+	return settled, dropped, err
 }
 
-func (store eventStore) UsableInventory(ctx context.Context, id extid.Payload) (storage.UsableInventory, error) {
-	if err := before(ctx, store.usable); err != nil {
-		return storage.UsableInventory{}, err
+func (store eventStore) GetInventoryRecord(ctx context.Context, id extid.Payload) (storage.InventoryRecord, error) {
+	if err := before(ctx, store.get); err != nil {
+		return storage.InventoryRecord{}, err
 	}
-	return store.Store.UsableInventory(ctx, id)
+	return store.Store.GetInventoryRecord(ctx, id)
 }
 
 func (store eventStore) FindCommittedInventory(ctx context.Context, id extid.StorageID, commitKey string) (storage.InventoryRecord, bool, error) {
@@ -429,16 +482,6 @@ func (store eventStore) FindExternalInventory(ctx context.Context, id extid.Stor
 		return storage.InventoryRecord{}, false, err
 	}
 	return store.Store.FindExternalInventory(ctx, id, location, manifestSHA256)
-}
-
-// timeEnds is an event that lasts until the commit's time is over. What the
-// commit asks after that has no time limit, and goes on.
-func timeEnds(ctx context.Context) error {
-	if _, bounded := ctx.Deadline(); !bounded {
-		return nil
-	}
-	<-ctx.Done()
-	return ctx.Err()
 }
 
 // faultInbox gives each copy the functions that stand in for its reads and
@@ -507,28 +550,6 @@ func (fixture commitFixture) putAside(t *testing.T) string {
 		t.Error(err)
 	}
 	return copied
-}
-
-// recorded writes the inventory of the listing at a drop-off to the record, as
-// its commit does, and returns its ID. It is not in use and has no copy.
-func (fixture commitFixture) recorded(t *testing.T, at namedListing) string {
-	t.Helper()
-	id, err := extid.ParseStorageID(fixture.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload := extid.Payload{1}
-	started, count, size := time.Now(), int64(2), int64(8)
-	row := storage.ExternalInventory{
-		ID: payload, StorageID: id, ImportedAt: started, Origin: storage.OriginClient, CommitKey: storage.CommitKey(at.handle),
-		UseError: &storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": "use_not_finished"}},
-		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: &count, SizeBytes: &size,
-			ListingStartedAt: &started, ListingFinishedAt: started, ManifestSHA256: strings.TrimPrefix(at.digest, "sha256:")},
-	}
-	if _, created, err := fixture.record.store.InsertReceivedInventory(t.Context(), row); err != nil || !created {
-		t.Fatalf("InsertReceivedInventory = %t, %v", created, err)
-	}
-	return extid.NewInventoryID(payload).String()
 }
 
 // holds checks that the storage scratch has the inventories ids, and that its

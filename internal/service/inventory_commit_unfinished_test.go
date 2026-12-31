@@ -9,12 +9,14 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestAnUnfinishedCommittedInventoryIsShown records inventories a client
 // commits, received and external, in each status without a result, and reads
-// each one alone, in the list and in the list of its status. Each is shown in
-// the status recorded, with no attempt, and no read settles it.
+// each one alone, in the list and in the list of its status. No process carries
+// one that is active, so the first read settles it: interrupted, or canceled
+// when that was asked for. Each is then shown with no attempt and no result.
 func TestAnUnfinishedCommittedInventoryIsShown(t *testing.T) {
 	record := newListerRecord(t)
 	_, inUseFolder := record.CompletedListing(t)
@@ -28,15 +30,18 @@ func TestAnUnfinishedCommittedInventoryIsShown(t *testing.T) {
 		name                                     string
 		started, finished, canceled, interrupted any
 		listingError                             any
-		member                                   string
+		ends, member                             string
 	}{
-		{name: "pending", member: "stage"},
-		{name: "running", started: 1},
-		{name: "canceling", started: 1, canceled: 1, member: "cancel_requested_at"},
+		{name: "pending", ends: "interrupted", member: "interruption_reason"},
+		{name: "running", started: 1, ends: "interrupted", member: "interruption_reason"},
+		{name: "canceling", started: 1, canceled: 1, ends: "canceled", member: "cancel_requested_at"},
 		{name: "interrupted", started: 1, finished: 2, interrupted: "process_lost", member: "interruption_reason"},
 		{name: "failed", started: 1, finished: 2, listingError: `{"code":"LISTING_FAILED","details":{"reason":"incomplete"}}`, member: "error"},
 		{name: "canceled", started: 1, finished: 2, canceled: 1, member: "cancel_requested_at"},
 	} {
+		if status.ends == "" {
+			status.ends = status.name
+		}
 		for _, kept := range []struct {
 			ownership, origin string
 			location          any
@@ -57,16 +62,20 @@ func TestAnUnfinishedCommittedInventoryIsShown(t *testing.T) {
 
 				named := extid.NewInventoryID(id).String()
 				code, shown := record.serve(http.MethodGet, "/api/v1/inventories/"+named, "")
-				if code != http.StatusOK || shown["status"] != status.name || shown["origin"] != kept.origin || shown["attempt"] != nil || shown["result"] != nil {
-					t.Fatalf("getInventory = %d %v, want it %s without an attempt or a result", code, shown, status.name)
+				if code != http.StatusOK || shown["status"] != status.ends || shown["origin"] != kept.origin || shown["attempt"] != nil || shown["result"] != nil {
+					t.Fatalf("getInventory = %d %v, want it %s without an attempt or a result", code, shown, status.ends)
 				}
-				if status.member != "" && shown[status.member] == nil {
+				if shown[status.member] == nil {
 					t.Errorf("getInventory = %v, want its %s", shown, status.member)
+				}
+				if status.ends == "interrupted" {
+					code, answer := record.serve(http.MethodPost, "/api/v1/inventories/"+named+"/resume", "")
+					swathtest.WantError(t, "resumeInventory", code, answer, http.StatusConflict, "INVENTORY_NOT_RESUMABLE", map[string]any{"inventory_id": named, "status": "interrupted", "reason": "committed_listing"})
 				}
 				for route, count := range map[string]int{
 					"/api/v1/inventories":                                    2,
 					"/api/v1/inventories?storage=work":                       2,
-					"/api/v1/inventories?storage=work&status=" + status.name: 1,
+					"/api/v1/inventories?storage=work&status=" + status.ends: 1,
 				} {
 					code, listed := record.serve(http.MethodGet, route, "")
 					items, _ := listed["items"].([]any)
@@ -76,10 +85,10 @@ func TestAnUnfinishedCommittedInventoryIsShown(t *testing.T) {
 					found := false
 					for _, item := range items {
 						item := item.(map[string]any)
-						found = found || item["id"] == named && item["status"] == status.name
+						found = found || item["id"] == named && item["status"] == status.ends
 					}
 					if !found {
-						t.Errorf("GET %s = %v, want %s %s", route, listed, named, status.name)
+						t.Errorf("GET %s = %v, want %s %s", route, listed, named, status.ends)
 					}
 				}
 			})

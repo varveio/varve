@@ -26,6 +26,7 @@ import (
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 func listTreeForPatch(t *testing.T, tree string) string {
@@ -87,9 +88,10 @@ func TestReserveDropOffWithPlanTokenRefusals(t *testing.T) {
 	msum := sha256.Sum256(manifestBytes)
 	mdigest := storage.ManifestDigest(hex.EncodeToString(msum[:]))
 	commitRes, err := record.client.CommitInventoryWithResponse(t.Context(), "remote", apiv1.CommitInventoryRequest{Handle: &res.JSON201.Handle, ManifestDigest: &mdigest})
-	if err != nil || commitRes.JSON201 == nil || !commitRes.JSON201.Inventory.InUse {
+	if err != nil || commitRes.JSON201 == nil {
 		t.Fatalf("commitInventory = %v %v", err, commitRes)
 	}
+	waitInUse(t, record.client, commitRes.JSON201.Inventory.ID)
 
 	clock := &setClock{}
 	clock.set(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC))
@@ -184,6 +186,26 @@ func TestReserveDropOffWithPlanTokenRefusals(t *testing.T) {
 	}
 }
 
+// waitInUse waits until the commit of the inventory id has ended, and requires it
+// in use.
+func waitInUse(t *testing.T, client *apiv1.ClientWithResponses, id string) {
+	t.Helper()
+	swathtest.Poll(t, "inventory "+id, func() bool {
+		answer, err := client.GetInventoryWithResponse(t.Context(), id, nil)
+		if err != nil || answer.JSON200 == nil {
+			t.Fatalf("getInventory = %v %v", answer, err)
+		}
+		inventory := answer.JSON200
+		if inventory.Status == apiv1.InventoryStatusRunning {
+			return false
+		}
+		if !inventory.InUse {
+			t.Fatalf("the inventory ended as %+v, want it in use", inventory)
+		}
+		return true
+	})
+}
+
 // TestCompletePathRefreshPatchDropOff exercises the full 4-step drop-off
 // patch sequence (begin -> reserve -> upload -> complete), C1/C5/C14/C17
 // refusals keeping the drop-off usable until completion succeeds, and replay
@@ -220,6 +242,7 @@ func TestCompletePathRefreshPatchDropOff(t *testing.T) {
 		t.Fatalf("commitInventory = %v %v", err, commitRes)
 	}
 	invID := commitRes.JSON201.Inventory.ID
+	waitInUse(t, record.client, invID)
 
 	// Add a new file in a/ and generate a real patch via ArmPatch.
 	if err := os.WriteFile(filepath.Join(tree, "a", "two.txt"), []byte("world!"), 0o644); err != nil {

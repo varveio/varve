@@ -6,9 +6,8 @@ package storage
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
-	"time"
+	"sync"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -43,57 +42,84 @@ type ListingInbox interface {
 	Copy(ctx context.Context, id extid.StorageID, drop DropOff) (CopiedListing, error)
 
 	// Sweep removes what commits to the storage id that stopped over
-	// swathlist.AbandonedStagingAge ago left. The files of an inventory that
-	// recorded reports stay, so a wrong false from it loses files.
-	Sweep(ctx context.Context, id extid.StorageID, recorded func(context.Context, extid.Payload) (bool, error)) error
+	// swathlist.AbandonedStagingAge ago left: copies that were never whole, and the
+	// files of each inventory that given reports as given up. So a wrong true from
+	// it loses files.
+	Sweep(ctx context.Context, id extid.StorageID, given GivenUp) error
+
+	// SweepAll is Sweep of every storage that has a folder of inventories and that
+	// known reports.
+	SweepAll(ctx context.Context, known func(context.Context, extid.StorageID) (bool, error), given GivenUp) error
+
+	CommitHolds
 }
+
+// GivenUp reports whether the record says that the files of the inventory, in the
+// folder of the storage, are not needed any more.
+type GivenUp func(ctx context.Context, id extid.StorageID, inventory extid.Payload) (bool, error)
 
 // InventoryReceiveStore is the record a received listing is written to.
 type InventoryReceiveStore interface {
 	InventoryImportStore
 
-	// GetFilesystemByID is the Filesystem with the ID, or ErrFilesystemNotFound.
-	GetFilesystemByID(ctx context.Context, id extid.Payload) (FilesystemRecord, error)
-
 	// GetBucketByID is the Bucket with the ID, or ErrBucketNotFound.
 	GetBucketByID(ctx context.Context, id extid.Payload) (BucketRecord, error)
 
+	// GetInventoryRecord reads the inventory id, ErrInventoryNotFound when the
+	// record has none.
+	GetInventoryRecord(ctx context.Context, id extid.Payload) (InventoryRecord, error)
+
+	// FindExternalInventory is the inventory of the storage recorded from
+	// location with the manifest manifestSHA256, and whether there is one.
+	// It first refuses a digest that CheckManifestSHA256 refuses.
+	FindExternalInventory(ctx context.Context, id extid.StorageID, location, manifestSHA256 string) (InventoryRecord, bool, error)
+
 	// FindCommittedInventory is the inventory that commitKey recorded in the
-	// storage, as it is now, and whether there is one.
+	// storage, as it is now, and whether there is one: a commit on its way, or one
+	// that completed.
 	FindCommittedInventory(ctx context.Context, id extid.StorageID, commitKey string) (InventoryRecord, bool, error)
 
-	// InsertReceivedInventory records row, whose Location is empty, alone in one
-	// transaction. When the storage has an inventory of row's CommitKey already,
-	// it writes nothing and returns that one with false. row's own files are then
-	// no inventory's. A row of OriginClient is refused (CheckClientRead) unless a
-	// client reads the storage, as the transaction finds it.
+	// InsertCommit records row running, alone in one transaction. When the storage
+	// has an inventory of row's CommitKey, of its Location and ManifestSHA256, or
+	// an active one, it writes nothing and returns that one with false. A row of
+	// OriginClient is refused (CheckClientRead) unless a client reads the storage,
+	// as the transaction finds it. It first refuses a row that PendingCommit.Check
+	// refuses.
 	//
-	// An error may mean that the row was committed, or still will be, so removing
-	// row's files after one is unsafe. Only a refusal says that nothing was
-	// written: ErrStorageNotFound, an apierr.Error of any code but INTERNAL and
-	// UNAVAILABLE, an error marked NothingWritten (such as a retryable
-	// UNAVAILABLE returned before any commit could begin), or the error of ctx
-	// with no apierr.Error. The last is the answer to a ctx that has ended before
-	// the call. A store that cannot tell what a write that ctx ended did returns
-	// INTERNAL or UNAVAILABLE without NothingWritten.
+	// An error may mean that the row was committed, or still will be. Only a
+	// refusal says that nothing was written: ErrStorageNotFound, an apierr.Error of
+	// any code but INTERNAL and UNAVAILABLE, an error marked NothingWritten (such as
+	// a retryable UNAVAILABLE returned before any commit could begin), or the error
+	// of ctx with no apierr.Error. The last is the answer to a ctx that has ended
+	// before the call. A store that cannot tell what a write that ctx ended did
+	// returns INTERNAL or UNAVAILABLE without NothingWritten.
+	InsertCommit(ctx context.Context, row PendingCommit) (InventoryRecord, bool, error)
+
+	CommitSettler
+}
+
+// CommitSettler is the record that the end of a commit is written to.
+type CommitSettler interface {
+	// SettleCommit writes how the commit of an active inventory that is not
+	// managed ended, in one transaction with its use or the refusal of it; false
+	// when the inventory was not active, or a cancel was asked for that the
+	// settlement did not see (CancelSeen), and nothing was written. It first
+	// refuses, writing nothing, what CommitSettlement.Check refuses.
 	//
-	// After any other error, a row not visible within
-	// swathlist.AbandonedStagingAge of the files being kept never will be. A store
-	// keeps this by docs/internals/inventories.md#recording-a-received-listing.
-	InsertReceivedInventory(ctx context.Context, row ExternalInventory) (InventoryRecord, bool, error)
-
-	// PutReceivedInventoryInUse is PutInventoryInUse of a received inventory. One
-	// of OriginClient is refused when no client reads the storage. One of the
-	// whole storage applies, in the same transaction, the storage's retention to
-	// those of its origin. The Filesystem that holds home loses the registration
-	// of each folder deleted. The files returned are the deleted inventories', for
-	// the caller to remove after the commit.
-	PutReceivedInventoryInUse(ctx context.Context, use InventoryUse, now time.Time, home string) (InventoryUseResult, []ListingFiles, error)
-
-	// DeleteSurplusReceivedInventories deletes the storage's received inventories
-	// not in use, but the newest kept of each origin. It returns their files, for
-	// the caller to remove after the commit.
-	DeleteSurplusReceivedInventories(ctx context.Context, id extid.StorageID, kept int) ([]ListingFiles, error)
+	// Only a completed inventory keeps its commit key. One of OriginClient is not
+	// put in use when no client reads the storage any more, and its use_error is
+	// then use_not_finished. One of the whole storage that is put in use applies
+	// the storage's retention to those of its origin, and the Filesystem that holds
+	// home loses the registration of each folder deleted. Then, unless the
+	// retention is RetentionAll or KeptUnused is 0, the storage's received
+	// inventories not in use are deleted, but the newest KeptUnused completed ones
+	// of each origin and, apart from them, the newest KeptUnused commits that ended
+	// otherwise, kept in place or not. The files returned are the deleted
+	// inventories', for the caller to remove after the commit: one kept in place
+	// has none.
+	//
+	// An error leaves open what InsertCommit's does.
+	SettleCommit(ctx context.Context, settlement CommitSettlement, home string) (bool, []ListingFiles, error)
 }
 
 // InventoryReceiver receives listings that clients send to record as
@@ -103,87 +129,45 @@ type InventoryReceiver struct {
 	store    InventoryReceiveStore
 	inbox    ListingInbox
 	remove   ListingFilesRemover
-	// deletions are what the commits of this process deleted.
-	deletions *InventoryDeletions
+	// lister carries the commits of this process and settles those of others.
+	lister *InventoryLister
+
+	// beginning lets one commit of a storage at a time go from the look for what it
+	// repeats to its record, so that of the same commits sent at once each finds
+	// the first.
+	beginning storageTurns
+
+	// unknown are the storages and inventories that SweepLeft last left as the
+	// record does not have them.
+	unknownMu sync.Mutex
+	unknown   []string
 
 	home       string
 	recordHome string
 }
 
 // NewInventoryReceiver returns the receiver over importer, store and inbox,
-// which removes what retention deletes with remove and remembers it in
-// deletions, its process's lister's. home is the absolute folder
-// whose inventories folder keeps the listings, as the store reads it.
-// recordHome is that home as it was given, by which the record finds the
-// Filesystem that holds it.
-func NewInventoryReceiver(importer *InventoryImporter, store InventoryReceiveStore, inbox ListingInbox, remove ListingFilesRemover, deletions *InventoryDeletions, home, recordHome string) *InventoryReceiver {
-	return &InventoryReceiver{importer: importer, store: store, inbox: inbox, remove: remove, deletions: deletions, home: home, recordHome: recordHome}
+// which removes what retention deletes with remove. lister, its process's,
+// carries the commits beside its listings, so that its Close stops both. home is
+// the absolute folder whose inventories folder keeps the listings, as the store
+// reads it. recordHome is that home as it was given, by which the record finds
+// the Filesystem that holds it.
+func NewInventoryReceiver(importer *InventoryImporter, store InventoryReceiveStore, inbox ListingInbox, remove ListingFilesRemover, lister *InventoryLister, home, recordHome string) *InventoryReceiver {
+	return &InventoryReceiver{importer: importer, store: store, inbox: inbox, remove: remove, lister: lister, home: home, recordHome: recordHome}
 }
 
-// keptUnusedReceived is the most received inventories not in use that a storage
-// whose retention is not RetentionAll keeps of each origin after a commit that
-// records one. It keeps unused listings from filling the record's disk. A write
-// made after its commit ended can leave one more until the next commit.
+// keptUnusedReceived is the most completed received inventories not in use that
+// a storage whose retention is not RetentionAll keeps of each origin after a
+// commit. It keeps unused listings from filling the record's disk. As many
+// commits that did not complete, which hold no files, are kept beside them, so
+// that a failed commit never costs a listing.
 const keptUnusedReceived = 8
 
 // Received is what a call of Commit did. Created says whether the call recorded
-// Inventory. Cleanup is why files no longer needed were not all removed, and
-// changes nothing else.
+// Inventory.
 type Received struct {
 	Inventory InventoryRecord
 	Created   bool
-	Cleanup   error
-
-	// NotUsed is why Commit did not put the inventory in use, when that was no
-	// refusal of the inventory, as when its time ran out. The inventory's
-	// use_error is then use_not_finished.
-	NotUsed error
-
-	// Checked reports that the listing passed its checks, after which the end of
-	// the call's context no longer stops it.
-	Checked bool
-}
-
-// requestEnd is ctx's error once it has ended or its deadline has passed, for
-// the last look at ctx before context.WithoutCancel. A deadline can pass before
-// its timer fires. ctx is then waited for, so that it has the error and the
-// context.Cause of what ended it.
-func requestEnd(ctx context.Context) error {
-	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
-		<-ctx.Done()
-	}
-	return ctx.Err()
-}
-
-// dropSurplus deletes the received inventories past keptUnusedReceived, and
-// returns them. It deletes none of a storage whose retention is RetentionAll.
-func (receiver *InventoryReceiver) dropSurplus(ctx context.Context, id extid.StorageID) ([]extid.Payload, error) {
-	retention, err := receiver.retention(ctx, id)
-	if err != nil || retention == RetentionAll {
-		return nil, err
-	}
-	dropped, err := receiver.store.DeleteSurplusReceivedInventories(ctx, id, keptUnusedReceived)
-	return inventoriesOf(dropped), errors.Join(err, receiver.removeListings(ctx, dropped))
-}
-
-// retention is the retention of the storage id, RetentionAll for one that is
-// gone, which has no inventory to delete.
-func (receiver *InventoryReceiver) retention(ctx context.Context, id extid.StorageID) (InventoryRetention, error) {
-	var retention InventoryRetention
-	var err error
-	if id.Type == extid.Bucket {
-		var bucket BucketRecord
-		bucket, err = receiver.store.GetBucketByID(ctx, id.Payload)
-		retention = bucket.InventoryRetention
-	} else {
-		var filesystem FilesystemRecord
-		filesystem, err = receiver.store.GetFilesystemByID(ctx, id.Payload)
-		retention = filesystem.InventoryRetention
-	}
-	if errors.Is(err, ErrBucketNotFound) || errors.Is(err, ErrFilesystemNotFound) {
-		return RetentionAll, nil
-	}
-	return retention, err
 }
 
 // inventoriesOf are the inventories whose files dropped are.
@@ -195,12 +179,54 @@ func inventoriesOf(dropped []ListingFiles) []extid.Payload {
 	return ids
 }
 
-func (receiver *InventoryReceiver) recorded(ctx context.Context, id extid.Payload) (bool, error) {
-	_, err := receiver.store.UsableInventory(ctx, id)
-	if errors.Is(err, ErrInventoryNotFound) {
-		return false, nil
+// SweepLeft removes what the commits that stopped left, in every storage of the
+// record (ListingInbox.SweepAll). A server runs it as it starts and while it
+// serves. Files of a storage or an inventory that the record does not have stay,
+// as the record can be a new or an older one beside files that another names.
+// They are logged when they are not those that the call before found.
+func (receiver *InventoryReceiver) SweepLeft(ctx context.Context) error {
+	var storages, inventories []string
+	err := receiver.inbox.SweepAll(ctx, func(ctx context.Context, id extid.StorageID) (bool, error) {
+		_, err := receiver.store.InventoryAttachmentBinding(ctx, id)
+		switch {
+		case errors.Is(err, ErrStorageNotFound):
+			storages = append(storages, id.String())
+			return false, nil
+		case err != nil && !IsProviderNotListable(err):
+			return false, err
+		}
+		return true, nil
+	}, func(ctx context.Context, id extid.StorageID, inventory extid.Payload) (bool, error) {
+		given, known, err := receiver.givenUp(ctx, id, inventory)
+		if err == nil && !known {
+			inventories = append(inventories, extid.NewInventoryID(inventory).String())
+		}
+		return given, err
+	})
+
+	receiver.unknownMu.Lock()
+	defer receiver.unknownMu.Unlock()
+	unknown := slices.Concat(storages, inventories)
+	if logger := receiver.lister.logger; logger != nil && len(unknown) > 0 && !slices.Equal(unknown, receiver.unknown) {
+		logger.WarnContext(ctx, "files of inventories that this record does not have are left as they are",
+			"storage_count", len(storages), "inventory_count", len(inventories), "first", unknown[0])
 	}
-	return err == nil, err
+	receiver.unknown = unknown
+	return err
+}
+
+// givenUp reports whether the files of the inventory are those of a commit to the
+// storage id that ended without completing it, and whether the record has the
+// inventory. The files of the server's own listings stay when those fail.
+func (receiver *InventoryReceiver) givenUp(ctx context.Context, id extid.StorageID, inventory extid.Payload) (given, known bool, err error) {
+	record, err := receiver.store.GetInventoryRecord(ctx, inventory)
+	if errors.Is(err, ErrInventoryNotFound) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	return record.StorageID == id && record.Origin != OriginServer && record.Status != InventoryCompleted && !record.Status.Active(), true, nil
 }
 
 func (receiver *InventoryReceiver) removeListings(ctx context.Context, dropped []ListingFiles) error {
@@ -241,51 +267,10 @@ func CheckListingOrigin(id extid.StorageID, origin InventoryOrigin, filesystem F
 	return nil
 }
 
-// record keeps the copy in the folder of the inventory row and then records it,
-// or returns the inventory that the handle recorded already. An uncertainWrite
-// leaves the folder to afterFailedWrite. Any other failure removes it.
-//
-// The mark of drop (DropOff.Recording) is taken back only when the store wrote
-// nothing, or the record can be read and does not have the row.
-func (receiver *InventoryReceiver) record(ctx context.Context, copied CopiedListing, row ExternalInventory, drop DropOff) (Received, error) {
-	id := row.StorageID
-	if err := copied.Keep(ctx, row.ID); err != nil {
-		return Received{}, err
-	}
-	kept := []ListingFiles{copyOf(id, row.ID)}
-	removeKept := func() error {
-		return receiver.remove.RemoveListings(context.WithoutCancel(ctx), kept)
-	}
-
-	// The copy's publication can outlast the commit's allowance.
-	if err := requestEnd(ctx); err != nil {
-		return Received{Cleanup: removeKept()}, err
-	}
-	if err := drop.Recording(ctx); err != nil {
-		return Received{Cleanup: removeKept()}, err
-	}
-	notRecorded := func() error { return drop.NotRecorded(context.WithoutCancel(ctx)) }
-	recorded, created, err := receiver.store.InsertReceivedInventory(ctx, row)
-	switch {
-	case err != nil && rowUncertain(err):
-		deleted, cleanup := receiver.afterFailedWrite(ctx, id, row.ID, removeKept, notRecorded)
-		return Received{Inventory: InventoryRecord{Deleted: deleted}, Cleanup: cleanup}, uncertainWrite{err}
-	case err != nil:
-		return Received{Cleanup: errors.Join(removeKept(), notRecorded())}, err
-	}
-	result := Received{Inventory: recorded, Created: created}
-	if !created {
-		result.Cleanup = removeKept()
-	}
-	return result, nil
-}
-
 // ErrNothingWritten marks a write failure that happened before any commit could
 // take effect, such as timing out while waiting for a database connection or
 // rolling back before COMMIT. Wrap a retryable UNAVAILABLE or INTERNAL error
-// with NothingWritten so callers can safely clean up staged files and restore
-// drop-off state without another store read while still returning the wrapped
-// error to the client.
+// with NothingWritten so callers can clean up at once.
 var ErrNothingWritten = errors.New("storage: write failed before anything was written")
 
 // NothingWritten returns an error matching ErrNothingWritten while preserving
@@ -361,65 +346,41 @@ func writeUncertain(err error, refusals ...error) bool {
 	return false
 }
 
-// rowUncertain is writeUncertain of InsertReceivedInventory and
-// InsertExternalInventory.
+// rowUncertain is writeUncertain of InsertCommit.
 func rowUncertain(err error) bool {
 	return writeUncertain(err, ErrStorageNotFound, context.Canceled, context.DeadlineExceeded)
 }
 
-// uncertainWrite is the failure of a row's write that may have been made.
-type uncertainWrite struct{ error }
-
-func (write uncertainWrite) Unwrap() error { return write.error }
-
-// afterFailedWrite settles the files kept for the inventory id once its write
-// failed with its outcome open, and returns the inventories dropSurplus deleted.
-// An inventory recorded keeps them. Those of a
-// storage that is gone are removed, as no later commit to it sweeps them. The
-// others are left for ListingInbox.Sweep, as the write may still be made.
-//
-// The record is read by the inventory's ID, as a refresh can change its
-// manifest. When it can be read and does not name it, notRecorded tells the
-// drop-off.
-func (receiver *InventoryReceiver) afterFailedWrite(ctx context.Context, storageID extid.StorageID, id extid.Payload, remove, notRecorded func() error) ([]extid.Payload, error) {
-	ctx = context.WithoutCancel(ctx)
-	recorded, err := receiver.recorded(ctx, id)
-	if err != nil {
-		return nil, fmt.Errorf("leave the copy for the sweep: %w", err)
-	}
-	if recorded {
-		return receiver.dropSurplus(ctx, storageID)
-	}
-	unmarked := notRecorded()
-	if _, err := receiver.store.InventoryAttachmentBinding(ctx, storageID); errors.Is(err, ErrStorageNotFound) {
-		return nil, errors.Join(unmarked, remove())
-	}
-	return nil, unmarked
+// storageTurns gives one caller at a time the turn of a storage.
+type storageTurns struct {
+	mu    sync.Mutex
+	taken map[extid.StorageID]chan struct{}
 }
 
-// putInUse puts the received inventory recorded in use (InventoryImporter.use).
-// It returns it as the record then holds it, with what retention deleted.
-func (receiver *InventoryReceiver) putInUse(ctx context.Context, id extid.StorageID, recorded InventoryRecord) (InventoryRecord, []ListingFiles, error) {
-	if recorded.InUse {
-		return recorded, nil, nil
-	}
-	usable, err := receiver.store.UsableInventory(ctx, recorded.ID)
-	if err != nil {
-		return InventoryRecord{}, nil, err
-	}
-
-	var dropped []ListingFiles
-	if !usable.Record.InUse {
-		err := receiver.importer.use(ctx, id, usable, InventoryFolder(receiver.home, id, recorded.ID), func(use InventoryUse) error {
-			var err error
-			_, dropped, err = receiver.store.PutReceivedInventoryInUse(ctx, use, Instant(receiver.importer.now()), receiver.recordHome)
-			return err
-		})
-		if err != nil {
-			return InventoryRecord{}, nil, err
+// take waits for the turn of the storage id, which the caller gives back once.
+func (turns *storageTurns) take(ctx context.Context, id extid.StorageID) (giveBack func(), err error) {
+	for {
+		turns.mu.Lock()
+		before, busy := turns.taken[id]
+		if !busy {
+			mine := make(chan struct{})
+			if turns.taken == nil {
+				turns.taken = map[extid.StorageID]chan struct{}{}
+			}
+			turns.taken[id] = mine
+			turns.mu.Unlock()
+			return func() {
+				turns.mu.Lock()
+				defer turns.mu.Unlock()
+				delete(turns.taken, id)
+				close(mine)
+			}, nil
+		}
+		turns.mu.Unlock()
+		select {
+		case <-before:
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
 	}
-
-	stored, err := receiver.store.UsableInventory(ctx, recorded.ID)
-	return stored.Record, dropped, err
 }

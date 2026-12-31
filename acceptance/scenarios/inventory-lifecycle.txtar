@@ -202,6 +202,7 @@ def need($names):
 {
   "items": [
     {
+      "analysis": null,
       "anonymous": false,
       "attempt": 1,
       "attempt_started_at": "TIME",

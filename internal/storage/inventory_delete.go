@@ -84,7 +84,7 @@ func InventoryDeletionRefusal(record InventoryRecord) error {
 	details := map[string]any{"storage_id": record.StorageID.String(), "inventory_id": id}
 
 	if record.Status.Active() {
-		message := fmt.Sprintf("%s is being listed and is %s; cancel it first", id, record.Status)
+		message := fmt.Sprintf("%s is in progress (%s); cancel it first", id, record.Status)
 		return apierr.New(codeInventoryActive, message, details)
 	}
 	if record.InUse {

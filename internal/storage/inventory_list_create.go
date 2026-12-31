@@ -98,9 +98,10 @@ func (lister *InventoryLister) Create(ctx context.Context, id extid.StorageID, r
 //   - live + live -> join
 //   - live + report or report + live -> conflict
 //   - report + report -> join only if both are pinned with the exact same key
+//   - anything + a commit -> conflict
 func joinOrConflict(active InventoryRecord, incoming *preparedReport) (InventoryRecord, bool, error) {
 	if incoming == nil {
-		if active.IsReport() {
+		if active.IsReport() || active.Ownership != InventoryManaged {
 			return InventoryRecord{}, false, InventoryInProgress(active)
 		}
 		return active, false, nil
@@ -254,13 +255,13 @@ func (lister *InventoryLister) start(ctx context.Context, id extid.StorageID, ta
 	if err != nil {
 		return InventoryRecord{}, false, err
 	}
-	attemptCtx, err := lister.carry(inventoryID)
+	attemptCtx, err := lister.carry(carriedWork{inventory: inventoryID})
 	if err != nil {
 		return InventoryRecord{}, false, err
 	}
 	process, err := lister.runner.Hold(id, inventoryID)
 	if err != nil {
-		lister.drop(inventoryID)
+		lister.drop(carriedWork{inventory: inventoryID})
 		return InventoryRecord{}, false, err
 	}
 
@@ -271,7 +272,7 @@ func (lister *InventoryLister) start(ctx context.Context, id extid.StorageID, ta
 	}
 	record, created, err := lister.store.InsertPendingInventory(ctx, pending)
 	if err != nil || !created {
-		lister.drop(inventoryID)
+		lister.drop(carriedWork{inventory: inventoryID})
 		return record, false, errors.Join(err, process.Abandon())
 	}
 

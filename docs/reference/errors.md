@@ -356,11 +356,11 @@ Steps:
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: `SLUG already has an inventory in progress (INVENTORY_ID)`
+Sentence: `SLUG already has an inventory in progress (INVENTORY_ID)`. For `inventory analyze`, `SLUG already has another analysis in progress (of INVENTORY_ID)`.
 
 Steps:
 
-- `to stop that inventory: varve inventory cancel INVENTORY_ID`
+- `to stop that inventory: varve inventory cancel INVENTORY_ID`; for `inventory analyze`, `to stop that analysis` before the same command
 
 ## [INVENTORY_IN_USE](../../api/v1/cli/errors/INVENTORY_IN_USE.yaml)
 
@@ -400,11 +400,11 @@ Steps:
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: `INVENTORY_ID cannot be resumed: ` and `it is STATUS` for `status`, `its files are gone` for `workspace_missing`
+Sentence: `INVENTORY_ID cannot be resumed: ` and `it is STATUS` for `status`, `its files are gone` for `workspace_missing`, `report conversions cannot be resumed` for `report_conversion`, `its listing was sent or imported; run that command again` for `committed_listing`
 
 Steps:
 
-- `to list the storage anew: varve inventory create SLUG`
+- Except for `committed_listing`: `to list the storage anew: varve inventory create SLUG`
 
 ## [INVENTORY_CONFLICT](../../api/v1/cli/errors/INVENTORY_CONFLICT.yaml)
 

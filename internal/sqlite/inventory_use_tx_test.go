@@ -5,7 +5,6 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -416,30 +415,6 @@ func mapsEqualTimes(left, right map[string]time.Time) bool {
 		}
 	}
 	return true
-}
-
-// A refusal recorded after another transaction put the inventory in use,
-// as an import's that found its listing unreadable before a patch selected
-// it, writes nothing on that inventory.
-func TestUseRefusalSkipsTheInventoryInUse(t *testing.T) {
-	record := newUseRecord(t)
-	ended := useBegan.Add(time.Hour)
-	id := record.completed(t, 1, ended)
-	if _, err := record.commit(t, record.use(t, id, ended)); err != nil {
-		t.Fatal(err)
-	}
-
-	refusal := storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": storage.UseRefusedUnreadable}}
-	if err := record.store.RecordInventoryUseRefusal(t.Context(), id, refusal); err != nil {
-		t.Fatal(err)
-	}
-	var useError sql.NullString
-	if err := record.store.db.QueryRowContext(t.Context(), `SELECT use_error FROM inventories WHERE inventory_id = ?`, id[:]).Scan(&useError); err != nil {
-		t.Fatal(err)
-	}
-	if useError.Valid {
-		t.Fatalf("use_error = %q, want none", useError.String)
-	}
 }
 
 // A patch that found its inventory in use checks it again in its
