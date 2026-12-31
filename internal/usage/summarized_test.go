@@ -23,10 +23,12 @@ import (
 
 // memorySummaries answers Page and Summarize over rows in key order, by
 // swath's rules for an object store's inventory, and counts the calls,
-// keeping each Summarize's targets and options.
+// keeping each Summarize's targets and options and counting the pages asked
+// for their entries' values.
 type memorySummaries struct {
 	rows      []testRow
 	pages     int
+	valued    int
 	summaries int
 	calls     []summarizeCall
 }
@@ -39,6 +41,9 @@ type summarizeCall struct {
 
 func (run *memorySummaries) Page(_ context.Context, request listing.PageRequest) (listing.Page, error) {
 	run.pages++
+	if !request.OmitValues {
+		run.valued++
+	}
 	var page listing.Page
 	var level []listing.Entry
 	for _, item := range run.rows {
@@ -472,6 +477,9 @@ func TestSummarizedFallsBackToTheScan(t *testing.T) {
 		}
 		if paged := summaries.pages > 0; paged != test.paged || summaries.summaries != test.summaries {
 			t.Fatalf("%s: %d pages, %d Summarize calls, want pages %t and %d calls", test.name, summaries.pages, summaries.summaries, test.paged, test.summaries)
+		}
+		if summaries.valued != 0 {
+			t.Fatalf("%s: %d pages of the scope's children read their values, want names alone", test.name, summaries.valued)
 		}
 		if scanned := scans > 0; scanned != test.scanned {
 			t.Fatalf("%s: %d scans, want a scan %t", test.name, scans, test.scanned)

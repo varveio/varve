@@ -207,9 +207,10 @@ const (
 // UsageLimits().Rows rows of the inventory, counted from where its
 // keys lie (prefixRows), every one of which the sums of its child prefixes
 // read, as a usage report of the level reads them; or one with more than
-// sortEntries entries directly in it, counted by paging the level up to
-// that many. A level whose rows the key index does not place has its
-// entries counted alone. A refusal names prefix in details.path.
+// sortEntries entries directly in it, counted by paging the level's
+// names up to that many, without reading their values. A level whose rows
+// the key index does not place has its entries counted alone. A refusal
+// names prefix in details.path.
 func (source *listingSource) CheckLevelSortable(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, prefix string) error {
 	var count, entries int64
 	rowLimit := source.UsageLimits().Rows
@@ -226,7 +227,7 @@ func (source *listingSource) CheckLevelSortable(ctx context.Context, bucket stor
 		if count > rowLimit || count >= 0 && count <= source.sortEntries {
 			return false, nil
 		}
-		request := listing.PageRequest{Prefix: []byte(prefix), Limit: 1024}
+		request := listing.PageRequest{Prefix: []byte(prefix), OmitValues: true, Limit: 1024}
 		for {
 			page, err := inventory.Page(limited, request)
 			if err != nil {

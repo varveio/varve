@@ -6,6 +6,7 @@ package listingread_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -28,20 +29,20 @@ import (
 	"github.com/varveio/varve/internal/teststorage"
 )
 
-// countedReads is an inventory that counts its pages and the subtree
-// targets it sums, and can stall the sums of chosen keys until their
-// context ends.
+// countedReads is an inventory that notes of each page whether it was asked
+// for names alone, and the subtree targets it sums, and can stall the sums
+// of chosen keys until their context ends.
 type countedReads struct {
 	swathsource.Inventory
 	mu      *sync.Mutex
-	pages   *int
+	named   *[]bool
 	summed  *[]string
 	stalled func(key string) bool
 }
 
 func (inventory countedReads) Page(ctx context.Context, request listing.PageRequest) (listing.Page, error) {
 	inventory.mu.Lock()
-	*inventory.pages++
+	*inventory.named = append(*inventory.named, request.OmitValues)
 	inventory.mu.Unlock()
 	return inventory.Inventory.Page(ctx, request)
 }
@@ -63,38 +64,38 @@ func (inventory countedReads) Summarize(ctx context.Context, targets []listing.T
 }
 
 // countReads makes the harness's inventory a countedReads.
-func countReads(harness browseHarness, stalled func(string) bool) (pages *int, summed *[]string, reset func()) {
-	mu, pages, summed := new(sync.Mutex), new(int), new([]string)
+func countReads(harness browseHarness, stalled func(string) bool) (named *[]bool, summed *[]string, reset func()) {
+	mu, named, summed := new(sync.Mutex), new([]bool), new([]string)
 	listingread.SetOpenInventoryForTest(harness.Source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 		inventory, err := swathsource.OpenInventory(dataset)
-		return countedReads{Inventory: inventory, mu: mu, pages: pages, summed: summed, stalled: stalled}, err
+		return countedReads{Inventory: inventory, mu: mu, named: named, summed: summed, stalled: stalled}, err
 	})
-	return pages, summed, func() {
+	return named, summed, func() {
 		mu.Lock()
 		defer mu.Unlock()
-		*pages, *summed = 0, nil
+		*named, *summed = nil, nil
 	}
 }
 
 // TestBucketNamePageReadsItsPageAlone lists the first few entries of a
 // level of hundreds: one page of the inventory is read, and only the
 // prefixes on the page are summed; the level's names past it are counted
-// for its total, a page of names that sums nothing. Reading the whole
-// level, as every order but name does, reads every page of it and sums
-// every prefix.
+// for its total, a page of names alone that sums nothing.
+// Reading the whole level, as every order but name does, reads every page
+// of it and sums every prefix.
 func TestBucketNamePageReadsItsPageAlone(t *testing.T) {
 	harness := newBrowseHarness(t)
 	id := harness.Bucket(t, "fixture-bucket")
 	harness.ImportSwath(t, id, swathtest.KeyListing(t, swathtest.WideLevel()))
-	pages, summed, reset := countReads(harness, nil)
+	named, summed, reset := countReads(harness, nil)
 
 	page, err := harness.Inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 5})
-	if err != nil || len(page.Items) != 5 || page.NextCursor == nil || page.Total == nil || *page.Total <= 5 {
+	if err != nil || len(page.Items) != 5 || page.NextCursor == nil || page.Total == nil || *page.Total != 195 {
 		t.Fatalf("first page = %+v, %v", page, err)
 	}
 	// The first five names are "a", "a b/", "a-1", "a.txt" and "a/".
-	if *pages != 2 || !reflect.DeepEqual(*summed, []string{"a b/", "a/"}) {
-		t.Fatalf("the first page read %d pages and summed %q, want its page and one of names past it, and its two prefixes", *pages, *summed)
+	if !reflect.DeepEqual(*named, []bool{false, true}) || !reflect.DeepEqual(*summed, []string{"a b/", "a/"}) {
+		t.Fatalf("the first page read pages of names alone %t and summed %q, want its page and one of names past it, and its two prefixes", *named, *summed)
 	}
 
 	reset()
@@ -103,6 +104,76 @@ func TestBucketNamePageReadsItsPageAlone(t *testing.T) {
 	}
 	if len(*summed) < 120 {
 		t.Fatalf("a sort by kind summed %d prefixes, want the whole level's", len(*summed))
+	}
+}
+
+// TestBucketSortCountsNamesAlone orders a level of as many entries as a sort
+// orders: its names alone are paged for the limit, and then its one page is
+// read with the values the order needs.
+func TestBucketSortCountsNamesAlone(t *testing.T) {
+	harness := newBrowseHarness(t)
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.KeyListing(t, swathtest.WideLevel()))
+	listingread.SetSortEntriesForTest(harness.Source, 195)
+	named, _, _ := countReads(harness, nil)
+
+	page, err := harness.Inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortSize, Descending: true, Limit: 10})
+	if err != nil || len(page.Items) != 10 || page.Total == nil || *page.Total != 195 {
+		t.Fatalf("page = %+v, %v", page, err)
+	}
+	if !reflect.DeepEqual(*named, []bool{true, false}) {
+		t.Fatalf("the sort read pages of names alone %t, want one of names, then one with values", *named)
+	}
+}
+
+// invalidSize is an inventory whose object at key has a negative size: as
+// swath's does, it refuses a page that holds the object unless the page is
+// of names alone.
+type invalidSize struct {
+	swathsource.Inventory
+	key string
+}
+
+func (inventory invalidSize) Page(ctx context.Context, request listing.PageRequest) (listing.Page, error) {
+	page, err := inventory.Inventory.Page(ctx, request)
+	for _, entry := range page.Entries {
+		if string(entry.Key) == inventory.key && !request.OmitValues {
+			negative := &reader.SemanticError{Kind: reader.KindRow, Column: "size", Err: errors.New("negative")}
+			return listing.Page{}, fmt.Errorf("%w: %w", listing.ErrInvalidPage, negative)
+		}
+	}
+	return page, err
+}
+
+// TestBucketLevelWithAnInvalidSize lists a level whose last object has an
+// invalid size: a first page before it is answered, with a total that counts
+// its name, and the page that shows it, and a sort of the level, are refused.
+func TestBucketLevelWithAnInvalidSize(t *testing.T) {
+	harness := newBrowseHarness(t)
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.KeyListing(t, map[string]int64{"a": 1, "b/1": 1, "b/2": 1, "c": 1, "d": 1}))
+	listingread.SetSortEntriesForTest(harness.Source, 4) // under the 5 objects, so a sort counts names first
+	listingread.SetOpenInventoryForTest(harness.Source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+		inventory, err := swathsource.OpenInventory(dataset)
+		return invalidSize{Inventory: inventory, key: "d"}, err
+	})
+
+	byName := explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 2}
+	first, err := harness.Inventories.ListEntries(t.Context(), id, "", byName)
+	if err != nil || len(first.Items) != 2 || first.NextCursor == nil || first.Total == nil || *first.Total != 4 {
+		t.Fatalf("first page = %+v, %v, want 2 of 4 entries", first, err)
+	}
+
+	byName.Cursor = first.NextCursor
+	for name, request := range map[string]explore.EntriesRequest{
+		"the page that shows it": byName,
+		"a sort by size":         {Sort: explore.EntrySortSize, Limit: 2},
+	} {
+		page, err := harness.Inventories.ListEntries(t.Context(), id, "", request)
+		var refusal *apierr.Error
+		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable || refusal.Details()["reason"] != "unreadable" {
+			t.Errorf("%s = %+v, %v, want INVENTORY_NOT_USABLE for unreadable", name, page, err)
+		}
 	}
 }
 
