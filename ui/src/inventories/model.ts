@@ -208,7 +208,7 @@ const reportReasons: Record<string, string> = {
   disk: "The import ran out of disk space.",
   memory: "The import ran out of memory.",
   configuration: "The import is not configured correctly.",
-  unknown: "The import failed for a reason Varve could not classify.",
+  unknown: "The report could not be converted. The lister's log on the server's machine may say why.",
 };
 
 /**

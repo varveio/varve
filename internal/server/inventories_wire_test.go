@@ -93,12 +93,21 @@ func TestInventoryShowsWhatItsStatusAdmits(t *testing.T) {
 }
 
 func TestInventoryShowsRecordedErrors(t *testing.T) {
-	failed, err := inventoryWire(storedInventory(storage.InventoryFailed), "/home", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if failed.Error.Code != apiv1.ErrorCodeLISTINGFAILED || failed.Error.Message != "the listing could not reach storage over the network" || failed.Error.Details["reason"] != "network" {
-		t.Errorf("error = %+v", failed.Error)
+	for _, tc := range []struct{ reportFormat, reason, message string }{
+		{"s3-inventory", "unknown", "the report could not be converted; the lister's log on the server's machine may say why"},
+		{"s3-inventory", "network", "the listing could not reach storage over the network"},
+		{"", "unknown", "the listing failed for an unknown reason"},
+	} {
+		record := storedInventory(storage.InventoryFailed)
+		record.ReportFormat = tc.reportFormat
+		record.ListingError.Details["reason"] = tc.reason
+		failed, err := inventoryWire(record, "/home", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if failed.Error.Code != apiv1.ErrorCodeLISTINGFAILED || failed.Error.Message != tc.message || failed.Error.Details["reason"] != tc.reason {
+			t.Errorf("report %q, reason %q: error = %+v", tc.reportFormat, tc.reason, failed.Error)
+		}
 	}
 
 	completed, err := inventoryWire(storedInventory(storage.InventoryCompleted), "/home", true)
