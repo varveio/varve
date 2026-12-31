@@ -43,9 +43,6 @@ func (inventory walkedPrefixes) Walk(ctx context.Context, request listing.WalkRe
 	return inventory.Inventory.Walk(ctx, request, emit)
 }
 
-// A report that looks from three folders below the one asked walks the
-// inventory twice, also where a listing of one prefix begins below or at
-// the folder asked.
 func TestCollapsedUsageWalksItsInventoryTwice(t *testing.T) {
 	for name, test := range map[string]struct {
 		listed, scope string
@@ -73,7 +70,7 @@ func TestCollapsedUsageWalksItsInventoryTwice(t *testing.T) {
 		source := newListingSource(staticHandleReader{handle: handle})
 		t.Cleanup(func() { _ = source.Close() })
 		var prefixes []string
-		source.openInventory = openedPerRead(func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+		SetOpenInventoryForTest(Reads{listingSource: source}, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 			inventory, err := swathsource.OpenInventory(dataset)
 			return walkedPrefixes{inventory, &prefixes}, err
 		})

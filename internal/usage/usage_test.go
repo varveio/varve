@@ -633,64 +633,20 @@ func tagTotals(t *testing.T, rows []testRow, scope string, registrations ...Regi
 }
 
 func TestCollapseDescendsSingleChildLevels(t *testing.T) {
-	run := writeRun(t, []testRow{
-		row("buckets/team/a/x", 1, 0, ""),
-		row("buckets/team/b/y", 2, 0, ""),
-	})
-
-	result, err := Compute(context.Background(), run, Request{Parts: AllParts, CollapseSingleChild: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-
+	result := compute(t, Request{Parts: AllParts, CollapseSingleChild: true}, row("buckets/team/a/x", 1, 0, ""), row("buckets/team/b/y", 2, 0, ""))
 	if result.Scope != "buckets/team/" || len(result.Children) != 2 {
 		t.Fatalf("scope %q, children %+v", result.Scope, result.Children)
 	}
 }
 
-func TestCollapseStopsAtDirectObjects(t *testing.T) {
-	run := writeRun(t, []testRow{
-		row("a/b/x", 1, 0, ""),
-		row("a/y", 2, 0, ""),
-	})
-
-	result, err := Compute(context.Background(), run, Request{Parts: AllParts, CollapseSingleChild: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if result.Scope != "a/" {
-		t.Fatalf("scope = %q", result.Scope)
-	}
-}
-
-func TestCollapseStopsAtItsLimit(t *testing.T) {
-	deep := strings.Repeat("x/", collapseLimit+10)
-	run := writeRun(t, []testRow{row(deep+"f", 1, 0, ""), row(deep+"g", 2, 0, "")})
-
-	result, err := Compute(context.Background(), run, Request{Parts: AllParts, CollapseSingleChild: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if want := strings.Repeat("x/", collapseLimit); result.Scope != want {
-		t.Fatalf("scope = %q, want %q", result.Scope, want)
-	}
-}
-
-// walkedScopes keeps the scope of each scan of a Scanner, and calls entered,
-// when set, as each begins.
+// walkedScopes keeps the scope of each scan of a Scanner.
 type walkedScopes struct {
 	Scanner
-	scopes  *[]string
-	entered func()
+	scopes []string
 }
 
-func (objects walkedScopes) ScanBatches(ctx context.Context, prefix []byte, workers int, fn func(Batch) error) error {
-	*objects.scopes = append(*objects.scopes, string(prefix))
-	if objects.entered != nil {
-		objects.entered()
-	}
+func (objects *walkedScopes) ScanBatches(ctx context.Context, prefix []byte, workers int, fn func(Batch) error) error {
+	objects.scopes = append(objects.scopes, string(prefix))
 	return objects.Scanner.ScanBatches(ctx, prefix, workers, fn)
 }
 
@@ -709,6 +665,7 @@ func TestCollapseWalksTheFirstLevelAndTheLast(t *testing.T) {
 		"objects at the root":               {keys: []string{"x", "y"}, want: []string{""}},
 		"branching at the root":             {keys: []string{"a/x", "b/x"}, want: []string{""}},
 		"an object beside the child":        {keys: []string{"a/x", "b"}, want: []string{""}},
+		"an object beside a deeper child":   {keys: []string{"a/b/x", "a/y"}, want: []string{"", "a/"}},
 		"names that share letters":          {keys: []string{"ab/c/x", "ab/cd/x"}, want: []string{"", "ab/"}},
 		"one level":                         {keys: []string{"a/x", "a/y"}, want: []string{"", "a/"}},
 		"three levels":                      {keys: []string{"a/b/c/x", "a/b/c/y/z"}, want: []string{"", "a/b/c/"}},
@@ -717,7 +674,7 @@ func TestCollapseWalksTheFirstLevelAndTheLast(t *testing.T) {
 		"a lone marker":                     {keys: []string{"a/b/"}, want: []string{"", "a/b/"}},
 		"a marker above the objects":        {keys: []string{"a/b/", "a/b/c/d"}, want: []string{"", "a/b/"}},
 		"empty names":                       {keys: []string{"a//b", "a//c"}, want: []string{"", "a//"}},
-		"as many levels as a read descends": {keys: []string{strings.Repeat("x/", collapseLimit+1) + "f"}, want: []string{"", strings.Repeat("x/", collapseLimit)}},
+		"as many levels as a read descends": {keys: []string{strings.Repeat("x/", collapseLimit+10) + "f"}, want: []string{"", strings.Repeat("x/", collapseLimit)}},
 	} {
 		var rows []testRow
 		for _, key := range test.keys {
@@ -728,14 +685,14 @@ func TestCollapseWalksTheFirstLevelAndTheLast(t *testing.T) {
 			rows = append(rows, row(key, size, 0, ""))
 		}
 		run := writeRun(t, rows)
-		var scopes []string
-		run.Objects = walkedScopes{Scanner: run.Objects, scopes: &scopes}
+		objects := &walkedScopes{Scanner: run.Objects}
+		run.Objects = objects
 		result, err := Compute(t.Context(), run, Request{Scope: test.scope, Filter: test.filter, ChildDepth: 1, CollapseSingleChild: true})
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if !slices.Equal(scopes, test.want) || result.Scope != test.want[len(test.want)-1] {
-			t.Errorf("%s: scope %q after walks of %q, want walks of %q", name, result.Scope, scopes, test.want)
+		if !slices.Equal(objects.scopes, test.want) || result.Scope != test.want[len(test.want)-1] {
+			t.Errorf("%s: scope %q after walks of %q, want walks of %q", name, result.Scope, objects.scopes, test.want)
 		}
 	}
 }
@@ -790,6 +747,7 @@ func TestCollapseKeepsTheRequestedScopesFigures(t *testing.T) {
 // could hold no more folders than the limit, whatever batches each worker
 // counts, and walks every level in order otherwise, up to one refused.
 func TestCollapseKeepsToTheFolderLimitBetween(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(0))
 	// a/ holds three folders to a depth of 2, where the root and a/b/ each
 	// hold two.
 	rows := []testRow{row("a/b/c/x", 1, 0, ""), row("a/b/d/y", 2, 0, "")}
@@ -807,14 +765,15 @@ func TestCollapseKeepsToTheFolderLimitBetween(t *testing.T) {
 		"a level between refused":     {workers: 1, request: Request{ChildDepth: 2, FolderLimit: 2}, want: []string{"", "a/"}, err: ErrFolderLimit},
 	} {
 		run := writeRun(t, rows)
-		var scopes []string
-		run.Objects = walkedScopes{Scanner: run.Objects, scopes: &scopes}
+		objects := &walkedScopes{Scanner: run.Objects}
+		run.Objects = objects
 		test.request.CollapseSingleChild = true
-		if _, err := computeWith(t.Context(), run, test.request, test.workers); !errors.Is(err, test.err) {
+		runtime.GOMAXPROCS(test.workers)
+		if _, err := Compute(t.Context(), run, test.request); !errors.Is(err, test.err) {
 			t.Errorf("%s: %v, want %v", name, err, test.err)
 		}
-		if !slices.Equal(scopes, test.want) {
-			t.Errorf("%s: walks of %q, want %q", name, scopes, test.want)
+		if !slices.Equal(objects.scopes, test.want) {
+			t.Errorf("%s: walks of %q, want %q", name, objects.scopes, test.want)
 		}
 	}
 }
@@ -846,10 +805,10 @@ func (objects *batchedWalks) ScanBatches(_ context.Context, prefix []byte, worke
 }
 
 // The levels passed over are chosen for the workers every walk of the report
-// has: two that each count an object below a/ hold its one child twice, past
-// a limit of 1, and one holds it once.
+// has, though GOMAXPROCS rises during the first: two that each count an object
+// below a/ hold its one child twice, past a limit of 1, and one holds it once.
 func TestCollapseChoosesLevelsForItsWorkers(t *testing.T) {
-	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(4))
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(0))
 	for workers, test := range map[int]struct {
 		want []string
 		err  error
@@ -857,8 +816,12 @@ func TestCollapseChoosesLevelsForItsWorkers(t *testing.T) {
 		1: {want: []string{" by 1", "a/b/ by 1"}},
 		2: {want: []string{" by 2", "a/ by 2"}, err: ErrFolderLimit},
 	} {
-		objects := &batchedWalks{rows: []testRow{row("a/b/x", 1, 0, ""), row("a/b/y", 1, 0, "")}}
-		_, err := computeWith(t.Context(), Run{Objects: objects, ID: "run", PublishedAt: published}, Request{CollapseSingleChild: true, ChildDepth: 1, FolderLimit: 1}, workers)
+		objects := &batchedWalks{rows: []testRow{row("a/b/x", 1, 0, ""), row("a/b/y", 1, 0, "")}, ended: func() error {
+			runtime.GOMAXPROCS(4)
+			return nil
+		}}
+		runtime.GOMAXPROCS(workers)
+		_, err := Compute(t.Context(), Run{Objects: objects, ID: "run", PublishedAt: published}, Request{CollapseSingleChild: true, ChildDepth: 1, FolderLimit: 1})
 		if !errors.Is(err, test.err) || !slices.Equal(objects.walks, test.want) {
 			t.Errorf("%d workers: %v after walks %q, want %v after %q", workers, err, objects.walks, test.err, test.want)
 		}
@@ -893,14 +856,14 @@ func TestOnlyACollapsingReportKeepsItsWorkers(t *testing.T) {
 func TestCollapseHonorsCancellationInTheSecondWalk(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	run := writeRun(t, []testRow{row("a/b/x", 1, 0, "")})
 	var scopes []string
-	run.Objects = walkedScopes{Scanner: run.Objects, scopes: &scopes, entered: func() {
-		if len(scopes) == 2 {
+	objects := Walked(walkFunc(func(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+		if scopes = append(scopes, string(request.Prefix)); len(scopes) == 2 {
 			cancel()
 		}
-	}}
-	if _, err := Compute(ctx, run, Request{CollapseSingleChild: true}); !errors.Is(err, context.Canceled) {
+		return entryWalker{{Key: []byte("a/b/x"), Kind: listing.KindObject}}.Walk(ctx, request, emit)
+	}))
+	if _, err := Compute(ctx, Run{Objects: objects, PublishedAt: published}, Request{CollapseSingleChild: true}); !errors.Is(err, context.Canceled) {
 		t.Errorf("a canceled report = %v, want %v", err, context.Canceled)
 	}
 	if want := []string{"", "a/b/"}; !slices.Equal(scopes, want) {

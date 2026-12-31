@@ -97,7 +97,7 @@ func pinnedListingMetadata(ctx context.Context, handle storage.InventoryHandleRe
 	}
 	defer func() { _ = listing.Close() }()
 
-	return listing.dataset.Metadata(), nil
+	return listing.Metadata(), nil
 }
 
 // ListingOnDevice reports whether the top level of the listing handle names

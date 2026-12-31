@@ -412,6 +412,9 @@ func TestOpenInventoryAbsenceAuthority(t *testing.T) {
 			if found.State != tc.wantState {
 				t.Errorf("Lookup(missing-key).State = %v, want %v", found.State, tc.wantState)
 			}
+			if at := found.Evidence.Finished; tc.wantState == listing.LookupAbsent && (at == nil || at.Format(time.RFC3339) != reportedAt) {
+				t.Errorf("Lookup(missing-key) is current to %v, want %s", at, reportedAt)
+			}
 
 			summaries, _, err := inv.Summarize(t.Context(), []listing.Target{{Key: []byte("missing-key")}}, listing.SummaryOptions{Kinds: []listing.Kind{listing.KindObject}})
 			if err != nil {
@@ -428,16 +431,7 @@ func TestOpenInventoryAbsenceAuthority(t *testing.T) {
 // the next answer's as they were.
 func TestReportEvidenceTimesAreCopies(t *testing.T) {
 	want := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
-	at := want
-	inventory := openReport(emptyInventory{}, reader.Metadata{
-		Origin:     json.RawMessage(`{"kind":"` + reader.OriginS3Inventory + `"}`),
-		SourceTime: &reader.SourceTime{At: &at, Basis: new(reader.SourceTimeReport)},
-		Coverage: &reader.Coverage{
-			Complete: new(true), Unreadable: new(int64(0)), StopReason: new("end_of_scope"),
-			Filters: []reader.Filter{}, Exclusions: []string{},
-			Consistency: new(reader.ConsistencyEventual),
-		},
-	})
+	inventory := reportInventory{Inventory: emptyInventory{}, at: want}
 	for range 2 {
 		found, err := inventory.Lookup(t.Context(), []byte("key"))
 		if err != nil {

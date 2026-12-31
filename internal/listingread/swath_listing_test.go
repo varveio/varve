@@ -257,9 +257,6 @@ func TestUnsupportedFeatureIsNamed(t *testing.T) {
 	}
 }
 
-// A request on an open listing parses none of its manifest again: once the
-// first has, its inventory and its metadata are had without an allocation.
-// Each listing of one source keeps its own.
 func TestOpenListingKeepsItsInventory(t *testing.T) {
 	source := newListingSource(nil)
 	for fixture, objects := range map[string]int64{swathtest.S3Objects: 1109, swathtest.AzureObjects: 7} {
@@ -292,12 +289,11 @@ func TestOpenListingKeepsItsInventory(t *testing.T) {
 	}
 }
 
-// The root's allocation is the reader's own: changing it leaves the open
-// listing's metadata as it was.
 func TestRootAllocationIsACopy(t *testing.T) {
 	metadata := reader.Metadata{RootDirectory: &reader.RootDirectory{AllocatedBytes: new(int64(4096))}}
-	*manifestRootAllocatedBytes(metadata) = 1
-	if got := *manifestRootAllocatedBytes(metadata); got != 4096 {
-		t.Errorf("root allocation = %d after a reader changed its own, want 4096", got)
+	first, second := manifestRootAllocatedBytes(metadata), manifestRootAllocatedBytes(metadata)
+	*first = 1
+	if source := *metadata.RootDirectory.AllocatedBytes; source != 4096 || *second != 4096 {
+		t.Errorf("root allocation = %d, and %d to another reader, after one changed its own; want 4096", source, *second)
 	}
 }
