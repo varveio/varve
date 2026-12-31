@@ -92,7 +92,7 @@ func ReadTimes(metadata reader.Metadata) (started, finished *time.Time) {
 // read everything does.
 type reportInventory struct {
 	Inventory
-	at *time.Time
+	at time.Time
 }
 
 // openReport is inventory, or for a converted store report with absence
@@ -103,11 +103,11 @@ func openReport(inventory Inventory, metadata reader.Metadata) Inventory {
 		return inventory
 	}
 	_, at := ReadTimes(metadata)
-	return reportInventory{Inventory: inventory, at: at}
+	return reportInventory{Inventory: inventory, at: *at}
 }
 
 func (inventory reportInventory) evidence(evidence listing.Evidence) listing.Evidence {
-	evidence.Started, evidence.Finished, evidence.Unlocated = inventory.at, inventory.at, new(int64(0))
+	evidence.Started, evidence.Finished, evidence.Unlocated = new(inventory.at), new(inventory.at), new(int64(0))
 	return evidence
 }
 

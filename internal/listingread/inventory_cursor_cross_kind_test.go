@@ -8,13 +8,11 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
 )
 
@@ -52,12 +50,7 @@ func TestInventoryCursorAcrossKinds(t *testing.T) {
 	}
 
 	opens := 0
-	listingread.WrapOpenInventoryForTest(harness.Source, func(open func(*reader.Dataset) (swathsource.Inventory, error)) func(*reader.Dataset) (swathsource.Inventory, error) {
-		return func(dataset *reader.Dataset) (swathsource.Inventory, error) {
-			opens++
-			return open(dataset)
-		}
-	})
+	listingread.OnOpenInventoryForTest(harness.Source, func() { opens++ })
 
 	firstBucket, err := bucketPage(nil)
 	if err != nil || opens == 0 || len(firstBucket.Items) != 1 || firstBucket.Items[0].Path != "a" || firstBucket.NextCursor == nil {

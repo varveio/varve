@@ -144,7 +144,7 @@ func (resolver *liveResolver) listingOnDevice(ctx context.Context, handle storag
 	}
 	defer func() { _ = inventory.Close() }()
 
-	fits, err := listingOnDevice(ctx, inventory, device, scopeKey(opened.dataset.Metadata()))
+	fits, err := listingOnDevice(ctx, inventory, device, scopeKey(opened.Metadata()))
 	return fits, markIndexLimit(err)
 }
 

@@ -39,6 +39,8 @@ type scanPlan struct {
 	// folders is what every worker's tally of folders takes from, nil
 	// where the request bounds none (Request.FolderLimit).
 	folders *folderBudget
+	// collapses says to find the level's shape (Request.CollapseSingleChild).
+	collapses bool
 	// totalsOnly says the read holds no folder (Request.holdsFolders).
 	totalsOnly bool
 }
@@ -155,9 +157,22 @@ func newScanPlan(run Run, request Request, records *registry, scope string) *sca
 	if request.FolderLimit > 0 {
 		plan.folders = &folderBudget{limit: int64(request.FolderLimit)}
 	}
+	plan.collapses = request.CollapseSingleChild
 	plan.totalsOnly = !request.holdsFolders()
 
 	return plan
+}
+
+// descends returns how many levels of one child the read may go down before its
+// next scan by workers tallies. A level passed over holds one child and no other folder at a depth
+// of 1, so a scan of it would take at most one folder for each worker, whatever
+// batches each counts. A lower limit, or a deeper tree, whose folders below
+// that child this scan has not counted, could refuse the level: it is scanned.
+func (plan *scanPlan) descends(workers int) int {
+	if plan.folders == nil || plan.childDepth <= 1 && int64(workers) <= plan.folders.limit {
+		return collapseLimit
+	}
+	return 1
 }
 
 // object is one row. key aliases the reader's batch and is copied only when it
@@ -187,44 +202,50 @@ func (item object) measure(files int64) Measure {
 // fileKind is the kind of the Filesystem entries counted as objects.
 var fileKind = []byte("file")
 
-// levelShape records whether a scope holds exactly one child and nothing else,
-// over every object in scope, whatever the filter keeps.
+// levelShape records the deepest folder below a scope that holds every object
+// in it, whatever the filter keeps: folder is its key below the scope, empty
+// when the scope holds an object of its own or two children.
 type levelShape struct {
-	child    string
-	seen     bool
-	multiple bool
-	direct   bool
+	folder []byte
+	seen   bool
 }
 
-func (shape *levelShape) observe(child []byte, isChild bool) {
-	switch {
-	case !isChild:
-		shape.direct = true
-	case !shape.seen:
-		shape.child = string(child)
-		shape.seen = true
-	case shape.child != string(child):
-		shape.multiple = true
+// observe narrows the shape to a folder that holds one more object.
+func (shape *levelShape) observe(folder []byte) {
+	if !shape.seen {
+		shape.folder, shape.seen = bytes.Clone(folder), true
+		return
 	}
+	if bytes.HasPrefix(folder, shape.folder) {
+		return
+	}
+	shared := 0
+	for index := range min(len(shape.folder), len(folder)) {
+		if shape.folder[index] != folder[index] {
+			break
+		}
+		if folder[index] == '/' {
+			shared = index + 1
+		}
+	}
+	shape.folder = shape.folder[:shared]
 }
 
 func (shape *levelShape) merge(other levelShape) {
-	shape.direct = shape.direct || other.direct
-	shape.multiple = shape.multiple || other.multiple
-	if !other.seen {
-		return
-	}
-	if shape.seen && shape.child != other.child {
-		shape.multiple = true
-	}
-	if !shape.seen {
-		shape.child = other.child
-		shape.seen = true
+	if other.seen {
+		shape.observe(other.folder)
 	}
 }
 
-func (shape levelShape) onlyChild() (string, bool) {
-	return shape.child, shape.seen && !shape.multiple && !shape.direct
+// descent returns the folder at most limit levels below the scope on the way
+// to the one that holds every object, and how many levels below it is.
+func (shape levelShape) descent(limit int) (string, int) {
+	end, levels := 0, 0
+	for levels < limit && end < len(shape.folder) {
+		end += bytes.IndexByte(shape.folder[end:], '/') + 1
+		levels++
+	}
+	return string(shape.folder[:end]), levels
 }
 
 // tally accumulates one worker's rows, so the hot loop shares nothing.
@@ -478,9 +499,9 @@ func (counts *tally) add(item object) {
 		}
 		if !bytes.Equal(item.kind, fileKind) {
 			// A mount contributes a child even when its listing is empty.
-			if item.identity.mountRoot && len(item.key) > len(counts.plan.scope) {
-				child, isChild := childName(item.key[len(counts.plan.scope):])
-				counts.shape.observe(child, isChild)
+			if counts.plan.collapses && item.identity.mountRoot && len(item.key) > len(counts.plan.scope) {
+				child, _ := childName(item.key[len(counts.plan.scope):])
+				counts.shape.observe(child)
 			}
 			counts.addSpace(item)
 			return
@@ -497,7 +518,15 @@ func (counts *tally) add(item object) {
 
 	rest := item.key[len(counts.plan.scope):]
 	child, isChild := childName(rest)
-	counts.shape.observe(child, isChild)
+	if counts.plan.collapses {
+		folder := item.key[len(counts.plan.scope):slash]
+		if item.entry {
+			// A deeper scope of a Filesystem can count other entries:
+			// each level is walked.
+			folder = child
+		}
+		counts.shape.observe(folder)
+	}
 	marker := FolderMarker(item.key, item.size)
 	if counts.first(item, figureScoped, nil) {
 		counts.scoped.merge(item.measure(1))
