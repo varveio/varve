@@ -629,9 +629,10 @@ type cachedInventoryLevel struct {
 
 // Each version of a published inventory is immutable, and selecting
 // another inventory or version changes the key. The stored level is
-// read-only and has no registration data. A Bucket's level is checked
+// read-only and has no registration data. A Bucket's level is counted
 // (InventoryReader.CheckLevelSortable) before it is read, so a stored one
-// is not checked again.
+// is not counted again: it is served once its listing is checked
+// (InventoryReader.CheckInventoryListing).
 func (s *Service) inventoryFolderLevel(ctx context.Context, id extid.StorageID, path string, handle *storage.InventoryHandleRecord, bucket *storage.BucketRecord, cost *storageCost, deferTotals bool) (level, error) {
 	key := inventoryFolderKey{deferTotals: deferTotals, storage: id, inventory: inventoryIdentity(handle), manifest: handle.ManifestSHA256, path: path, pricing: cost.identity()}
 	cache := &s.inventoryFolder
@@ -640,7 +641,7 @@ func (s *Service) inventoryFolderLevel(ctx context.Context, id extid.StorageID, 
 	cache.mu.Unlock()
 	if last != nil && last.key == key {
 		if s.bucketSource != nil {
-			if err := s.bucketSource.CheckInventoryListing(ctx, id, *handle); err != nil {
+			if err := s.bucketSource.CheckInventoryListing(ctx, bucket, id, *handle); err != nil {
 				cache.mu.Lock()
 				if cache.last == last {
 					cache.last = nil

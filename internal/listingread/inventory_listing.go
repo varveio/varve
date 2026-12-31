@@ -493,12 +493,25 @@ func datasetPrefixRows(dataset *reader.Dataset) prefixRows {
 	}
 }
 
-// CheckInventoryListing rechecks the manifest before serving cached inventory
+// CheckInventoryListing rechecks the listing before serving cached inventory
 // rows, and refuses an inventory the browser does not read
-// (inventoryBrowser.refusal). It is one read admitted (Options.Admit).
-func (source *listingSource) CheckInventoryListing(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord) error {
+// (inventoryBrowser.refusal). A Bucket's is leased at the version handle
+// names: one still open has its manifest alone proven again, and one the
+// browser has closed is reopened (reopenSwathListing). A nil bucket is a
+// Filesystem, whose manifest alone is proven (inventoryBrowser.recheck). It
+// is one read admitted (Options.Admit).
+func (source *listingSource) CheckInventoryListing(ctx context.Context, bucket *storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord) error {
+	browser := source.inventories
 	_, err := admitted(ctx, source.limits, func(ctx context.Context) (struct{}, error) {
-		if err := source.inventories.recheck(ctx, id, handle); err != nil {
+		var err error
+		if bucket == nil {
+			err = browser.recheck(ctx, id, handle)
+		} else {
+			var lease *inventoryLease
+			lease, err = browser.acquireWith(ctx, recordInventorySource(*bucket), id, handle, browser.reopen)
+			lease.release()
+		}
+		if err != nil {
 			outcome := listingOutcome(ctx, ctx, 0, err, outcomeOpenFailed)
 			return struct{}{}, inventoryChildrenError(ctx, outcome, inventoryListingRefusal(id, handle, err))
 		}

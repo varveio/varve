@@ -159,8 +159,10 @@ type InventoryReader interface {
 
 	// CheckInventoryListing checks again, before a level cached from the
 	// listing handle names is served, that the listing is still the one
-	// handle names and one the reader reads.
-	CheckInventoryListing(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord) error
+	// handle names and one the reader reads. A Bucket's listing that is no
+	// longer open is opened again, with the checks an opening makes; bucket
+	// is nil for a Filesystem, whose manifest alone is checked.
+	CheckInventoryListing(ctx context.Context, bucket *storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord) error
 
 	// BucketObjectPresent looks up one exact key of a Bucket, in its
 	// inventory when handle is not nil and else live, anonymously with
