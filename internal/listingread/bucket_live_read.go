@@ -146,7 +146,7 @@ func (source *liveReads) LiveBucketUsage(ctx context.Context, bucket storage.Buc
 
 	walk := &liveBucketWalk{Lister: lister, bucket: bucket, id: id, budget: budget, counts: storage.LiveProgress{Phase: "listing"}}
 	input.Reference = time.Now().UTC()
-	result, err := usage.Compute(ctx, usage.Run{Objects: usage.WalkedLiveBucket(walk)}, input)
+	result, err := usage.Compute(ctx, usage.Run{Objects: usage.Walked(walk)}, input)
 	if path == "" || walk.counts.Entries > 0 {
 		walk.facts.Kind = new(explore.EntryKindPrefix)
 	}

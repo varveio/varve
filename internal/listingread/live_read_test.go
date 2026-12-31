@@ -424,9 +424,8 @@ func TestLiveBucketUsageOfAMissingBucket(t *testing.T) {
 	}))
 	defer provider.Close()
 	bucket := testBucketRecord().WithOption(storage.OptionEndpointURL, provider.URL)
-	source := &liveReads{openLive: func(ctx context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
-		return swathsource.Open(ctx, swathsource.Request{Bucket: &bucket, Anonymous: true})
-	}}
+	bucket.Anonymous = true
+	source := New(nil, Options{RecordHome: t.TempDir()})
 
 	want := map[string]any{"storage_id": testBucketStorageID().String(), "reason": "not_found"}
 	for _, path := range []string{"", "logs"} {

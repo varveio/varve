@@ -142,16 +142,10 @@ type Walker interface {
 
 // Walked scans what walker's Walk hands on. An object counts its size, and
 // a Filesystem entry its space on disk (allocated bytes) by the rules of a
-// refresh's tally (Identity). A local scope the listing lacks, or has as
-// another kind, holds no objects.
+// refresh's tally (Identity). A walk that finds its Bucket missing fails the
+// read, even when it emitted no entries; to the scanners below, a local
+// scope the listing lacks, or has as another kind, holds no objects.
 func Walked(walker Walker) Scanner {
-	return walkedObjects{walker: walker}
-}
-
-// WalkedLiveBucket scans a Bucket as its provider lists it now. A provider
-// that reports a missing Bucket fails the read, even when the walk emitted
-// no entries.
-func WalkedLiveBucket(walker Walker) Scanner {
 	return walkedObjects{walker: walker, requireBucket: true}
 }
 
