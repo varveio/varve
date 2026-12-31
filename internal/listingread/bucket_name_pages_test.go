@@ -23,6 +23,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/server"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
@@ -124,10 +125,11 @@ func TestBucketSortCountsNamesAlone(t *testing.T) {
 	}
 }
 
-// TestBucketSortedPageRefusesAListingThatLostAPart deletes a part of a listing
-// after a level of it was sorted and four other listings closed it: the next
-// page, whose rows are kept, is refused as any read that opens the listing is.
-func TestBucketSortedPageRefusesAListingThatLostAPart(t *testing.T) {
+// TestBucketSortedPageOfAClosedListing asks for the next page of a sorted
+// level, whose rows are kept, after four other listings closed its own: it
+// answers while the listing is intact, and is refused, as any read that opens
+// the listing is, once a part is deleted.
+func TestBucketSortedPageOfAClosedListing(t *testing.T) {
 	harness := newBrowseHarness(t)
 	id := harness.Bucket(t, "fixture-bucket")
 	directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
@@ -138,20 +140,35 @@ func TestBucketSortedPageRefusesAListingThatLostAPart(t *testing.T) {
 		t.Fatalf("first page = %+v, %v", first, err)
 	}
 
+	var others []extid.StorageID
 	for _, name := range []string{"other-1", "other-2", "other-3", "other-4"} {
 		other := harness.Bucket(t, name)
 		listed := swathtest.Copy(t, directory)
 		swathtest.SetSourceBucket(t, listed, name)
 		harness.ImportSwath(t, other, listed)
-		if _, err := contentsPage(harness, other, "", 1, nil); err != nil {
-			t.Fatal(err)
+		others = append(others, other)
+	}
+	browseOthers := func() {
+		t.Helper()
+		for _, other := range others {
+			if _, err := contentsPage(harness, other, "", 1, nil); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
+
+	browseOthers()
+	bySize.Cursor = first.NextCursor
+	next, err := harness.Inventories.ListEntries(t.Context(), id, "", bySize)
+	if err != nil || len(next.Items) != 1 {
+		t.Fatalf("next page of the intact listing = %+v, %v, want one entry", next, err)
+	}
+
+	browseOthers()
 	if err := os.Remove(filepath.Join(directory, "data", "part-00001.parquet")); err != nil {
 		t.Fatal(err)
 	}
 
-	bySize.Cursor = first.NextCursor
 	_, err = harness.Inventories.ListEntries(t.Context(), id, "", bySize)
 	swathtest.AssertUnusableInventory(t, err)
 }
