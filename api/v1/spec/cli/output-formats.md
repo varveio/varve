@@ -111,6 +111,8 @@ It prints nothing on standard output and the failure on standard error, as for a
 
 The CLI adds lines on standard error that begin `verbose: `, for each target as it reads it and each request as it makes it.
 Their wording is not part of the contract.
+They hide of a typed word what every other line hides ([an address](errors.md#command-line-mistakes), [another word](targets-uris.md#refuse-an-address-without-its-colon)).
+In text relayed from the conversion of a report, Varve hides that part of the LOCATION in the word, in its absolute path and in the folders above, even when the file is there; this does not cover another spelling of it, or a secret Varve was never given.
 The CLI prints them in every format, including `-o json`.
 For example, `varve -v ls -o json` writes the same answer to standard output as without the flag and its lines to standard error.
 

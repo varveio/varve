@@ -22,6 +22,7 @@ import (
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/testtemp"
 )
 
 func TestInventoryImportReportFlagValidation(t *testing.T) {
@@ -404,6 +405,31 @@ func TestInventoryImportReportRedactsCredentialPaths(t *testing.T) {
 		if combined := stdout.String() + stderr.String(); combined != want {
 			t.Errorf("the failure says %q, want %q", combined, want)
 		}
+	})
+
+	// The converter prints the path that LOCATION was read as, and others near it.
+	// Its log and its error show what is hidden of the word as an error of Varve's does.
+	t.Run("a LOCATION that may hold a credential", func(t *testing.T) {
+		t.Chdir(testtemp.ResolvedDir(t))
+		const word = "KEY:PRIVATE//PRIVATE@bucket/manifest.json"
+		runners := Runners{ImportReport: func(_ context.Context, opts swath.ImportOptions) (swath.ImportResult, error) {
+			if !strings.HasSuffix(opts.Source, "/KEY:PRIVATE/PRIVATE@bucket/manifest.json") {
+				t.Errorf("converts %q, want the path of %s", opts.Source, word)
+			}
+			beside := strings.TrimSuffix(opts.Source, "manifest.json")
+			above := strings.TrimSuffix(beside, "PRIVATE@bucket/")
+			fmt.Fprintf(opts.Stderr, "read %s\nlooked at %sdata/1.csv, %sdata/1.csv\ntyped %s\n", opts.Source, beside, above, word)
+			return swath.ImportResult{}, fmt.Errorf("parse %s: no files", opts.Source)
+		}}
+		var stdout, stderr bytes.Buffer
+		exit := Run(t.Context(), newRoot(posixHost(), nil, nil, &stdout, &stderr, BuildInfo{}, runners),
+			[]string{"--endpoint", srv.URL, "inventory", "import", "lake", word, "--format", "gcs-inventory", "-v"})
+		commandRun{stdout.String(), stderr.String(), exit}.check(t, commandRun{exit: 1, stderr: "verbose: GET /api/v1/storage/lake\n" +
+			"verbose: GET /api/v1/record\n" +
+			"read [redacted]@bucket/manifest.json\n" +
+			"looked at [redacted]@bucket/data/1.csv, [redacted]/data/1.csv\n" +
+			"typed [redacted]@bucket/manifest.json\n" +
+			"error: failed to convert gcs-inventory report: parse [redacted]@bucket/manifest.json: no files\n"})
 	})
 
 	// Swath words a usage error for its own command. Varve names the option, and

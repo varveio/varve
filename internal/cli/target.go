@@ -267,14 +267,26 @@ func displayOperand(word string) string {
 	return "[redacted]" + rest[at:]
 }
 
+// hiddenPart is what displayOperand leaves out of word, empty where it prints
+// all of it.
+func hiddenPart(word string) string {
+	shown := displayOperand(word)
+	if shown == word {
+		return ""
+	}
+	before, after, _ := strings.Cut(shown, "[redacted]")
+
+	return strings.TrimSuffix(strings.TrimPrefix(word, before), after)
+}
+
 func (s *session) traceTarget(word, names string) {
 	if s.app.verbose() {
-		fmt.Fprintf(s.command.ErrOrStderr(), "verbose: target %s is %s\n", printable(displayWord(word)), printable(names))
+		fmt.Fprintf(s.command.ErrOrStderr(), "verbose: target %s is %s\n", printable(displayOperand(word)), printable(names))
 	}
 }
 
 // requestShown limits the trace to the API operation path and its query,
-// without the handle of a drop-off.
+// without the handle of a drop-off and what may be a credential in an address.
 func (a *app) requestShown(u *url.URL, directory string) string {
 	operation, ok := strings.CutPrefix(u.EscapedPath(), directory)
 	if !ok || !strings.HasSuffix(directory, "/api/v1/") {
@@ -283,10 +295,28 @@ func (a *app) requestShown(u *url.URL, directory string) string {
 
 	path := "/api/v1/" + handleInPath.ReplaceAllString(operation, "${1}[redacted]")
 	if u.ForceQuery || u.RawQuery != "" {
-		path += "?" + u.RawQuery
+		path += "?" + queryShown(u.RawQuery)
 	}
 
 	return path
+}
+
+// queryShown is an escaped query with the address in uri, the one parameter that
+// carries one as it was typed, as displayWord prints it.
+func queryShown(query string) string {
+	members := strings.Split(query, "&")
+	for i, member := range members {
+		escaped, found := strings.CutPrefix(member, "uri=")
+		if !found {
+			continue
+		}
+		word, err := url.QueryUnescape(escaped)
+		if shown := displayWord(word); err != nil || shown != word {
+			members[i] = "uri=" + strings.ReplaceAll(url.QueryEscape(shown), url.QueryEscape("[redacted]"), "[redacted]")
+		}
+	}
+
+	return strings.Join(members, "&")
 }
 
 // handleInPath is a drop-off's handle in the escaped path of an operation.

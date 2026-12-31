@@ -243,7 +243,7 @@ func (s *session) resolve(ctx context.Context, typed typedTarget) (resolved, err
 	s.typedLocal = typed.unmapped
 	if target.storage.ID == "" && target.storage.Kind == apiv1.StorageKindBucket {
 		target.public = &publicReadTarget{uri: typed.word}
-		s.traceTarget(typed.word, target.address())
+		s.traceTarget(typed.word, displayWord(target.address()))
 	} else {
 		s.traceTarget(typed.word, target.address()+" ("+string(target.storage.ID)+")")
 	}
