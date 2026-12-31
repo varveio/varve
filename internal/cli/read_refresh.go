@@ -169,7 +169,7 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 	}
 
 	if refusal != nil && !refusal.unnamed {
-		return refusal.failure(s.app.host, at.label(), "")
+		return refusal.failure(s.app.host, at.label())
 	}
 	if fs := st.Filesystem; fs != nil && !onClient {
 		record, err := s.getRecord(ctx)

@@ -338,17 +338,25 @@ func TestReadOnClientRefusesATemporaryFolderOnTheDisksDevice(t *testing.T) {
 
 // TestReadOnClientElsewhere runs commands on a disk of another machine that is
 // not here, or has no marker. Each step names the disk's machine. ls, du and
-// summary never ask the server to read the disk live.
+// summary never ask the server to read the disk live. A disk that requires its
+// marker is known to be elsewhere when its path cannot be on this machine, and
+// without an endpoint, where the command runs on the record's own machine.
 func TestReadOnClientElsewhere(t *testing.T) {
 	home := service.Home(t.TempDir())
 	disks, listener := diskHereRecord(t, home)
 	h := disksHost(disks)
+	mustRunOn(t, h, listener, []string{"machine", "add", "pc"})
+	pc := decoded[apiv1.Machine](t, runAgainstOn(t, h, listener, "machine", "show", "pc", "-o", "json"))
+	drive := `{"slug": "drive", "filesystem": {"path": "D:\\", "machine_id": "` + pc.ID + `"`
+	post(t, listener, "/storage", drive+`}}`)
+	post(t, listener, "/storage", drive+`, "marker_id": "`+storageID(t, listener, "drive")+`"}}`)
 	served, seen := proxied(t, listener, nil)
 
 	for _, test := range []struct {
 		args []string
 		step string
 	}{
+		{[]string{"inventory", "create", "drive"}, "  to run it on pc: varve inventory create drive\n"},
 		{[]string{"refresh", "elsewhere:"}, "  to run it on sandbox: varve refresh elsewhere:\n"},
 		{[]string{"inventory", "create", "unmarked"}, "not of the one this record is on\n  to run it on sandbox: varve inventory create unmarked\n"},
 		{[]string{"du", "elsewhere:"}, "  to list it on sandbox: varve inventory create elsewhere\n"},
@@ -371,6 +379,11 @@ func TestReadOnClientElsewhere(t *testing.T) {
 		t.Errorf("%d reads asked the server for a live read, want 1, that of ls --live: %v", live, seen.queries)
 	}
 
+	unmounted := thisHost()
+	unmounted.locateMount = diskMountLocator(disks[1])
+	runLocal(t, unmounted, listener, "inventory", "create", "scratch").check(t, commandRun{exit: 1,
+		stderr: "error: scratch is a disk of the machine sandbox, not of the one this record is on\n  to run it on sandbox: varve inventory create scratch\n"})
+
 	if run := runAgainstOn(t, h, served, "register", "elsewhere:a", "-o", "json"); run.exit != 0 || !strings.Contains(run.stdout, `"outcome": "skipped"`) {
 		t.Errorf("register elsewhere:a = %+v, want no first measurement", run)
 	}
@@ -391,46 +404,48 @@ func TestReadOnClientElsewhere(t *testing.T) {
 	}
 }
 
-// TestReadOnClientDoesNotFindTheMarkedDisk refreshes and lists scratch, with
-// a listing in use and VARVE_MACHINE unset, while its marker is not at its
-// place. Every command is refused for what it found there, rather than answered
-// from the listing, and no step is the command typed or marks what is there.
+// TestReadOnClientDoesNotFindTheMarkedDisk refreshes and lists scratch with
+// VARVE_MACHINE unset, while its marker is not at its place. Every command is
+// refused for what it found there, and the listing in use and the measurement
+// stay. No step writes a marker, since this can be another machine and its disk.
 func TestReadOnClientDoesNotFindTheMarkedDisk(t *testing.T) {
 	disks, listener := diskHereRecord(t, service.Home(t.TempDir()))
 	t.Setenv("TMPDIR", t.TempDir())
-	mustRunOn(t, disksHost(disks), listener,
-		[]string{"register", "scratch:a"},
-		[]string{"inventory", "create", "scratch"},
-	)
+	unmounted := thisHost()
+	unmounted.locateMount = diskMountLocator(disks[1])
+
+	steps := "  only sandbox, the machine that has it, can read it\n" +
+		"  to use it: mount the disk that holds its marker at " + disks[0] + ", then run the command again\n"
+	nameIt := steps + "  to name the machine this command runs on: VARVE_MACHINE=SLUG\n"
+	notAMount := "error: scratch cannot be reached: " + disks[0] + " on this machine is not the top of a mount\n"
+
+	mustRunOn(t, disksHost(disks), listener, []string{"register", "scratch:a"})
+	runAgainstOn(t, unmounted, listener, "refresh", "scratch:a").check(t, commandRun{stderr: notAMount + nameIt, exit: 1})
+	sent := decoded[apiv1.CreateInventoryResult](t, runAgainstOn(t, disksHost(disks), listener, "inventory", "create", "scratch", "-o", "json"))
+	fromInventory := steps + "  to read it from its inventory, if this is another machine: add --inventory " + sent.Inventory.ID + ", or set VARVE_MACHINE to this machine's slug\n"
+	record := func() string {
+		return runAgainst(t, listener, "inventory", "list", "scratch", "-o", "json").stdout + runAgainst(t, listener, "show", "scratch:a", "-o", "json").stdout
+	}
+	before := record()
+
 	marker := filepath.Join(disks[0], localfs.MarkerName)
 	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)
 	}
-	unmounted := thisHost()
-	unmounted.locateMount = diskMountLocator(disks[1])
-
-	const (
-		elsewhere = "  only sandbox, the machine that has it, can read it\n"
-		other     = "fs_d6jc2s8fctc5g3p2m7g0"
-	)
-	mount := "  to use it: mount the disk that holds its marker at " + disks[0] + ", then run the command again\n"
 	for _, test := range []struct {
 		name   string
 		h      host
 		marker string
 		reason string
-		stderr string
+		error  string
 	}{
-		{"unmounted", unmounted, "", "not_a_mount",
-			"error: scratch cannot be reached: " + disks[0] + " on this machine is not the top of a mount\n" + elsewhere + mount},
+		{"unmounted", unmounted, "", "not_a_mount", notAMount},
 		{"no marker", disksHost(disks), "", "marker_missing",
-			"error: scratch cannot be reached: it requires its marker, and " + disks[0] + " on this machine holds none\n" + elsewhere + mount},
-		{"another Filesystem's marker", disksHost(disks), other + "\n", "marker_mismatch",
-			"error: scratch cannot be reached: its disk has another Filesystem's marker\n" + elsewhere + mount +
-				"  to see the Filesystem the marker names: varve storage show " + other + "\n"},
+			"error: scratch cannot be reached: it requires its marker, and " + disks[0] + " on this machine holds none\n"},
+		{"another Filesystem's marker", disksHost(disks), "fs_d6jc2s8fctc5g3p2m7g0\n", "marker_mismatch",
+			"error: scratch cannot be reached: the disk at " + disks[0] + " on this machine has another Filesystem's marker\n"},
 		{"unreadable marker", disksHost(disks), "none\n", "marker_unreadable",
-			"error: scratch cannot be reached: its marker cannot be read: " + marker + "\n" + elsewhere +
-				"  if it is its disk: make .varveio-fs at the top of " + disks[0] + " a plain file that holds the line " + storageID(t, listener, "scratch") + " alone, then run the command again\n"},
+			"error: scratch cannot be reached: its marker cannot be read: " + marker + "\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if test.marker != "" {
@@ -438,8 +453,20 @@ func TestReadOnClientDoesNotFindTheMarkedDisk(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for _, args := range [][]string{{"inventory", "create", "scratch"}, {"refresh", "scratch:"}, {"refresh", "scratch:a"}} {
-				runAgainstOn(t, test.h, listener, args...).check(t, commandRun{stderr: test.stderr, exit: 1})
+			for _, command := range []struct{ args, steps string }{
+				{"inventory create scratch", nameIt},
+				{"refresh scratch:", nameIt},
+				{"refresh scratch:a", fromInventory},
+				// The inventory answers neither a folder that is not registered
+				// nor a limit.
+				{"refresh scratch:a/none", nameIt},
+				{"refresh scratch:a --max-entries 5", nameIt},
+				{"refresh scratch:a --max-duration 5s", nameIt},
+			} {
+				runAgainstOn(t, test.h, listener, strings.Fields(command.args)...).check(t, commandRun{stderr: test.error + command.steps, exit: 1})
+				if after := record(); after != before {
+					t.Errorf("the record after %s = %s, want what it was: %s", command.args, after, before)
+				}
 			}
 			run := runAgainstOn(t, test.h, listener, "refresh", "scratch:a", "-o", "json")
 			if code, details := errorCode(t, run); run.exit != 1 || code != "STORAGE_UNREACHABLE" || details["reason"] != test.reason {

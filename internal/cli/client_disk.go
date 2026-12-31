@@ -146,40 +146,31 @@ func topUnreachable(top *storage.TopMarker, id string, required bool) apiv1.Unre
 	}
 }
 
-// failure is STORAGE_UNREACHABLE for label, with the refusal's reason. machine
-// is the slug of the disk's machine when the refusal is unnamed, else "". Its
-// steps then hold on any machine: none is a command that marks or adds the disk
-// found here.
-func (refusal *diskRefusal) failure(h host, label, machine string) error {
+// failure is STORAGE_UNREACHABLE for label, with the refusal's reason. The steps
+// are for the disk's own machine: hereReaderFor gives an unnamed refusal others.
+func (refusal *diskRefusal) failure(h host, label string) error {
+	details := map[string]any{"storage_id": string(refusal.storage.ID), "reason": string(refusal.reason)}
 	path := refusal.storage.Filesystem.Path
 	mounts := step{"to see this machine's disks", programName + " machine mounts"}
-
-	var sentence string
-	var steps, anywhere []step
 	switch refusal.reason {
 	case apiv1.UnreachableReasonNotAMount:
-		sentence = fmt.Sprintf("%s cannot be reached: %s on this machine is not the top of a mount", label, path)
-		steps = []step{mounts}
-		anywhere = []step{itsDisk(path)}
+		return newFailure(apierr.CodeStorageUnreachable, details,
+			printable(fmt.Sprintf("%s cannot be reached: %s on this machine is not the top of a mount", label, path)), mounts)
 	case apiv1.UnreachableReasonMarkerMissing:
-		sentence = fmt.Sprintf("%s cannot be reached: it requires its marker, and %s on this machine holds none", label, path)
-		steps = []step{itsDisk(path), replaceStep(h, refusal.storage), mounts}
-		anywhere = []step{itsDisk(path)}
+		return newFailure(apierr.CodeStorageUnreachable, details,
+			printable(fmt.Sprintf("%s cannot be reached: it requires its marker, and %s on this machine holds none", label, path)), itsDisk(path), replaceStep(h, refusal.storage), mounts)
 	case apiv1.UnreachableReasonMarkerMismatch:
-		sentence = label + " cannot be reached: its disk has another Filesystem's marker"
-		steps = []step{itsDisk(path), {"to see the Filesystem the marker names", h.commandLine(programName+" storage show", refusal.top.ID)}}
-		anywhere = steps
+		disk := "its disk"
+		if refusal.unnamed {
+			disk = "the disk at " + path + " on this machine"
+		}
+		return newFailure(apierr.CodeStorageUnreachable, details,
+			printable(label+" cannot be reached: "+disk+" has another Filesystem's marker"), itsDisk(path),
+			step{"to see the Filesystem the marker names", h.commandLine(programName+" storage show", refusal.top.ID)})
 	default:
-		sentence = fmt.Sprintf("%s cannot be reached: its marker cannot be read: %s", label, markerFile(refusal.top))
-		steps = []step{repairStep(refusal.storage), mounts}
-		anywhere = []step{repairStep(refusal.storage)}
+		return newFailure(apierr.CodeStorageUnreachable, details,
+			printable(fmt.Sprintf("%s cannot be reached: its marker cannot be read: %s", label, markerFile(refusal.top))), repairStep(refusal.storage), mounts)
 	}
-	if refusal.unnamed {
-		steps = append([]step{elsewhereStep("", machine, "read it")}, anywhere...)
-	}
-
-	details := map[string]any{"storage_id": string(refusal.storage.ID), "reason": string(refusal.reason)}
-	return newFailure(apierr.CodeStorageUnreachable, details, printable(sentence), steps...)
 }
 
 // itsDisk is the step for a Filesystem recorded at path whose mount there does

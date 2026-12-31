@@ -273,7 +273,7 @@ func (disk *otherDisk) refuseUnmarked(added apiv1.Storage, h host, label string)
 		return nil
 	}
 	refusal := diskRefusal{storage: added, reason: apiv1.UnreachableReasonMarkerMissing, top: disk.top}
-	return refusal.failure(h, label, "")
+	return refusal.failure(h, label)
 }
 
 // recordMarker has the server record that the Filesystem added requires the

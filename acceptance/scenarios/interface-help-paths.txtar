@@ -622,7 +622,10 @@ Live Bucket reads can incur request charges for the owner.
 Only the machine of a disk reads it. For a disk of another
 machine than the server's, run this on that machine: Varve reads
 the disk there and sends what it read. Elsewhere Varve reads what
-the server has stored of it.
+the server has stored of it. For a disk that requires its marker,
+that takes VARVE_MACHINE, set to the machine you run this on, or
+--inventory. Without them Varve cannot tell whether the disk is
+missing, and refuses.
 
 A Bucket read by the client is read on the client, with your
 credentials, and sent to the server, which refuses to read it.

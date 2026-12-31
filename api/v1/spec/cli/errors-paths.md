@@ -164,11 +164,13 @@ An item of `machine refresh` words its error by its `reason`, as for a disk of t
 
 Through an endpoint with `VARVE_MACHINE` unset, nothing says which machine the command runs on: the disk can be missing here, or be on another machine.
 So `refresh` and `inventory create` of a Filesystem of another machine than the server's, which requires its marker (`marker_required`) and has a path that is absolute on this machine, refuse before any request that reads or lists it when its marker is not found at that path.
-The refusal is the one of the [table above](#a-disk-of-the-machine-varve_machine-names), with the same `STORAGE_UNREACHABLE`, `reason` and sentence. Its steps hold on either machine, and none is a command that marks or adds the disk found here:
+The refusal has the `STORAGE_UNREACHABLE`, `reason` and sentence of the [table above](#a-disk-of-the-machine-varve_machine-names), but for `marker_mismatch`: `SLUG cannot be reached: the disk at PATH on this machine has another Filesystem's marker`.
+Its steps are the same for every reason and hold on either machine. None writes a marker, since what is at PATH can be another machine's own disk:
 
 1. Print `only MACHINE, the machine that has it, can read it`.
-2. For `marker_unreadable`, print the step `if it is its disk` of the table. For any other reason, print `to use it: mount the disk that holds its marker at PATH, then run the command again`.
-3. For `marker_mismatch`, print `to see the Filesystem the marker names: varve storage show ID`.
+2. Print `to use it: mount the disk that holds its marker at PATH, then run the command again`.
+3. For `refresh` of a registered path below the root without `--max-entries` and `--max-duration`, when the Filesystem has an inventory in use, print `to read it from its inventory, if this is another machine: add --inventory INVENTORY, or set VARVE_MACHINE to this machine's slug`, INVENTORY the one in use.
+   Otherwise print `to name the machine this command runs on: VARVE_MACHINE=SLUG`, as written.
 
 `refresh` with `--inventory`, or of a path below the root with live listing off, reads the inventory on the server and looks for no disk.
 

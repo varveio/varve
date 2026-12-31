@@ -307,6 +307,7 @@ Steps:
 - for a Filesystem with `marker_missing`: `to use another disk in its place: write the line ID alone into the file .varveio-fs at its top, then run varve storage add PATH`
 - for a Filesystem with `marker_unreadable`: `if it is its disk: make .varveio-fs at the top of PATH a plain file that holds the line ID alone, then run the command again`
 - for a Filesystem: `to see its disks: varve machine check`
+- for `refresh` or `inventory create` of a Filesystem of another machine whose marker is not found while `VARVE_MACHINE` is unset, in place of the steps above: `only MACHINE, the machine that has it, can read it`, `to use it: mount the disk that holds its marker at PATH, then run the command again`, and how to name this machine or read an inventory. [Rules](../../api/v1/spec/cli/errors-paths.md#a-disk-that-is-not-found-while-varve_machine-is-unset).
 - When the S3 host cannot be found, suggest changing the region or adding the Bucket with another endpoint. [Rules](../../api/v1/spec/cli/errors-storage.md#steps-for-an-unknown-host).
 
 ## [ON_OTHER_MACHINE](../../api/v1/cli/errors/ON_OTHER_MACHINE.yaml)
