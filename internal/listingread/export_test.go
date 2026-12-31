@@ -137,24 +137,10 @@ func (probe fixedVolumeProbe) ReadVolumeID(context.Context, *os.File) (*storage.
 	return probe.id, nil
 }
 
-// SetOpenInventoryForTest replaces reads' inventory opener hook for tests.
+// SetOpenInventoryForTest makes reads open a listing's inventory with open for
+// each read, within the listing's walkWorkers.
 func SetOpenInventoryForTest(reads Reads, open func(*reader.Dataset) (swathsource.Inventory, error)) {
-	reads.listingSource.openInventory = openedPerRead(open)
-}
-
-// OnOpenInventoryForTest calls opened as reads opens each inventory to read.
-func OnOpenInventoryForTest(reads Reads, opened func()) {
-	open := reads.listingSource.openInventory
 	reads.listingSource.openInventory = func(listing *swathListing) (swathsource.Inventory, error) {
-		opened()
-		return open(listing)
-	}
-}
-
-// openedPerRead opens a listing's inventory with open for each read, within
-// the listing's walkWorkers.
-func openedPerRead(open func(*reader.Dataset) (swathsource.Inventory, error)) func(*swathListing) (swathsource.Inventory, error) {
-	return func(listing *swathListing) (swathsource.Inventory, error) {
 		inventory, err := open(listing.dataset)
 		if err != nil {
 			return nil, err
