@@ -288,12 +288,14 @@ type FakeS3 struct {
 	Version string
 
 	// failure, when set, is the status that answers every request, with the
-	// body failureBody, or with failParts every part read. drop, when set,
+	// body failureBody, or with failParts every part read, or with failPart
+	// every read of the part at that name. drop, when set,
 	// closes the connection of every request unanswered, as a store that
 	// cannot be reached.
 	failure     int
 	failureBody string
 	failParts   bool
+	failPart    string
 	drop        bool
 
 	// block, when set, holds part reads until hold closes or the request
@@ -401,7 +403,14 @@ func (store *FakeS3) DenyAll(body string, parts bool) {
 func (store *FakeS3) FailAll(status int, body string, parts bool) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	store.failure, store.failureBody, store.failParts = status, body, parts
+	store.failure, store.failureBody, store.failParts, store.failPart = status, body, parts, ""
+}
+
+// FailPart is FailAll for the requests of the part name alone, with no body.
+func (store *FakeS3) FailPart(name string, status int) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	store.failure, store.failureBody, store.failParts, store.failPart = status, "", false, name
 }
 
 // DropAll closes the connection of every later request unanswered.
@@ -452,6 +461,9 @@ func (store *FakeS3) serve(response http.ResponseWriter, request *http.Request) 
 		block = false
 	}
 	if store.failParts && !strings.HasSuffix(request.URL.Path, ".parquet") {
+		failure = 0
+	}
+	if store.failPart != "" && !strings.HasSuffix(request.URL.Path, "/"+store.failPart) {
 		failure = 0
 	}
 	store.mu.Unlock()
