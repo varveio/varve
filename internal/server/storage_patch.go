@@ -191,7 +191,7 @@ func (ops *operations) inventorySelection(ctx context.Context, param string, mem
 		return &storage.InventorySelection{Kept: &inventoryID.Payload}, nil
 	}
 
-	location, err := inventoryLocation(usable.Record, ops.backend.ListingHome)
+	location, err := ops.backend.resolveInventoryLocation(ctx, usable.Record)
 	if err != nil {
 		return nil, err
 	}

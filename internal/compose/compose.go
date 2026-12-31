@@ -464,25 +464,34 @@ func Build(cfg Config) (*Composition, error) {
 
 // Backend returns the v1 server.Backend wired to this composition.
 func (c *Composition) Backend() server.Backend {
-	return server.Backend{
-		Service:          c.Service,
-		Explore:          c.Explore,
-		Store:            c.Store,
-		Observer:         c.Observer,
-		Refresher:        c.Refresher,
-		Home:             c.RecordHome,
-		NoHome:           c.NoHome,
-		Name:             c.Name,
-		Features:         slices.Clone(c.Features),
-		ListingHome:      c.ListingHome,
-		Mounts:           c.Mounts,
-		FilesystemAdded:  c.FilesystemAdded,
-		Receiver:         c.Receiver,
-		DropOffs:         c.DropOffs,
-		ToolAvailable:    c.ToolAvailable,
-		Lister:           c.Lister,
-		InventoryDeleter: c.InventoryDeleter,
+	backend := server.Backend{
+		Service:         c.Service,
+		Explore:         c.Explore,
+		Store:           c.Store,
+		Observer:        c.Observer,
+		Refresher:       c.Refresher,
+		Home:            c.RecordHome,
+		NoHome:          c.NoHome,
+		Name:            c.Name,
+		Features:        slices.Clone(c.Features),
+		ListingHome:     c.ListingHome,
+		Mounts:          c.Mounts,
+		FilesystemAdded: c.FilesystemAdded,
+		ToolAvailable:   c.ToolAvailable,
 	}
+	if c.Receiver != nil {
+		backend.Receiver = c.Receiver
+	}
+	if c.DropOffs != nil {
+		backend.DropOffs = c.DropOffs
+	}
+	if c.Lister != nil {
+		backend.Lister = c.Lister
+	}
+	if c.InventoryDeleter != nil {
+		backend.InventoryDeleter = c.InventoryDeleter
+	}
+	return backend
 }
 
 // ReadOnlyBackend returns a read-only server.Backend over this composition,

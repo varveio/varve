@@ -142,3 +142,73 @@ func TestValidateLocation(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenObjectsFromPinsAndCloses(t *testing.T) {
+	store := &fakeS3{data: []byte("0123456789"), etag: `"v1"`, version: "v1"}
+	server := httptest.NewServer(http.HandlerFunc(store.serve))
+	defer server.Close()
+	t.Setenv("AWS_ENDPOINT_URL_S3", server.URL)
+	t.Setenv("AWS_CA_BUNDLE", "")
+	t.Setenv("AWS_REGION", "us-east-1")
+	t.Setenv("AWS_ACCESS_KEY_ID", "fake-access")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "fake-secret")
+	t.Setenv("AWS_SESSION_TOKEN", "")
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+
+	if _, err := OpenObjectsFrom(nil, "s3://bucket/run/", nil, nil, nil); err == nil {
+		t.Fatal("OpenObjectsFrom(nil) = nil, want error")
+	}
+
+	ctx := t.Context()
+	base, err := OpenObjects(ctx, "s3://bucket/run/", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+
+	var closed int
+	wrapped, err := OpenObjectsFrom(base.pinned, "s3://bucket/run/", func() error {
+		closed++
+		return nil
+	}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := wrapped.Open(ctx, "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 10)
+	if n, err := file.ReadAt(buf, 0); n != 10 || err != nil || string(buf) != "0123456789" {
+		t.Fatalf("ReadAt = %d %q %v", n, buf, err)
+	}
+	snap, err := wrapped.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wrapped.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := wrapped.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if closed != 1 {
+		t.Fatalf("closeStore called %d times, want 1", closed)
+	}
+
+	restored, err := OpenObjectsFrom(base.pinned, "s3://bucket/run/", nil, snap, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rfile, err := restored.Open(ctx, "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf2 := make([]byte, 10)
+	if n, err := rfile.ReadAt(buf2, 0); n != 10 || err != nil || string(buf2) != "0123456789" {
+		t.Fatalf("restored ReadAt = %d %q %v", n, buf2, err)
+	}
+	if err := restored.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

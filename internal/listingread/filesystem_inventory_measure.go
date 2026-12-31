@@ -35,6 +35,8 @@ type settings struct {
 	localOnly bool
 	// checkRemote is Options.CheckRemote.
 	checkRemote func(ctx context.Context, location string) error
+	// openRemote is Options.OpenRemote.
+	openRemote RemoteOpener
 	// linkedFiles is how many hard-linked files a read holds back to
 	// count once (maxLinkedFiles).
 	linkedFiles int

@@ -117,8 +117,15 @@ type Backend struct {
 	// root below which a managed or received listing is read again,
 	// following no link. A home whose link is retargeted later can then
 	// only refuse a read, never serve one from the new target. "" reads no
-	// managed or received listing.
+	// managed or received listing unless InventoryLocation resolves it.
 	ListingHome string
+
+	// InventoryLocation, when non-nil, resolves the storage artifact location
+	// (such as a local folder or object-store dataset URI) of a usable
+	// inventory for patchStorage and named refreshes. When nil, managed and
+	// received inventories resolve under ListingHome and external inventories
+	// use their recorded location.
+	InventoryLocation func(context.Context, storage.InventoryRecord) (string, error)
 
 	// Mounts reads the mount table of the server's machine for
 	// listMachineMounts; nil leaves it NOT_IMPLEMENTED.
@@ -131,12 +138,12 @@ type Backend struct {
 
 	// Receiver records the listings at drop-offs (DropOffs) as received
 	// inventories; nil leaves commitInventory NOT_IMPLEMENTED.
-	Receiver *storage.InventoryReceiver
+	Receiver InventoryReceiver
 
 	// DropOffs keeps what clients put for the server to record; nil offers
 	// no drop-off, and leaves reserveDropOff, uploadDropOffFile and
 	// commitInventory NOT_IMPLEMENTED.
-	DropOffs *dropoff.DropOffs
+	DropOffs DropOffStore
 
 	// ToolAvailable probes whether an external command-line tool (such as
 	// duckdb) is installed on the server host for listReportFormats; nil
@@ -146,12 +153,59 @@ type Backend struct {
 	// Lister lists a storage as a new inventory and settles every listing
 	// no process carries any more; nil leaves createInventory
 	// NOT_IMPLEMENTED and settles nothing.
-	Lister *storage.InventoryLister
+	Lister InventoryLister
 
 	// InventoryDeleter deletes an inventory and what its lister wrote;
 	// nil leaves deleteInventory NOT_IMPLEMENTED.
-	InventoryDeleter *storage.InventoryDeleter
+	InventoryDeleter InventoryDeleter
 }
+
+// InventoryLister is the inventory lifecycle and analysis capability served by
+// Backend.Lister.
+type InventoryLister interface {
+	Create(ctx context.Context, id extid.StorageID, request storage.InventoryCreateRequest) (storage.InventoryRecord, bool, error)
+	Cancel(ctx context.Context, id extid.Payload) (storage.InventoryChange, error)
+	Resume(ctx context.Context, id extid.Payload) (storage.InventoryChange, error)
+	Analyze(ctx context.Context, id extid.StorageID, options storage.FiguresOptions) (storage.InventoryChange, error)
+	RefreshMachine(ctx context.Context, machineID extid.Payload) ([]storage.FilesystemRefresh, error)
+	ReadSettled(ctx context.Context, read func() ([]storage.InventoryRecord, error)) ([]storage.InventoryRecord, error)
+	ReadSettledBy(ctx context.Context, by storage.SettledBy, read func() ([]storage.InventoryRecord, error)) ([]storage.InventoryRecord, error)
+	SettleStopped(ctx context.Context, id *extid.StorageID) error
+	WithDetails(ctx context.Context, record storage.InventoryRecord) storage.InventoryRecord
+	WithProgress(record storage.InventoryRecord) storage.InventoryRecord
+	ShowAnalysis(record storage.InventoryRecord, id extid.Payload) storage.InventoryRecord
+	Close(ctx context.Context) error
+}
+
+// InventoryReceiver is the received-inventory commit capability served by
+// Backend.Receiver.
+type InventoryReceiver interface {
+	Commit(ctx context.Context, drops storage.DropOffs, id extid.StorageID, request storage.InventoryCommitRequest) (storage.Received, error)
+}
+
+// DropOffStore is the drop-off reservation, upload, opening, and cleanup
+// capability served by Backend.DropOffs.
+type DropOffStore interface {
+	storage.DropOffs
+	Offers() []dropoff.Offer
+	Reserve(ctx context.Context, wanted dropoff.Reservation) (dropoff.DropOff, error)
+	Put(ctx context.Context, file dropoff.File) (dropoff.Stored, error)
+	RemoveStorage(ctx context.Context, id extid.StorageID) error
+	Close()
+}
+
+// InventoryDeleter is the inventory deletion capability served by
+// Backend.InventoryDeleter.
+type InventoryDeleter interface {
+	Delete(ctx context.Context, id extid.Payload) (storage.InventoryDeletion, error)
+}
+
+var (
+	_ InventoryLister   = (*storage.InventoryLister)(nil)
+	_ InventoryReceiver = (*storage.InventoryReceiver)(nil)
+	_ DropOffStore      = (*dropoff.DropOffs)(nil)
+	_ InventoryDeleter  = (*storage.InventoryDeleter)(nil)
+)
 
 // handlerLife is what a handler keeps for its life. A refresh plan is made
 // and completed through one handler, so NewBoundHandler gives the

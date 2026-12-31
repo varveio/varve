@@ -23,6 +23,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/dropoff"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
 	"github.com/varveio/varve/internal/testtemp"
 )
@@ -128,7 +129,7 @@ func swept(t *testing.T, home Home) string {
 			t.Error(err)
 		}
 	}()
-	selected.backend.Lister.LoggingTo(slog.New(slog.NewTextHandler(&log, nil)))
+	selected.backend.Lister.(*storage.InventoryLister).LoggingTo(slog.New(slog.NewTextHandler(&log, nil)))
 	for range 2 {
 		if err := selected.cleanLeft(t.Context()); err != nil {
 			t.Fatal(err)

@@ -818,7 +818,7 @@ func TestCommitsAreLogged(t *testing.T) {
 	fixture := newCommitFixture(t)
 	var log bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&log, nil))
-	fixture.record.backend.Lister.LoggingTo(logger)
+	fixture.record.backend.Lister.(*storage.InventoryLister).LoggingTo(logger)
 	// The commit reads once its answer is logged.
 	answered := make(chan struct{})
 	backend := fixture.record.backend

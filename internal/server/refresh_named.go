@@ -96,7 +96,7 @@ func (ops *operations) namedListing(ctx context.Context, storageParam string, id
 		return storage.NamedListing{}, err
 	}
 
-	location, err := inventoryLocation(usable.Record, ops.backend.ListingHome)
+	location, err := ops.backend.resolveInventoryLocation(ctx, usable.Record)
 	if err != nil {
 		return storage.NamedListing{}, err
 	}

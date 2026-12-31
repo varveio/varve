@@ -90,6 +90,27 @@ func openReceivedListing(ctx context.Context, root *os.Root, host seekparquet.Li
 	return opened, release, nil
 }
 
+// openReceivedRemoteListing opens a received listing at a remote object-store
+// prefix within receivedLimitsWithin host, applying receivedWalkWorkers and
+// copyable part-path checks matching openReceivedListing.
+func openReceivedRemoteListing(ctx context.Context, location string, host seekparquet.Limits, openRemote RemoteOpener) (*swathListing, func(), error) {
+	opened, err := openRemoteManifest(ctx, location, importOptions(receivedLimitsWithin(host)), openRemote, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	release := func() { _ = opened.Close() }
+	opened.walkWorkers = receivedWalkWorkers
+	if opened.dataset != nil && !copyable(opened.dataset.SeekParquet().Metadata().Files()) {
+		dataset := opened.dataset
+		opened.dataset = nil
+		if err := dataset.Close(); err != nil {
+			release()
+			return nil, nil, err
+		}
+	}
+	return opened, release, nil
+}
+
 func listedFiles(files []seekparquet.PartFile) []storage.ListedFile {
 	listed := make([]storage.ListedFile, len(files))
 	for i, file := range files {

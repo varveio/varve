@@ -240,10 +240,23 @@ func writtenVersion(handle storage.InventoryHandleRecord, metadata reader.Metada
 	return (handle.Managed || handle.Received) && !RemoteLocation(handle.Location) && metadata.InitialManifestSHA256 != nil
 }
 
+// RemoteOpener opens a remote dataset root through a caller-supplied
+// ObjectSource. Returning (nil, nil) falls back to the default provider
+// opener (swathremote.OpenObjects or OpenAnonymousObjects).
+type RemoteOpener func(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache) (*swathremote.ObjectSource, error)
+
 // DatasetReads say how a listing is read: with the reader's limits.
 type DatasetReads struct {
 	// Limits are the reader's limits; a zero field is its default.
 	Limits seekparquet.Limits
+	// OpenRemote, when non-nil, overrides how remote dataset roots are opened.
+	// Returning (nil, nil) falls back to the default provider opener. For an
+	// external location during an unsigned read (storage.UnsignedInventoryRead),
+	// OpenRemote is bypassed so anonymous reads never use provider credentials.
+	OpenRemote RemoteOpener
+	// inRecord records that the current open is for a managed or received
+	// inventory stored in the host's own store rather than an external bucket.
+	inRecord bool
 	// localOnly, set by New from Options.LocalOnly, refuses a dataset
 	// kept in an object store before anything of it is read
 	// (openDataset).
@@ -300,6 +313,7 @@ func (limits *settings) recordedReads() DatasetReads {
 	reads := DatasetReads{Limits: limits.datasetLimits(limits.recordedIndexLimit())}
 	if limits != nil {
 		reads.localOnly, reads.checkRemote = limits.localOnly, limits.checkRemote
+		reads.OpenRemote = limits.openRemote
 		reads.listingHome, reads.listingHomeFolder = limits.listingHome, limits.listingHomeFolder
 	}
 	return reads
@@ -319,7 +333,7 @@ func openDataset(ctx context.Context, location string, snapshot []byte, cache *o
 		return nil, remoteInventoryRefusal(reads.storageID, reads.inventoryID)
 	}
 
-	return openRemoteDataset(ctx, location, snapshot, cache, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName, Limits: reads.Limits})
+	return openRemoteDataset(ctx, location, snapshot, cache, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName, Limits: reads.Limits}, reads.OpenRemote, reads.inRecord)
 }
 
 // openLocalDataset opens the dataset in the folder at location with the
@@ -344,8 +358,8 @@ func openLocalDataset(ctx context.Context, location string, limits seekparquet.L
 // openDataset does: through a source that pins each file it opens,
 // restored from snapshot when one is given, keeping the bytes it reads in
 // cache, which may be nil.
-func openRemoteDataset(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache, options seekparquet.OpenOptions) (*swathListing, error) {
-	objects, err := openRemoteObjects(ctx, location, snapshot, cache)
+func openRemoteDataset(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache, options seekparquet.OpenOptions, openRemote RemoteOpener, inRecord bool) (*swathListing, error) {
+	objects, err := openRemoteObjects(ctx, location, snapshot, cache, openRemote, inRecord)
 	if err != nil {
 		return nil, err
 	}
@@ -387,10 +401,21 @@ func remoteInventoryRefusal(id extid.StorageID, inventoryID *extid.Payload) erro
 }
 
 // openRemoteObjects opens the objects of the remote dataset at location
-// through its recorded pins, signed or not as ctx says.
-func openRemoteObjects(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache) (*swathremote.ObjectSource, error) {
+// through its recorded pins. For an unsigned read of an external location
+// (storage.UnsignedInventoryRead(ctx) with !inRecord), openRemote is bypassed
+// and OpenAnonymousObjects is used directly so anonymous reads never use
+// provider credentials. Managed and received datasets stored in the host's
+// own store (inRecord) still consult openRemote.
+func openRemoteObjects(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache, openRemote RemoteOpener, inRecord bool) (*swathremote.ObjectSource, error) {
+	unsigned := storage.UnsignedInventoryRead(ctx)
+	if openRemote != nil && (!unsigned || inRecord) {
+		objects, err := openRemote(ctx, location, snapshot, cache)
+		if err != nil || objects != nil {
+			return objects, err
+		}
+	}
 	open := swathremote.OpenObjects
-	if storage.UnsignedInventoryRead(ctx) {
+	if unsigned {
 		open = swathremote.OpenAnonymousObjects
 	}
 	return open(ctx, location, snapshot, cache)
@@ -398,8 +423,8 @@ func openRemoteObjects(ctx context.Context, location string, snapshot []byte, ca
 
 // recheckPinnedManifest proves the manifest of the remote dataset handle
 // names is still the pinned one, without reading it.
-func recheckPinnedManifest(ctx context.Context, handle storage.InventoryHandleRecord) error {
-	objects, err := openRemoteObjects(ctx, handle.Location, handle.Snapshot, nil)
+func recheckPinnedManifest(ctx context.Context, handle storage.InventoryHandleRecord, reads DatasetReads) error {
+	objects, err := openRemoteObjects(ctx, handle.Location, handle.Snapshot, nil, reads.OpenRemote, handle.Managed || handle.Received)
 	if err != nil {
 		return err
 	}

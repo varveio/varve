@@ -68,6 +68,12 @@ type Options struct {
 	// cause (storage.Service.CheckListingRead). An import does not ask it: its
 	// caller checks the location first.
 	CheckRemote func(ctx context.Context, location string) error
+	// OpenRemote, when not nil, opens a remote dataset root through a
+	// caller-supplied ObjectSource instead of the default provider credentials.
+	// Returning (nil, nil) falls back to the default provider opener. For
+	// external locations during an unsigned read (storage.UnsignedInventoryRead),
+	// OpenRemote is bypassed so anonymous reads never use provider credentials.
+	OpenRemote RemoteOpener
 	// Datasets say how the listings the reads open are read: an inventory
 	// browsed, counted into figures or groups, refreshed from or updated
 	// over a range, an import, a received listing (within receivedLimits
@@ -125,9 +131,14 @@ func New(handles storage.InventoryRepository, options Options) Reads {
 	if options.CursorSecret != nil {
 		reads.listingSource.cursorKey, reads.listingSource.cursorErr = derivedCursorKey(options.CursorSecret), nil
 	}
+	openRemote := options.OpenRemote
+	if openRemote == nil {
+		openRemote = options.Datasets.OpenRemote
+	}
 	limits := &settings{
 		localOnly:         options.LocalOnly,
 		checkRemote:       options.CheckRemote,
+		openRemote:        openRemote,
 		datasets:          options.Datasets.Limits,
 		admission:         options.Admit,
 		listingHome:       options.ListingHome,
@@ -210,4 +221,10 @@ func (reads Reads) OpenFolderVersion(ctx context.Context, folder *ImportFolder, 
 // disk.
 func (reads Reads) ReadReceived(ctx context.Context, open func() (*os.Root, error), binding storage.RefreshBinding, check storage.ManifestCheck) (storage.ImportedListing, error) {
 	return importListings{limits: reads.settings(), received: true}.readReceived(ctx, open, binding, check)
+}
+
+// ReadReceivedRemote reads a received listing kept at a remote object-store
+// prefix, applying receivedLimits, copyable part checks, and Options.OpenRemote.
+func (reads Reads) ReadReceivedRemote(ctx context.Context, location string, binding storage.RefreshBinding, check storage.ManifestCheck) (storage.ImportedListing, error) {
+	return importListings{limits: reads.settings(), received: true}.readReceivedRemote(ctx, location, binding, check)
 }

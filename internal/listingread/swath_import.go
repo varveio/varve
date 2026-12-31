@@ -56,8 +56,12 @@ func (listings importListings) ReadListing(ctx context.Context, location string,
 	if listings.limits != nil && listings.limits.localOnly && RemoteLocation(location) {
 		return storage.ImportedListing{}, readOnlyOperationRefusal()
 	}
+	var openRemote RemoteOpener
+	if listings.limits != nil {
+		openRemote = listings.limits.openRemote
+	}
 	return listings.read(ctx, binding, check, func(ctx context.Context, limits seekparquet.Limits) (*swathListing, func(), error) {
-		return openImportListing(ctx, location, limits)
+		return openImportListing(ctx, location, limits, openRemote)
 	})
 }
 
@@ -71,6 +75,19 @@ func (listings importListings) readReceived(ctx context.Context, folder func() (
 	})
 }
 
+func (listings importListings) readReceivedRemote(ctx context.Context, location string, binding storage.RefreshBinding, check storage.ManifestCheck) (storage.ImportedListing, error) {
+	if listings.limits != nil && listings.limits.localOnly && RemoteLocation(location) {
+		return storage.ImportedListing{}, readOnlyOperationRefusal()
+	}
+	var openRemote RemoteOpener
+	if listings.limits != nil {
+		openRemote = listings.limits.openRemote
+	}
+	return listings.read(ctx, binding, check, func(ctx context.Context, limits seekparquet.Limits) (*swathListing, func(), error) {
+		return openReceivedRemoteListing(ctx, location, limits, openRemote)
+	})
+}
+
 func (listings importListings) read(ctx context.Context, binding storage.RefreshBinding, check storage.ManifestCheck, open func(ctx context.Context, limits seekparquet.Limits) (*swathListing, func(), error)) (storage.ImportedListing, error) {
 	source, err := bindingInventorySource(binding)
 	if err != nil {
@@ -78,6 +95,9 @@ func (listings importListings) read(ctx context.Context, binding storage.Refresh
 	}
 	return admitted(ctx, listings.limits, func(ctx context.Context) (storage.ImportedListing, error) {
 		limits := listings.limits.datasetLimits(listings.limits.importIndexLimit())
+		if listings.received {
+			limits = receivedLimitsWithin(listings.limits.datasetLimits(0))
+		}
 		opened, release, err := open(ctx, limits)
 		if err != nil {
 			return storage.ImportedListing{}, unopenedPlace(ctx, err)
@@ -86,6 +106,7 @@ func (listings importListings) read(ctx context.Context, binding storage.Refresh
 		opened.partsLimits = limits
 
 		manifest, err := opened.importManifest(ctx, source, "", binding.OnThisMachine())
+		manifest.received = listings.received
 		if listings.received && manifest.taken {
 			manifest.listing.Files = listedFiles(opened.dataset.SeekParquet().Metadata().Files())
 		}
@@ -161,6 +182,7 @@ type importedManifest struct {
 	// elsewhere.
 	runFolder     string
 	onThisMachine bool
+	received      bool
 
 	// listing holds the members the manifest settles; the rest are unset.
 	listing storage.ImportedListing
@@ -315,7 +337,7 @@ func (listing *swathListing) importFigures(ctx context.Context, manifest importe
 	source, metadata := manifest.source, manifest.metadata
 	filesystem := source.kind == "local"
 	switch {
-	case listing.objects != nil && !filesystem && metadata.SchemaID == source.schema && wholeScope(metadata.Scope) && len(metadata.RefreshedRanges) == 0 && rowsAreCurrentObjects(metadata.SchemaID):
+	case listing.objects != nil && !manifest.received && !filesystem && metadata.SchemaID == source.schema && wholeScope(metadata.Scope) && len(metadata.RefreshedRanges) == 0 && rowsAreCurrentObjects(metadata.SchemaID):
 		figures, ok := statedFigures(metadata)
 		if !ok {
 			return listingFigures{}, notAListing(ctx)
@@ -372,7 +394,7 @@ func (listing *swathListing) checkParts(ctx context.Context, madeHere bool) erro
 	if listing.objects != nil {
 		limits := listing.partsLimits
 		limits.IndexMemory = cmp.Or(limits.IndexMemory, importIndexCeiling)
-		return checkRemoteParts(ctx, listing.dataset, listing.objects, limits)
+		return checkRemoteParts(ctx, listing.dataset, listing.objects, limits, listing.walkWorkers)
 	}
 	if !madeHere {
 		if err := checkPartFiles(ctx, listing.folder, listing.dataset.SeekParquet().Metadata().Files()); err != nil {
