@@ -163,12 +163,10 @@ func newScanPlan(run Run, request Request, records *registry, scope string) *sca
 	return plan
 }
 
-// descends returns how many levels of one child the read may go down before its
-// next scan by workers tallies. A level passed over holds one child and no other folder at a depth
-// of 1, so a scan of it would take at most one folder for each worker, whatever
-// batches each counts. A lower limit, or a deeper tree, whose folders below
-// that child this scan has not counted, could refuse the level: it is scanned.
-func (plan *scanPlan) descends(workers int) int {
+// descentLimit returns how many levels of one child the read may go down before
+// its next scan by workers tallies. A folder limit of at least workers cannot
+// refuse a skipped level at a depth of 1, where each worker charges at most one folder.
+func (plan *scanPlan) descentLimit(workers int) int {
 	if plan.folders == nil || plan.childDepth <= 1 && int64(workers) <= plan.folders.limit {
 		return collapseLimit
 	}
@@ -202,15 +200,14 @@ func (item object) measure(files int64) Measure {
 // fileKind is the kind of the Filesystem entries counted as objects.
 var fileKind = []byte("file")
 
-// levelShape records the deepest folder below a scope that holds every object
-// in it, whatever the filter keeps: folder is its key below the scope, empty
-// when the scope holds an object of its own or two children.
+// levelShape records in folder the common folder prefix, below a scope, of the
+// objects observed so far, whatever the filter keeps. It is empty when the
+// scope holds an object of its own or two children.
 type levelShape struct {
 	folder []byte
 	seen   bool
 }
 
-// observe narrows the shape to a folder that holds one more object.
 func (shape *levelShape) observe(folder []byte) {
 	if !shape.seen {
 		shape.folder, shape.seen = bytes.Clone(folder), true
