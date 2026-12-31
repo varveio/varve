@@ -16,6 +16,8 @@ import (
 	"time"
 
 	seekparquet "github.com/varveio/seekparquet/go"
+	"github.com/varveio/swath/reader"
+	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
@@ -252,5 +254,50 @@ func TestUnsupportedFeatureIsNamed(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled %s = %v, want the context's error", operation, err)
 		}
+	}
+}
+
+// A request on an open listing parses none of its manifest again: once the
+// first has, its inventory and its metadata are had without an allocation.
+// Each listing of one source keeps its own.
+func TestOpenListingKeepsItsInventory(t *testing.T) {
+	source := newListingSource(nil)
+	for fixture, objects := range map[string]int64{swathtest.S3Objects: 1109, swathtest.AzureObjects: 7} {
+		opened, err := openLocalDataset(t.Context(), swathtest.Dataset(t, fixture), seekparquet.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer opened.Close()
+
+		request := func() {
+			inventory, err := source.openInventory(opened)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = opened.Metadata()
+			if err := inventory.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if allocations := testing.AllocsPerRun(10, request); allocations != 0 {
+			t.Errorf("%s: a later request allocates %v times, want none", fixture, allocations)
+		}
+		inventory, err := source.openInventory(opened)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if summaries, _, err := inventory.Summarize(t.Context(), []listing.Target{{Subtree: true}}, listing.SummaryOptions{}); err != nil || summaries[0].Totals.Entries != objects {
+			t.Errorf("%s: after earlier requests closed it, the inventory counts %+v, %v; want %d objects", fixture, summaries, err, objects)
+		}
+	}
+}
+
+// The root's allocation is the reader's own: changing it leaves the open
+// listing's metadata as it was.
+func TestRootAllocationIsACopy(t *testing.T) {
+	metadata := reader.Metadata{RootDirectory: &reader.RootDirectory{AllocatedBytes: new(int64(4096))}}
+	*manifestRootAllocatedBytes(metadata) = 1
+	if got := *manifestRootAllocatedBytes(metadata); got != 4096 {
+		t.Errorf("root allocation = %d after a reader changed its own, want 4096", got)
 	}
 }

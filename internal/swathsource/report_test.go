@@ -4,6 +4,7 @@
 package swathsource
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -421,4 +422,37 @@ func TestOpenInventoryAbsenceAuthority(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The times of a report's evidence are the reader's own: changing them leaves
+// the next answer's as they were.
+func TestReportEvidenceTimesAreCopies(t *testing.T) {
+	want := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	at := want
+	inventory := openReport(emptyInventory{}, reader.Metadata{
+		Origin:     json.RawMessage(`{"kind":"` + reader.OriginS3Inventory + `"}`),
+		SourceTime: &reader.SourceTime{At: &at, Basis: new(reader.SourceTimeReport)},
+		Coverage: &reader.Coverage{
+			Complete: new(true), Unreadable: new(int64(0)), StopReason: new("end_of_scope"),
+			Filters: []reader.Filter{}, Exclusions: []string{},
+			Consistency: new(reader.ConsistencyEventual),
+		},
+	})
+	for range 2 {
+		found, err := inventory.Lookup(t.Context(), []byte("key"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if evidence := found.Evidence; evidence.Started == nil || evidence.Finished == nil || !evidence.Started.Equal(want) || !evidence.Finished.Equal(want) {
+			t.Fatalf("evidence from %v to %v, want %v", evidence.Started, evidence.Finished, want)
+		}
+		*found.Evidence.Started, *found.Evidence.Finished = time.Time{}, time.Time{}
+	}
+}
+
+// emptyInventory finds nothing at any key.
+type emptyInventory struct{ Inventory }
+
+func (emptyInventory) Lookup(context.Context, []byte) (listing.LookupResult, error) {
+	return listing.LookupResult{}, nil
 }
