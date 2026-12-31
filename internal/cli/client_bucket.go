@@ -143,9 +143,8 @@ func (bucket *clientBucket) list(ctx context.Context, s *session, temporary stri
 
 // clientReaderFor returns the reader of named when this command reads it, nil
 // when the server does. anonymous reads a Bucket without credentials. refusal
-// says why the disk of a Filesystem of the machine VARVE_MACHINE names cannot
-// be read here. No server reads that disk, so the caller skips the read or
-// fails with refusal.
+// says why the disk of a Filesystem cannot be read here (clientDiskFor). No
+// server reads that disk, so the caller skips the read or fails with refusal.
 func (s *session) clientReaderFor(ctx context.Context, named apiv1.Storage, anonymous bool) (reader clientReader, refusal *diskRefusal, err error) {
 	if named.Kind == apiv1.StorageKindBucket {
 		bucket, err := s.clientBucketFor(ctx, named, anonymous)

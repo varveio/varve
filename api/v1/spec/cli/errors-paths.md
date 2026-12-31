@@ -134,7 +134,8 @@ No server reads the disk: the client reads it on the machine that has it, and se
 So for a live `ls`, `du` or `patterns` with no inventory in use, for their `--refresh` on any machine but the disk's, and for `inventory resume` of a Filesystem, print `to list it on MACHINE: varve inventory create SLUG`, with the slug of the disk's machine and the Filesystem's slug.
 For `refresh` and `inventory create`, print `to run it on MACHINE: ` and the command as it was typed, its TARGET written as `SLUG:path` and its STORAGE as `SLUG`.
 No step gives a command that writes the marker of MACHINE's disk: `storage add` run from this shell checks and marks this machine's disk, which can be another disk at the same path.
-Through an endpoint, when `VARVE_MACHINE` names a machine that is neither MACHINE nor the server's own, and the folder at the Filesystem's path on this machine is the top of a mount that holds no marker, print `only MACHINE, the machine that has it, can write its marker` before it. Otherwise, as with the variable unset, print nothing about the marker.
+Through an endpoint, when `VARVE_MACHINE` names a machine that is neither MACHINE nor the server's own, and the folder at the Filesystem's path on this machine is the top of a mount that holds no marker, print `only MACHINE, the machine that has it, can write its marker` before it. Otherwise print nothing about the marker.
+With the variable unset, a Filesystem that requires its marker is refused [as a disk that is not found here](#a-disk-that-is-not-found-while-varve_machine-is-unset) instead.
 
 ### A disk of the machine VARVE_MACHINE names
 
@@ -158,6 +159,18 @@ Through an endpoint, a Filesystem of the machine `VARVE_MACHINE` names is a disk
 | A marker that cannot be read | `marker_unreadable` | `SLUG cannot be reached: its marker cannot be read: ` and the marker's path, then `if it is its disk: make .varveio-fs at the top of PATH a plain file that holds the line ID alone, then run the command again` and `to see this machine's disks: varve machine mounts`. |
 
 An item of `machine refresh` words its error by its `reason`, as for a disk of the server's machine ([*The unreachable storage sentence*](errors-storage.md#the-unreachable-storage-sentence)), and keeps the `request_id` of a refusal the server answered.
+
+### A disk that is not found while VARVE_MACHINE is unset
+
+Through an endpoint with `VARVE_MACHINE` unset, nothing says which machine the command runs on: the disk can be missing here, or be on another machine.
+So `refresh` and `inventory create` of a Filesystem of another machine than the server's, which requires its marker (`marker_required`) and has a path that is absolute on this machine, refuse before any request that reads or lists it when its marker is not found at that path.
+The refusal is the one of the [table above](#a-disk-of-the-machine-varve_machine-names), with the same `STORAGE_UNREACHABLE`, `reason` and sentence. Its steps hold on either machine, and none is a command that marks or adds the disk found here:
+
+1. Print `only MACHINE, the machine that has it, can read it`.
+2. For `marker_unreadable`, print the step `if it is its disk` of the table. For any other reason, print `to use it: mount the disk that holds its marker at PATH, then run the command again`.
+3. For `marker_mismatch`, print `to see the Filesystem the marker names: varve storage show ID`.
+
+`refresh` with `--inventory`, or of a path below the root with live listing off, reads the inventory on the server and looks for no disk.
 
 ## The sentence for the root of a storage
 

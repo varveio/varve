@@ -53,7 +53,8 @@ Through an endpoint, a Filesystem of the machine `VARVE_MACHINE` names must hold
 A command that reads such a Filesystem whole, refreshes it or lists it for `machine refresh`, and finds it otherwise, refuses with `STORAGE_UNREACHABLE`, made by the command line, and the reason the server gives for a disk of its own ([`UnreachableReason`](../../openapi/components/schemas/UnreachableReason.yaml)): `not_a_mount`, `marker_missing`, `marker_mismatch` or `marker_unreadable`.
 The reason is what the command found when it looked at the top once, before the read; it does not look again to explain it. The first measurement of a path registered in such a Filesystem is skipped instead.
 The command reads `getStorage` and `getRecord` to know it, and reads the disk only then; it lists or reads nothing else.
-On any other machine it calls its own operation as it would for any storage, and a refusal for a disk it does not read gives the step that runs the command on the disk's machine ([`errors`, `ON_OTHER_MACHINE`](../../cli/errors/ON_OTHER_MACHINE.yaml)).
+With `VARVE_MACHINE` unset, `refresh` and `inventory create` through an endpoint refuse in the same way a Filesystem that requires its marker when they do not find it here ([*A disk that is not found while VARVE_MACHINE is unset*](errors-paths.md#a-disk-that-is-not-found-while-varve_machine-is-unset)): an answer from an older inventory would hide that the disk is missing.
+Otherwise, on any other machine a command calls its own operation as it would for any storage, and a refusal for a disk it does not read gives the step that runs the command on the disk's machine ([`errors`, `ON_OTHER_MACHINE`](../../cli/errors/ON_OTHER_MACHINE.yaml)).
 The same holds with an endpoint and without one.
 
 A command *reads a Bucket on the client* when the Bucket's `reader` is `client` and the command reaches a server at an endpoint.

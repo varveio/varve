@@ -1235,19 +1235,20 @@ func TestVarveMachineGivesNoStepForAThirdMachinesDisk(t *testing.T) {
 			t.Errorf("%s with VARVE_MACHINE=devbox = %+v, want no command that adds far's disk, and %q", strings.Join(test.args, " "), run, test.want)
 		}
 	}
-	// Nothing says which machine this is, so no step is about the marker.
-	for _, named := range []string{"", "server"} {
-		t.Setenv(machineVariable, named)
-		for args, want := range map[string]string{
-			"inventory create archive": "not of the one this record is on\n  to run it on far: varve inventory create archive\n",
-			"refresh archive:":         "not of the one this record is on\n  to run it on far: varve refresh archive:\n",
-			"refresh archive:data":     "\n  to run it on far: varve refresh archive:data\n",
-			"du archive:data":          "\n  to add that disk: only far, the machine that has it, can add it\n",
-		} {
-			run := runAgainstOn(t, h, front, strings.Fields(args)...)
-			if run.exit != 1 || strings.Contains(run.stderr, "marker") || strings.Contains(run.stderr, "storage add") || !strings.HasSuffix(run.stderr, want) {
-				t.Errorf("%s with VARVE_MACHINE=%q = %+v, want no step that adds or marks a disk here, and %q", args, named, run, want)
-			}
+	// Neither names a third machine, so no step is about the marker. With the
+	// variable unset, TestReadOnClientDoesNotFindTheMarkedDisk has the refusals
+	// of a refresh and a listing.
+	for _, test := range []struct{ named, args, want string }{
+		{"server", "inventory create archive", "not of the one this record is on\n  to run it on far: varve inventory create archive\n"},
+		{"server", "refresh archive:", "not of the one this record is on\n  to run it on far: varve refresh archive:\n"},
+		{"server", "refresh archive:data", "\n  to run it on far: varve refresh archive:data\n"},
+		{"server", "du archive:data", "\n  to add that disk: only far, the machine that has it, can add it\n"},
+		{"", "du archive:data", "\n  to add that disk: only far, the machine that has it, can add it\n"},
+	} {
+		t.Setenv(machineVariable, test.named)
+		run := runAgainstOn(t, h, front, strings.Fields(test.args)...)
+		if run.exit != 1 || strings.Contains(run.stderr, "marker") || strings.Contains(run.stderr, "storage add") || !strings.HasSuffix(run.stderr, test.want) {
+			t.Errorf("%s with VARVE_MACHINE=%q = %+v, want no step that adds or marks a disk here, and %q", test.args, test.named, run, test.want)
 		}
 	}
 	if _, err := os.Lstat(marker); !os.IsNotExist(err) {

@@ -267,10 +267,14 @@ func (s *session) ofNamedMachine(ctx context.Context, id string) bool {
 // refusal is its error.
 func (s *session) hereReaderFor(ctx context.Context, named apiv1.Storage, anonymous bool) (clientReader, error) {
 	reader, refusal, err := s.clientReaderFor(ctx, named, anonymous)
-	if refusal != nil {
-		return nil, refusal.failure(s.app.host, s.storageLabel(ctx, string(named.ID)))
+	if refusal == nil {
+		return reader, err
 	}
-	return reader, err
+	machine := ""
+	if refusal.unnamed {
+		machine = s.machineSlug(ctx, string(named.Filesystem.MachineID))
+	}
+	return nil, refusal.failure(s.app.host, s.storageLabel(ctx, string(named.ID)), machine)
 }
 
 // describeHereDisk words ON_OTHER_MACHINE for label, a Filesystem of the
