@@ -796,6 +796,10 @@ func (total *PathGroupValue) addFigure(member storage.GroupMember, figure subtre
 		return err
 	}
 	total.LeftOut.Add(figure.leftOut)
+	if total.SizeBytes != nil {
+		// The 0 of a path that holds no file is not the size of the others' files.
+		total.SizeBytes = storage.SummaryMeasure{Files: *total.FileCount, SizeBytes: *total.SizeBytes, UnsizedFiles: total.UnsizedFiles}.KnownSize()
+	}
 	if storageID.Type == extid.Bucket && !member.Unlisted {
 		total.AllocationUnknownCount++
 	}
