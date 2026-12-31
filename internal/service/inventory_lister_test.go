@@ -929,7 +929,7 @@ func carryListingUntilKilled(home Home) int {
 	}
 
 	for {
-		record, err := store.ActiveManagedInventories(ctx)
+		record, err := store.ActiveInventories(ctx)
 		if err == nil && len(record) == 1 && record[0].Status == storage.InventoryRunning {
 			break
 		}
@@ -947,8 +947,8 @@ type lateOrphanStore struct {
 	orphan extid.Payload
 }
 
-func (store lateOrphanStore) ActiveManagedInventories(ctx context.Context) ([]storage.InventoryRecord, error) {
-	records, err := store.InventoryListStore.ActiveManagedInventories(ctx)
+func (store lateOrphanStore) ActiveInventories(ctx context.Context) ([]storage.InventoryRecord, error) {
+	records, err := store.InventoryListStore.ActiveInventories(ctx)
 	return slices.DeleteFunc(records, func(record storage.InventoryRecord) bool { return record.ID == store.orphan }), err
 }
 
@@ -998,7 +998,7 @@ type orphaningStore struct {
 	storage.InventoryListStore
 }
 
-func (orphaningStore) ActiveManagedInventories(context.Context) ([]storage.InventoryRecord, error) {
+func (orphaningStore) ActiveInventories(context.Context) ([]storage.InventoryRecord, error) {
 	return nil, nil
 }
 

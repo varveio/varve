@@ -1,5 +1,5 @@
 -- name: RequestListingCancel :execrows
--- A pending or running managed inventory is asked to stop: it becomes
+-- A pending or running inventory is asked to stop: it becomes
 -- canceling, with the time of the first request, which a later request
 -- never moves.
 UPDATE inventories
@@ -8,7 +8,6 @@ SET
   stage = CASE WHEN status = 'pending' THEN NULL ELSE stage END,
   cancel_requested_at = sqlc.arg(cancel_requested_at)
 WHERE inventory_id = sqlc.arg(inventory_id)
-  AND ownership = 'managed'
   AND status IN ('pending', 'running');
 
 -- name: GetListingAttemptState :one

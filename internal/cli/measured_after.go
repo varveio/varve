@@ -175,7 +175,7 @@ func (s *session) inventoryCurrentThrough(ctx context.Context, storage apiv1.Sto
 		return time.Time{}, false, nil
 	}
 
-	response, err := s.client.GetInventoryWithResponse(ctx, *storage.InventoryID)
+	response, err := s.client.GetInventoryWithResponse(ctx, *storage.InventoryID, nil)
 	if err != nil {
 		return time.Time{}, false, err
 	}

@@ -33,7 +33,7 @@ func TestInventoryAcceptsBucketURI(t *testing.T) {
 				storageList:   {ok(`{"items":[` + bucket + `],"next_cursor":null,"total":1}`)},
 				inventoryList: {ok(`{"items":[],"next_cursor":null,"total":0}`)},
 				create:        {{201, started(standInRunning)}},
-				importListing: {{201, started(standInRunning)}},
+				importListing: {{201, started(standInExternal)}},
 			})
 			got := runAgainst(t, server, append([]string{"inventory", "-o", "json"}, tc.args...)...)
 			if got.exit != 0 {

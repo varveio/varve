@@ -112,9 +112,7 @@ func TestRemoteBucketImportSizesWaitForAnAnalysis(t *testing.T) {
 		t.Errorf("imported result = %v, want %d files, size_bytes and unsized_files null", result, expected.Rows)
 	}
 
-	if status, answer := record.Call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/inventories/analyze", ""); status != http.StatusOK {
-		t.Fatalf("analyzeInventory = %d %v", status, answer)
-	}
+	swathtest.Analyzed(t, record.serving(t), bucket, "")
 	status, shown := record.Call(t, http.MethodGet, "/api/v1/inventories/"+swathtest.At(imported, "inventory.id").(string), "")
 	if status != http.StatusOK {
 		t.Fatalf("getInventory = %d %v", status, shown)

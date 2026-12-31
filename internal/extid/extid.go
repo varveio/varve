@@ -82,6 +82,8 @@ const (
 	// CloudAccount is a cloud account, which owns Buckets and is no storage
 	// resource.
 	CloudAccount Type = "ca"
+	// Analysis is an analysis of an inventory, which the record does not hold.
+	Analysis Type = "ana"
 )
 
 var registeredTypes = map[Type]struct{}{
@@ -90,6 +92,7 @@ var registeredTypes = map[Type]struct{}{
 	Bucket:       {},
 	Inventory:    {},
 	CloudAccount: {},
+	Analysis:     {},
 }
 
 // ID is a payload qualified by its registered external entity type.

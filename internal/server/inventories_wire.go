@@ -24,7 +24,7 @@ import (
 // shown: result only when completed, use_error only when completed and
 // not in use, error only when failed, finished_at exactly when ended,
 // attempt_started_at never while pending, progress only while running or
-// canceling. A row that lacks what its status requires, or that breaks a
+// canceling, analysis only when completed. A row that lacks what its status requires, or that breaks a
 // rule of the contract the schema does not hold (checkInventoryRow), is
 // not shown at all: it is an INTERNAL failure, never a partial or invalid
 // inventory. home holds the folder of a managed inventory
@@ -106,6 +106,9 @@ func inventoryWire(record storage.InventoryRecord, home string, probe bool) (api
 	if err := showSettlement(&inventory, record); err != nil {
 		return apiv1.Inventory{}, err
 	}
+	if record.Analysis != nil && status == storage.InventoryCompleted {
+		inventory.Analysis = analysisWire(record.StorageID, *record.Analysis)
+	}
 	if status.Listing() && record.Progress != nil {
 		inventory.Progress = progressWire(*record.Progress)
 	}
@@ -172,7 +175,7 @@ func showSettlement(inventory *apiv1.Inventory, record storage.InventoryRecord) 
 		if record.ListingError == nil {
 			return invalidInventoryRow(record, "no error for an inventory that failed")
 		}
-		inventory.Error, err = listingErrorSlot.body(record, *record.ListingError)
+		inventory.Error, err = listingErrorWire(record, *record.ListingError)
 	}
 	return err
 }
@@ -245,6 +248,26 @@ type inventoryErrorSlot struct {
 	// ids is true when the details also name the storage and the
 	// inventory, which are the row's own.
 	ids bool
+}
+
+// commitUnavailableMessage is the message of a commit whose listing the server
+// could not copy or read then.
+const commitUnavailableMessage = "the server could not copy or read the listing then; commit it again"
+
+// listingErrorWire is the error of record, which failed: recorded, by the slot
+// of a listing, or for a listing that a client committed one of the two codes
+// that a commit adds.
+func listingErrorWire(record storage.InventoryRecord, recorded storage.InventoryError) (*apiv1.ErrorBody, error) {
+	if record.Ownership != storage.InventoryManaged {
+		if refusal, found := storage.CommitRefusal(record); found {
+			body := apiv1.ErrorBodyOf(refusal)
+			return &body, nil
+		}
+		if recorded.Code == string(apierr.CodeUnavailable) && len(recorded.Details) == 0 {
+			return &apiv1.ErrorBody{Code: apiv1.ErrorCodeUNAVAILABLE, Message: commitUnavailableMessage, Details: map[string]any{}}, nil
+		}
+	}
+	return listingErrorSlot.body(record, recorded)
 }
 
 // listingErrorSlot is an inventory's error: why the listing failed.

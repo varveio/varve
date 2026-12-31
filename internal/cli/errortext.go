@@ -121,6 +121,12 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	case apierr.CodeInventoryInProgress:
 		slug := s.storageLabel(ctx, details.text("storage_id"))
 		id := details.text("inventory_id")
+		if s.command.CommandPath() == programName+" inventory analyze" {
+			return failureText{
+				sentence: fmt.Sprintf("%s already has another analysis in progress (of %s)", slug, id),
+				steps:    []step{{"to stop that analysis", s.app.commandLine(programName+" inventory cancel", id)}},
+			}
+		}
 		return failureText{
 			sentence: fmt.Sprintf("%s already has an inventory in progress (%s)", slug, id),
 			steps:    []step{{"to stop that inventory", s.app.commandLine(programName+" inventory cancel", id)}},

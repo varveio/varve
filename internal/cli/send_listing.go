@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -119,7 +120,7 @@ type sentListing struct {
 }
 
 // sendListing sends the listing this command made in folder to the storage id,
-// and commits it. It returns commitInventory's answer and its body.
+// and commits it (commitListing).
 func (s *session) sendListing(ctx context.Context, id, label, folder string, offered dropOffs) (*apiv1.CreateInventoryResult, []byte, error) {
 	made, err := localfs.OpenFolder(folder)
 	if err != nil {
@@ -153,26 +154,74 @@ func (s *session) sendHeld(ctx context.Context, id, label string, listing *swath
 		return nil, nil, sendAgain(err)
 	}
 	digest := storage.ManifestDigest(listing.ManifestSHA256)
-	response, err := persistently(ctx, untoldCommit, nil, func() (*apiv1.CommitInventoryResponse, error) {
-		return s.client.CommitInventoryWithResponse(ctx, id, apiv1.CommitInventoryRequest{Handle: &handle, ManifestDigest: &digest, ImportedFrom: sent.importedFrom, Use: sent.use})
-	})
-	if untoldCommit(err) {
-		return nil, nil, maybeRecorded(s.app.host, err, label)
+	request := apiv1.CommitInventoryRequest{Handle: &handle, ManifestDigest: &digest, ImportedFrom: sent.importedFrom, Use: sent.use}
+	began := time.Now()
+	for {
+		response, err := persistently(ctx, untoldCommit, nil, func() (*apiv1.CommitInventoryResponse, error) {
+			return s.client.CommitInventoryWithResponse(ctx, id, request)
+		})
+		if untoldCommit(err) {
+			return nil, nil, maybeRecorded(s.app.host, err, label)
+		}
+		if err != nil {
+			return nil, nil, sendAgain(err)
+		}
+		committed, body, err := s.commitListing(ctx, response, label)
+		// The handle of a commit that failed names its drop-off still. One whose
+		// end was not seen (stoppedAsking) goes on.
+		_, unseen := errors.AsType[*madeFailure](err)
+		if unseen || !busyServer(err) || time.Since(began) >= busyAllowance {
+			return committed, body, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		case <-time.After(busyPause):
+		}
 	}
-	if err != nil {
-		return nil, nil, deletedMeanwhile(s.app.host, sendAgain(err), label)
-	}
-	return committedInventory(response)
 }
 
-// committedInventory is what commitInventory answered, and its body.
-func committedInventory(response *apiv1.CommitInventoryResponse) (*apiv1.CreateInventoryResult, []byte, error) {
+// commitListing waits until the commit that commitInventory answered with
+// response has ended, showing progress as inventory create does. It returns the
+// answer and its body with the inventory as it ended. The error of one that
+// failed is returned as the server's refusal of the listing (commitFailure).
+// label is the storage.
+func (s *session) commitListing(ctx context.Context, response *apiv1.CommitInventoryResponse, label string) (*apiv1.CreateInventoryResult, []byte, error) {
 	recorded := response.JSON201
 	if recorded == nil {
 		recorded = response.JSON200
 	}
 	recorded, err := answered(recorded, response.Status())
-	return recorded, response.Body, err
+	if err != nil {
+		return nil, nil, err
+	}
+	ended, endedBody, err := s.waitListing(ctx, recorded.Inventory, label)
+	if isCode(err, apierr.CodeInventoryNotFound) {
+		return nil, nil, deletedMeanwhile(s.app.host, err, label)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if ended.Status == apiv1.InventoryStatusFailed && ended.Error != nil {
+		return nil, nil, commitFailure(*ended.Error)
+	}
+	body := response.Body
+	if endedBody != nil {
+		if body, err = withMembers(body, map[string]json.RawMessage{"inventory": endedBody}); err != nil {
+			return nil, nil, err
+		}
+	}
+	return &apiv1.CreateInventoryResult{Inventory: ended, Created: recorded.Created}, body, nil
+}
+
+// commitFailure is reason, why a commit failed, as the error of the command. The
+// server has no words for a LISTING_FAILED of a commit but that it is a fault.
+func commitFailure(reason apiv1.ErrorBody) error {
+	code := apierr.Code(reason.Code)
+	if reason.Code == apiv1.ErrorCodeLISTINGFAILED {
+		code = apierr.CodeInternal
+	}
+	return apierr.New(code, reason.Message, reason.Details)
 }
 
 // dropListing puts the listing's files at a drop-off of kind, and returns the
@@ -366,7 +415,7 @@ func busyServer(err error) bool {
 
 // untoldCommit reports whether the inventory may have been recorded though its
 // commit failed with err. The same commit sent again tells. See
-// api/v1/spec/api/commitInventory.md#when-the-server-cannot-tell-whether-it-recorded-the-inventory.
+// api/v1/spec/cli/sending-a-listing.md#when-the-listing-may-have-been-recorded.
 func untoldCommit(err error) bool {
 	return serverFailed(err, apierr.CodeUnavailable, apierr.CodeInternal)
 }
@@ -423,8 +472,9 @@ func sendAgain(err error) error {
 	return explained(failure, failureText{sentence: failure.Message(), steps: []step{{"to send the listing again", "run the command again"}}})
 }
 
-// deletedMeanwhile is err, the failure of a commit, with the step for an
-// inventory deleted before the commit put it in use. label is the storage.
+// deletedMeanwhile is err, the failure of a wait for a commit, with the step for
+// an inventory deleted before the command saw how it ended. label is the
+// storage.
 func deletedMeanwhile(h host, err error, label string) error {
 	var failure *apierr.Error
 	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInventoryNotFound {

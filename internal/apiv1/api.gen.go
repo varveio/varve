@@ -2028,6 +2028,11 @@ type AWSAccountSettings struct {
 // Example: lab-readonly
 type AWSProfile = string
 
+// AnalysisID An analysis's ID (`analyzeInventory`). It is given when the analysis starts and is not used again. The server knows it only as long as it keeps the analysis (spec/api/analyzeInventory.md, *How long it is kept*). Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
+//
+// Example: ana_d6jgb1gfctc5g3p2m7l0
+type AnalysisID = string
+
 // AnalyzeInventoryRequest What an analysis registers on its own, and which patterns it counts exactly (`pattern_counts`). Every member is optional, and so is the body: by default an analysis registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`), and counts patterns from samples of names (`sampled`); with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
 //
 // Example: {"register_min_objects":1000000}
@@ -2441,9 +2446,9 @@ type CreateInventoryRequest struct {
 
 // CreateInventoryResult An inventory, and whether this call recorded it. It is the answer of every call that starts or commits a listing.
 //
-// Example: {"created":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":null,"cancel_requested_at":null,"created_at":"2026-11-26T09:14:02.660127000Z","deleted_inventory_ids":null,"error":null,"files_kept":"in_record","finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","imported_from":null,"in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","origin":"server","progress":null,"refreshable":false,"result":null,"resumable":false,"scope_prefix":null,"status":"pending","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
+// Example: {"created":true,"inventory":{"analysis":null,"anonymous":false,"attempt":1,"attempt_started_at":null,"cancel_requested_at":null,"created_at":"2026-11-26T09:14:02.660127000Z","deleted_inventory_ids":null,"error":null,"files_kept":"in_record","finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","imported_from":null,"in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","origin":"server","progress":null,"refreshable":false,"result":null,"resumable":false,"scope_prefix":null,"status":"pending","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
 type CreateInventoryResult struct {
-	// Created True when this call recorded the inventory; false when it was there already: a listing on its way that the call joined, or a listing committed before.
+	// Created True when this call recorded the inventory; false when it was there already: a listing or a commit on its way that the call joined, or a listing committed before.
 	Created bool `json:"created"`
 
 	// Inventory One listing of what a storage holds, kept as files. It covers
@@ -2460,7 +2465,7 @@ type CreateInventoryResult struct {
 	// The full rules are in spec/api/schemas/Inventory.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","deleted_inventory_ids":[],"error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+	// Example: {"analysis":null,"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","deleted_inventory_ids":[],"error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 	Inventory Inventory `json:"inventory"`
 }
 
@@ -2885,7 +2890,7 @@ type ErrorBody struct {
 	// | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 	// | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
 	// | `SLUG_REQUIRED` | 400 | A machine, Bucket, remote or external Filesystem or cloud account is added without a slug and its name gives none; a local disk Filesystem needs none | `resource`: `machine`, `bucket`, `filesystem` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-	// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
+	// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the store there does not let the server read it (*Check the listing* in spec/api/commitInventory.md). It is the `error` of a `failed` inventory; as the answer to a request it is given only to a handle repeated with another `manifest_digest` (`digest_mismatch`) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem; for `not_a_listing`, also `cause` `began_after_end`, `external_dataset` or `converted_report` when that is why; for `ends_in_future`, also `time`, the time at fault, and `cause`, which one it is: `end`, `report_time`, `start` or `publication` |
 	// | `UNAUTHORIZED` | 401 | No valid credential | |
 	// | `FORBIDDEN` | 403 | The credential does not allow this | |
 	// | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
@@ -2894,7 +2899,7 @@ type ErrorBody struct {
 	// | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
 	// | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
 	// | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it); `folder_path`, the key prefix a read would answer for, where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash (*A Bucket path without its final slash* in spec/api/wire-rules.md) |
-	// | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID; or the inventory that `commitInventory` recorded was deleted before it was put in use (*Record it, then put it in use* in spec/api/commitInventory.md) | `inventory` |
+	// | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID | `inventory`: as `storage` of `STORAGE_NOT_FOUND` |
 	// | `PATH_HAS_METADATA` | 409 | Unregistering without `force` a path that has a description, tags or attributes | `storage_id`, `path`, `description` (boolean), `tag_keys`, `attribute_keys` |
 	// | `PATH_ALREADY_REGISTERED` | 409 | Relinking to a path that is registered, or that has a registered path under it | `storage_id`, `path` (the first registered path met, in path order), `to_path` |
 	// | `PATH_IS_ROOT` | 409 | Unregistering the root of a storage, or relinking it as the path named (the root as `to_path` is `INVALID_REQUEST`, check 4) | `storage_id` |
@@ -2911,10 +2916,10 @@ type ErrorBody struct {
 	// | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
 	// | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
 	// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, resuming another, or making `client` the `reader` of a Bucket the server reads (*A new reader* in spec/api/updateStorage.md) | `storage_id`, `inventory_id` (the one that is active) |
-	// | `INVENTORY_IN_PROGRESS` | 409 | `createInventory` cannot join the storage's active inventory because a live listing conflicts with a report conversion, an unpinned report conversion is already active, or another report conversion request is active | `storage_id`, `inventory_id` (the one that is active) |
+	// | `INVENTORY_IN_PROGRESS` | 409 | `createInventory` cannot join the storage's active inventory because a live listing conflicts with a report conversion, an unpinned report conversion is already active, or another report conversion request is active; or `createInventory` or `commitInventory` was called while a commit of another listing, or for `commitInventory` any listing, is active in the storage; or `analyzeInventory` was called while another analysis of the storage is running (spec/api/analyzeInventory.md) | `storage_id`, `inventory_id` (the one that is active, or that is analyzed) |
 	// | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-	// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit that recorded the inventory ended before it was put in use; *Record it, then put it in use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md), or `cause` `incomplete` when the listing ended before it covered the storage (*Its use* in spec/api/commitInventory.md) |
-	// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, whose folder is gone, or that is a report conversion | `inventory_id`, `status`, `reason`: `status`, `workspace_missing` or `report_conversion` |
+	// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit completed the inventory and could not try its use to the end; *Its use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md), or `cause` `incomplete` when the listing ended before it covered the storage (*Its use* in spec/api/commitInventory.md) |
+	// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, whose folder is gone, or that is a report conversion or a listing a client committed | `inventory_id`, `status`, `reason`: `status`, `workspace_missing`, `report_conversion` or `committed_listing` |
 	// | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
 	// | `PATH_REFRESH_CONFLICT` | 409 | `reserveDropOff` (with `plan_token`) or `completePathRefresh` cannot use its refresh plan, and the client may refresh again from a new plan (`beginPathRefresh`): a path was registered at or under the path named after the refresh began and the request did not say `allow_new_registrations` (`path_registered`), the plan has expired (`expired`), a completion holds or used the plan already (`plan_used`), this handler does not know the plan (`plan_unknown`), or the inventory in use is no longer the plan's base (`inventory_changed`) (*The order of the checks* in spec/api/completePathRefresh.md) | `storage_id`, `path` (null on `reserveDropOff`), `reason`: `path_registered`, `expired`, `plan_used`, `plan_unknown` or `inventory_changed` |
 	// | `STORAGE_NOT_LISTABLE` | 409 | A client would send a listing of a Bucket this server cannot take one of (`reserveDropOff` and `commitInventory`, *Who may send a listing* in spec/api/reserveDropOff.md). Or the operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account does not say whether its namespace is flat or hierarchical, without the option `assume_flat` (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
@@ -2924,18 +2929,18 @@ type ErrorBody struct {
 	// | `USAGE_READ_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more files than a request reads, for what the path's stored totals do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored totals answer (*Stored totals* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `file_count_exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so has no stored totals, whatever is asked. `detail_not_stored`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored totals leave child folders out, asked of a path whose stored totals are complete or that the figures above it count whole. `not_analyzed`: the root or a registered path has no stored totals for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `not_analyzed` while an imported listing of one prefix is in use, of which no inventory analysis stores totals. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `file_count_exact` |
 	// | `SORT_READ_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 files, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; for `reason` `files`, `limit_files`: 100000000, 5000000 on a read-only server; for `reason` `entries`, `limit_entries`: 1000000, 40000 on a read-only server; a client must accept another `reason`, or none |
 	// | `REGISTRATION_LIMIT` | 422 | `analyzeInventory`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the analysis would have left |
-	// | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration` (with `setting`, the environment variable of the lister's machine that is unset or cannot be read, when that is why), `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
+	// | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed`, with the reason `unknown` for one a client committed | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration` (with `setting`, the environment variable of the lister's machine that is unset or cannot be read, when that is why), `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
 	// | `CANCELED` | 499 | The caller gave up | |
 	// | `INTERNAL` | 500 | A fault in the server | |
 	// | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `analyzeInventory` was asked of a Filesystem | for that `getPathPatterns`, and for `analyzeInventory`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
-	// | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile`, `commitInventory` and `completePathRefresh`, a limit of drop-offs or concurrent requests is reached, the drop-off is busy with another request, the inventory lock cannot be taken, or the disk has no room (*Limits of drop-offs and commits* in spec/api/schemas/Server.md). | |
+	// | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile`, `commitInventory` and `completePathRefresh`, a limit of drop-offs or concurrent requests is reached, the drop-off is busy with another request, the inventory lock cannot be taken, or the disk has no room (*Limits of drop-offs and commits* in spec/api/schemas/Server.md); for `commitInventory` of a `location` also, the store there does not answer (*A store that does not answer* in spec/api/commitInventory.md). It is also the `error` of a `failed` inventory whose listing the server could not copy or read then (*How it ends* in spec/api/commitInventory.md). | |
 	//
 	// ### `INVALID_REQUEST` cases and details
 	//
 	// **HTTP status.** 400 by default, and:
 	//
 	// - **405** for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md).
-	// - **408** when an `uploadDropOffFile` body does not arrive in time (*The body* in spec/api/uploadDropOffFile.md), when `commitInventory` exceeds its read and copy time limit before recording (*Record it, then put it in use* in spec/api/commitInventory.md), or when `completePathRefresh` with a `handle` exceeds its 30-minute limit before asking the record to publish (*The order of the checks* in spec/api/completePathRefresh.md).
+	// - **408** when an `uploadDropOffFile` body does not arrive in time (*The body* in spec/api/uploadDropOffFile.md), or when `completePathRefresh` with a `handle` exceeds its 30-minute limit before asking the record to publish (*The order of the checks* in spec/api/completePathRefresh.md).
 	// - **413** when a request body exceeds its size budget (1 MiB generally, 32 MiB for `completePathRefresh`, or the drop-off's `max_bytes` for `uploadDropOffFile`).
 	//
 	// **When returned:**
@@ -2979,7 +2984,7 @@ type ErrorBody struct {
 // | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 // | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
 // | `SLUG_REQUIRED` | 400 | A machine, Bucket, remote or external Filesystem or cloud account is added without a slug and its name gives none; a local disk Filesystem needs none | `resource`: `machine`, `bucket`, `filesystem` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
+// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the store there does not let the server read it (*Check the listing* in spec/api/commitInventory.md). It is the `error` of a `failed` inventory; as the answer to a request it is given only to a handle repeated with another `manifest_digest` (`digest_mismatch`) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem; for `not_a_listing`, also `cause` `began_after_end`, `external_dataset` or `converted_report` when that is why; for `ends_in_future`, also `time`, the time at fault, and `cause`, which one it is: `end`, `report_time`, `start` or `publication` |
 // | `UNAUTHORIZED` | 401 | No valid credential | |
 // | `FORBIDDEN` | 403 | The credential does not allow this | |
 // | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
@@ -2988,7 +2993,7 @@ type ErrorBody struct {
 // | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
 // | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
 // | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it); `folder_path`, the key prefix a read would answer for, where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash (*A Bucket path without its final slash* in spec/api/wire-rules.md) |
-// | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID; or the inventory that `commitInventory` recorded was deleted before it was put in use (*Record it, then put it in use* in spec/api/commitInventory.md) | `inventory` |
+// | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID | `inventory`: as `storage` of `STORAGE_NOT_FOUND` |
 // | `PATH_HAS_METADATA` | 409 | Unregistering without `force` a path that has a description, tags or attributes | `storage_id`, `path`, `description` (boolean), `tag_keys`, `attribute_keys` |
 // | `PATH_ALREADY_REGISTERED` | 409 | Relinking to a path that is registered, or that has a registered path under it | `storage_id`, `path` (the first registered path met, in path order), `to_path` |
 // | `PATH_IS_ROOT` | 409 | Unregistering the root of a storage, or relinking it as the path named (the root as `to_path` is `INVALID_REQUEST`, check 4) | `storage_id` |
@@ -3005,10 +3010,10 @@ type ErrorBody struct {
 // | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
 // | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
 // | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, resuming another, or making `client` the `reader` of a Bucket the server reads (*A new reader* in spec/api/updateStorage.md) | `storage_id`, `inventory_id` (the one that is active) |
-// | `INVENTORY_IN_PROGRESS` | 409 | `createInventory` cannot join the storage's active inventory because a live listing conflicts with a report conversion, an unpinned report conversion is already active, or another report conversion request is active | `storage_id`, `inventory_id` (the one that is active) |
+// | `INVENTORY_IN_PROGRESS` | 409 | `createInventory` cannot join the storage's active inventory because a live listing conflicts with a report conversion, an unpinned report conversion is already active, or another report conversion request is active; or `createInventory` or `commitInventory` was called while a commit of another listing, or for `commitInventory` any listing, is active in the storage; or `analyzeInventory` was called while another analysis of the storage is running (spec/api/analyzeInventory.md) | `storage_id`, `inventory_id` (the one that is active, or that is analyzed) |
 // | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit that recorded the inventory ended before it was put in use; *Record it, then put it in use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md), or `cause` `incomplete` when the listing ended before it covered the storage (*Its use* in spec/api/commitInventory.md) |
-// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, whose folder is gone, or that is a report conversion | `inventory_id`, `status`, `reason`: `status`, `workspace_missing` or `report_conversion` |
+// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit completed the inventory and could not try its use to the end; *Its use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md), or `cause` `incomplete` when the listing ended before it covered the storage (*Its use* in spec/api/commitInventory.md) |
+// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, whose folder is gone, or that is a report conversion or a listing a client committed | `inventory_id`, `status`, `reason`: `status`, `workspace_missing`, `report_conversion` or `committed_listing` |
 // | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
 // | `PATH_REFRESH_CONFLICT` | 409 | `reserveDropOff` (with `plan_token`) or `completePathRefresh` cannot use its refresh plan, and the client may refresh again from a new plan (`beginPathRefresh`): a path was registered at or under the path named after the refresh began and the request did not say `allow_new_registrations` (`path_registered`), the plan has expired (`expired`), a completion holds or used the plan already (`plan_used`), this handler does not know the plan (`plan_unknown`), or the inventory in use is no longer the plan's base (`inventory_changed`) (*The order of the checks* in spec/api/completePathRefresh.md) | `storage_id`, `path` (null on `reserveDropOff`), `reason`: `path_registered`, `expired`, `plan_used`, `plan_unknown` or `inventory_changed` |
 // | `STORAGE_NOT_LISTABLE` | 409 | A client would send a listing of a Bucket this server cannot take one of (`reserveDropOff` and `commitInventory`, *Who may send a listing* in spec/api/reserveDropOff.md). Or the operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account does not say whether its namespace is flat or hierarchical, without the option `assume_flat` (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
@@ -3018,18 +3023,18 @@ type ErrorBody struct {
 // | `USAGE_READ_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more files than a request reads, for what the path's stored totals do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored totals answer (*Stored totals* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `file_count_exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so has no stored totals, whatever is asked. `detail_not_stored`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored totals leave child folders out, asked of a path whose stored totals are complete or that the figures above it count whole. `not_analyzed`: the root or a registered path has no stored totals for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `not_analyzed` while an imported listing of one prefix is in use, of which no inventory analysis stores totals. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `file_count_exact` |
 // | `SORT_READ_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 files, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; for `reason` `files`, `limit_files`: 100000000, 5000000 on a read-only server; for `reason` `entries`, `limit_entries`: 1000000, 40000 on a read-only server; a client must accept another `reason`, or none |
 // | `REGISTRATION_LIMIT` | 422 | `analyzeInventory`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the analysis would have left |
-// | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration` (with `setting`, the environment variable of the lister's machine that is unset or cannot be read, when that is why), `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
+// | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed`, with the reason `unknown` for one a client committed | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration` (with `setting`, the environment variable of the lister's machine that is unset or cannot be read, when that is why), `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
 // | `CANCELED` | 499 | The caller gave up | |
 // | `INTERNAL` | 500 | A fault in the server | |
 // | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `analyzeInventory` was asked of a Filesystem | for that `getPathPatterns`, and for `analyzeInventory`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
-// | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile`, `commitInventory` and `completePathRefresh`, a limit of drop-offs or concurrent requests is reached, the drop-off is busy with another request, the inventory lock cannot be taken, or the disk has no room (*Limits of drop-offs and commits* in spec/api/schemas/Server.md). | |
+// | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile`, `commitInventory` and `completePathRefresh`, a limit of drop-offs or concurrent requests is reached, the drop-off is busy with another request, the inventory lock cannot be taken, or the disk has no room (*Limits of drop-offs and commits* in spec/api/schemas/Server.md); for `commitInventory` of a `location` also, the store there does not answer (*A store that does not answer* in spec/api/commitInventory.md). It is also the `error` of a `failed` inventory whose listing the server could not copy or read then (*How it ends* in spec/api/commitInventory.md). | |
 //
 // ### `INVALID_REQUEST` cases and details
 //
 // **HTTP status.** 400 by default, and:
 //
 // - **405** for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md).
-// - **408** when an `uploadDropOffFile` body does not arrive in time (*The body* in spec/api/uploadDropOffFile.md), when `commitInventory` exceeds its read and copy time limit before recording (*Record it, then put it in use* in spec/api/commitInventory.md), or when `completePathRefresh` with a `handle` exceeds its 30-minute limit before asking the record to publish (*The order of the checks* in spec/api/completePathRefresh.md).
+// - **408** when an `uploadDropOffFile` body does not arrive in time (*The body* in spec/api/uploadDropOffFile.md), or when `completePathRefresh` with a `handle` exceeds its 30-minute limit before asking the record to publish (*The order of the checks* in spec/api/completePathRefresh.md).
 // - **413** when a request body exceeds its size budget (1 MiB generally, 32 MiB for `completePathRefresh`, or the drop-off's `max_bytes` for `uploadDropOffFile`).
 //
 // **When returned:**
@@ -3222,8 +3227,11 @@ type InputAttributes = Attributes
 //
 // The full rules are in spec/api/schemas/Inventory.md, beside this file.
 //
-// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","deleted_inventory_ids":[],"error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+// Example: {"analysis":null,"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","deleted_inventory_ids":[],"error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 type Inventory struct {
+	// Analysis The last analysis of this inventory (`analyzeInventory`), or the one that `getInventory` was asked for: whether it is running, how far it has got, and what it stored or why it stored nothing. The process that answers keeps it in memory, and knows only those it made itself. So null says one of four things, and not which: this inventory was never analyzed; the server has restarted since, whether or not the analysis had stored its totals; another process makes or made it, such as another server of the same record, or a server when a command opens the record itself; or another inventory of the storage was analyzed since. Null never says that there are no stored totals: what an analysis stored stays in the record, and `getUsage` answers from it.
+	Analysis *InventoryAnalysisState `json:"analysis"`
+
 	// Anonymous True when a Bucket was listed without credentials, as asked or because its `Storage.anonymous` is true. False for a Filesystem and for an inventory whose `origin` is not `server`.
 	Anonymous bool `json:"anonymous"`
 
@@ -3233,16 +3241,16 @@ type Inventory struct {
 	// AttemptStartedAt When the current attempt began to list, which is when the inventory became `running`. Null while it is `pending`, and for an inventory whose `origin` is not `server`.
 	AttemptStartedAt *Timestamp `json:"attempt_started_at"`
 
-	// CancelRequestedAt When `cancelInventory` first asked the listing to stop; null when it never did.
+	// CancelRequestedAt When `cancelInventory` first asked the listing or the commit to stop; null when it never did.
 	CancelRequestedAt *Timestamp `json:"cancel_requested_at"`
 
-	// CreatedAt When the inventory was recorded: when its listing was asked for, or when a client committed it.
+	// CreatedAt When the inventory was recorded: when its listing was asked for, or when a client asked to commit it.
 	CreatedAt Timestamp `json:"created_at"`
 
 	// DeletedInventoryIDs The inventories Varve deleted when this one completed or was committed, by the storage's `inventory_retention` or the cap on unused copies (`commitInventory`, *What is kept* in spec/api/commitInventory.md), in the order of their IDs. Empty when it deleted none. Null when that is not known, as the record does not keep it: until this inventory has completed, and once the server that completed or committed it has stopped.
 	DeletedInventoryIDs *[]InventoryID `json:"deleted_inventory_ids"`
 
-	// Error Why the listing failed, as a `LISTING_FAILED` with its `reason`; null unless the inventory is `failed`.
+	// Error Why the inventory is `failed`; null in every other status. For a listing the server made it is `LISTING_FAILED` with its `reason`. For one a client committed it is `INVALID_INVENTORY` when the listing cannot be an inventory of the storage, `UNAVAILABLE` when the server could not copy or read it then, and `LISTING_FAILED` with the reason `unknown` otherwise (`commitInventory`, *How it ends* in spec/api/commitInventory.md).
 	Error *ErrorBody `json:"error"`
 
 	// FilesKept Whether the files are Varve's own, `in_record`, or stay where they
@@ -3251,7 +3259,7 @@ type Inventory struct {
 	// The full rules are in spec/api/schemas/Inventory.md#files_kept, beside this file.
 	FilesKept InventoryFilesKept `json:"files_kept"`
 
-	// FinishedAt When the inventory entered the status it ended in; for one a client committed, when it was recorded. Null while it is active, and null again once `resumeInventory` has made it `pending`.
+	// FinishedAt When the inventory entered the status it ended in. Null while it is active, and null again once `resumeInventory` has made it `pending`.
 	FinishedAt *Timestamp `json:"finished_at"`
 
 	// ID An inventory's ID. It is given when the inventory is recorded, never changes, and is not used again after the inventory is deleted. An inventory has no slug, by the one exception spec/api/wire-rules.md names (*IDs and slugs*): this is the only way to name one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
@@ -3278,7 +3286,7 @@ type Inventory struct {
 	// The full rules are in spec/api/schemas/Inventory.md#origin, beside this file.
 	Origin InventoryOrigin `json:"origin"`
 
-	// Progress How far the current attempt has got, while the inventory is `running` or `canceling`; null before its first report and in every other status.
+	// Progress How far the current attempt, or the server's read of a committed listing, has got, while the inventory is `running` or `canceling`; null before its first report and in every other status. For a committed listing it is also null from any server but the one that reads it.
 	Progress *InventoryProgress `json:"progress"`
 
 	// Refreshable Whether a live refresh of a folder or prefix may write what it read
@@ -3327,7 +3335,7 @@ type Inventory struct {
 	// Supervised While the inventory is active, whether a server is watching its lister and will settle the inventory when the lister stops. The member is left out when that is not known and in every other status: the server never sends it null.
 	Supervised *bool `json:"supervised,omitempty"`
 
-	// UseError Why this inventory was not put in use when it completed or was committed: the refusal that `updateStorage` would have answered, the reason `use_not_finished` when the commit ended before it (`commitInventory`), the reason `empty_listing` when it lists no files, or only those in folders that systems make, and would have replaced one that lists others (`createInventory`, *Automatic use of an empty listing*), or the reason `settled_by_list` when `listInventories` settled it (`createInventory`, *What a read settles* in spec/api/createInventory.md). Null when that succeeded or was not tried, except for a listing of the whole storage that `listInventories` completed, which carries `settled_by_list`; null again once the inventory has been put in use.
+	// UseError Why this inventory was not put in use when it completed or was committed: the refusal that `updateStorage` would have answered, the reason `use_not_finished` when the commit could not try it to its end (`commitInventory`), the reason `empty_listing` when it lists no files, or only those in folders that systems make, and would have replaced one that lists others (`createInventory`, *Automatic use of an empty listing*), or the reason `settled_by_list` when `listInventories` settled it (`createInventory`, *What a read settles* in spec/api/createInventory.md). Null when that succeeded or was not tried, except for a listing of the whole storage that `listInventories` completed, which carries `settled_by_list`; null again once the inventory has been put in use.
 	UseError *ErrorBody `json:"use_error"`
 }
 
@@ -3413,11 +3421,37 @@ type InventoryAnalysisPatterns struct {
 // InventoryAnalysisPatternsPatternCounts The `pattern_counts` the analysis ran with.
 type InventoryAnalysisPatternsPatternCounts string
 
-// InventoryChangeResult An inventory, and whether this call changed it. It is the answer of `cancelInventory` and of `resumeInventory`.
+// InventoryAnalysisState An analysis of an inventory in use (`analyzeInventory`), running or
+// ended, as the server that makes it knows it.
 //
-// Example: {"changed":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-26T09:14:03.018440000Z","cancel_requested_at":"2026-11-26T09:21:40.730016000Z","created_at":"2026-11-26T09:14:02.660127000Z","deleted_inventory_ids":null,"error":null,"files_kept":"in_record","finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","imported_from":null,"in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","origin":"server","progress":null,"refreshable":false,"result":null,"resumable":false,"scope_prefix":null,"status":"canceling","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
+// The full rules are in spec/api/analyzeInventory.md.
+//
+// Example: {"error":null,"id":"ana_d6jgb1gfctc5g3p2m7l0","progress":{"allocated_bytes":null,"entry_count":31200000,"size_bytes":844102266880,"updated_at":"2026-11-26T09:20:14.000000000Z"},"result":null,"started_at":"2026-11-26T09:18:40.000000000Z","status":"running"}
+type InventoryAnalysisState struct {
+	// Error Why it is `failed`, such as `INVENTORY_NOT_USABLE` or `INVENTORY_CONFLICT` (spec/api/analyzeInventory.md); null in every other status.
+	Error *ErrorBody `json:"error"`
+
+	// ID Which analysis it is. Each start gets another, and a request that joins one on its way is answered with that one's.
+	ID AnalysisID `json:"id"`
+
+	// Progress How much of the listing has been read, while the analysis is `running` or `canceling`; null before the first of it is read and in every other status.
+	Progress *InventoryProgress `json:"progress"`
+
+	// Result What was counted and stored, once it is `completed`; null in every other status.
+	Result *InventoryAnalysis `json:"result"`
+
+	// StartedAt When the analysis began.
+	StartedAt Timestamp `json:"started_at"`
+
+	// Status Where the analysis is, in the words of an inventory's status: `running`; `canceling`, asked to stop and not stopped yet; `completed`, its totals stored; or `failed`, `canceled` or `interrupted` (the server that made it was stopping), nothing stored. It is never `pending`.
+	Status InventoryStatus `json:"status"`
+}
+
+// InventoryChangeResult An inventory, and whether this call changed it. It is the answer of `cancelInventory`, `resumeInventory` and `analyzeInventory`.
+//
+// Example: {"changed":true,"inventory":{"analysis":null,"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-26T09:14:03.018440000Z","cancel_requested_at":"2026-11-26T09:21:40.730016000Z","created_at":"2026-11-26T09:14:02.660127000Z","deleted_inventory_ids":null,"error":null,"files_kept":"in_record","finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","imported_from":null,"in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","origin":"server","progress":null,"refreshable":false,"result":null,"resumable":false,"scope_prefix":null,"status":"canceling","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
 type InventoryChangeResult struct {
-	// Changed True when this call did what it asks for: `cancelInventory` recorded the request to stop (`cancel_requested_at`), or `resumeInventory` started the attempt. False when the inventory is answered as the call found it: `canceling` already, or ended. Settling a listing that had stopped, which any call does first (`createInventory`, *Who carries the listing* in spec/api/createInventory.md), is not this call's change.
+	// Changed True when this call did what it asks for: `cancelInventory` recorded the request to stop (`cancel_requested_at`) or asked the inventory's analysis to stop, `resumeInventory` started the attempt, or `analyzeInventory` started the analysis. False when the inventory is answered as the call found it: `canceling` already, ended, or with the same analysis on its way. Settling a listing that had stopped, which any call does first (`createInventory`, *Who carries the listing* in spec/api/createInventory.md), is not this call's change.
 	Changed bool `json:"changed"`
 
 	// Inventory One listing of what a storage holds, kept as files. It covers
@@ -3434,7 +3468,7 @@ type InventoryChangeResult struct {
 	// The full rules are in spec/api/schemas/Inventory.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","deleted_inventory_ids":[],"error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+	// Example: {"analysis":null,"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","deleted_inventory_ids":[],"error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 	Inventory Inventory `json:"inventory"`
 }
 
@@ -3448,7 +3482,7 @@ type InventoryFilesKept string
 // Example: inv_d6jd41gfctc5g3p2m7j0
 type InventoryID = string
 
-// InventoryInterruptionReason Why the listing of an `interrupted` inventory stopped (`Inventory.interruption_reason`). `stopped`: the lister was told to stop, by a signal or by the process that carried it, as a command line that is interrupted while it waits tells its own. `folder_in_use`: another run of the lister held the inventory's folder. `network`, `timeout`, `disk` and `configuration`: the lister met what the same word names as the `reason` of `LISTING_FAILED`, and another attempt can carry its listing on. `process_lost`: the process that carried the listing ended and the lister left no account of how the listing ended. `unknown`: anything else.
+// InventoryInterruptionReason Why the listing of an `interrupted` inventory, or the commit of one that a client made, stopped (`Inventory.interruption_reason`). `stopped`: the lister was told to stop, by a signal or by the process that carried it, as a command line that is interrupted while it waits tells its own. `folder_in_use`: another run of the lister held the inventory's folder. `network`, `timeout`, `disk` and `configuration`: the lister met what the same word names as the `reason` of `LISTING_FAILED`, and another attempt can carry its listing on. `process_lost`: the process that carried the listing or the commit ended and left no account of how it ended. `unknown`: anything else.
 type InventoryInterruptionReason string
 
 // InventoryOrigin Who made an inventory's listing, and whether for this inventory. `server`: the server listed the storage. `client`: a client that reads the storage listed it to make this inventory, and committed the listing (`commitInventory`). `imported`: the listing existed already, whoever made it, and a client committed it. The three say nothing of where the files are (`Inventory.files_kept`), nor of whether a refresh may change the inventory (`Inventory.refreshable`).
@@ -3467,14 +3501,14 @@ type InventoryPage struct {
 	Total int64 `json:"total"`
 }
 
-// InventoryProgress How far a listing has got: the latest report of the current attempt. It is for showing that the listing moves; the figures that count are in `result`.
+// InventoryProgress How far a listing has got: the latest report of the current attempt, or of the server's read of a listing that it commits or analyzes. It is for showing that the work moves; the figures that count are in the result.
 //
 // Example: {"allocated_bytes":null,"entry_count":31200,"size_bytes":844102266880,"updated_at":"2026-11-26T09:20:14.000000000Z"}
 type InventoryProgress struct {
-	// AllocatedBytes The space on disk of the entries among them, as `SubtreeFacts.allocated_bytes` defines it; null for a Bucket, and where the lister does not measure it. The two sizes go together here as everywhere (spec/api/wire-rules.md, *Sizes*).
+	// AllocatedBytes The space on disk of the entries among them, as `SubtreeFacts.allocated_bytes` defines it; null for a Bucket, where the lister does not measure it, and for a read of a listing that is committed or analyzed. The two sizes go together here as everywhere (spec/api/wire-rules.md, *Sizes*).
 	AllocatedBytes *int64 `json:"allocated_bytes"`
 
-	// EntryCount The entries this attempt has listed so far: a Bucket's objects, a Filesystem's files and folders alike. An entry can be a folder, so this is not a `file_count`.
+	// EntryCount The entries this attempt has listed, or the server has read, so far: a Bucket's objects, a Filesystem's files and folders alike. An entry can be a folder, so this is not a `file_count`. A read that goes over the listing twice counts its entries twice.
 	EntryCount int64 `json:"entry_count"`
 
 	// Phase What the lister is doing: `listing` the storage, `draining` what it has listed to its files, `publishing` the result, or `finished`.
@@ -3483,10 +3517,10 @@ type InventoryProgress struct {
 	// RetainedEntryCount The entries this attempt carried forward from the earlier attempts of the inventory: what a resumed listing keeps of the attempts before it and does not list again. They are not among `entry_count`, which counts what this attempt has listed itself, so the listing holds the two together. 0 when the lister reports that it kept none, as a first attempt does. The member is left out when it does not report the figure, which is not known then and is no 0: the server never sends it null. A resumed attempt that has listed nothing yet and kept 7 entries of the attempt before it has `entry_count` 0 and `retained_entry_count` 7.
 	RetainedEntryCount *int64 `json:"retained_entry_count,omitempty"`
 
-	// SizeBytes The sum of the lengths of the files and objects among them. Never null, as `InventoryResult.size_bytes` can be: only a managed attempt reports progress and it records every length it lists, while an imported listing, which may record none, enters the record `completed`.
+	// SizeBytes The sum of the lengths of the files and objects among them. Never null, as `InventoryResult.size_bytes` can be: an entry whose length a committed listing does not record, or the server did not read, adds nothing.
 	SizeBytes int64 `json:"size_bytes"`
 
-	// UpdatedAt When the lister made this report.
+	// UpdatedAt When the lister, or the server that reads the listing, made this report.
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
@@ -7496,6 +7530,11 @@ type IncludeInventoryBaseParam = bool
 // IncludeVarveParam defines model for IncludeVarveParam.
 type IncludeVarveParam = bool
 
+// InventoryAnalysisParam An analysis's ID (`analyzeInventory`). It is given when the analysis starts and is not used again. The server knows it only as long as it keeps the analysis (spec/api/analyzeInventory.md, *How long it is kept*). Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
+//
+// Example: ana_d6jgb1gfctc5g3p2m7l0
+type InventoryAnalysisParam = AnalysisID
+
 // InventoryParam defines model for InventoryParam.
 type InventoryParam = string
 
@@ -7693,6 +7732,12 @@ type ListInventoriesParams struct {
 
 	// Cursor The `next_cursor` of the page before, with the same request otherwise.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// GetInventoryParams defines parameters for GetInventory.
+type GetInventoryParams struct {
+	// Analysis The analysis to show in `analysis`, by its ID. A client that follows an analysis gives it, so that one that starts later does not take its place in the answer. When the server does not keep that one, the last is shown, as without the parameter: compare the IDs. What is no analysis's ID is `INVALID_REQUEST` with `details.field` `analysis`.
+	Analysis *InventoryAnalysisParam `form:"analysis,omitempty" json:"analysis,omitempty"`
 }
 
 // ListMachinesParams defines parameters for ListMachines.
@@ -8585,11 +8630,12 @@ type ClientInterface interface {
 	// Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `canceled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
 	//
 	// Corresponds with GET /inventories/{inventory} (the `GetInventory` operationId).
-	GetInventory(ctx context.Context, inventory InventoryParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetInventory(ctx context.Context, inventory InventoryParam, params *GetInventoryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// CancelInventory Request cancellation of an inventory listing
+	// CancelInventory Request cancellation of an inventory listing, commit or analysis
 	//
 	// Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `canceling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
+	// A commit on its way (`commitInventory`) stops the same way, and keeps no files. For a `completed` inventory whose analysis is `running` (`analyzeInventory`), the call asks the analysis to stop: `changed` is true and `analysis.status` is `canceling`.
 	// Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already canceling, it returns `changed: false`.
 	//
 	// Corresponds with POST /inventories/{inventory}/cancel (the `CancelInventory` operationId).
@@ -9075,8 +9121,12 @@ type ClientInterface interface {
 	// unregisters the automatic registrations no rule keeps, in the same
 	// write and the same one read of the listing.
 	//
-	// The read can take minutes for a large Bucket. Reading a remote
-	// listing can bill the account that hosts it.
+	// The read can take minutes for a large Bucket, so the call starts it
+	// and answers at once, with the inventory in use and the state of the
+	// analysis in its `analysis`. Follow it with `getInventory` until
+	// `analysis.status` is no longer `running` or `canceling`; the result
+	// is then in `analysis.result`. `cancelInventory` stops it. Reading a
+	// remote listing can bill the account that hosts it.
 	//
 	// The full rules are in spec/api/analyzeInventory.md, beside this file.
 	//
@@ -9102,8 +9152,12 @@ type ClientInterface interface {
 	// unregisters the automatic registrations no rule keeps, in the same
 	// write and the same one read of the listing.
 	//
-	// The read can take minutes for a large Bucket. Reading a remote
-	// listing can bill the account that hosts it.
+	// The read can take minutes for a large Bucket, so the call starts it
+	// and answers at once, with the inventory in use and the state of the
+	// analysis in its `analysis`. Follow it with `getInventory` until
+	// `analysis.status` is no longer `running` or `canceling`; the result
+	// is then in `analysis.result`. `cancelInventory` stops it. Reading a
+	// remote listing can bill the account that hosts it.
 	//
 	// The full rules are in spec/api/analyzeInventory.md, beside this file.
 	//
@@ -9116,14 +9170,17 @@ type ClientInterface interface {
 	//
 	// The listing is at a drop-off (`reserveDropOff`), named by its
 	// `handle`, or sits already at a `location` the server is set up to
-	// read. Varve checks it and records a completed inventory. It copies a
-	// listing at a drop-off into its record. It keeps one named by its
-	// `location`, in an object store, in place at the versions it read.
+	// read. The call records the inventory, `running`, and answers at once.
+	// Varve then checks the listing. It copies a listing at a drop-off into
+	// its record. It keeps one named by its `location`, in an object store,
+	// in place at the versions it read. Follow the inventory with
+	// `getInventory` until it has ended, as after `createInventory`: it is
+	// `completed`, or `failed` with the reason in `error`.
 	//
 	// Varve normally tries to put the inventory in use, and for a listing
 	// the client made then applies the storage's `inventory_retention`. Set
 	// `use: false` to skip both. A failed switch leaves the inventory
-	// recorded and returns `use_error`.
+	// `completed` with a `use_error`.
 	//
 	// The full rules are in spec/api/commitInventory.md, beside this file.
 	//
@@ -9136,14 +9193,17 @@ type ClientInterface interface {
 	//
 	// The listing is at a drop-off (`reserveDropOff`), named by its
 	// `handle`, or sits already at a `location` the server is set up to
-	// read. Varve checks it and records a completed inventory. It copies a
-	// listing at a drop-off into its record. It keeps one named by its
-	// `location`, in an object store, in place at the versions it read.
+	// read. The call records the inventory, `running`, and answers at once.
+	// Varve then checks the listing. It copies a listing at a drop-off into
+	// its record. It keeps one named by its `location`, in an object store,
+	// in place at the versions it read. Follow the inventory with
+	// `getInventory` until it has ended, as after `createInventory`: it is
+	// `completed`, or `failed` with the reason in `error`.
 	//
 	// Varve normally tries to put the inventory in use, and for a listing
 	// the client made then applies the storage's `inventory_retention`. Set
 	// `use: false` to skip both. A failed switch leaves the inventory
-	// recorded and returns `use_error`.
+	// `completed` with a `use_error`.
 	//
 	// The full rules are in spec/api/commitInventory.md, beside this file.
 	//
@@ -9680,8 +9740,8 @@ func (c *Client) DeleteInventory(ctx context.Context, inventory InventoryParam, 
 // Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `canceled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
 //
 // Corresponds with GET /inventories/{inventory} (the `GetInventory` operationId).
-func (c *Client) GetInventory(ctx context.Context, inventory InventoryParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetInventoryRequest(c.Server, inventory)
+func (c *Client) GetInventory(ctx context.Context, inventory InventoryParam, params *GetInventoryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetInventoryRequest(c.Server, inventory, params)
 	if err != nil {
 		return nil, err
 	}
@@ -9692,9 +9752,10 @@ func (c *Client) GetInventory(ctx context.Context, inventory InventoryParam, req
 	return c.Client.Do(req)
 }
 
-// CancelInventory Request cancellation of an inventory listing
+// CancelInventory Request cancellation of an inventory listing, commit or analysis
 //
 // Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `canceling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
+// A commit on its way (`commitInventory`) stops the same way, and keeps no files. For a `completed` inventory whose analysis is `running` (`analyzeInventory`), the call asks the analysis to stop: `changed` is true and `analysis.status` is `canceling`.
 // Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already canceling, it returns `changed: false`.
 //
 // Corresponds with POST /inventories/{inventory}/cancel (the `CancelInventory` operationId).
@@ -10570,8 +10631,12 @@ func (c *Client) CreateInventory(ctx context.Context, storage StorageParam, body
 // unregisters the automatic registrations no rule keeps, in the same
 // write and the same one read of the listing.
 //
-// The read can take minutes for a large Bucket. Reading a remote
-// listing can bill the account that hosts it.
+// The read can take minutes for a large Bucket, so the call starts it
+// and answers at once, with the inventory in use and the state of the
+// analysis in its `analysis`. Follow it with `getInventory` until
+// `analysis.status` is no longer `running` or `canceling`; the result
+// is then in `analysis.result`. `cancelInventory` stops it. Reading a
+// remote listing can bill the account that hosts it.
 //
 // The full rules are in spec/api/analyzeInventory.md, beside this file.
 //
@@ -10607,8 +10672,12 @@ func (c *Client) AnalyzeInventoryWithBody(ctx context.Context, storage StoragePa
 // unregisters the automatic registrations no rule keeps, in the same
 // write and the same one read of the listing.
 //
-// The read can take minutes for a large Bucket. Reading a remote
-// listing can bill the account that hosts it.
+// The read can take minutes for a large Bucket, so the call starts it
+// and answers at once, with the inventory in use and the state of the
+// analysis in its `analysis`. Follow it with `getInventory` until
+// `analysis.status` is no longer `running` or `canceling`; the result
+// is then in `analysis.result`. `cancelInventory` stops it. Reading a
+// remote listing can bill the account that hosts it.
 //
 // The full rules are in spec/api/analyzeInventory.md, beside this file.
 //
@@ -10631,14 +10700,17 @@ func (c *Client) AnalyzeInventory(ctx context.Context, storage StorageParam, bod
 //
 // The listing is at a drop-off (`reserveDropOff`), named by its
 // `handle`, or sits already at a `location` the server is set up to
-// read. Varve checks it and records a completed inventory. It copies a
-// listing at a drop-off into its record. It keeps one named by its
-// `location`, in an object store, in place at the versions it read.
+// read. The call records the inventory, `running`, and answers at once.
+// Varve then checks the listing. It copies a listing at a drop-off into
+// its record. It keeps one named by its `location`, in an object store,
+// in place at the versions it read. Follow the inventory with
+// `getInventory` until it has ended, as after `createInventory`: it is
+// `completed`, or `failed` with the reason in `error`.
 //
 // Varve normally tries to put the inventory in use, and for a listing
 // the client made then applies the storage's `inventory_retention`. Set
 // `use: false` to skip both. A failed switch leaves the inventory
-// recorded and returns `use_error`.
+// `completed` with a `use_error`.
 //
 // The full rules are in spec/api/commitInventory.md, beside this file.
 //
@@ -10661,14 +10733,17 @@ func (c *Client) CommitInventoryWithBody(ctx context.Context, storage StoragePar
 //
 // The listing is at a drop-off (`reserveDropOff`), named by its
 // `handle`, or sits already at a `location` the server is set up to
-// read. Varve checks it and records a completed inventory. It copies a
-// listing at a drop-off into its record. It keeps one named by its
-// `location`, in an object store, in place at the versions it read.
+// read. The call records the inventory, `running`, and answers at once.
+// Varve then checks the listing. It copies a listing at a drop-off into
+// its record. It keeps one named by its `location`, in an object store,
+// in place at the versions it read. Follow the inventory with
+// `getInventory` until it has ended, as after `createInventory`: it is
+// `completed`, or `failed` with the reason in `error`.
 //
 // Varve normally tries to put the inventory in use, and for a listing
 // the client made then applies the storage's `inventory_retention`. Set
 // `use: false` to skip both. A failed switch leaves the inventory
-// recorded and returns `use_error`.
+// `completed` with a `use_error`.
 //
 // The full rules are in spec/api/commitInventory.md, beside this file.
 //
@@ -11591,7 +11666,7 @@ func NewDeleteInventoryRequest(server string, inventory InventoryParam) (*http.R
 }
 
 // NewGetInventoryRequest constructs an http.Request for the GetInventory method
-func NewGetInventoryRequest(server string, inventory InventoryParam) (*http.Request, error) {
+func NewGetInventoryRequest(server string, inventory InventoryParam, params *GetInventoryParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -11614,6 +11689,33 @@ func NewGetInventoryRequest(server string, inventory InventoryParam) (*http.Requ
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Analysis != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "analysis", *params.Analysis, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -15222,11 +15324,12 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /inventories/{inventory} (the `GetInventory` operationId).
-	GetInventoryWithResponse(ctx context.Context, inventory InventoryParam, reqEditors ...RequestEditorFn) (*GetInventoryResponse, error)
+	GetInventoryWithResponse(ctx context.Context, inventory InventoryParam, params *GetInventoryParams, reqEditors ...RequestEditorFn) (*GetInventoryResponse, error)
 
-	// CancelInventoryWithResponse Request cancellation of an inventory listing
+	// CancelInventoryWithResponse Request cancellation of an inventory listing, commit or analysis
 	//
 	// Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `canceling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
+	// A commit on its way (`commitInventory`) stops the same way, and keeps no files. For a `completed` inventory whose analysis is `running` (`analyzeInventory`), the call asks the analysis to stop: `changed` is true and `analysis.status` is `canceling`.
 	// Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already canceling, it returns `changed: false`.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -15752,8 +15855,12 @@ type ClientWithResponsesInterface interface {
 	// unregisters the automatic registrations no rule keeps, in the same
 	// write and the same one read of the listing.
 	//
-	// The read can take minutes for a large Bucket. Reading a remote
-	// listing can bill the account that hosts it.
+	// The read can take minutes for a large Bucket, so the call starts it
+	// and answers at once, with the inventory in use and the state of the
+	// analysis in its `analysis`. Follow it with `getInventory` until
+	// `analysis.status` is no longer `running` or `canceling`; the result
+	// is then in `analysis.result`. `cancelInventory` stops it. Reading a
+	// remote listing can bill the account that hosts it.
 	//
 	// The full rules are in spec/api/analyzeInventory.md, beside this file.
 	//
@@ -15779,8 +15886,12 @@ type ClientWithResponsesInterface interface {
 	// unregisters the automatic registrations no rule keeps, in the same
 	// write and the same one read of the listing.
 	//
-	// The read can take minutes for a large Bucket. Reading a remote
-	// listing can bill the account that hosts it.
+	// The read can take minutes for a large Bucket, so the call starts it
+	// and answers at once, with the inventory in use and the state of the
+	// analysis in its `analysis`. Follow it with `getInventory` until
+	// `analysis.status` is no longer `running` or `canceling`; the result
+	// is then in `analysis.result`. `cancelInventory` stops it. Reading a
+	// remote listing can bill the account that hosts it.
 	//
 	// The full rules are in spec/api/analyzeInventory.md, beside this file.
 	//
@@ -15793,14 +15904,17 @@ type ClientWithResponsesInterface interface {
 	//
 	// The listing is at a drop-off (`reserveDropOff`), named by its
 	// `handle`, or sits already at a `location` the server is set up to
-	// read. Varve checks it and records a completed inventory. It copies a
-	// listing at a drop-off into its record. It keeps one named by its
-	// `location`, in an object store, in place at the versions it read.
+	// read. The call records the inventory, `running`, and answers at once.
+	// Varve then checks the listing. It copies a listing at a drop-off into
+	// its record. It keeps one named by its `location`, in an object store,
+	// in place at the versions it read. Follow the inventory with
+	// `getInventory` until it has ended, as after `createInventory`: it is
+	// `completed`, or `failed` with the reason in `error`.
 	//
 	// Varve normally tries to put the inventory in use, and for a listing
 	// the client made then applies the storage's `inventory_retention`. Set
 	// `use: false` to skip both. A failed switch leaves the inventory
-	// recorded and returns `use_error`.
+	// `completed` with a `use_error`.
 	//
 	// The full rules are in spec/api/commitInventory.md, beside this file.
 	//
@@ -15813,14 +15927,17 @@ type ClientWithResponsesInterface interface {
 	//
 	// The listing is at a drop-off (`reserveDropOff`), named by its
 	// `handle`, or sits already at a `location` the server is set up to
-	// read. Varve checks it and records a completed inventory. It copies a
-	// listing at a drop-off into its record. It keeps one named by its
-	// `location`, in an object store, in place at the versions it read.
+	// read. The call records the inventory, `running`, and answers at once.
+	// Varve then checks the listing. It copies a listing at a drop-off into
+	// its record. It keeps one named by its `location`, in an object store,
+	// in place at the versions it read. Follow the inventory with
+	// `getInventory` until it has ended, as after `createInventory`: it is
+	// `completed`, or `failed` with the reason in `error`.
 	//
 	// Varve normally tries to put the inventory in use, and for a listing
 	// the client made then applies the storage's `inventory_retention`. Set
 	// `use: false` to skip both. A failed switch leaves the inventory
-	// recorded and returns `use_error`.
+	// `completed` with a `use_error`.
 	//
 	// The full rules are in spec/api/commitInventory.md, beside this file.
 	//
@@ -18040,13 +18157,13 @@ type AnalyzeInventoryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *InventoryAnalysis
+	JSON200 *InventoryChangeResult
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r AnalyzeInventoryResponse) GetJSON200() *InventoryAnalysis {
+func (r AnalyzeInventoryResponse) GetJSON200() *InventoryChangeResult {
 	return r.JSON200
 }
 
@@ -19031,17 +19148,18 @@ func (c *ClientWithResponses) DeleteInventoryWithResponse(ctx context.Context, i
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /inventories/{inventory} (the `GetInventory` operationId).
-func (c *ClientWithResponses) GetInventoryWithResponse(ctx context.Context, inventory InventoryParam, reqEditors ...RequestEditorFn) (*GetInventoryResponse, error) {
-	rsp, err := c.GetInventory(ctx, inventory, reqEditors...)
+func (c *ClientWithResponses) GetInventoryWithResponse(ctx context.Context, inventory InventoryParam, params *GetInventoryParams, reqEditors ...RequestEditorFn) (*GetInventoryResponse, error) {
+	rsp, err := c.GetInventory(ctx, inventory, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseGetInventoryResponse(rsp)
 }
 
-// CancelInventoryWithResponse Request cancellation of an inventory listing
+// CancelInventoryWithResponse Request cancellation of an inventory listing, commit or analysis
 //
 // Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `canceling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
+// A commit on its way (`commitInventory`) stops the same way, and keeps no files. For a `completed` inventory whose analysis is `running` (`analyzeInventory`), the call asks the analysis to stop: `changed` is true and `analysis.status` is `canceling`.
 // Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already canceling, it returns `changed: false`.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -19801,8 +19919,12 @@ func (c *ClientWithResponses) CreateInventoryWithResponse(ctx context.Context, s
 // unregisters the automatic registrations no rule keeps, in the same
 // write and the same one read of the listing.
 //
-// The read can take minutes for a large Bucket. Reading a remote
-// listing can bill the account that hosts it.
+// The read can take minutes for a large Bucket, so the call starts it
+// and answers at once, with the inventory in use and the state of the
+// analysis in its `analysis`. Follow it with `getInventory` until
+// `analysis.status` is no longer `running` or `canceling`; the result
+// is then in `analysis.result`. `cancelInventory` stops it. Reading a
+// remote listing can bill the account that hosts it.
 //
 // The full rules are in spec/api/analyzeInventory.md, beside this file.
 //
@@ -19834,8 +19956,12 @@ func (c *ClientWithResponses) AnalyzeInventoryWithBodyWithResponse(ctx context.C
 // unregisters the automatic registrations no rule keeps, in the same
 // write and the same one read of the listing.
 //
-// The read can take minutes for a large Bucket. Reading a remote
-// listing can bill the account that hosts it.
+// The read can take minutes for a large Bucket, so the call starts it
+// and answers at once, with the inventory in use and the state of the
+// analysis in its `analysis`. Follow it with `getInventory` until
+// `analysis.status` is no longer `running` or `canceling`; the result
+// is then in `analysis.result`. `cancelInventory` stops it. Reading a
+// remote listing can bill the account that hosts it.
 //
 // The full rules are in spec/api/analyzeInventory.md, beside this file.
 //
@@ -19854,14 +19980,17 @@ func (c *ClientWithResponses) AnalyzeInventoryWithResponse(ctx context.Context, 
 //
 // The listing is at a drop-off (`reserveDropOff`), named by its
 // `handle`, or sits already at a `location` the server is set up to
-// read. Varve checks it and records a completed inventory. It copies a
-// listing at a drop-off into its record. It keeps one named by its
-// `location`, in an object store, in place at the versions it read.
+// read. The call records the inventory, `running`, and answers at once.
+// Varve then checks the listing. It copies a listing at a drop-off into
+// its record. It keeps one named by its `location`, in an object store,
+// in place at the versions it read. Follow the inventory with
+// `getInventory` until it has ended, as after `createInventory`: it is
+// `completed`, or `failed` with the reason in `error`.
 //
 // Varve normally tries to put the inventory in use, and for a listing
 // the client made then applies the storage's `inventory_retention`. Set
 // `use: false` to skip both. A failed switch leaves the inventory
-// recorded and returns `use_error`.
+// `completed` with a `use_error`.
 //
 // The full rules are in spec/api/commitInventory.md, beside this file.
 //
@@ -19880,14 +20009,17 @@ func (c *ClientWithResponses) CommitInventoryWithBodyWithResponse(ctx context.Co
 //
 // The listing is at a drop-off (`reserveDropOff`), named by its
 // `handle`, or sits already at a `location` the server is set up to
-// read. Varve checks it and records a completed inventory. It copies a
-// listing at a drop-off into its record. It keeps one named by its
-// `location`, in an object store, in place at the versions it read.
+// read. The call records the inventory, `running`, and answers at once.
+// Varve then checks the listing. It copies a listing at a drop-off into
+// its record. It keeps one named by its `location`, in an object store,
+// in place at the versions it read. Follow the inventory with
+// `getInventory` until it has ended, as after `createInventory`: it is
+// `completed`, or `failed` with the reason in `error`.
 //
 // Varve normally tries to put the inventory in use, and for a listing
 // the client made then applies the storage's `inventory_retention`. Set
 // `use: false` to skip both. A failed switch leaves the inventory
-// recorded and returns `use_error`.
+// `completed` with a `use_error`.
 //
 // The full rules are in spec/api/commitInventory.md, beside this file.
 //
@@ -21685,7 +21817,7 @@ func ParseAnalyzeInventoryResponse(rsp *http.Response) (*AnalyzeInventoryRespons
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest InventoryAnalysis
+		var dest InventoryChangeResult
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -22270,8 +22402,8 @@ type ServerInterface interface {
 	DeleteInventory(w http.ResponseWriter, r *http.Request, inventory InventoryParam)
 	// GetInventory Get an inventory and its listing status
 	// (GET /inventories/{inventory})
-	GetInventory(w http.ResponseWriter, r *http.Request, inventory InventoryParam)
-	// CancelInventory Request cancellation of an inventory listing
+	GetInventory(w http.ResponseWriter, r *http.Request, inventory InventoryParam, params GetInventoryParams)
+	// CancelInventory Request cancellation of an inventory listing, commit or analysis
 	// (POST /inventories/{inventory}/cancel)
 	CancelInventory(w http.ResponseWriter, r *http.Request, inventory InventoryParam)
 	// ResumeInventory Start another attempt for an interrupted inventory
@@ -22674,8 +22806,24 @@ func (siw *ServerInterfaceWrapper) GetInventory(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetInventoryParams
+
+	// ------------- Optional query parameter "analysis" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "analysis", r.URL.Query(), &params.Analysis, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "analysis"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "analysis", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetInventory(w, r, inventory)
+		siw.Handler.GetInventory(w, r, inventory, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -25805,6 +25953,7 @@ func (response DeleteInventorydefaultJSONResponse) VisitDeleteInventoryResponse(
 
 type GetInventoryRequestObject struct {
 	Inventory InventoryParam `json:"inventory"`
+	Params    GetInventoryParams
 }
 
 type GetInventoryResponseObject interface {
@@ -27073,7 +27222,7 @@ type AnalyzeInventoryResponseObject interface {
 	VisitAnalyzeInventoryResponse(w http.ResponseWriter) error
 }
 
-type AnalyzeInventory200JSONResponse InventoryAnalysis
+type AnalyzeInventory200JSONResponse InventoryChangeResult
 
 func (response AnalyzeInventory200JSONResponse) VisitAnalyzeInventoryResponse(w http.ResponseWriter) error {
 
@@ -27801,7 +27950,7 @@ type StrictServerInterface interface {
 	// GetInventory Get an inventory and its listing status
 	// (GET /inventories/{inventory})
 	GetInventory(ctx context.Context, request GetInventoryRequestObject) (GetInventoryResponseObject, error)
-	// CancelInventory Request cancellation of an inventory listing
+	// CancelInventory Request cancellation of an inventory listing, commit or analysis
 	// (POST /inventories/{inventory}/cancel)
 	CancelInventory(ctx context.Context, request CancelInventoryRequestObject) (CancelInventoryResponseObject, error)
 	// ResumeInventory Start another attempt for an interrupted inventory
@@ -28181,10 +28330,11 @@ func (sh *strictHandler) DeleteInventory(w http.ResponseWriter, r *http.Request,
 }
 
 // GetInventory operation middleware
-func (sh *strictHandler) GetInventory(w http.ResponseWriter, r *http.Request, inventory InventoryParam) {
+func (sh *strictHandler) GetInventory(w http.ResponseWriter, r *http.Request, inventory InventoryParam, params GetInventoryParams) {
 	var request GetInventoryRequestObject
 
 	request.Inventory = inventory
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.GetInventory(ctx, request.(GetInventoryRequestObject))

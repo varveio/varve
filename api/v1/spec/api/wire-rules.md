@@ -24,6 +24,27 @@ For `listPaths`, `queryPaths` and `queryPathsGet`, a cursor ending at a path lon
 An answer of everything there is, which the server's version bounds, has `items` alone and takes neither parameter: `listProtocols` and `listReportFormats`.
 Such an answer is never cut, and its schema is a `…List`; one that is paged is a `…Page`.
 
+## Long work is polled
+
+Work that reads or lists a whole storage can take minutes or hours, so no request waits for it.
+The operation makes the checks that need no such read, starts the work, and answers at once with what to poll. The server carries the work on, whether or not the client stays.
+
+| Operation | What it answers | Poll | Ended when |
+|---|---|---|---|
+| `createInventory`, `resumeInventory` | The inventory, active | `getInventory` | `status` is `completed`, `failed`, `canceled` or `interrupted` |
+| `refreshMachine` | An item for each disk, with its inventory | `getInventory` for each | The same |
+| `commitInventory` | The inventory, active | `getInventory` | The same |
+| `analyzeInventory` | The inventory in use, its `analysis` active | `getInventory`, with the `id` of that analysis as `analysis` | `analysis.status` is one of the same four, or `analysis` is null or has another `id` ([how long it is kept](analyzeInventory.md#how-long-it-is-kept)) |
+
+- An active status is `pending`, `running` or `canceling`. `progress` beside it shows how far the work has got.
+- The first answer decides only what is refused before the work starts. What the work finds wrong is in the `error` of what is polled, in the shape of any error, with the code and the details a refusal would have.
+- A repeat of the request while the work runs starts nothing: it answers the same work, with `created` or `changed` false. A request for other work in its place is `INVENTORY_IN_PROGRESS` (409).
+- `cancelInventory` asks the work to stop, and answers at once too. The work can still complete.
+- No such work has a time limit. When the server stops, the work ends `interrupted`. An analysis is then not known (`analysis` null), and the client runs it again.
+- A client polls about once a second. A poll that gets no answer, or 502, 503 or 504, says nothing of the work, which goes on: the client asks again, less often each time.
+
+`refreshPath` and `completePathRefresh` read one folder, within limits, and answer when they are done.
+
 ## Addresses
 
 An address names a resource, then at most what is done to it or read of it. Every address is of one of these shapes:
@@ -72,6 +93,7 @@ An ID is a type code, an underscore and twenty characters.
 | Machine | `mch_` |
 | Cloud account | `ca_` |
 | Inventory | `inv_` |
+| Analysis of an inventory, which no operation is addressed by | `ana_` |
 
 A request may write ID letters in either case, including the type code. Both spellings name the same resource.
 The server always answers an ID in lowercase.
@@ -258,7 +280,7 @@ An `operationId` says what happens to the record, since a generated client turns
 | `add…` and `remove…` | Varve changes the record of something that exists elsewhere (a storage, a cloud account). The operation leaves that thing untouched. |
 | `register…` and `unregister…` | These name operations on a path. |
 | `reserve…` and `upload…` | The record does not change. A client gets a place for a listing's files, and puts them there. |
-| `commit…` | Varve records what is at such a place, or at a location it may read (an inventory). |
+| `commit…` | Varve records what is at such a place, or at a location it may read (an inventory), and then checks it. |
 | `check…` | The record does not change. Varve says whether a storage can be read, or whether marked Filesystems are in place. |
 | `analyze…` | Varve counts an inventory and keeps its totals beside it. |
 | `begin…` and `complete…` | The two halves of an action whose reading the client does. The first records nothing. |

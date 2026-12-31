@@ -3,7 +3,10 @@
 
 package swathtest
 
-import "testing"
+import (
+	"net/http"
+	"testing"
+)
 
 // GCSListing is a copy of the committed listing of the bucket fixture-gcs,
 // in a folder of its own.
@@ -20,6 +23,24 @@ func WantError(t *testing.T, what string, status int, answer map[string]any, wan
 	if status != wantStatus || failure == nil || failure["code"] != code {
 		t.Fatalf("%s = %d %v, want %d %s", what, status, answer, wantStatus, code)
 	}
+	wantDetails(t, what, failure, details)
+}
+
+// WantImportFailed fails the test unless the answer to what, an import
+// (Importing), is a new inventory that failed for its listing (INVALID_INVENTORY),
+// and the details of its error hold each of details.
+func WantImportFailed(t *testing.T, what string, status int, answer map[string]any, details map[string]any) {
+	t.Helper()
+	inventory, _ := answer["inventory"].(map[string]any)
+	failure, _ := inventory["error"].(map[string]any)
+	if status != http.StatusCreated || inventory["status"] != "failed" || failure["code"] != "INVALID_INVENTORY" {
+		t.Fatalf("%s = %d %v, want 201 and a failed inventory with INVALID_INVENTORY", what, status, answer)
+	}
+	wantDetails(t, what, failure, details)
+}
+
+func wantDetails(t *testing.T, what string, failure, details map[string]any) {
+	t.Helper()
 	got, _ := failure["details"].(map[string]any)
 	for key, want := range details {
 		if got[key] != want {

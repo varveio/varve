@@ -3,13 +3,13 @@
     usage: varve inventory import STORAGE LOCATION
     operation: commitInventory
     operation_when:
-      - 'for a folder: `reserveDropOff`, then `uploadDropOffFile` for each file when the files travel in requests, then `commitInventory` (*The calls, in order* in spec/cli/sending-a-listing.md)'
-      - 'for an address in an object store: `commitInventory` alone'
+      - 'for a folder: `reserveDropOff`, then `uploadDropOffFile` for each file when the files travel in requests, then `commitInventory` and `getInventory` until it ends (*The calls, in order* in spec/cli/sending-a-listing.md)'
+      - 'for an address in an object store: `commitInventory`, then `getInventory` until it ends'
       - 'with `--format` on a remote server when the format, location, storage reader and options allow server-side conversion and the server reports `server_available`: `createInventory` with `report`, then `getInventory` until it ends unless `--no-wait`'
       - 'with `--format` otherwise: converts on the client into a temporary folder, then sends and commits the listing via drop-off'
     formats: [table, tsv, json]
     columns:
-      row: 'the row of `inventory list` for the inventory the operation answered'
+      row: 'the row of `inventory list` for the inventory as it ended'
     description: |
       Give a Swath listing folder on this machine or an s3://, gs:// or
       az:// prefix. The folder's listing is sent to the server, which
@@ -105,7 +105,7 @@
       - 'When the import leaves a whole-storage listing in use without --no-use or a use error, explain why and how to browse the import. [Rules](spec/cli/commands/inventory-import.md#the-note-on-the-listing-kept-in-use).'
       - 'For a Bucket matched by name alone, print the name-match note. [Rules](spec/cli/commands/inventory-import.md#the-bucket-name-match-note).'
       - 'If the listing is refused, print the refusal alone. [Rules](spec/cli/commands/inventory-import.md#refusals).'
-    exit_1_when: '`use_error` is not null'
+    exit_1_when: 'the inventory did not end `completed`, or its `use_error` is not null'
     examples:
       - varve inventory import media /data/listings/media-2026-11-20
       - varve inventory import archive s3://example-inventories/archive/2026-11-20/ --no-use

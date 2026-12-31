@@ -106,8 +106,8 @@ const (
 	// settled the listing and put nothing in use.
 	UseRefusedSettledByList = "settled_by_list"
 
-	// UseRefusedNotFinished is recorded, never answered: the call that
-	// recorded the inventory ended before it put it in use.
+	// UseRefusedNotFinished is recorded, never answered: a commit completed the
+	// inventory and could not put it in use then.
 	UseRefusedNotFinished = "use_not_finished"
 )
 
@@ -116,9 +116,9 @@ const (
 // as the reason of a listing Varve made that ended so.
 const UseCauseIncomplete = "incomplete"
 
-// useNotFinished is the use_error an inventory to be put in use is
-// recorded with, until it is or is refused.
-func useNotFinished() *InventoryError {
+// UseNotFinished is the use_error of an inventory that was to be put in use and
+// was neither that nor refused.
+func UseNotFinished() *InventoryError {
 	return &InventoryError{Code: string(codeInventoryNotUsable), Details: map[string]any{"reason": UseRefusedNotFinished}}
 }
 

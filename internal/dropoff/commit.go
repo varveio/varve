@@ -123,27 +123,6 @@ func (opened *commit) Reserve(ctx context.Context, size int64) error {
 	return opened.turn.copies(size)
 }
 
-func (opened *commit) Recording(ctx context.Context) error {
-	unlock, err := opened.drops.lock(ctx, opened.top)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	if err := create(opened.place, recordingName, nil); err != nil {
-		return notStored(errors.Join(err, removeIfThere(opened.place, recordingName)))
-	}
-	return nil
-}
-
-func (opened *commit) NotRecorded(ctx context.Context) error {
-	unlock, err := opened.drops.lock(ctx, opened.top)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	return opened.place.Remove(recordingName)
-}
-
 func (opened *commit) End(ctx context.Context) error {
 	unlock, err := opened.drops.lock(ctx, opened.top)
 	if err != nil {

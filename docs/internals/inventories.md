@@ -136,7 +136,6 @@ limits, and a restart loses nothing.
 | `state` | Its kind, origin, bound, expiry and commit key, written once and last. Without it there is no open drop-off. |
 | `ended` | The same file, renamed once the drop-off is over. |
 | `used` | How many files an `upload` has and their bytes. It is counted again when missing. |
-| `recording` | The mark a commit makes just before it writes the inventory's row. |
 | `lock` | Held shared by each upload, and alone by the commit. |
 | `files/` | The listing's files. A `server_folder` client writes here itself. |
 
@@ -176,7 +175,7 @@ The local server enforces these operational defaults (kept out of the normative 
 | Concurrent turns | 2 uploads and 2 commits | `internal/dropoff` |
 | Received manifest / parts | 16 MiB manifest, 100,000 parts | `internal/swathlist` |
 | Received key-index caps | 128 MiB uncompressed, 256 MiB index, 1 GiB key-index cap; 2 read workers | `internal/listingread/received_limits.go` |
-| Abandoned staging sweep | Every 10 minutes; 1 hour after last write (`.received-` staging and unrecorded `inv_` folders) | `internal/service/server_lifetime.go`, `internal/swathlist/staging.go` |
+| Abandoned staging sweep | Every 10 minutes; 1 hour after last write (`.received-` staging, and `inv_` folders of commits that did not complete) | `internal/service/server_lifetime.go`, `internal/swathlist/staging.go` |
 
 ### The copy
 
@@ -195,61 +194,81 @@ nothing afterwards. [copy.go](../../internal/swathlist/copy.go) ·
 
 ### The order of a commit
 
-1. Check the storage. Under the folder's lock, check the handle, then what the storage
-   takes, then take a commit turn and the drop-off's lock.
-2. Answer a repeat, by the commit key. A handle that is no longer open is looked up the same way.
-3. Sweep what stopped commits to this storage left.
-4. Copy the manifest and check it. Only then copy each part and sync it, and sync the folders
-   that hold them.
-5. Read the rows from the copy, and check them.
-6. Publish: write and sync the owner file `INVENTORY-ID.owner`, rename the staging folder to
-   `INVENTORY-ID`, and sync the storage's folder, `inventories` and the home.
-7. Mark the drop-off with `recording`, and sync it.
-8. Write the row, with the `use_error` `use_not_finished` when it is to be put in use.
-9. End the drop-off: rename `state` to `ended`.
-10. Put the inventory in use, which clears that `use_error` and applies retention.
-11. Delete the copies past the cap. Close the drop-off, and remove its files behind the answer.
+Before the answer:
 
-From step 6 the commit no longer follows its request's context, so a client that leaves
-does not stop it. From step 3 to the end of the use, it has 2 hours.
+1. Check the storage. Then take the storage's own turn to begin a commit in this process
+   (`storageTurns`), held until the answer, so that of the same commit sent many times at once the
+   first records it and the others find it. Under the folder's lock, check the handle, then what the
+   storage takes, then take a commit turn and the drop-off's lock.
+2. Answer a repeat, by the commit key. A handle that is no longer open, or that a commit holds, is looked
+   up the same way.
+3. Give the inventory its ID, and hold the lock file `.received-SECOND-INVENTORY-ID.lock` in the
+   storage's folder, which shows other processes that this one carries the commit.
+4. Write the row, `running`, unless the storage has an active inventory.
+
+Then, on a goroutine of the lister, which the request does not end:
+
+5. Sweep what stopped commits to this storage left.
+6. Copy the manifest and check it. Only then copy each part and sync it, and sync the folders
+   that hold them.
+7. Read the rows from the copy, and check them.
+8. Publish: write and sync the owner file `INVENTORY-ID.owner`, rename the staging folder to
+   `INVENTORY-ID`, and sync the storage's folder, `inventories` and the home.
+9. Prepare the use, and complete the row. One transaction writes the result, puts the inventory in
+    use, applies retention and deletes the copies past the cap.
+10. End the drop-off: rename `state` to `ended`. Remove the files of what the transaction deleted, and
+    release the lock file. Close the drop-off, and remove its files.
+
+A commit has no time limit. `cancelInventory` and the server's own stop end it before step 9. One that
+does not complete gives back its drop-off, settles the row `failed`, `interrupted` or `canceled`, and clears
+its `commit_key`, so the handle can be committed again. A reader that finds the inventory ended waits
+until its files and its lock are gone (`InventoryDeletions.settle`).
 [Commit](../../internal/storage/inventory_commit.go) ·
-[TestAClientLeavesDuringACommit and TestACommitHasTwoHours](../../internal/service/inventory_commit_test.go) ·
+[the work](../../internal/storage/inventory_commit_run.go) ·
+[TestACommitIsAnsweredWhileItsListingIsRead, TestAClientLeavesDuringACommit and TestACommitThatIsCanceled](../../internal/service/inventory_commit_test.go) ·
 [TestAKeptCopyLastsBeforeKeepReturns](../../internal/swathlist/copy_test.go) ·
 [TestCommitsAreLogged](../../internal/service/inventory_commit_test.go)
 
-The order protects three things when the server stops. The files are kept and synced before a
-row names them. The mark is made and synced before the row can exist, so no handle records
-twice, even when its inventory was deleted meanwhile. And a row that is to be put in use says that it is not, until it is.
+The order protects two things when the server stops. The files are kept and synced before a
+row says that they are whole. The row completes, with its commit key, before the drop-off ends, and
+whatever opens a drop-off asks the record for that key first (`dropoff.Options.Over`). So no handle
+records twice, and none is spent by a commit that recorded nothing. Nothing at the drop-off tells which it
+was. The cleanup at the server's start ends the drop-off of a completed inventory, so it is over also when
+the inventory is deleted later. One case is left: a server is killed between the two, and a command with no
+server deletes the inventory before a server starts again. The handle then records the listing again.
 
-None of the three is promised after a loss of power. On Linux and macOS the steps above ask the
+Neither is promised after a loss of power. On Linux and macOS the steps above ask the
 system to write files and folders to the disk, and the disk decides. On Windows files
 are synced, but folders are not (`syncDirectoryAt` does nothing), so the name of the
-inventory's folder, or of the mark, can be lost while the row is kept.
+inventory's folder can be lost while the row is kept.
 [ops_windows.go](../../internal/localfs/ops_windows.go) ·
 [What the user does then](../guide/troubleshooting.md#the-inventory-in-use-cannot-be-read)
 
-A listing named by its address has no drop-off, no copy and no mark. It takes a commit
-turn, and its steps are the checks, the row with the versions of the objects read, and the use.
-[TestCommitOfALocationKeepsItInPlace](../../internal/service/inventory_commit_location_test.go)
+A listing named by its address has no drop-off and no copy. Before the answer it reads the manifest
+alone, for its digest, and looks for the same place and manifest in the record. Only a commit that finds none
+takes a commit turn, so a repeat is answered while both are taken. Its work is the checks, then the row with the
+versions of the objects read, and the use.
+[TestCommitOfALocationKeepsItInPlace, TestNoThirdCommitRuns](../../internal/service/inventory_commit_location_test.go) ·
+[TestTheSameCommitTenTimesAtOnce](../../internal/service/inventory_commit_test.go)
 
 ### What a crash leaves
 
 A crash here is a server process that stops: the system keeps what it wrote. The table says
-nothing of a loss of power. The rename of step 9, for one, is not synced on any system.
+nothing of a loss of power. The rename of step 10, for one, is not synced on any system.
 
 | The server stops | What stays | The handle |
 |---|---|---|
-| Before the rename (steps 1 to 5) | A staging folder and its lock file, which no process holds | Valid until it expires |
-| After the rename, before the mark | The folder `INVENTORY-ID` and its owner file, with no row | Valid until it expires. A repeat makes another copy |
-| After the mark, before the row | The same | Not valid, although nothing was recorded |
-| After the row, before the use ends | The inventory, not in use, with `use_not_finished` | A repeat answers the inventory |
-| After the use, before old files are removed | Files whose rows retention or the cap deleted | A repeat answers the inventory |
+| Before the row (steps 1 to 3) | A lock file that no process holds | Valid until it expires |
+| After the row, before the rename | The row, `running`, a staging folder and lock files that no process holds | Valid until it expires |
+| After the rename, before the row completes | The row, `running`, and the folder `INVENTORY-ID` with its owner file | Valid until it expires. A repeat makes another copy |
+| After the row completes, before old files are removed | The inventory, and files whose rows retention or the cap deleted | A repeat answers the inventory |
 
-A commit cut off between the mark and the row leaves a handle that is not valid although
-nothing was recorded: the client reserves again and sends the files again.
-[TestAHandleCutOffWhileRecordingIsNotValid](../../internal/service/inventory_commit_faults_test.go) ·
+The next reader of a row left `running`, in any process, finds that nothing holds the lock file and settles
+it `interrupted` with `process_lost` (`settleUncarriedCommit`).
+[TestACommitWhoseServerIsKilled](../../internal/service/inventory_commit_kill_test.go) ·
 [TestAServerThatStopsDuringACommit](../../internal/service/inventory_commit_test.go) ·
-[TestADropOffMarkedAsRecording](../../internal/dropoff/commit_test.go)
+[TestAnUnfinishedCommittedInventoryIsShown](../../internal/service/inventory_commit_unfinished_test.go) ·
+[TestACommitIsHeldUntilItIsReleased](../../internal/swathlist/commit_hold_test.go)
 
 ### The sweeps
 
@@ -258,17 +277,26 @@ nothing was recorded: the client reserves again and sends the files again.
 | Drop-offs that expired or are over, and what a stopped upload left in its turn | At the start of `varve serve` and `varve ui`, every 10 minutes, and behind a reservation or a commit |
 | Every drop-off of one storage | By `removeStorage` |
 | Staging folders that nobody holds, an hour after the last write in them | At the start, every 10 minutes, before each commit of a drop-off to that storage, and by `removeStorage` |
-| `inv_` folders that were published and not recorded, an hour after their owner file was made | Only by a later write to that storage, a commit of a drop-off, or by `removeStorage` |
+| `inv_` folders that the record names as a commit to that storage that did not complete, an hour after their owner file was made | At the start, every 10 minutes, before each commit of a drop-off to that storage, and by `removeStorage` |
+
+The sweeps of staging and of `inv_` folders remove nothing that they cannot tell is over
+(`InventoryReceiver.givenUp`). The record can be a new one, or an older copy, beside the files of another. So
+they leave the whole folder of a storage that the record does not have, and every `inv_` folder that it does
+not name. A server logs one warning with how many it left, and another when they change. So these stay too, until
+`removeStorage` or by hand: a folder whose row was deleted by a process that was killed before it removed the
+files, and one younger than an hour when its storage is removed. `removeStorage` removes whatever is an hour
+old in the storage's folder, named or not.
 
 An upload or a commit that runs keeps its drop-off from every cleanup. `removeStorage` then only
-ends it, and its files go once the holder has finished. An `inv_` folder younger than an hour when
-its storage is removed stays, since nothing writes to that storage again. A command with no server runs
+ends it, and its files go once the holder has finished. The files of the server's own listings stay
+when those fail, as nothing here removes them. A command with no server runs
 no timer: its own reservations and commits clean.
 [clean.go](../../internal/dropoff/clean.go) ·
 [server_lifetime.go](../../internal/service/server_lifetime.go) ·
-[TestAServerRemovesWhatIsOver](../../internal/service/server_lifetime_test.go) ·
+[TestAServerRemovesWhatIsOver, TestAServerRemovesWhatACommitLeft, TestAServerKeepsFilesThatItsRecordDoesNotKnow](../../internal/service/server_lifetime_test.go) ·
+[TestWhichFilesASweepRemoves](../../internal/storage/inventory_sweep_test.go) ·
 [TestRemoveStorageRemovesItsDropOffsAlone](../../internal/dropoff/dropoff_test.go) ·
-[TestACommitSweepsWhatAStoppedOneKept](../../internal/service/inventory_send_test.go) ·
+[TestACommitSweepsWhatAStoppedOneStaged](../../internal/service/inventory_send_test.go) ·
 [TestSweepAbandonedStagingGoesByTheLastWrite](../../internal/swathlist/staging_test.go)
 
 ### What a commit keeps
@@ -277,16 +305,15 @@ Putting a listing of origin `client` in use applies retention to that origin alo
 (`SettledInventory.Received`), so a listing a client sends never retires one the server made.
 A commit of origin `imported` applies none.
 
-Unless the storage's retention is `all`, a commit that records a copy then deletes the received
-inventories not in use past the newest eight of each origin (`keptUnusedReceived`), also when its
-use failed. A repeat deletes none, so
-never the one it answers. A write that committed after its commit ended can leave nine until the
-next one. The files go after the transaction.
+Unless the storage's retention is `all`, a commit that ends then deletes the received
+inventories not in use past the newest eight completed ones of each origin (`keptUnusedReceived`), also
+when its use failed. The newest eight whose commit did not complete are kept beside them, those of an
+address among them, so a failed commit never costs a listing. A repeat deletes none, so never the one it answers, and neither does a read that
+settles a commit. The files go after the transaction.
 [TestRetentionOfListingsSent](../../internal/service/inventory_send_test.go) ·
-[TestCommitKeepsEightUnusedOfEachOrigin](../../internal/service/inventory_commit_test.go) ·
-[TestARepeatDeletesNothing](../../internal/service/inventory_commit_faults_test.go)
+[TestCommitKeepsEightUnusedOfEachOrigin, TestCommitKeepsEightThatFailed](../../internal/service/inventory_commit_test.go)
 
-The cap of 8 unused copies per origin bounds copies, not bytes, nor imports kept in place, nor
+The cap of 8 unused copies per origin bounds copies, not bytes, nor completed imports kept in place, nor
 anything under retention `all`, which only the disk bounds.
 
 The answer names what a commit or a settled listing deleted (`InventoryRecord.Deleted`). The
@@ -296,17 +323,15 @@ receiver). The record keeps nothing of it, so the answer of another process is n
 ### Repeats
 
 The record keeps the SHA-256 of the handle as the row's `commit_key`, and the digest it was
-committed with as `committed_manifest_sha256`. A refresh changes neither.
+committed with as `committed_manifest_sha256`. A refresh changes neither. Only an active or a completed
+row has a `commit_key`.
 [TestCommitAgain](../../internal/service/inventory_commit_test.go)
 
 - After a refresh from manifest A to B, sending B makes a second inventory: a digest names no
   inventory, and another handle is another commit.
-- A repeat of an address is found by its place and manifest, and tries the use again. A repeat of a
-  handle changes nothing.
-- A repeat that tries nothing clears a `use_not_finished` marker in one interleaving: an earlier
-  import cut short left it, the repeat finds no whole listing, and one is put in use before its
-  transaction.
-  [testPrefixUseSkipped, a rule of the record conformance suite](../../internal/testrecord/inventories.go)
+- A repeat of an address is found by its place and manifest. No repeat changes the inventory, whether it
+  is on its way or completed, or tries its use again.
+  [TestCommitOfALocationAgain](../../internal/service/inventory_commit_location_test.go)
 
 ### How a received listing is read
 
@@ -334,9 +359,9 @@ server's own live refresh of a range in it, and is outside `receivedLimits` too.
 
 ### Recording a received listing
 
-The receiver keeps or removes a received listing's files by what `InsertReceivedInventory`
-answers. The comment of [`storage.InventoryReceiveStore`](../../internal/storage/inventory_receive.go)
-says which errors are refusals, which leave the outcome open and what false means. A store also
+The receiver keeps or removes a received listing's files by what `InsertCommit` and `SettleCommit`
+answer. The comments of [`storage.InventoryReceiveStore`](../../internal/storage/inventory_receive.go)
+say which errors are refusals, which leave the outcome open and what false means. A store also
 keeps these rules:
 
 - An `INTERNAL` or `UNAVAILABLE` error has no `ErrStorageNotFound` in its chain.
@@ -346,18 +371,30 @@ keeps these rules:
 - The store bounds the whole call, the wait for a connection and every attempt included, so that
   its outcome is settled within `swathlist.AbandonedStagingAge` of the files being kept.
 
-After an uncertain write, the receiver looks for the row by its ID, under a context that the
-commit's 2 hours do not end. A row that is there is the answer. When the record can be read and
-has no such row, the receiver takes the mark back, so the handle stays valid, and leaves the
-files to the sweep. When the record cannot be read, the mark stays and the handle is spent.
+After an uncertain `InsertCommit`, the receiver looks for the row by its ID. A row that is there is the
+commit's. Otherwise the request is refused with the store's own failure, 503 or 500, and a row that the
+record comes to hold later is settled by its next reader.
 
-When the receiver finds no row, or cannot read the record, the commit answers the store's own
-failure, 503 or 500, even when its 2 hours ended the write (`STORAGE_NOT_FOUND` when the storage is gone). It
-answers 408 only when nothing was recorded.
-[TestAClientLeavesDuringACommit](../../internal/service/inventory_commit_test.go) ·
-[TestAWriteThatFailed and TestARowThatCannotBeReadBackIsAnsweredByARepeat](../../internal/service/inventory_commit_faults_test.go)
+After an uncertain `SettleCommit`, the receiver reads the row again and tries up to 5 times, a second
+apart. When the record cannot be read either, the files and the mark stay: the row reads `running` until a
+reader settles it, and the handle is spent.
+[TestARowThatIsNotWritten and TestACompletionThatFails](../../internal/service/inventory_commit_faults_test.go) ·
+[TestAServerThatStopsDuringACommit](../../internal/service/inventory_commit_test.go)
 
-SQLite makes one attempt, which commits or not before the call returns. The
-receiver's context has a deadline, what is left of the commit's 2 hours. Three things
-bound the call sooner: the wait for a connection, the wait for the
-write lock (its busy timeout, 5 seconds) and the write of the one row.
+SQLite makes one attempt, which commits or not before the call returns. Three things
+bound the call: the wait for a connection, the wait for the
+write lock (its busy timeout, 5 seconds) and the write itself.
+
+## Analyses
+
+`analyzeInventory` answers once the checks that read no listing pass. The analysis then runs on a goroutine
+of the lister, one for each storage, and takes no part in the one active listing of a storage. Its status,
+progress and result are in the memory of the process that makes it, and the record keeps only the totals
+that a completed one stored, all or none. So a restart, or another process, shows `analysis` as null, and
+the client asks again. Each has an ID, by which `getInventory` still finds one that ended when another of the
+storage has started (`inventoryAnalyses`): for ten minutes after its end, and the newest sixteen.
+[How long it is kept](../../api/v1/spec/api/analyzeInventory.md#how-long-it-is-kept) ·
+[TestHowLongAnAnalysisIsKept](../../internal/storage/inventory_analysis_test.go).
+`cancelInventory` and the server's stop end one that runs.
+[inventory_analysis.go](../../internal/storage/inventory_analysis.go) ·
+[its tests](../../internal/service/inventory_analysis_test.go)

@@ -18,7 +18,8 @@ The checks, in this order:
    refused with `INVENTORY_NOT_RESUMABLE`, whose `reason` is
    `status` when the inventory is not `interrupted`,
    `report_conversion` when the inventory is a managed report
-   conversion (which cannot be resumed), and
+   conversion (which cannot be resumed), `committed_listing` when a
+   client committed its listing (commit it again: `commitInventory`), and
    `workspace_missing` when its folder is no longer there;
 3. its storage must have no other inventory `pending`,
    `running` or `canceling` (`INVENTORY_ACTIVE`);

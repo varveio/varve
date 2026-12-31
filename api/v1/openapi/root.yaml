@@ -180,6 +180,7 @@ components:
     AllContainersParam: {$ref: components/parameters.yaml#/AllContainersParam}
     AllMountsParam: {$ref: components/parameters.yaml#/AllMountsParam}
     InventoryParam: {$ref: components/parameters.yaml#/InventoryParam}
+    InventoryAnalysisParam: {$ref: components/parameters.yaml#/InventoryAnalysisParam}
     InventoryStorageParam: {$ref: components/parameters.yaml#/InventoryStorageParam}
     InventoryStatusParam: {$ref: components/parameters.yaml#/InventoryStatusParam}
     DropOffHandleParam: {$ref: components/parameters.yaml#/DropOffHandleParam}
@@ -444,6 +445,8 @@ components:
     InventoryAnalysis: {$ref: components/schemas/InventoryAnalysis.yaml}
     AutomaticRegistrations: {$ref: components/schemas/AutomaticRegistrations.yaml}
     InventoryAnalysisPatterns: {$ref: components/schemas/InventoryAnalysisPatterns.yaml}
+    AnalysisID: {$ref: components/schemas/AnalysisID.yaml}
+    InventoryAnalysisState: {$ref: components/schemas/InventoryAnalysisState.yaml}
     RefreshRequest: {$ref: components/schemas/RefreshRequest.yaml}
     PathRefreshPlan: {$ref: components/schemas/PathRefreshPlan.yaml}
     PathRefreshInventoryBase: {$ref: components/schemas/PathRefreshInventoryBase.yaml}
@@ -545,7 +548,8 @@ components:
     InventoryChangeResultResumed: {$ref: components/examples/inventories.yaml#/InventoryChangeResultResumed}
     InventoryArchiveImported: {$ref: components/examples/inventories.yaml#/InventoryArchiveImported}
     InventoryPageArchive: {$ref: components/examples/inventories.yaml#/InventoryPageArchive}
-    InventoryAnalysisArchive: {$ref: components/examples/storage-by-storage-inventories-analyze.yaml#/InventoryAnalysisArchive}
+    AnalyzeInventoryResultStarted: {$ref: components/examples/storage-by-storage-inventories-analyze.yaml#/AnalyzeInventoryResultStarted}
+    InventoryArchiveAnalyzed: {$ref: components/examples/storage-by-storage-inventories-analyze.yaml#/InventoryArchiveAnalyzed}
     MachineRefreshDevbox: {$ref: components/examples/machines-by-machine-refresh.yaml#/MachineRefreshDevbox}
     StoragePatchUseInventory: {$ref: components/examples/storage.yaml#/StoragePatchUseInventory}
     ErrorInventoryRequired: {$ref: components/examples/Error.yaml#/ErrorInventoryRequired}

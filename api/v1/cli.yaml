@@ -2448,7 +2448,7 @@ commands:
     usage: varve inventory create STORAGE
     operation: createInventory
     operation_when:
-      - 'for a Filesystem of another machine than the server''s, on that machine, or for a Bucket read by the client through a server at an endpoint: `reserveDropOff`, `uploadDropOffFile` and `commitInventory`, with the listing made on the client (*The calls, in order* in spec/cli/sending-a-listing.md)'
+      - 'for a Filesystem of another machine than the server''s, on that machine, or for a Bucket read by the client through a server at an endpoint: `reserveDropOff`, `uploadDropOffFile`, `commitInventory` and `getInventory`, with the listing made on the client (*The calls, in order* in spec/cli/sending-a-listing.md)'
       - 'otherwise: `createInventory`'
     formats: [table, tsv, json]
     columns:
@@ -2503,13 +2503,13 @@ commands:
     usage: varve inventory import STORAGE LOCATION
     operation: commitInventory
     operation_when:
-      - 'for a folder: `reserveDropOff`, then `uploadDropOffFile` for each file when the files travel in requests, then `commitInventory` (*The calls, in order* in spec/cli/sending-a-listing.md)'
-      - 'for an address in an object store: `commitInventory` alone'
+      - 'for a folder: `reserveDropOff`, then `uploadDropOffFile` for each file when the files travel in requests, then `commitInventory` and `getInventory` until it ends (*The calls, in order* in spec/cli/sending-a-listing.md)'
+      - 'for an address in an object store: `commitInventory`, then `getInventory` until it ends'
       - 'with `--format` on a remote server when the format, location, storage reader and options allow server-side conversion and the server reports `server_available`: `createInventory` with `report`, then `getInventory` until it ends unless `--no-wait`'
       - 'with `--format` otherwise: converts on the client into a temporary folder, then sends and commits the listing via drop-off'
     formats: [table, tsv, json]
     columns:
-      row: 'the row of `inventory list` for the inventory the operation answered'
+      row: 'the row of `inventory list` for the inventory as it ended'
     description: |
       Give a Swath listing folder on this machine or an s3://, gs:// or
       az:// prefix. The folder's listing is sent to the server, which
@@ -2605,7 +2605,7 @@ commands:
       - 'When the import leaves a whole-storage listing in use without --no-use or a use error, explain why and how to browse the import. [Rules](spec/cli/commands/inventory-import.md#the-note-on-the-listing-kept-in-use).'
       - 'For a Bucket matched by name alone, print the name-match note. [Rules](spec/cli/commands/inventory-import.md#the-bucket-name-match-note).'
       - 'If the listing is refused, print the refusal alone. [Rules](spec/cli/commands/inventory-import.md#refusals).'
-    exit_1_when: '`use_error` is not null'
+    exit_1_when: 'the inventory did not end `completed`, or its `use_error` is not null'
     examples:
       - varve inventory import media /data/listings/media-2026-11-20
       - varve inventory import archive s3://example-inventories/archive/2026-11-20/ --no-use
@@ -2746,6 +2746,8 @@ commands:
     summary: Store a Bucket's totals and register its large and parent folders
     usage: varve inventory analyze STORAGE
     operation: analyzeInventory
+    operation_when:
+      - 'always: `analyzeInventory`, then `getInventory` until the analysis has ended (*Wait for an analysis* in spec/cli/waiting-for-a-listing.md)'
     formats: [table, json]
     description: |
       By default this also changes which folders are registered: Varve
@@ -2760,7 +2762,9 @@ commands:
       each registered path, its own totals, its totals by storage class
       and totals of everything under it. The read can take minutes for
       a large Bucket. Reads of a remote listing can incur charges for
-      the account that hosts it.
+      the account that hosts it. The command waits for it. When you
+      interrupt the command, a server carries the analysis on: the same
+      command waits for it again, and varve inventory cancel stops it.
 
       Nothing is stored when the inventory in use or the registered paths
       change during the read: run the command again. Registering a path
@@ -2827,6 +2831,7 @@ commands:
         help: 'How to count patterns: sampled (count from a sample of names; large folders get estimates, the default), known (count every file against the patterns an earlier analysis stored) or fresh (learn the patterns now and count every file against them, in a second read)'
 
     prints:
+      - 'With `-o json`, the `InventoryAnalysis`, which is the `result` of the inventory''s `analysis`'
       - '`Analyzed N objects into P registered paths and A automatic registrations of STORAGE from INVENTORY in S s`, A being `automatic_path_count` and P the rest of `path_count`, the manual registrations and the root, as status counts them; `object`, `registered path` and `automatic registration` for one, and nothing after P for no automatic registration; STORAGE as it was typed, N, P and A with thousands separators, S with one decimal'
       - 'then `Bytes: ` and `size_bytes` as a size, with `, U without a length` when `unsized_files` is above 0'
       - 'then `Coverage: truncated` when `coverage` is `truncated`'
@@ -2835,6 +2840,7 @@ commands:
       - 'then, with `automatic`, unless every count of it is 0 and `truncated` is false, `Folders RULES: R registered, D unregistered, K kept`, or `Folders RULES: K kept` when R and D are 0, each number with thousands separators, RULES `of at least N objects` with `register_min_objects`, `1 object` for one, `above registered paths` with `register_parents`, both joined by ` or `; then `, U with names no path can take, left unregistered` when `invalid_name_count` is above 0, and `; the inventory is truncated, so none was registered or unregistered by its objects` when `truncated`'
       - 'then a line for each folder registered, `  registered    PATH`, and each unregistered, `  unregistered  PATH`, in path order: the first ten of each, then `and N more` in place of a path'
       - 'then, when it registered more than ten, the note `the folders above are the first 10 registered` on standard error, with the step `to list every automatic registration: varve find STORAGE: --query automatic:true`; when it unregistered more than ten, the note `the folders above are the first 10 unregistered`, with the step `to have the next analysis name up to 1,000: add -o json`'
+    exit_1_when: 'the analysis did not end `completed`'
     examples:
       - varve inventory analyze archive
       - varve inventory analyze archive --register-min-objects 5000000
@@ -2842,7 +2848,7 @@ commands:
       - varve inventory analyze archive --pattern-counts known
 
   - name: inventory cancel
-    summary: Ask an active listing to stop
+    summary: Stop a listing, an import or an analysis
     usage: varve inventory cancel INVENTORY
     operation: cancelInventory
     formats: [table, tsv, json]
@@ -2853,6 +2859,10 @@ commands:
       inventory's status. A listing that has already written its full
       result can still complete. The stop request leaves any listing
       files in place.
+
+      For an import, Varve stops reading the listing and keeps no copy
+      of it. For an inventory being analyzed (varve inventory analyze),
+      Varve stops the analysis and stores nothing.
     arguments:
       - name: INVENTORY
         help: An inventory's ID
@@ -3906,9 +3916,9 @@ errors:
     steps:
       - '`to stop that listing: varve inventory cancel INVENTORY_ID`'
   - code: INVENTORY_IN_PROGRESS
-    sentence: '`SLUG already has an inventory in progress (INVENTORY_ID)`'
+    sentence: '`SLUG already has an inventory in progress (INVENTORY_ID)`. For `inventory analyze`, `SLUG already has another analysis in progress (of INVENTORY_ID)`.'
     steps:
-      - '`to stop that inventory: varve inventory cancel INVENTORY_ID`'
+      - '`to stop that inventory: varve inventory cancel INVENTORY_ID`; for `inventory analyze`, `to stop that analysis` before the same command'
   - code: INVENTORY_IN_USE
     sentence: '`INVENTORY_ID is the inventory in use for SLUG`'
     steps:
@@ -3932,9 +3942,9 @@ errors:
       - 'For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`'
       - 'For an unreadable inventory in use, for any other cause: `to read it again: put its listing back where it was`. [Rules](spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).'
   - code: INVENTORY_NOT_RESUMABLE
-    sentence: '`INVENTORY_ID cannot be resumed: ` and `it is STATUS` for `status`, `its files are gone` for `workspace_missing`'
+    sentence: '`INVENTORY_ID cannot be resumed: ` and `it is STATUS` for `status`, `its files are gone` for `workspace_missing`, `report conversions cannot be resumed` for `report_conversion`, `its listing was sent or imported; run that command again` for `committed_listing`'
     steps:
-      - '`to list the storage anew: varve inventory create SLUG`'
+      - 'Except for `committed_listing`: `to list the storage anew: varve inventory create SLUG`'
   - code: INVENTORY_CONFLICT
     sentence: the message
     steps:

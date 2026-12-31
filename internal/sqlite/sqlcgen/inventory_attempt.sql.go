@@ -49,7 +49,6 @@ SET
   stage = CASE WHEN status = 'pending' THEN NULL ELSE stage END,
   cancel_requested_at = ?1
 WHERE inventory_id = ?2
-  AND ownership = 'managed'
   AND status IN ('pending', 'running')
 `
 
@@ -58,7 +57,7 @@ type RequestListingCancelParams struct {
 	InventoryID       []byte        `db:"inventory_id"`
 }
 
-// A pending or running managed inventory is asked to stop: it becomes
+// A pending or running inventory is asked to stop: it becomes
 // canceling, with the time of the first request, which a later request
 // never moves.
 func (q *Queries) RequestListingCancel(ctx context.Context, arg RequestListingCancelParams) (int64, error) {

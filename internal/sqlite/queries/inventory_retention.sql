@@ -82,11 +82,13 @@ RETURNING
   inventories.ownership,
   inventories.attempt;
 
--- name: DeleteSurplusReceivedInventories :many
--- What a commit keeps of the received inventories of the storage that are not
--- in use. It is the newest sqlc.arg(kept) of each origin, by the order they
--- were recorded in. The others are deleted. Each deleted inventory returns
--- with its ownership and attempt, which name the files Varve wrote.
+-- name: DeleteSurplusCommittedInventories :many
+-- What a commit keeps of the committed inventories of the storage that are not
+-- in use, unless its retention is all. It is the newest sqlc.arg(kept) of the
+-- completed copies of each origin and, apart from them, of the commits that
+-- ended otherwise, which hold no listing, by the order they were recorded in.
+-- The others are deleted. An active one is neither counted nor deleted, and nor
+-- is a completed one kept in place, which costs the record's disk nothing.
 DELETE FROM inventories
 WHERE inventories.inventory_pk IN (
   SELECT
@@ -95,12 +97,19 @@ WHERE inventories.inventory_pk IN (
     SELECT
       copies.inventory_pk,
       row_number() OVER (
-        PARTITION BY copies.origin
+        PARTITION BY copies.origin, copies.status = 'completed'
         ORDER BY copies.inventory_pk DESC
       ) AS age
     FROM inventories AS copies
+    JOIN storages
+      ON storages.storage_pk = copies.storage_pk
     WHERE copies.storage_pk = sqlc.arg(storage_pk)
-      AND copies.ownership = 'received'
+      AND (
+        copies.ownership = 'received'
+        OR (copies.ownership = 'external' AND copies.status <> 'completed')
+      )
+      AND copies.status IN ('completed', 'failed', 'canceled', 'interrupted')
+      AND storages.inventory_retention <> 'all'
       AND NOT EXISTS (
         SELECT 1
         FROM inventory_selections AS h
@@ -111,6 +120,4 @@ WHERE inventories.inventory_pk IN (
   WHERE unused.age > CAST(sqlc.arg(kept) AS INTEGER)
 )
 RETURNING
-  inventories.inventory_id,
-  inventories.ownership,
-  inventories.attempt;
+  inventories.inventory_id;

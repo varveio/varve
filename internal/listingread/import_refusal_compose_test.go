@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -86,7 +87,7 @@ var listingFaults = []listingFault{
 			coverage["listing_started_at"] = "2026-01-01T00:05:01Z"
 			coverage["listing_finished_at"] = "2026-01-01T00:00:00Z"
 		})
-	}, "not_a_listing", nil},
+	}, "not_a_listing", map[string]any{"cause": "began_after_end"}},
 	{6, "a listing of versions", func(t *testing.T, listing *faultyListing) {
 		swathtest.EditManifest(t, listing.directory, func(manifest map[string]any) {
 			manifest["schema_id"] = "swath/s3-versions/v1"
@@ -109,7 +110,7 @@ var listingFaults = []listingFault{
 	}, "report_time_missing", nil},
 	{11, "published in the future", func(t *testing.T, listing *faultyListing) {
 		listing.extension(t, func(extension map[string]any) { extension["published_at"] = "2099-01-01T00:00:00Z" })
-	}, "ends_in_future", nil},
+	}, "ends_in_future", map[string]any{"cause": "publication", "time": "2099-01-01T00:00:00.000000000Z"}},
 	{12, "a part that is missing", func(t *testing.T, listing *faultyListing) {
 		if err := os.Remove(filepath.Join(listing.directory, "data", "part-00001.parquet")); err != nil {
 			t.Fatal(err)
@@ -293,23 +294,40 @@ func TestImportOfAnotherStorageReadsNoPart(t *testing.T) {
 	}
 }
 
-// TestImportOfAPlaceThatCannotBeRead imports from an object store that
-// refuses the credentials and from one that cannot be reached. The digest
-// given is another too, which is checked later.
+// TestImportOfAPlaceThatCannotBeRead imports from an object store that refuses
+// the server, and from one that does not answer now or cannot be reached, whose
+// listing may be sound. The digest given is another too, which is checked later.
 func TestImportOfAPlaceThatCannotBeRead(t *testing.T) {
 	record := openV1Record(t)
 	bucket := record.SwathTestBucket(t, "fixture-bucket")
-	for name, fail := range map[string]func(*swathtest.FakeS3){
-		"denied":      func(store *swathtest.FakeS3) { store.DenyAll("<Error><Code>AccessDenied</Code></Error>", false) },
-		"unreachable": (*swathtest.FakeS3).DropAll,
+	t.Setenv("AWS_MAX_ATTEMPTS", "1")
+	const denied, away = "the listing at s3://datasets/run/ cannot be read", "the store of the listing at s3://datasets/run/ does not answer now; try again later"
+	fails := func(status int, code string) func(*swathtest.FakeS3) {
+		return func(store *swathtest.FakeS3) {
+			store.FailAll(status, "<Error><Code>"+code+"</Code></Error>", false)
+		}
+	}
+	for _, test := range []struct {
+		name    string
+		fail    func(*swathtest.FakeS3)
+		code    apierr.Code
+		reason  any
+		message string
+	}{
+		{"access denied", fails(http.StatusForbidden, "AccessDenied"), apierr.CodeInvalidInventory, "location_unreadable", denied},
+		{"no such bucket", fails(http.StatusNotFound, "NoSuchBucket"), apierr.CodeInvalidInventory, "not_a_listing", "no listing that Varve can read is at s3://datasets/run/"},
+		{"internal error", fails(http.StatusInternalServerError, "InternalError"), apierr.CodeUnavailable, nil, away},
+		{"unavailable", fails(http.StatusServiceUnavailable, "SlowDown"), apierr.CodeUnavailable, nil, away},
+		{"too many requests", fails(http.StatusTooManyRequests, "TooManyRequests"), apierr.CodeUnavailable, nil, away},
+		{"unreachable", (*swathtest.FakeS3).DropAll, apierr.CodeUnavailable, nil, away},
 	} {
-		t.Run(name, func(t *testing.T) {
-			fail(swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects)))
+		t.Run(test.name, func(t *testing.T) {
+			test.fail(swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects)))
 			digest := "sha256:" + strings.Repeat("0", 64)
 			_, err := record.ImportListing(t.Context(), bucket.ID, swathtest.Import{Location: "s3://datasets/run/", ManifestDigest: &digest})
-			refused := requireRefusal(t, err, apierr.CodeInvalidInventory)
-			if refused.Details()["reason"] != "location_unreadable" || refused.Message() != "the listing at s3://datasets/run/ cannot be read" {
-				t.Errorf("refused by %v: %q, want location_unreadable", refused.Details(), refused.Message())
+			refused := requireRefusal(t, err, test.code)
+			if refused.Details()["reason"] != test.reason || refused.Message() != test.message {
+				t.Errorf("refused by %v: %q, want the reason %v: %q", refused.Details(), refused.Message(), test.reason, test.message)
 			}
 		})
 	}

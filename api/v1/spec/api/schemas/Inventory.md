@@ -52,21 +52,23 @@ One read can still be impossible to write into an inventory that is `refreshable
 ## status
 
 `status` says where a listing is. Three statuses are active
-(the storage is being listed) and four have ended:
+(the storage is being listed, or a committed listing is being read) and four have ended:
 
 | `status` | Meaning | Becomes |
 |---|---|---|
 | `pending` | Accepted; the attempt has not begun, and the lister has read nothing of the storage | `running`, `canceling`, `interrupted`, `failed` |
-| `running` | Being listed; `progress` moves | `canceling`, `completed`, `interrupted`, `failed` |
+| `running` | Being listed, or a committed listing being read; `progress` moves | `canceling`, `completed`, `interrupted`, `failed` |
 | `canceling` | Asked to stop, and not stopped yet | `canceled`, `completed` |
 | `completed` | Ended with a whole result, in `result` | nothing |
 | `failed` | Ended without one; `error` says why | nothing |
 | `canceled` | Stopped because it was asked to | nothing |
-| `interrupted` | Stopped without a result, in a way another attempt can carry on from; `interruption_reason` says why | `pending`, by `resumeInventory` (except managed report conversions, which are not resumable: `resumable: false`, `resume_reason: null`) |
+| `interrupted` | Stopped without a result, in a way another attempt can carry on from; `interruption_reason` says why | `pending`, by `resumeInventory` (except managed report conversions and committed listings, which are not resumable: `resumable: false`; a conversion has `resume_reason: null`) |
 
-`createInventory` says which of the four a listing ends in. An
-inventory a client committed is `completed` from the call that
-records it. Only a `completed` inventory can be in use.
+`createInventory` says which of the four a listing ends in, and
+`commitInventory` ([*How it ends*](../commitInventory.md#how-it-ends)) which
+of them the inventory of a committed listing does. That one is `running` from
+the call that records it, and never `pending`. Only a `completed` inventory can
+be in use.
 
 What is set follows the status. `result` is set for
 `completed` and null otherwise; `error` is set for `failed` and
@@ -122,8 +124,8 @@ and before the listing is read into the record.
 `running` or `canceling` inventory alone, while the
 listing its lister published is being read into the
 record: a `pending` inventory is never `importing`. A
-listing a client commits (`commitInventory`) is recorded
-`completed` at once and has no stage. The member is left
+listing a client commits (`commitInventory`) was made
+elsewhere and has no stage. The member is left
 out of an inventory that has no step to tell, a `running`
 or `canceling` one that is not `importing` and one of
 every other status: the server never sends it null.

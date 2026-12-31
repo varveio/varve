@@ -12,8 +12,7 @@ import (
 
 // InventoryDeletions remembers, while the process runs, which inventories each
 // settlement and commit it made deleted (Inventory.deleted_inventory_ids). The
-// record keeps no trace of them. A process has one, of its lister
-// (InventoryLister.Deletions).
+// record keeps no trace of them. A process has one, of its lister.
 type InventoryDeletions struct {
 	mu       sync.Mutex
 	settling map[extid.Payload]*settlingInventory
@@ -34,8 +33,8 @@ type settlingInventory struct {
 }
 
 // settle runs write, which settles the inventory id, and remembers what it
-// deleted, unless that is nil: it settled nothing. A reader that finds the inventory settled before write returns waits
-// for it in of.
+// deleted, unless that is nil: it settled nothing, or cannot tell. A reader that
+// finds the inventory settled before write returns waits for it in of.
 func (deletions *InventoryDeletions) settle(id extid.Payload, write func() []extid.Payload) {
 	deletions.mu.Lock()
 	under := deletions.settling[id]
@@ -59,13 +58,6 @@ func (deletions *InventoryDeletions) settle(id extid.Payload, write func() []ext
 		}
 	}()
 	deleted = write()
-}
-
-// committed remembers what the commit of the inventory id deleted.
-func (deletions *InventoryDeletions) committed(id extid.Payload, deleted []extid.Payload) {
-	deletions.mu.Lock()
-	defer deletions.mu.Unlock()
-	deletions.remember(id, deleted)
 }
 
 // remember keeps deleted for id and forgets what those inventories deleted,

@@ -26,22 +26,31 @@ func TestDomainErrorRenamesAFilesystemOnAnotherMachine(t *testing.T) {
 	}
 }
 
-// A storage that no name is, given as an address, is not named with the
-// credential of that address, in the message or the details.
-func TestStorageNotFoundHidesACredential(t *testing.T) {
-	for named, want := range map[string]string{
-		"absent":                 "absent",
-		"s3://lake":              "s3://lake",
-		"s3://minio:SECRET@lake": "s3://[redacted]@lake",
-		"s3:/minio:SECRET@lake":  "s3:/[redacted]@lake",
-		"s3:minio:SECRET@lake":   "s3:[redacted]@lake",
+// A storage or an inventory that nothing is called, given as an address, is not
+// named with the credential of that address, in the message or the details.
+func TestNotFoundHidesACredential(t *testing.T) {
+	storageNamed := func(name string) error { return domainError(storage.ErrStorageNotFound, name) }
+	for _, kind := range []struct {
+		notFound          func(name string) error
+		sentence, details string
+	}{
+		{storageNamed, "no Filesystem or Bucket is called ", "storage"},
+		{inventoryNotFound, "no inventory is called ", "inventory"},
 	} {
-		var failure *apierr.Error
-		if err := domainError(storage.ErrStorageNotFound, named); !errors.As(err, &failure) {
-			t.Fatalf("%s: mapped to %v, want an API error", named, err)
-		}
-		if message := `no Filesystem or Bucket is called "` + want + `"`; failure.Message() != message || failure.Details()["storage"] != want {
-			t.Errorf("%s: %q %v, want %q and the storage %s", named, failure.Message(), failure.Details(), message, want)
+		for named, want := range map[string]string{
+			"absent":                 "absent",
+			"s3://lake":              "s3://lake",
+			"s3://minio:SECRET@lake": "s3://[redacted]@lake",
+			"s3:/minio:SECRET@lake":  "s3:/[redacted]@lake",
+			"s3:minio:SECRET@lake":   "s3:[redacted]@lake",
+		} {
+			var failure *apierr.Error
+			if err := kind.notFound(named); !errors.As(err, &failure) {
+				t.Fatalf("%s: mapped to %v, want an API error", named, err)
+			}
+			if message := kind.sentence + `"` + want + `"`; failure.Message() != message || failure.Details()[kind.details] != want {
+				t.Errorf("%s: %q %v, want %q and the %s %s", named, failure.Message(), failure.Details(), message, kind.details, want)
+			}
 		}
 	}
 }

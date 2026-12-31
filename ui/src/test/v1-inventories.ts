@@ -35,6 +35,7 @@ export const archiveInUse = {
   },
   error: null,
   use_error: null,
+  analysis: null,
 } satisfies Inventory;
 
 /** archiveRunning is the contract's newer listing of archive, on its way. */
@@ -107,6 +108,7 @@ export const archiveExternal = {
   },
   error: null,
   use_error: null,
+  analysis: null,
 } satisfies Inventory;
 
 /** archiveRefused is that imported inventory, refused use: its listing is of other storage. */

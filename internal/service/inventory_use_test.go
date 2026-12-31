@@ -163,30 +163,6 @@ func TestUpdateStorageReadsAPathRegisteredAfterItsReadWasPrepared(t *testing.T) 
 	}
 }
 
-// A refusal recorded after another request put the inventory in use
-// leaves that inventory without a use_error, also once it is out of use.
-func TestARefusalAfterTheInventoryIsInUseIsNotRecorded(t *testing.T) {
-	record, inventory, _ := inventoryInUseRecord(t, "dir")
-	id, err := extid.ParseInventoryID(inventory)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if status, answer := record.PatchStorage(t, "work", `{"inventory_id": "`+inventory+`"}`); status != http.StatusOK {
-		t.Fatalf("updateStorage = %d %v", status, answer)
-	}
-	refusal := storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": storage.UseRefusedUnreadable}}
-	if err := record.store.RecordInventoryUseRefusal(t.Context(), id.Payload, refusal); err != nil {
-		t.Fatal(err)
-	}
-	if status, answer := record.PatchStorage(t, "work", `{"inventory_id": null}`); status != http.StatusOK {
-		t.Fatalf("updateStorage null = %d %v", status, answer)
-	}
-	if status, got := record.Call(t, http.MethodGet, "/api/v1/inventories/"+inventory, ""); status != http.StatusOK || got["in_use"] != false || got["use_error"] != nil {
-		t.Fatalf("getInventory = %d %v", status, got)
-	}
-}
-
 // A patch that names the inventory in use, beside other members, checks in
 // its transaction that it is still in use: when another request put a
 // second inventory in use in between, the patch reads the first again and

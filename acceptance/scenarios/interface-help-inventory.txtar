@@ -61,7 +61,7 @@ Commands:
   show     Show an inventory by ID
   use      Put a saved listing in use for its storage
   analyze  Store a Bucket's totals and register its large and parent folders
-  cancel   Ask an active listing to stop
+  cancel   Stop a listing, an import or an analysis
   resume   Resume an interrupted listing
   remove   Remove an inventory from the record
 
@@ -315,7 +315,9 @@ twice with --pattern-counts fresh, and stores, for the root and
 each registered path, its own totals, its totals by storage class
 and totals of everything under it. The read can take minutes for
 a large Bucket. Reads of a remote listing can incur charges for
-the account that hosts it.
+the account that hosts it. The command waits for it. When you
+interrupt the command, a server carries the analysis on: the same
+command waits for it again, and varve inventory cancel stops it.
 
 Nothing is stored when the inventory in use or the registered paths
 change during the read: run the command again. Registering a path
@@ -381,12 +383,16 @@ Global flags:
       --token-file FILE          Read the server's token from FILE
   -v, --verbose                  Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
 -- help/inventory-cancel.txt --
-Ask an active listing to stop.
+Stop a listing, an import or an analysis.
 
 Varve records the stop request and returns immediately with the
 inventory's status. A listing that has already written its full
 result can still complete. The stop request leaves any listing
 files in place.
+
+For an import, Varve stops reading the listing and keeps no copy
+of it. For an inventory being analyzed (varve inventory analyze),
+Varve stops the analysis and stores nothing.
 
 Usage:
   varve inventory cancel INVENTORY

@@ -14,8 +14,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -26,7 +24,7 @@ import (
 
 // TestTheCopyCheckedIsTheOneRecorded puts another folder in the place of the
 // copy. While the copy is checked, that changes nothing. Before the copy is
-// published, nothing is recorded, and the same handle is taken again.
+// published, the inventory fails, and the same handle is taken again.
 func TestTheCopyCheckedIsTheOneRecorded(t *testing.T) {
 	t.Run("while it is checked", func(t *testing.T) {
 		fixture := newCommitFixture(t)
@@ -54,10 +52,7 @@ func TestTheCopyCheckedIsTheOneRecorded(t *testing.T) {
 				return keep()
 			}}
 		})
-		refused(t, handler, at, nil, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"storage_id": fixture.id, "location": nil, "reason": "not_a_regular_file"})
-		if ids := fixture.inventories(t, "scratch"); len(ids) != 0 {
-			t.Errorf("there are the inventories %q, want none", ids)
-		}
+		failed(t, handler, at, nil, "INVALID_INVENTORY", map[string]any{"storage_id": fixture.id, "location": nil, "reason": "not_a_regular_file"})
 		for _, name := range fixture.left(t, fixture.id) {
 			if strings.HasPrefix(name, "inv_") {
 				t.Errorf("%s was published", name)
@@ -101,9 +96,14 @@ func TestALinkInTheRecordRefusesACommit(t *testing.T) {
 			if link != "" {
 				testtemp.DirectoryLink(t, elsewhere, link)
 			}
-			refused(t, handler, at, nil, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"storage_id": fixture.id, "location": nil, "reason": "not_a_regular_file"})
-			if ids := fixture.inventories(t, "scratch"); len(ids) != 0 {
-				t.Errorf("there are the inventories %q, want none", ids)
+			if link != "" {
+				// The commit cannot show there which process carries it.
+				refused(t, handler, at, nil, http.StatusServiceUnavailable, "UNAVAILABLE", nil)
+				if ids := fixture.inventories(t, "scratch"); len(ids) != 0 {
+					t.Errorf("there are the inventories %q, want none", ids)
+				}
+			} else {
+				failed(t, handler, at, nil, "INVALID_INVENTORY", map[string]any{"storage_id": fixture.id, "location": nil, "reason": "not_a_regular_file"})
 			}
 			if entries, err := os.ReadDir(elsewhere); err != nil || len(entries) != 0 {
 				t.Errorf("where the link leads there are %v, %v, want nothing", entries, err)
@@ -126,38 +126,56 @@ func TestALinkInTheRecordRefusesACommit(t *testing.T) {
 
 // TestADiskThatDoesNotTakeTheCopyIsUnavailable has the disk refuse the
 // inventory's owner file, and then its folder. A name that is taken stands in
-// for a full disk: neither can be made. A disk that takes the copy once the
-// commit's time is over is a timeout.
+// for a full disk: neither can be made. The inventory fails, and says that the
+// same commit can be made again, which is taken.
 func TestADiskThatDoesNotTakeTheCopyIsUnavailable(t *testing.T) {
+	for _, test := range []struct{ name, suffix string }{{"the owner file", ".owner"}, {"the folder", ""}} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newCommitFixture(t)
+			at := fixture.listing(t, "run")
+			var want []string
+			handler := fixture.over(t, fixture.record.store, func(inbox storage.ListingInbox) storage.ListingInbox {
+				return faultInbox{ListingInbox: inbox, keep: func(id extid.Payload, keep func() error) error {
+					want = []string{extid.NewInventoryID(id).String() + test.suffix}
+					writeFile(t, filepath.Join(fixture.record.home.InventoriesDirectory(), fixture.id, want[0], "held"), "x")
+					return keep()
+				}}
+			})
+			failure := failed(t, handler, at, nil, "UNAVAILABLE", map[string]any{})
+			if message := failure["error"].(map[string]any)["message"]; message != "the server could not copy or read the listing then; commit it again" {
+				t.Errorf("the message is %q", message)
+			}
+			if left := fixture.left(t, fixture.id); !slices.Equal(left, want) {
+				t.Errorf("there are the files %q, want what was there, %q", left, want)
+			}
+			committed(t, fixture.record.Handler, at, nil, true)
+		})
+	}
+}
+
+// TestARowThatIsNotWritten fails the write that records a commit. It is
+// refused as the store says, nothing is recorded and the drop-off keeps its
+// files: the same commit is taken again.
+func TestARowThatIsNotWritten(t *testing.T) {
 	for _, test := range []struct {
-		name, suffix string
-		late         bool
-		status       int
-		code         string
+		name    string
+		failure error
+		status  int
+		code    string
 	}{
-		{"the owner file", ".owner", false, http.StatusServiceUnavailable, "UNAVAILABLE"},
-		{"the folder", "", false, http.StatusServiceUnavailable, "UNAVAILABLE"},
-		{"in time", "", true, http.StatusRequestTimeout, "INVALID_REQUEST"},
+		{"the store refuses the row", apierr.New(apierr.CodeInvalidRequest, "the store refuses the row", nil), http.StatusBadRequest, "INVALID_REQUEST"},
+		{"the store is busy", apierr.New(apierr.CodeUnavailable, "the store is busy", nil), http.StatusServiceUnavailable, "UNAVAILABLE"},
+		{"the store's network timed out", fmt.Errorf("write: %w", os.ErrDeadlineExceeded), http.StatusInternalServerError, "INTERNAL"},
+		{"the store says nothing more", errLostAcknowledgement, http.StatusInternalServerError, "INTERNAL"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				fixture := newCommitFixture(t)
+			bothWays(t, func(t *testing.T, fixture commitFixture) {
 				at := fixture.listing(t, "run")
-				var want []string
-				handler := fixture.over(t, fixture.record.store, func(inbox storage.ListingInbox) storage.ListingInbox {
-					return faultInbox{ListingInbox: inbox, keep: func(id extid.Payload, keep func() error) error {
-						if test.late {
-							<-time.After(3 * time.Hour)
-							return keep()
-						}
-						want = []string{extid.NewInventoryID(id).String() + test.suffix}
-						writeFile(t, filepath.Join(fixture.record.home.InventoriesDirectory(), fixture.id, want[0], "held"), "x")
-						return keep()
-					}}
-				})
+				handler := fixture.over(t, eventStore{Store: fixture.record.store, insert: func(context.Context) error { return test.failure }}, nil)
 				refused(t, handler, at, nil, test.status, test.code, nil)
-				if ids, left := fixture.inventories(t, "scratch"), fixture.left(t, fixture.id); len(ids) != 0 || !slices.Equal(left, want) {
-					t.Errorf("there are the inventories %q and the files %q, want none and what was there, %q", ids, left, want)
+				fixture.wantNothing(t, at.storage, fixture.id)
+				if files := fixture.dropOffFiles(t); !fixture.inPlace && len(files) == 0 {
+					t.Error("the drop-off lost its files")
 				}
 				committed(t, fixture.record.Handler, at, nil, true)
 			})
@@ -165,197 +183,90 @@ func TestADiskThatDoesNotTakeTheCopyIsUnavailable(t *testing.T) {
 	}
 }
 
-// cutOff commits at with a store that stops the server by a panic: its turn and
-// its locks are given back, as by a process that ends, and nothing else.
-func (fixture commitFixture) cutOff(t *testing.T, at namedListing, store eventStore) {
-	t.Helper()
-	const stopped = "the server stops"
-	stop := func(before func()) func() {
-		return func() {
-			if before != nil {
-				before()
-			}
-			panic(stopped)
-		}
-	}
-	if store.inserted != nil {
-		store.inserted = stop(store.inserted)
-	} else {
-		store.insert = func(context.Context) error { stop(nil)(); return nil }
-	}
-	id, err := extid.ParseStorageID(fixture.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if caught := recover(); caught != stopped {
-			t.Fatalf("the commit ended with %v, want the server stopped", caught)
-		}
-	}()
-	_, err = fixture.receiver(store, nil).Commit(t.Context(), fixture.record.backend.DropOffs, id, storage.InventoryCommitRequest{Handle: at.handle, ManifestSHA256: strings.TrimPrefix(at.digest, "sha256:"), Use: true})
-	t.Fatalf("Commit = %v, want the server stopped", err)
-}
-
-// TestAHandleCutOffWhileRecordingIsNotValid stops the server around the write
-// of the row. The handle is spent, also when the inventory was deleted before
-// anything looked at the drop-off, and when there never was one.
-func TestAHandleCutOffWhileRecordingIsNotValid(t *testing.T) {
-	for _, written := range []bool{true, false} {
-		t.Run(fmt.Sprintf("written %t", written), func(t *testing.T) {
-			fixture := newCommitFixture(t)
-			at := fixture.drop(t, "scratch", "upload", "imported", fixture.list(t))
-			store := eventStore{Store: fixture.record.store}
-			if written {
-				store.inserted = func() {
-					ids := fixture.inventories(t, "scratch")
-					if len(ids) != 1 {
-						t.Errorf("there are the inventories %q, want the one written", ids)
-						return
-					}
-					mustCall(t, fixture.record.Handler, http.MethodDelete, "/api/v1/inventories/"+ids[0], "", http.StatusOK)
-				}
-			}
-			fixture.cutOff(t, at, store)
-
-			status, answer := upload(t, fixture.record.Handler, at, "late", "x")
-			wantRefusal(t, status, answer, http.StatusBadRequest, "INVALID_REQUEST", badHandleDetails)
-			refused(t, fixture.record.Handler, at, nil, http.StatusBadRequest, "INVALID_REQUEST", badHandleDetails)
-			if ids := fixture.inventories(t, "scratch"); len(ids) != 0 {
-				t.Errorf("there are the inventories %q, want none", ids)
-			}
-			if files := fixture.dropOffFiles(t); len(files) != 0 {
-				t.Errorf("after a cleanup the drop-off still has %q", files)
-			}
-		})
-	}
-}
-
-// TestAWriteThatFailed fails the write of the row. The same commit is taken
-// again. But the handle is spent when the record could not be asked what was
-// written. A timeout of the store's own is the server's failure, and never the
-// 408 of a commit whose time ran out. Nor is a write that the commit's own time
-// ended, when the store cannot tell what it did.
-func TestAWriteThatFailed(t *testing.T) {
-	const timedOut, unreadable = true, true
-	rejected := apierr.New(apierr.CodeInvalidRequest, "the store refuses the row", nil)
-	busy := apierr.New(apierr.CodeUnavailable, "the store is busy", nil)
-	untold := apierr.Wrap(apierr.CodeUnavailable, "the store cannot tell whether the row was written", nil, context.DeadlineExceeded)
-	untoldFault := apierr.Wrap(apierr.CodeInternal, "the row could not be written", nil, context.DeadlineExceeded)
+// TestACompletionThatFails fails the write that completes a commit. One that
+// was made though its answer was lost, and one made when it is tried again,
+// complete the inventory. One that the store refuses fails it, with no copy
+// left, and the same commit is taken again.
+func TestACompletionThatFails(t *testing.T) {
+	var tries int
 	for _, test := range []struct {
-		name                 string
-		failure              error
-		timedOut, unreadable bool
-		status               int
-		code                 string
+		name     string
+		store    eventStore
+		complete bool
 	}{
-		{"the store refuses the row", rejected, false, false, http.StatusBadRequest, "INVALID_REQUEST"},
-		{"the store is busy", busy, false, false, http.StatusServiceUnavailable, "UNAVAILABLE"},
-		{"the store's network timed out", fmt.Errorf("write: %w", os.ErrDeadlineExceeded), false, false, http.StatusInternalServerError, "INTERNAL"},
-		{"the store's own deadline passed", fmt.Errorf("write: %w", context.DeadlineExceeded), false, false, http.StatusInternalServerError, "INTERNAL"},
-		{"the store says nothing more", errLostAcknowledgement, false, unreadable, http.StatusInternalServerError, "INTERNAL"},
-		{"the time ends an untold write", untold, timedOut, false, http.StatusServiceUnavailable, "UNAVAILABLE"},
-		{"the time ends a write answered INTERNAL", untoldFault, timedOut, false, http.StatusInternalServerError, "INTERNAL"},
-		{"the time ends an untold write, then no read", untold, timedOut, unreadable, http.StatusServiceUnavailable, "UNAVAILABLE"},
+		{"its answer is lost", eventStore{settleLost: errLostAcknowledgement}, true},
+		{"it is made the second time", eventStore{settle: func(context.Context) error {
+			if tries++; tries == 1 {
+				return apierr.New(apierr.CodeUnavailable, "the store is busy", nil)
+			}
+			return nil
+		}}, true},
+		{"the store refuses it", eventStore{settle: func(context.Context) error {
+			return apierr.New(apierr.CodeInvalidRequest, "the store refuses the row", nil)
+		}}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			bothWaysTimed(t, func(t *testing.T, fixture commitFixture) {
+			bothWays(t, func(t *testing.T, fixture commitFixture) {
+				tries = 0
 				at := fixture.listing(t, "run")
-				var unread error
-				read := func(context.Context) error { return unread }
-				store := eventStore{Store: fixture.record.store, insert: func(ctx context.Context) error {
-					if test.timedOut {
-						<-ctx.Done()
-					}
-					if test.unreadable {
-						unread = errors.New("the record could not be read")
-					}
-					return test.failure
-				}}
-				// The row is looked for by its ID, and a location's by its place.
-				if fixture.inPlace {
-					store.find = read
-				} else {
-					store.usable = read
-				}
+				store := test.store
+				store.Store = fixture.record.store
 				handler := fixture.over(t, store, nil)
-				took := timed(func() { refused(t, handler, at, nil, test.status, test.code, nil) })
-				if test.timedOut && took != 2*time.Hour {
-					t.Errorf("the commit took %s, want 2h", took)
-				}
-				if ids := fixture.inventories(t, at.storage); len(ids) != 0 {
-					t.Errorf("there are the inventories %q, want none", ids)
-				}
-				if !fixture.inPlace {
-					if files := fixture.dropOffFiles(t); (len(files) == 0) != test.unreadable {
-						t.Errorf("after a cleanup the drop-off has %q", files)
+				if test.complete {
+					if inventory := committed(t, handler, at, nil, true); inventory["in_use"] != true {
+						t.Errorf("the inventory ended as %v, want it in use", inventory)
 					}
-				}
-				if fixture.inPlace || !test.unreadable {
-					committed(t, fixture.record.Handler, at, nil, true)
+					if files := fixture.dropOffFiles(t); len(files) != 0 {
+						t.Errorf("the drop-off still has %q", files)
+					}
 					return
 				}
-				refused(t, fixture.record.Handler, at, nil, http.StatusBadRequest, "INVALID_REQUEST", badHandleDetails)
+				failed(t, handler, at, nil, "LISTING_FAILED", map[string]any{"reason": "unknown"})
+				fixture.wantNoCopy(t, fixture.id)
+				committed(t, fixture.record.Handler, at, nil, true)
 			})
 		})
 	}
 }
 
-// TestARowThatCannotBeReadBackIsAnsweredByARepeat writes the row, and then
-// neither says so nor can be asked. The commit fails, its copy is kept, and
-// the same commit answers the inventory once the record can be read.
-func TestARowThatCannotBeReadBackIsAnsweredByARepeat(t *testing.T) {
-	fixture := newCommitFixture(t)
-	at := fixture.listing(t, "run")
-	var unread error
-	store := eventStore{Store: fixture.record.store, lost: errLostAcknowledgement, usable: func(context.Context) error { return unread }, inserted: func() {
-		unread = errors.New("the record could not be read")
-	}}
-	refused(t, fixture.over(t, store, nil), at, nil, http.StatusInternalServerError, "INTERNAL", nil)
-	repeat := committed(t, fixture.record.Handler, at, nil, false)
-	if repeat["in_use"] != false || useErrorOf(repeat) != "use_not_finished" {
-		t.Errorf("the repeat = %v, want use_not_finished", repeat)
-	}
-	if got, want := fixture.folders(t), []string{repeat["id"].(string)}; !slices.Equal(got, want) {
-		t.Errorf("the storage's folder holds %q, want %q", got, want)
-	}
-}
-
-// TestACommitThatEndsAsItsCopyIsReadRecordsNothing ends in the host's release
-// of the last read of the copy (listingread.Options.Admit), which succeeded.
-// Its client leaves then, or the release panics. No file is left, and the same
-// commit is taken.
-func TestACommitThatEndsAsItsCopyIsReadRecordsNothing(t *testing.T) {
+// TestACommitThatEndsAsItsCopyIsReadCompletesNothing ends in the host's release
+// of the last read that checks the copy (listingread.Options.Admit), which
+// succeeded. The server closes then, or the release panics. No file is left,
+// and a panic leaves the same commit to be taken.
+func TestACommitThatEndsAsItsCopyIsReadCompletesNothing(t *testing.T) {
 	const lastRead = 2
-	for _, test := range []struct {
-		name   string
-		status int
-		code   string
-		panics bool
-	}{{"its client leaves", 499, "CANCELED", false}, {"the release panics", http.StatusInternalServerError, "INTERNAL", true}} {
-		t.Run(test.name, func(t *testing.T) {
-			ctx, leave := context.WithCancel(t.Context())
-			defer leave()
+	for _, panics := range []bool{false, true} {
+		t.Run(fmt.Sprintf("panics %t", panics), func(t *testing.T) {
 			var reads atomic.Int32
+			released := make(chan struct{})
 			fixture := commitFixture{sendFixture: newSendFixtureOver(t, newWiredRecordReading(t, listingread.Options{Admit: storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
 				if reads.Add(1) != lastRead {
 					return ctx, func() {}, nil
 				}
 				return ctx, func() {
-					if test.panics {
+					if panics {
 						panic("the host's release")
 					}
-					leave()
+					close(released)
 					<-ctx.Done()
 				}, nil
 			})}))}
 			at := fixture.listing(t, "run")
-			status, answer := commit(ctx, t, fixture.record.Handler, at, nil)
-			wantRefusal(t, status, answer, test.status, test.code, nil)
-			if reads.Load() != lastRead {
-				t.Errorf("the commit ended after %d reads, want %d", reads.Load(), lastRead)
+			if panics {
+				failed(t, fixture.record.Handler, at, nil, "LISTING_FAILED", map[string]any{"reason": "unknown"})
+				fixture.wantNoCopy(t, fixture.id)
+				committed(t, fixture.record.Handler, at, nil, true)
+				return
 			}
-			fixture.wantNothing(t, "scratch", fixture.id)
-			committed(t, fixture.record.Handler, at, nil, true)
+			id := started(t, fixture.record.Handler, at, nil, true)["id"].(string)
+			<-released
+			if err := fixture.record.backend.Lister.Close(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if inventory := ended(t, fixture.record.Handler, id); inventory["status"] != "interrupted" || inventory["interruption_reason"] != "stopped" {
+				t.Errorf("the inventory ended as %v, want it interrupted", inventory)
+			}
+			fixture.wantNoCopy(t, fixture.id)
 		})
 	}
 }
@@ -384,77 +295,4 @@ func TestARepeatThatCannotBeLookedUpIsNotRefused(t *testing.T) {
 	if repeat := committed(t, fixture.record.Handler, at, nil, false); repeat["id"] != id {
 		t.Errorf("the repeat = %v, want %s", repeat, id)
 	}
-}
-
-// TestAnEarlierWriteIsAnsweredThoughItIsDeleted has an earlier write of the
-// handle reach the record just before the commit's own, and its inventory
-// deleted once the store has answered it. The commit answers that inventory, as
-// the store did, and keeps no copy.
-func TestAnEarlierWriteIsAnsweredThoughItIsDeleted(t *testing.T) {
-	fixture := newCommitFixture(t)
-	at := fixture.listing(t, "run")
-	var earlier string
-	handler := fixture.over(t, eventStore{Store: fixture.record.store, insert: func(context.Context) error {
-		earlier = fixture.recorded(t, at)
-		return nil
-	}, inserted: func() {
-		mustCall(t, fixture.record.Handler, http.MethodDelete, "/api/v1/inventories/"+earlier, "", http.StatusOK)
-	}}, nil)
-	if inventory := committed(t, handler, at, nil, false); inventory["id"] != earlier || inventory["in_use"] != false {
-		t.Errorf("commitInventory = %v, want %s, not in use", inventory, earlier)
-	}
-	fixture.wantNothing(t, "scratch", fixture.id)
-}
-
-// TestARepeatDeletesNothing has nine inventories that are not in use, one more
-// than are kept, since the last one's write was made once its commit had
-// failed. A repeat of its handle and one of the oldest's answer them, and all
-// nine stay. The next commit that records one leaves the newest eight.
-func TestARepeatDeletesNothing(t *testing.T) {
-	fixture := newCommitFixture(t)
-	listing := fixture.list(t)
-	var ats []namedListing
-	var ids []string
-	for range 8 {
-		at := fixture.drop(t, "scratch", "upload", "client", listing)
-		ats, ids = append(ats, at), append(ids, committed(t, fixture.record.Handler, at, unused, true)["id"].(string))
-	}
-	var late func() error
-	lost := fixture.over(t, uncertainStore{Store: fixture.record.store, insert: func(_ context.Context, row storage.ExternalInventory, write func() error) error {
-		late, ids = write, append(ids, extid.NewInventoryID(row.ID).String())
-		return errLostAcknowledgement
-	}}, nil)
-	at := fixture.drop(t, "scratch", "upload", "client", listing)
-	refused(t, lost, at, unused, http.StatusInternalServerError, "INTERNAL", nil)
-	if err := late(); err != nil {
-		t.Fatal(err)
-	}
-	fixture.holds(t, "once the late write is made", ids...)
-
-	for repeated, id := range map[namedListing]string{at: ids[8], ats[0]: ids[0]} {
-		if inventory := committed(t, fixture.record.Handler, repeated, unused, false); inventory["id"] != id {
-			t.Errorf("the repeat = %v, want %s", inventory, id)
-		}
-		fixture.holds(t, "after a repeat", ids...)
-	}
-	tenth := committed(t, fixture.record.Handler, fixture.drop(t, "scratch", "upload", "client", listing), unused, true)["id"].(string)
-	fixture.holds(t, "after a tenth", append(slices.Clone(ids[2:]), tenth)...)
-}
-
-// TestARepeatWhileTheInventoryIsPutInUse repeats a commit that has recorded its
-// inventory and is putting it in use, which then fails. Both answer the
-// inventory, which stays.
-func TestARepeatWhileTheInventoryIsPutInUse(t *testing.T) {
-	fixture := newCommitFixture(t)
-	at := fixture.listing(t, "run")
-	var given map[string]any
-	handler := fixture.over(t, eventStore{Store: fixture.record.store, use: func(context.Context) error {
-		given = committed(t, fixture.record.Handler, at, nil, false)
-		return errors.New("the record could not be written")
-	}}, nil)
-	first := committed(t, handler, at, nil, true)
-	if given["id"] != first["id"] || given["in_use"] != false || useErrorOf(given) != "use_not_finished" || useErrorOf(first) != "use_not_finished" {
-		t.Errorf("the repeat = %v and the commit = %v, want one inventory whose use did not finish", given, first)
-	}
-	fixture.holds(t, "after both", first["id"].(string))
 }

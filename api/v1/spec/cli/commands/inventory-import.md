@@ -43,10 +43,10 @@ Without the flag, any manifest is taken.
 
 ## Refusals
 
-Each gives exit 1, and records nothing.
+Each gives exit 1, and puts nothing in use. The command makes the first three before it calls the server. One that the server gives after it has read the listing leaves a `failed` inventory.
 A report given with `--format` that the command cannot convert is refused with `failed to convert FORMAT report: ` and the cause. The cause names no credentials file, no user of an address and no query of one.
 A conversion that ended with a listing known to lack entries, as with `--option partial=true`, is no refusal: the listing is sent and recorded, and [not put in use](../../api/commitInventory.md#its-use).
-An answer `UNAVAILABLE` or `INTERNAL` that [cannot tell whether the inventory was recorded](../../api/commitInventory.md#when-the-server-cannot-tell-whether-it-recorded-the-inventory) is not a refusal.
+An answer `UNAVAILABLE` or `INTERNAL` to the commit [does not tell whether the listing was recorded](../sending-a-listing.md#when-the-listing-may-have-been-recorded).
 
 | Refusal | Code and reason | Sentence |
 |---|---|---|
@@ -55,10 +55,10 @@ An answer `UNAVAILABLE` or `INTERNAL` that [cannot tell whether the inventory wa
 | A folder that holds no `manifest.json` with its parts | `INVALID_INVENTORY`, `not_a_listing` | `LOCATION holds no listing: ` and what was found |
 | An address the server may not read | `INVALID_REQUEST`, `location_not_allowed` | `this server does not read listings at LOCATION` |
 | An address inside a Bucket whose reader is `client` | `INVALID_REQUEST`, `client_reader` | `LOCATION is in SLUG, which only the client reads` |
+| An address whose store [does not answer](../../api/commitInventory.md#a-store-that-does-not-answer) | `UNAVAILABLE` | the server's message. Nothing is recorded when it is the manifest that could not be read. |
 | Any other, for a folder | | [Sending a listing to the server](../sending-a-listing.md#refusals) |
-| Any other, for an address | The refusal of [`commitInventory`](../../api/commitInventory.md#the-order-of-the-checks) | the server's message |
+| Any other, for an address | The refusal of [`commitInventory`](../../api/commitInventory.md#the-order-of-the-checks), or the [`error` of an inventory that failed](../../api/commitInventory.md#check-the-listing) | the server's message |
 
-The command makes the first three itself, before it reserves a drop-off.
 It follows no link on the way to the folder, as [`storage add`](storage-add.md) follows none. Give the path that has no link in it.
 For `location_not_allowed`, print these steps in order. For `client_reader`, print the second alone.
 
@@ -68,7 +68,7 @@ For `location_not_allowed`, print these steps in order. For `client_reader`, pri
 For `location_unreadable` of an address, print the step `to let the server read it: give the server's account read access to LOCATION`.
 
 An inventory recorded but not put in use also gives exit 1, when the command was asked to put it in use and `use_error` is not null.
-A repeat of an import of the same address, with the same manifest there, prints the inventory recorded then.
+A repeat of an import of the same address, with the same manifest there, prints the inventory recorded then, and changes nothing: `varve inventory use ID` puts it in use.
 A repeat of an import of a folder records a second inventory.
 
 ## The inventory line

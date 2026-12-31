@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,10 +14,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 )
 
@@ -234,6 +237,104 @@ func TestWaitingLineAfterVerbose(t *testing.T) {
 			t.Errorf("the frames showed %v waited, want the first at %s", shown, firstPoll+firstFrame+500*time.Millisecond)
 		}
 	})
+}
+
+// TestAWaitOutlastsAServerThatDoesNotAnswer has getInventory fail for a time
+// after its first answer. A failure that says only that no answer comes now is
+// asked again for up to a minute, at growing pauses, and the wait goes on where it
+// was. Past that the command says where the work goes on. Any other failure ends
+// the wait at once.
+func TestAWaitOutlastsAServerThatDoesNotAnswer(t *testing.T) {
+	const unavailable = `{"error": {"code": "UNAVAILABLE", "message": "the record is busy", "details": {}, "request_id": null}}`
+	const goesOn = "; what the command waited for goes on there"
+	for _, test := range []struct {
+		name string
+		// status is the answer's, 0 for a request held until the command gives it up.
+		status int
+		body   string
+		// away is how long it fails, and noEndpoint whether the command is its own
+		// server.
+		away       time.Duration
+		noEndpoint bool
+		// waited bounds how long the command waits, from and to.
+		from, to time.Duration
+		// failure is the message of the error it ends with, "" for none.
+		failure string
+	}{
+		{"a proxy's 502", http.StatusBadGateway, "<html>", 1500 * time.Millisecond, false, 1500 * time.Millisecond, 3 * time.Second, ""},
+		{"a proxy's 504", http.StatusGatewayTimeout, "", 20 * time.Second, false, 20 * time.Second, 25 * time.Second, ""},
+		{"the server's own 503", http.StatusServiceUnavailable, unavailable, 50 * time.Second, false, 50 * time.Second, 55 * time.Second, ""},
+		{"503 for over a minute", http.StatusServiceUnavailable, unavailable, time.Hour, false, 55 * time.Second, 61 * time.Second, "the record is busy" + goesOn},
+		{"503 for over a minute of the command's own server", http.StatusServiceUnavailable, unavailable, time.Hour, true, 55 * time.Second, 61 * time.Second, "the record is busy"},
+		{"no word for a while", 0, "", 20 * time.Second, false, 30 * time.Second, 32 * time.Second, ""},
+		{"no word for over a minute", 0, "", time.Hour, false, 55 * time.Second, 61 * time.Second, "the server gives no answer" + goesOn},
+		{"500", http.StatusInternalServerError, strings.Replace(unavailable, "UNAVAILABLE", "INTERNAL", 1), time.Hour, false, 0, time.Second, "the record is busy"},
+		{"404", http.StatusNotFound, strings.Replace(unavailable, "UNAVAILABLE", "INVENTORY_NOT_FOUND", 1), time.Hour, false, 0, time.Second, "the record is busy"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server, _ := serveRoutes(t, refreshRootRoutes(ok(standInListing), ok(standInCompleted)))
+			synctest.Test(t, func(t *testing.T) {
+				began, asked := time.Now(), 0
+				s := waitingSession(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if asked++; asked > 1 && time.Since(began) < test.away {
+						if test.status == 0 {
+							<-r.Context().Done()
+							return
+						}
+						w.WriteHeader(test.status)
+						_, _ = io.WriteString(w, test.body)
+						return
+					}
+					server.Config.Handler.ServeHTTP(w, r)
+				}), io.Discard)
+				if !test.noEndpoint {
+					s.endpoint = "http://varve.example"
+				}
+				ended, err := s.waitInventory(t.Context(), standInPendingInventory, "work")
+				if waited := time.Since(began); waited < test.from || waited > test.to {
+					t.Errorf("the command waited %s, want %s to %s", waited, test.from, test.to)
+				}
+				if test.failure == "" {
+					if err != nil || ended.Status != apiv1.InventoryStatusCompleted {
+						t.Errorf("the wait = %s, %v; want it completed", ended.Status, err)
+					}
+					return
+				}
+				failure, ok := errors.AsType[*apierr.Error](err)
+				made, _ := errors.AsType[*madeFailure](err)
+				if made != nil {
+					failure, ok = made.err, true
+				}
+				if !ok || failure.Message() != test.failure {
+					t.Fatalf("the wait ended with %v, want %q", err, test.failure)
+				}
+				if gaveUp := strings.HasSuffix(test.failure, goesOn); gaveUp != (made != nil) || gaveUp && made.text.steps[0] != (step{"to see how it ends", "varve inventory show " + standInInventoryID + " --wait"}) {
+					t.Errorf("the failure %+v has other steps than the one to see how it ends", made)
+				}
+			})
+		})
+	}
+}
+
+// TestAWaitOutlastsADroppedConnection closes the connection of three getInventory
+// requests in a row unanswered. The command asks again. The client's transport
+// itself sends a request again only once, on a new connection.
+func TestAWaitOutlastsADroppedConnection(t *testing.T) {
+	inner, stand := serveRoutes(t, map[string][]standInAnswer{inventoryRoute: {ok(standInListing), ok(standInCompleted)}})
+	var dropped atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(stand.queries(inventoryRoute)) == 1 && dropped.Add(1) <= 3 {
+			panic(http.ErrAbortHandler)
+		}
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	if got := runAgainst(t, server, "inventory", "show", standInInventoryID, "--wait", "-o", "json"); got.exit != 0 || got.stderr != "" || dropped.Load() != 4 {
+		t.Errorf("inventory show --wait = %+v, want it to wait on after the connection dropped", got)
+	}
+	if asked := len(stand.queries(inventoryRoute)); asked != 2 {
+		t.Errorf("getInventory was answered %d times, want twice", asked)
+	}
 }
 
 // TestInventoryLine checks the line of a completed inventory whose size

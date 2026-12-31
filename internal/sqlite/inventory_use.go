@@ -39,8 +39,9 @@ func usableInventory(ctx context.Context, queries *sqlcgen.Queries, id extid.Pay
 }
 
 // PutInventoryInUse puts use's inventory in use automatically, in one
-// transaction (UseInventoryAutomatically), tried again as storage.RetryUse says:
-// an import with use does.
+// transaction (UseInventoryAutomatically), tried again as storage.RetryUse says,
+// for tests that need an inventory in use. A listing or a commit does so in the
+// transaction that settles it (SettleListing, SettleCommit).
 func (store *Store) PutInventoryInUse(ctx context.Context, use storage.InventoryUse, now time.Time) (storage.InventoryUseResult, error) {
 	var result storage.InventoryUseResult
 	err := storage.RetryUse(ctx, &use, func(use *storage.InventoryUse) error {
@@ -67,52 +68,6 @@ func (store *Store) putInventoryInUse(ctx context.Context, use storage.Inventory
 		return storage.InventoryUseResult{}, classify(err)
 	}
 	return result, nil
-}
-
-// RecordInventoryUseRefusal records why an automatic use of a completed
-// inventory was refused before its transaction began: its listing could
-// not be read. Nothing else changes. A listing that leaves the inventory in use
-// as it is keeps the use error it had, unless it is refused as incomplete.
-func (store *Store) RecordInventoryUseRefusal(ctx context.Context, inventory extid.Payload, refusal storage.InventoryError) error {
-	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return classify(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(newPreparedTx(tx))
-	item, err := usableInventory(ctx, queries, inventory)
-	if errors.Is(err, storage.ErrInventoryNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if item.Record.InUse || item.Record.Status != storage.InventoryCompleted {
-		return nil
-	}
-	storagePK, err := getStoragePK(ctx, queries, item.Record.StorageID)
-	if err != nil {
-		return err
-	}
-	previous, err := storageSelection(ctx, queries, storagePK)
-	if err != nil {
-		return err
-	}
-	kept, err := importKeepsInUse(ctx, queries, item.Record, previous)
-	if err != nil {
-		return err
-	}
-	if kept && !refusal.Incomplete() {
-		if err := clearUseNotFinished(ctx, queries, item.Record); err != nil {
-			return err
-		}
-		return classify(tx.Commit())
-	}
-	if err := recordUseRefusal(ctx, queries, inventory, refusal); err != nil {
-		return err
-	}
-	return classify(tx.Commit())
 }
 
 // UseInventoryAutomatically is UseInventory for a use nobody asked for by
@@ -187,7 +142,7 @@ func useInventory(ctx context.Context, queries *sqlcgen.Queries, use storage.Inv
 			return storage.InventoryUseResult{}, err
 		}
 		if kept {
-			return storage.InventoryUseResult{}, clearUseNotFinished(ctx, queries, inventory.Record)
+			return storage.InventoryUseResult{}, nil
 		}
 	}
 
@@ -215,15 +170,6 @@ func useInventory(ctx context.Context, queries *sqlcgen.Queries, use storage.Inv
 
 	refresh.Source = storage.EntrySourceInventory
 	return storage.InventoryUseResult{Changed: true, Previous: previous, Refresh: refresh}, nil
-}
-
-// clearUseNotFinished clears a use_error of storage.UseRefusedNotFinished, for
-// a use that was not tried. Any other refusal stays.
-func clearUseNotFinished(ctx context.Context, queries *sqlcgen.Queries, inventory storage.InventoryRecord) error {
-	if !inventory.UseError.UseNotFinished() {
-		return nil
-	}
-	return classify(queries.ClearInventoryUseRefusal(ctx, inventory.ID[:]))
 }
 
 // importKeepsInUse reports whether the automatic use of candidate leaves the

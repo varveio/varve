@@ -715,6 +715,7 @@ func countNames(ctx context.Context, inventory swathsource.Lister, committed int
 	unknown := false
 	walked, err := inventory.Walk(ctx, listing.WalkRequest{}, func(batch listing.WalkBatch) error {
 		entries += int64(len(batch.Entries))
+		storage.CountEntries(ctx, len(batch.Entries), 0)
 		for _, entry := range batch.Entries {
 			switch entry.Kind {
 			case listing.KindFile:
@@ -783,6 +784,7 @@ func tallyWalk(ctx context.Context, inventory swathsource.Lister, filesystem boo
 	walked, err := inventory.Walk(ctx, listing.WalkRequest{Prefix: prefix, Workers: workers}, func(batch listing.WalkBatch) error {
 		entries += int64(len(batch.Entries))
 		fed = fed[:0]
+		var bytes int64
 		for _, entry := range batch.Entries {
 			if scope != nil {
 				keep, uncertain := scope.Keep(entry)
@@ -805,8 +807,12 @@ func tallyWalk(ctx context.Context, inventory swathsource.Lister, filesystem boo
 					entry.Kind = listing.KindObject
 				}
 			}
+			if entry.Size != nil {
+				bytes += *entry.Size
+			}
 			fed = append(fed, entry)
 		}
+		storage.CountEntries(ctx, len(batch.Entries), bytes)
 		return tally.Add(fed)
 	})
 	if err != nil && ctx.Err() != nil {

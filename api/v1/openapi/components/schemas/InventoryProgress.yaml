@@ -1,8 +1,9 @@
 type: object
 description: >-
   How far a listing has got: the latest report of the current
-  attempt. It is for showing that the listing moves; the figures
-  that count are in `result`.
+  attempt, or of the server's read of a listing that it commits or
+  analyzes. It is for showing that the work moves; the figures
+  that count are in the result.
 required: [entry_count, size_bytes, allocated_bytes, updated_at]
 properties:
   entry_count:
@@ -10,19 +11,19 @@ properties:
     format: int64
     minimum: 0
     description: >-
-      The entries this attempt has listed so far: a Bucket's
-      objects, a Filesystem's files and folders alike. An entry
-      can be a folder, so this is not a `file_count`.
+      The entries this attempt has listed, or the server has read, so
+      far: a Bucket's objects, a Filesystem's files and folders alike. An
+      entry can be a folder, so this is not a `file_count`. A read that
+      goes over the listing twice counts its entries twice.
   size_bytes:
     type: integer
     format: int64
     minimum: 0
     description: >-
       The sum of the lengths of the files and objects among them.
-      Never null, as `InventoryResult.size_bytes` can be: only a
-      managed attempt reports progress and it records every length
-      it lists, while an imported listing, which may record none,
-      enters the record `completed`.
+      Never null, as `InventoryResult.size_bytes` can be: an entry
+      whose length a committed listing does not record, or the server
+      did not read, adds nothing.
   allocated_bytes:
     type: integer
     format: int64
@@ -31,12 +32,13 @@ properties:
     description: >-
       The space on disk of the entries among them, as
       `SubtreeFacts.allocated_bytes` defines it; null for a
-      Bucket, and where the lister does not measure it. The two
+      Bucket, where the lister does not measure it, and for a read of a
+      listing that is committed or analyzed. The two
       sizes go together here as everywhere (spec/api/wire-rules.md, *Sizes*).
   updated_at:
     allOf:
       - $ref: 'Timestamp.yaml'
-    description: When the lister made this report.
+    description: When the lister, or the server that reads the listing, made this report.
   phase:
     type: string
     enum: [listing, draining, publishing, finished]

@@ -1,7 +1,8 @@
 # Over http, inventory create of a Bucket whose reader is client sends the
 # listing it makes in requests: it reserves a drop-off, uploads the manifest
-# and the listing's one part, and commits. The listing is then in use, and
-# ls reads it.
+# and the listing's one part, and commits. The answer comes before the server has
+# read the listing, so the command asks for the inventory until it has ended.
+# The listing is then in use, and ls reads it.
 
 cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
 cp $SCENARIO_HELPERS/serve-front.py front.py
@@ -33,15 +34,19 @@ stdin stdout
 exec jq -e '.listing.source == "inventory" and .total == 6'
 interrupt
 -- sent.py --
-# The requests of the send alone, in order, with LF line ends on Windows too.
+# The requests of the send alone, in order, a read repeated in a row shown
+# once, with LF line ends on Windows too.
 import sys
 
 sys.stdout.reconfigure(newline="\n")
+last = ""
 for line in open("requests"):
-    if "/drop-offs" in line or "/inventories" in line:
+    if ("/drop-offs" in line or "/inventories" in line) and not (line == last and line.startswith("GET ")):
         print(line, end="")
+        last = line
 -- upload.txt --
 POST /api/v1/storage/STORAGE/drop-offs
 PUT /api/v1/storage/STORAGE/drop-offs/HANDLE/files
 PUT /api/v1/storage/STORAGE/drop-offs/HANDLE/files
 POST /api/v1/storage/STORAGE/inventories/commit
+GET /api/v1/inventories/INVENTORY

@@ -319,30 +319,51 @@ type PatternsBuilt struct {
 // registers nothing. It reads the listing once, but for patterns counted
 // in a second read (PatternCountsFresh).
 func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, options FiguresOptions) (InventoryAnalysis, error) {
+	plan, err := s.planAnalysis(ctx, id, options)
+	if err != nil {
+		return InventoryAnalysis{}, err
+	}
+	return s.analyze(ctx, plan)
+}
+
+// analysisPlan is a build that passed the checks made before its listing is
+// read, with what they read of the record.
+type analysisPlan struct {
+	start   time.Time
+	storage extid.StorageID
+	options FiguresOptions
+	source  FiguresSource
+}
+
+// inventory is the inventory in use that the build counts.
+func (plan analysisPlan) inventory() extid.Payload { return *plan.source.Handle.InventoryID }
+
+// planAnalysis makes the checks of AnalyzeInventory that read no listing.
+func (s *Service) planAnalysis(ctx context.Context, id extid.StorageID, options FiguresOptions) (analysisPlan, error) {
 	start := s.now()
 	if err := requireStorageKind(id); err != nil {
-		return InventoryAnalysis{}, err
+		return analysisPlan{}, err
 	}
 	if err := options.check(); err != nil {
-		return InventoryAnalysis{}, err
+		return analysisPlan{}, err
 	}
 	if s.figures == nil {
-		return InventoryAnalysis{}, apierr.New(apierr.CodeUnavailable, "stored totals cannot be built by this server", nil)
+		return analysisPlan{}, apierr.New(apierr.CodeUnavailable, "stored totals cannot be built by this server", nil)
 	}
 
 	source, err := s.repository.FiguresSource(ctx, id)
 	if err != nil {
-		return InventoryAnalysis{}, MapStorageNotFound(id, err)
+		return analysisPlan{}, MapStorageNotFound(id, err)
 	}
 	if id.Type == extid.Filesystem {
-		return InventoryAnalysis{}, apierr.New(apierr.CodeNotImplemented, "stored totals are built for Buckets only", map[string]any{"storage_id": id.String(), "kind": "filesystem"})
+		return analysisPlan{}, apierr.New(apierr.CodeNotImplemented, "stored totals are built for Buckets only", map[string]any{"storage_id": id.String(), "kind": "filesystem"})
 	}
 	inventory := source.Handle.InventoryID
 	if inventory == nil {
-		return InventoryAnalysis{}, InventoryRequired(id.Owner(), ReasonNoInventory, "stored totals are counted from the inventory in use, and the storage has none")
+		return analysisPlan{}, InventoryRequired(id.Owner(), ReasonNoInventory, "stored totals are counted from the inventory in use, and the storage has none")
 	}
 	if source.ScopePrefix != nil {
-		return InventoryAnalysis{}, apierr.New(codeInventoryNotUsable, "the inventory in use lists one prefix, and stored totals count the whole Bucket", map[string]any{
+		return analysisPlan{}, apierr.New(codeInventoryNotUsable, "the inventory in use lists one prefix, and stored totals count the whole Bucket", map[string]any{
 			"storage_id":   id.String(),
 			"inventory_id": extid.NewInventoryID(*inventory).String(),
 			"reason":       "outside_prefix",
@@ -351,9 +372,15 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 		})
 	}
 	if source.Handle.Location == "" {
-		return InventoryAnalysis{}, inventoryNotUsable(id, *inventory)
+		return analysisPlan{}, inventoryNotUsable(id, *inventory)
 	}
+	return analysisPlan{start: start, storage: id, options: options, source: source}, nil
+}
 
+// analyze is AnalyzeInventory once its checks have passed.
+func (s *Service) analyze(ctx context.Context, plan analysisPlan) (InventoryAnalysis, error) {
+	start, id, options, source := plan.start, plan.storage, plan.options, plan.source
+	inventory := source.Handle.InventoryID
 	first := firstPaths(source, options)
 	request, err := figuresRequest(&source)
 	if err != nil {

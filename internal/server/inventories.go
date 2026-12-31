@@ -90,6 +90,14 @@ func (ops *operations) GetInventory(ctx context.Context, request apiv1.GetInvent
 	if err != nil {
 		return nil, inventoryNotFound(request.Inventory)
 	}
+	var analysis *extid.ID
+	if asked := request.Params.Analysis; asked != nil {
+		named, err := extid.ParseAs(*asked, extid.Analysis)
+		if err != nil {
+			return nil, invalidMember("analysis", "must be an analysis's ID (ana_…)")
+		}
+		analysis = &named
+	}
 
 	var record storage.InventoryRecord
 	_, err = ops.readSettled(ctx, storage.SettledByShow, func() ([]storage.InventoryRecord, error) {
@@ -103,7 +111,11 @@ func (ops *operations) GetInventory(ctx context.Context, request apiv1.GetInvent
 	if err != nil {
 		return nil, domainError(err, "")
 	}
-	inventory, err := ops.backend.showInventory(ops.withInventoryDetails(ctx, record))
+	record = ops.withInventoryDetails(ctx, record)
+	if analysis != nil && ops.backend.Lister != nil {
+		record = ops.backend.Lister.ShowAnalysis(record, analysis.Payload)
+	}
+	inventory, err := ops.backend.showInventory(record)
 	if err != nil {
 		return nil, err
 	}
@@ -181,6 +193,9 @@ func (backend Backend) inventoryPage(list listRequest, records []storage.Invento
 	return page, nil
 }
 
+// inventoryNotFound is INVENTORY_NOT_FOUND for the inventory a request named, an
+// address without its credential as in storageNotFound.
 func inventoryNotFound(param string) error {
+	param, _ = storage.RedactAddress(param)
 	return apierr.New(apierr.CodeInventoryNotFound, fmt.Sprintf(`no inventory is called "%s"`, param), map[string]any{"inventory": param})
 }

@@ -78,7 +78,7 @@ func TestFilesystemInventoryRefusesAPathThatIsNotUTF8(t *testing.T) {
 // TestFilesystemImportRefusesAFinishTimeItCannotRecord refuses a dataset
 // whose listing finished at a time outside the years the record carries,
 // at the zero time the record reads as absent, or in the microsecond after
-// it, which the record would keep as the zero time; and records nothing.
+// it, which the record would keep as the zero time; and completes nothing.
 func TestFilesystemImportRefusesAFinishTimeItCannotRecord(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
@@ -96,9 +96,9 @@ func TestFilesystemImportRefusesAFinishTimeItCannotRecord(t *testing.T) {
 			t.Errorf("import of a listing finished at %s = %v, want INVALID_INVENTORY/not_a_listing", finished, err)
 		}
 	}
-	page, err := selected.Client.ListInventoriesWithResponse(ctx, &apiv1.ListInventoriesParams{Storage: new(id.String())})
+	page, err := selected.Client.ListInventoriesWithResponse(ctx, &apiv1.ListInventoriesParams{Storage: new(id.String()), Status: new(apiv1.InventoryStatusParam{apiv1.InventoryStatusCompleted})})
 	if err != nil || page.JSON200 == nil || page.JSON200.Total != 0 {
-		t.Fatalf("inventories after the refused imports = (%+v, %v)", page, err)
+		t.Fatalf("completed inventories after the refused imports = (%+v, %v)", page, err)
 	}
 }
 

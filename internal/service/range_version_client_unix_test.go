@@ -27,6 +27,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 func setupClientPatchService(t *testing.T) (*listerRecord, extid.StorageID, string, string) {
@@ -102,6 +103,9 @@ func setupClientPatchService(t *testing.T) (*listerRecord, extid.StorageID, stri
 		t.Fatalf("commitInventory = %d %v", status, committed)
 	}
 	invID := committed["inventory"].(map[string]any)["id"].(string)
+	if inventory := swathtest.WaitEnded(t, lister.serve, invID); inventory["in_use"] != true {
+		t.Fatalf("the inventory ended as %v, want it in use", inventory)
+	}
 	return lister, id, tree, invID
 }
 

@@ -125,6 +125,7 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload []byte
 		ImportedFrom:       optionalString(row.ImportedFrom),
 
 		CommittedManifestSHA256: digestOf(row.CommittedManifestSha256),
+		CommitKey:               digestOf(row.CommitKey),
 
 		StorageMatch:     storage.InventoryStorageMatch(row.StorageMatch.String),
 		ReportFormat:     row.ReportFormat.String,

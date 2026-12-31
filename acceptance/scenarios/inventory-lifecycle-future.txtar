@@ -1,6 +1,6 @@
 # A listing may say that it ended at most five minutes after Varve's clock,
-# and no later. A later one is refused, in words that give the time its
-# manifest states, and records nothing.
+# and no later. The import of a later one fails, in words that give the time
+# its manifest states, and changes no other inventory.
 #
 # future-listing.sh copies the listing in ext and has the copy's manifest
 # end a number of seconds after now by this machine's clock, which varve
@@ -61,7 +61,9 @@ empty stdout
 stdin stderr
 exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_INVENTORY" and .error.details.reason == "ends_in_future"'
 varve inventory list -o json
-cmp stdout list-before.json
+cp stdout list-failed.json
+exec jq -e --slurpfile before list-before.json '(.items | map(select(.status == "completed"))) == $before[0].items' list-failed.json
+exec jq -e '.items | map(select(.status == "failed") | [.origin, .in_use, .error.details.reason]) == [["imported", false, "ends_in_future"], ["imported", false, "ends_in_future"]]' list-failed.json
 
 # The copy that ends five minutes on is attached and put in use. ext is put
 # back in use and the copy removed, which leaves the list as it was.
@@ -74,7 +76,7 @@ capture NEAR stdout '\A(inv_[0-9a-v]{19}[0g])$'
 varve inventory use $EXT
 varve inventory remove $NEAR
 varve inventory list -o json
-cmp stdout list-before.json
+cmp stdout list-failed.json
 
 -- lab/data/a.txt --
 alpha

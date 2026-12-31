@@ -403,6 +403,7 @@ func Build(cfg Config) (*Composition, error) {
 		}
 		lister := storage.NewInventoryLister(listStore, svc, runner.Files(), listingRunner, cfg.OwnHome, cfg.OwnHomeValid).
 			PuttingInUse(refresher, cfg.ListingHome).
+			Analyzing(svc).
 			WithClock(cfg.Now)
 		if cfg.ListingSource != nil {
 			lister = lister.CheckingSource(cfg.ListingSource)
@@ -425,11 +426,12 @@ func Build(cfg Config) (*Composition, error) {
 		} else {
 			inbox = reads.Inbox(cfg.ListingHome, invDir)
 		}
+		lister = lister.SettlingCommits(inbox)
 		receiveStore := cfg.ReceiveStore
 		if receiveStore == nil {
 			receiveStore = cfg.Store
 		}
-		receiver := storage.NewInventoryReceiver(importer, receiveStore, inbox, runner.Files(), lister.Deletions(), cfg.ListingHome, cfg.RecordHome)
+		receiver := storage.NewInventoryReceiver(importer, receiveStore, inbox, runner.Files(), lister, cfg.ListingHome, cfg.RecordHome)
 		deleter := storage.NewInventoryDeleter(cfg.Store, lister, runner.Files(), cfg.RecordHome)
 
 		comp.Lister = lister
