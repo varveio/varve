@@ -288,6 +288,34 @@ func TestImportRemoteBucketChecksTheKeyFirst(t *testing.T) {
 	}
 }
 
+// TestImportRemoteBucketChecksTheManifestsKey refuses, from the manifest
+// alone, a remote listing whose manifest names another key column, and one of
+// no parts whose keys may repeat.
+func TestImportRemoteBucketChecksTheManifestsKey(t *testing.T) {
+	for name, edit := range map[string]func(manifest map[string]any){
+		"another column": func(manifest map[string]any) {
+			manifest["key"] = map[string]any{"column": "etag", "unique": true}
+		},
+		"repeated keys and no parts": func(manifest map[string]any) {
+			manifest["key"] = map[string]any{"column": "key", "unique": false}
+			manifest["parts"] = []any{}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+			swathtest.EditManifest(t, directory, edit)
+			remote := swathtest.ServeS3(t, directory)
+
+			if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest); !errors.Is(err, storage.ErrNotAListing) {
+				t.Errorf("import = %v, want ErrNotAListing", err)
+			}
+			if requests := remote.RequestCount(); requests != 1 {
+				t.Errorf("requests = %d (%d for a part), want 1, for the manifest", requests, remote.PartReads())
+			}
+		})
+	}
+}
+
 // TestIndexLimitOfARecordedListing reports a recorded listing whose key
 // indexes need more memory than a read keeps as such, not as unreadable
 // or unavailable.
