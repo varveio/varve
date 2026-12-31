@@ -403,14 +403,14 @@ func (store *FakeS3) DenyAll(body string, parts bool) {
 func (store *FakeS3) FailAll(status int, body string, parts bool) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	store.failure, store.failureBody, store.failParts = status, body, parts
+	store.failure, store.failureBody, store.failParts, store.failPart = status, body, parts, ""
 }
 
-// FailPart answers every later request for the part name with status.
+// FailPart is FailAll for the requests of the part name alone, with no body.
 func (store *FakeS3) FailPart(name string, status int) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	store.failure, store.failPart = status, name
+	store.failure, store.failureBody, store.failParts, store.failPart = status, "", false, name
 }
 
 // DropAll closes the connection of every later request unanswered.

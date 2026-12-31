@@ -216,51 +216,76 @@ func TestImportRemoteBucketChecksRequiredColumns(t *testing.T) {
 	}
 }
 
-// TestImportRemoteBucketChecksTheKeyOfEachPart refuses a remote listing of
-// current objects whose keys may repeat. That fault, which the first part's
-// check meets, comes before a later part that cannot be read now or whose key
-// indexes are too large, and after one that is not there or that the store
-// denies.
-func TestImportRemoteBucketChecksTheKeyOfEachPart(t *testing.T) {
+// TestImportRemoteFilesystemChecksUnsignedColumns imports a remote listing of
+// a Filesystem, and refuses it once the inodes, unsigned, are stored as
+// integers with no annotation, which are signed.
+func TestImportRemoteFilesystemChecksUnsignedColumns(t *testing.T) {
+	root := t.TempDir()
+	binding, err := storage.NewFilesystemRefreshBinding(storage.FormatFilesystemLocator(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := swathtest.LocalAt(t, swathtest.LocalEntries, root)
+	swathtest.ServeS3(t, directory)
+	if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest); err != nil {
+		t.Fatal(err)
+	}
+
+	editFooters(t, directory, "\x18\x05inode%\x1cL\xac\x13@\x12\x00\x00\x00", "\x18\x05inode\x00")
+	swathtest.ServeS3(t, directory)
+	if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest); !errors.Is(err, storage.ErrNotAListing) {
+		t.Errorf("import = %v, want ErrNotAListing", err)
+	}
+}
+
+// TestImportRemoteBucketChecksTheKeyFirst imports remote listings of current
+// objects with a part that cannot be read. One whose keys may repeat is
+// refused for that before any request for a part.
+func TestImportRemoteBucketChecksTheKeyFirst(t *testing.T) {
 	t.Setenv("AWS_MAX_ATTEMPTS", "1")
+	const first, last = "part-00000.parquet", "part-00001.parquet"
+	whole := func(t *testing.T) string { return swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects)) }
 	for _, test := range []struct {
-		name   string
-		status int
-		want   error
+		name    string
+		listing func(*testing.T) string
+		part    string
+		status  int
+		index   int64
+
+		// unique is the answer when the listing declares its keys unique.
+		unique error
 	}{
-		{"alone", 0, storage.ErrNotAListing},
-		{"and a later part unavailable", http.StatusServiceUnavailable, storage.ErrNotAListing},
-		{"and a later part missing", http.StatusNotFound, &storage.ListingRefusal{Reason: "part_missing", Part: "data/part-00001.parquet"}},
-		{"and a later part denied", http.StatusForbidden, &storage.ListingRefusal{Reason: "location_unreadable"}},
+		{"every part read", whole, last, 0, 0, nil},
+		{"the first part unavailable", whole, first, http.StatusServiceUnavailable, 0, storage.ErrListingUnreachable},
+		{"the last part unavailable", whole, last, http.StatusServiceUnavailable, 0, storage.ErrListingUnreachable},
+		{"a part missing", whole, last, http.StatusNotFound, 0, &storage.ListingRefusal{Reason: "part_missing", Part: "data/part-00001.parquet"}},
+		{"a part denied", whole, last, http.StatusForbidden, 0, &storage.ListingRefusal{Reason: "location_unreadable"}},
+		// Measured: the check of the first range of the fixture's rows keeps
+		// 192 bytes of key index, and of each later one 201.
+		{"later parts past the index limit", func(t *testing.T) string { return slicedListing(t, nil) }, last, 0, partChecks * 195, storage.ErrIndexLimit},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
-			repeatKeys(t, directory)
-			remote := swathtest.ServeS3(t, directory)
-			remote.FailPart("part-00001.parquet", test.status)
+			directory := test.listing(t)
+			read := func() (*swathtest.FakeS3, error) {
+				remote := swathtest.ServeS3(t, directory)
+				remote.FailPart(test.part, test.status)
+				_, err := (importListings{limits: &settings{importIndex: test.index}}).ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest)
+				return remote, err
+			}
+			if _, err := read(); !reflect.DeepEqual(err, test.unique) {
+				t.Errorf("import with unique keys = %v, want %v", err, test.unique)
+			}
 
-			if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest); !reflect.DeepEqual(err, test.want) {
-				t.Errorf("import = %v, want %v", err, test.want)
+			repeatKeys(t, directory)
+			remote, err := read()
+			if !errors.Is(err, storage.ErrNotAListing) {
+				t.Errorf("import = %v, want ErrNotAListing", err)
+			}
+			if requests := remote.RequestCount(); requests != 1 {
+				t.Errorf("requests = %d (%d for a part), want 1, for the manifest", requests, remote.PartReads())
 			}
 		})
 	}
-
-	t.Run("and later parts past the index limit", func(t *testing.T) {
-		// Measured: the check of the first range of the fixture's rows keeps
-		// 192 bytes of key index, and of each later one 201.
-		limits := &settings{importIndex: partChecks * 195}
-		directory := slicedListing(t, nil)
-		swathtest.ServeS3(t, directory)
-		if _, err := (importListings{limits: limits}).ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest); !errors.Is(err, storage.ErrIndexLimit) {
-			t.Fatalf("import with unique keys = %v, want ErrIndexLimit", err)
-		}
-
-		repeatKeys(t, directory)
-		swathtest.ServeS3(t, directory)
-		if _, err := (importListings{limits: limits}).ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest); !errors.Is(err, storage.ErrNotAListing) {
-			t.Errorf("import = %v, want ErrNotAListing", err)
-		}
-	})
 }
 
 // TestIndexLimitOfARecordedListing reports a recorded listing whose key

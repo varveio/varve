@@ -32,9 +32,10 @@ const partChecks = 64
 // of exactly the bytes missing.
 const importFooterWindow = 64 << 10
 
-// checkRemoteParts checks every part of dataset, a listing read through
-// objects, several at once (partCheck), and the manifest's key against the
-// dataset's schema, as reader.Dataset.CheckSchema does. Unlike
+// checkRemoteParts checks the manifest's key against the schema of dataset, a
+// listing read through objects, and then every part, several at once
+// (partCheck), as reader.Dataset.CheckSchema does. A listing whose manifest
+// declares another key is refused before any part is read. Unlike
 // CheckSchema it does not verify the parts in dataset
 // (seekparquet.Dataset.Verify, CHECK-3), which would keep the key page
 // index of every row group of every part under one Limits.IndexMemory:
@@ -50,9 +51,12 @@ func checkRemoteParts(ctx context.Context, dataset *reader.Dataset, objects *swa
 	metadata := dataset.Metadata()
 	// reader.Open refused a schema id it has no spec of.
 	spec, _ := reader.Schema(metadata.SchemaID)
+	if key := metadata.Manifest.Key; key.Column != spec.Key.Name || key.Unique != spec.UniqueKeys {
+		return storage.ErrNotAListing
+	}
 
 	limits.IndexMemory = max(limits.IndexMemory/partChecks, 1)
-	check := partCheck{dataset: dataset, manifest: dataset.SeekParquet().Metadata(), objects: objects, limits: limits}
+	check := partCheck{dataset: dataset, manifest: metadata.Manifest, objects: objects, limits: limits}
 	errs := make([]error, len(check.manifest.Parts))
 	var (
 		wg     sync.WaitGroup
@@ -81,14 +85,7 @@ func checkRemoteParts(ctx context.Context, dataset *reader.Dataset, objects *swa
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := firstPartFault(errs); err != nil {
-		return err
-	}
-	// Each part's check has checked the key too; a listing may have no part.
-	if key := metadata.Manifest.Key; key.Column != spec.Key.Name || key.Unique != spec.UniqueKeys {
-		return storage.ErrNotAListing
-	}
-	return nil
+	return firstPartFault(errs)
 }
 
 // firstPartFault is the error of errs, partFault's in manifest order, that
@@ -212,9 +209,9 @@ type partCheck struct {
 // its footer as the first read to touch it would
 // (seekparquet.Dataset.Columns, CHECK-1: its size, footer, stamps, key
 // column, row groups, row count against the manifest's, and columns
-// consistent with those of the parts checked before it, COL-5), and the
-// manifest's key and its columns against the schema
-// (reader.Dataset.CheckPartSchema); this keeps no key index.
+// consistent with those of the parts checked before it, COL-5), and its
+// columns against the schema (reader.Dataset.CheckPartSchema); this keeps no
+// key index.
 // In a dataset of the part alone, it checks the part's keys against its
 // manifest entry's bounds, which route every read of a key to the part
 // that holds it: its first row has min_key, and the row at max_key is its
