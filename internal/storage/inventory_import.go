@@ -36,6 +36,12 @@ var ErrIndexLimit = errors.New("the listing's key indexes need more memory than 
 // recorded with truncated coverage and not put in use.
 var ErrListingIncomplete = errors.New("the listing ended before it covered the storage")
 
+// ErrListingUnreadEntries reports a listing of a Bucket that reached the end of
+// its scope and could not read some entries on the way. A read of a Bucket's
+// listing takes a key it lacks as absent, so the listing is not put in use. A
+// Filesystem's is: a read of it says which folders lack entries.
+var ErrListingUnreadEntries = errors.New("the listing could not read every entry of the storage")
+
 // ErrListingUnreachable reports a listing whose object store did not answer, or
 // answered that it cannot now. It says nothing of the listing, which a later
 // read may find sound.

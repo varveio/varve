@@ -296,7 +296,7 @@ func (source inventorySource) acceptCoverage(metadata reader.Metadata) error {
 	case unreadEntries(metadata) != 0 && source.kind != "local" && !storage.IsTreeSchema(source.schema):
 		// A partial refreshed range counts too: Varve reads a Bucket's
 		// listing as one that could read every key.
-		return refuseInventory("coverage.unreadable: %d entries could not be read", unreadEntries(metadata))
+		return refuseInventory("%w: coverage.unreadable: %d entries could not be read", storage.ErrListingUnreadEntries, unreadEntries(metadata))
 	case coverage.Filters == nil:
 		return missingMember("coverage.filters")
 	case !source.acceptsFilters(coverage.Filters):

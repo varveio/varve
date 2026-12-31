@@ -43,21 +43,30 @@ type inventoryObserver struct {
 	release           func()
 }
 
-// ListingPublishedAt reads when the listing handle names was published, as
-// its manifest says, refusing a manifest other than the one handle names and
-// a listing that is incomplete (incompleteCoverage, storage.ListingPublication).
-func (resolver *inventoryResolver) ListingPublishedAt(ctx context.Context, handle storage.InventoryHandleRecord) (time.Time, error) {
-	metadata, err := resolver.pinnedListingMetadata(ctx, handle)
+// CheckListing opens the listing handle names as a read of binding's inventory
+// in use does (checkRecordedListing), and returns when its manifest says it was
+// published (storage.ListingPublication). A failure for the index limit is marked
+// so (markIndexLimit).
+func (resolver *inventoryResolver) CheckListing(ctx context.Context, binding storage.RefreshBinding, handle storage.InventoryHandleRecord) (time.Time, error) {
+	source, err := bindingInventorySource(binding)
 	if err != nil {
 		return time.Time{}, err
 	}
-	if err := incompleteCoverage(metadata); err != nil {
+	if err := checkHandleShape(handle); err != nil {
 		return time.Time{}, err
 	}
-	if metadata.PublishedAt == nil {
-		return time.Time{}, refuseInventory("the manifest records no publication time")
-	}
-	return *metadata.PublishedAt, nil
+	return admitted(ctx, resolver.limits, func(ctx context.Context) (time.Time, error) {
+		listing, err := openRecordedDataset(ctx, handle, nil, resolver.limits.recordedReads())
+		if err != nil {
+			return time.Time{}, err
+		}
+		defer func() { _ = listing.Close() }()
+
+		if err := checkRecordedListing(ctx, listing, source, handle); err != nil {
+			return time.Time{}, markIndexLimit(err)
+		}
+		return *listing.Metadata().PublishedAt, nil
+	})
 }
 
 // ListingSpace returns the pinned Filesystem listing's recorded volume space,

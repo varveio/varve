@@ -6,6 +6,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -389,12 +390,19 @@ func TestTheReaderChangesBeforeALocationIsInUse(t *testing.T) {
 // whether it is complete.
 func s3ListingAt(t *testing.T, at time.Time, complete bool) string {
 	t.Helper()
+	return s3ListingCovering(t, at, map[string]any{"complete": complete})
+}
+
+// s3ListingCovering copies the listing swathtest.S3Objects as one made at at, with
+// the members of its manifest's coverage that covering has.
+func s3ListingCovering(t *testing.T, at time.Time, covering map[string]any) string {
+	t.Helper()
 	folder := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
 	swathtest.EditManifest(t, folder, func(manifest map[string]any) {
 		swath := swathtest.Extension(manifest)
 		coverage := swath["coverage"].(map[string]any)
 		coverage["listing_started_at"], coverage["listing_finished_at"] = at.Format(time.RFC3339Nano), at.Format(time.RFC3339Nano)
-		coverage["complete"] = complete
+		maps.Copy(coverage, covering)
 		swath["published_at"] = at.Format(time.RFC3339Nano)
 	})
 	return folder
@@ -504,6 +512,79 @@ func TestReadsSayTheListingInUseIsIncomplete(t *testing.T) {
 	for _, read := range reads {
 		if status, answer := call(t.Context(), t, handler, read.method, read.target, "application/json", read.body); status != http.StatusOK {
 			t.Errorf("%s %s = %d %v, want 200", read.method, read.target, status, answer)
+		}
+	}
+}
+
+// TestUseAndReadAgreeOnWhatAListingCovers commits a Bucket's listing of each
+// coverage, with more files than a use reads (storage.ScanFileLimit) and with
+// fewer, and reads the same listing where a record has it in use whatever it
+// says. The use takes it if and only if the read does, and both name one cause.
+func TestUseAndReadAgreeOnWhatAListingCovers(t *testing.T) {
+	at := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	const usable = "usable"
+	for _, test := range []struct {
+		name     string
+		covering map[string]any
+		empty    bool
+		// cause is that of the refusal, nil for one without, and usable for none.
+		cause any
+	}{
+		{"complete", nil, false, usable},
+		{"complete and empty", nil, true, usable},
+		{"stopped early", map[string]any{"complete": false, "stop_reason": "max_keys"}, false, "incomplete"},
+		{"stopped early and said to be complete", map[string]any{"stop_reason": "max_keys"}, false, "incomplete"},
+		{"stopped early and empty", map[string]any{"complete": false, "stop_reason": "max_keys"}, true, "incomplete"},
+		{"stopped early with unread entries", map[string]any{"complete": false, "stop_reason": "max_keys", "unreadable": 3}, false, "incomplete"},
+		{"not complete", map[string]any{"complete": false}, false, "incomplete"},
+		{"unread entries", map[string]any{"complete": false, "unreadable": 3}, false, "unread_entries"},
+		{"unread entries and said to be complete", map[string]any{"unreadable": 3}, false, "unread_entries"},
+		{"unread entries and empty", map[string]any{"complete": false, "unreadable": 3}, true, "unread_entries"},
+		{"filtered", map[string]any{"filters": []any{map[string]any{"filter": "min_size", "value": "1"}}}, false, nil},
+	} {
+		for _, limit := range []int64{1, storage.DefaultScanFileLimit} {
+			t.Run(fmt.Sprintf("%s, over %d files", test.name, limit), func(t *testing.T) {
+				listing := s3ListingCovering(t, at, test.covering)
+				if test.empty {
+					swathtest.KeepParts(t, listing, 0)
+				}
+				open := func() (commitFixture, string) {
+					fixture := commitFixture{sendFixture: sendFixture{record: newWiredRecordReadingWithLimits(t, listingread.Options{}, &limit)}}
+					added := mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage", `{"slug": "archive", "uri": "s3://fixture-bucket", "options": {"region": "us-east-1"}}`, http.StatusCreated)
+					return fixture, added["storage"].(map[string]any)["id"].(string)
+				}
+				refusal := func(id string, inventory map[string]any) map[string]any {
+					details := map[string]any{"storage_id": id, "inventory_id": inventory["id"], "reason": "unreadable"}
+					if test.cause != nil {
+						details["cause"] = test.cause
+					}
+					return details
+				}
+
+				fixture, id := open()
+				used := committed(t, fixture.record.Handler, fixture.drop(t, "archive", "upload", "imported", listing), nil, true)
+				useError, _ := used["use_error"].(map[string]any)
+				if test.cause == usable {
+					if used["in_use"] != true || useError != nil {
+						t.Errorf("the use has in_use %v and use_error %v, want it in use", used["in_use"], useError)
+					}
+				} else if details := refusal(id, used); used["in_use"] != false || !reflect.DeepEqual(useError["details"], details) {
+					t.Errorf("the use has in_use %v and use_error %v, want it refused with %v", used["in_use"], useError, details)
+				}
+
+				fixture, id = open()
+				fixture.uses = incompleteUse{}
+				held := committed(t, fixture.over(t, fixture.record.store, nil), fixture.drop(t, "archive", "upload", "imported", listing), nil, true)
+				if held["in_use"] != true {
+					t.Fatalf("the listing = %v, want it in use whatever it says", held)
+				}
+				status, answer := call(t.Context(), t, fixture.record.Handler, http.MethodGet, "/api/v1/storage/archive/entries", "", "")
+				if test.cause != usable {
+					wantRefusal(t, status, answer, http.StatusConflict, "INVENTORY_NOT_USABLE", refusal(id, held))
+				} else if status != http.StatusOK {
+					t.Errorf("the read = %d %v, want 200", status, answer)
+				}
+			})
 		}
 	}
 }

@@ -165,20 +165,11 @@ func reopenSwathListing(ctx context.Context, handle storage.InventoryHandleRecor
 		return nil, err
 	}
 
-	metadata := listing.Metadata()
-	err = source.acceptRecordedScope(metadata, handle.ScopePrefix)
-	switch {
-	case metadata.SchemaID != source.schema:
-		if source.schema == "" {
-			err = refuseInventory("%w: schema %s", errUnknownProviderSchema, metadata.SchemaID)
-		} else {
-			err = refuseInventory("schema %s, expected %s", metadata.SchemaID, source.schema)
+	err = checkRecordedListing(ctx, listing, source, handle)
+	if err == nil {
+		if published := *listing.Metadata().PublishedAt; !storage.Instant(published).Equal(storage.Instant(handle.PublishedAt)) {
+			err = refuseInventory("not the attached dataset: published_at %s, attached %s", published.UTC().Format(time.RFC3339Nano), handle.PublishedAt.UTC().Format(time.RFC3339Nano))
 		}
-	case err != nil:
-	case !storage.Instant(*metadata.PublishedAt).Equal(storage.Instant(handle.PublishedAt)):
-		err = refuseInventory("not the attached dataset: published_at %s, attached %s", metadata.PublishedAt.UTC().Format(time.RFC3339Nano), handle.PublishedAt.UTC().Format(time.RFC3339Nano))
-	default:
-		err = checkOpenedParts(ctx, listing, handle)
 	}
 	if err != nil {
 		return nil, errors.Join(err, listing.Close())
@@ -187,6 +178,25 @@ func reopenSwathListing(ctx context.Context, handle storage.InventoryHandleRecor
 	listing.published = handle.PublishedAt
 	listing.manifest = handle.ManifestSHA256
 	return listing, nil
+}
+
+// checkRecordedListing refuses listing, opened for handle, where a read of
+// source may not take it: its schema, its scope and what it covers
+// (acceptRecordedScope), and its parts (checkOpenedParts). It is the one check of
+// a listing in use and of one about to be (CheckListing), so that what use accepts
+// each read opens. The manifest of a listing it accepts has a publication time.
+func checkRecordedListing(ctx context.Context, listing *swathListing, source inventorySource, handle storage.InventoryHandleRecord) error {
+	metadata := listing.Metadata()
+	if metadata.SchemaID != source.schema {
+		if source.schema == "" {
+			return refuseInventory("%w: schema %s", errUnknownProviderSchema, metadata.SchemaID)
+		}
+		return refuseInventory("schema %s, expected %s", metadata.SchemaID, source.schema)
+	}
+	if err := source.acceptRecordedScope(metadata, handle.ScopePrefix); err != nil {
+		return err
+	}
+	return checkOpenedParts(ctx, listing, handle)
 }
 
 // checkOpenedParts checks every part of listing, opened for handle, against

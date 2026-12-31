@@ -342,8 +342,8 @@ On Windows, Varve cannot make a new folder's name last through a loss of power,
 so a listing committed just before one can be missing afterwards while the
 record still names it; send it again.
 
-If its listing `ended before it covered the storage`, list the storage again or
-switch to a complete listing.
+If its listing ended early or could not read every entry, list the storage again
+or switch to a complete one.
 
 With live listing on, use `--live` with `ls`, `du` or `patterns` on a reachable local disk or [supported Bucket](see-sizes.md#buckets-you-can-read-live).
 The provider may charge the Bucket owner for LIST requests.

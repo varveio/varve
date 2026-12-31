@@ -169,7 +169,7 @@ func oneFilesystemStep(h host, slug string) []step {
 // inventory in use. A read that reached the multi-name limit needs no
 // recovery steps. A listing whose key indexes need more memory than a
 // read keeps can only stop being used. An unreadable listing gets three
-// recovery steps, which for one that ended early replace it.
+// recovery steps, which for one that lacks entries (coverageReasons) replace it.
 func (s *session) describeNotUsable(ctx context.Context, details failureDetails) failureText {
 	if details.text("reason") == "multi_name_limit" {
 		return failureText{sentence: "the listing is readable, but this read reached its limit on files with several names"}
@@ -202,8 +202,8 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 		if !known {
 			reason = details.text("reason")
 		}
-		if details.text("cause") == storage.UseCauseIncomplete {
-			reason = endedEarlyReason
+		if said, ok := coverageReasons[details.text("cause")]; ok {
+			reason = said
 		}
 		return failureText{sentence: id + " cannot be put in use: " + reason}
 	}
@@ -234,10 +234,10 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 		}
 	}
 	none := step{"to use none", s.app.commandLine(programName+" storage edit", slug) + " --no-inventory"}
-	if details.text("cause") == storage.UseCauseIncomplete {
+	if said, ok := coverageReasons[details.text("cause")]; ok {
 		list, use := s.app.commandLine(programName+" inventory list", slug), s.app.commandLine(programName+" inventory use", "ID")
 		return failureText{
-			sentence: fmt.Sprintf("the inventory in use for %s cannot be read (%s): %s", slug, id, endedEarlyReason),
+			sentence: fmt.Sprintf("the inventory in use for %s cannot be read (%s): %s", slug, id, said),
 			steps:    []step{anew, {"to use a complete listing", "find its ID with " + list + ", then " + use}, none},
 		}
 	}
@@ -307,8 +307,12 @@ func (s *session) clientListingSteps(ctx context.Context, details failureDetails
 // indexLimitReason is INVENTORY_NOT_USABLE's reason index_too_large in words.
 const indexLimitReason = "its listing's key indexes need more memory than a read keeps"
 
-// endedEarlyReason is INVENTORY_NOT_USABLE's cause incomplete in words.
-const endedEarlyReason = "its listing ended before it covered the storage"
+// coverageReasons are INVENTORY_NOT_USABLE's causes for what a listing covers, in
+// words. No read takes such a listing, wherever its files are.
+var coverageReasons = map[string]string{
+	storage.UseCauseIncomplete:    "its listing ended before it covered the storage",
+	storage.UseCauseUnreadEntries: "its listing could not read every entry of the storage",
+}
 
 // describeNamedNotUsable is INVENTORY_NOT_USABLE for refresh --inventory:
 // the inventory named cannot serve the path typed, for the reason in
@@ -326,8 +330,8 @@ func (s *session) describeNamedNotUsable(ctx context.Context, details failureDet
 			printableTarget(s.pathTarget(ctx, details)))
 	case "unreadable":
 		reason = "its listing cannot be used as it is"
-		if details.text("cause") == storage.UseCauseIncomplete {
-			reason = endedEarlyReason
+		if said, ok := coverageReasons[details.text("cause")]; ok {
+			reason = said
 		}
 	case "index_too_large":
 		reason = indexLimitReason

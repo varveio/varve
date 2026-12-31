@@ -205,8 +205,8 @@ func inventoryReadRefusal(id extid.StorageID, inventory extid.Payload, cause err
 // reason is UseRefusedIndexLimit and the refusal wraps ErrIndexLimit. When err
 // is a *ClientBucketError, the refusal wraps it, and the details have the cause
 // ReasonClientReader and the Bucket's bucket_storage_id beside the reason
-// UseRefusedUnreadable; for ErrListingIncomplete, likewise, with the cause
-// UseCauseIncomplete. Otherwise, a nil err included, the reason is UseRefusedUnreadable and
+// UseRefusedUnreadable; for a listing refused for what it covers, likewise, with
+// its CoverageCause. Otherwise, a nil err included, the reason is UseRefusedUnreadable and
 // err is dropped: the refusal wraps nothing, so neither err's identity
 // nor its message reaches the caller. An internal failure (internalFailure)
 // says nothing of the listing, and is returned as it is.
@@ -217,8 +217,8 @@ func InventoryUnreadable(id extid.StorageID, inventory extid.Payload, err error)
 	if inside, ok := errors.AsType[*ClientBucketError](err); ok {
 		return inventoryReadRefusal(id, inventory, inside)
 	}
-	if errors.Is(err, ErrListingIncomplete) {
-		return inventoryReadRefusal(id, inventory, ErrListingIncomplete)
+	if _, refused := CoverageCause(err); refused != nil {
+		return inventoryReadRefusal(id, inventory, refused)
 	}
 	if !errors.Is(err, ErrIndexLimit) {
 		return inventoryNotUsable(id, inventory)

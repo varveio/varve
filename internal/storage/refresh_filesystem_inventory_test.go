@@ -38,7 +38,7 @@ func (resolver inventoryStubResolver) ResolveInventory(context.Context, extid.St
 	return resolver, nil
 }
 
-func (inventoryStubResolver) ListingPublishedAt(_ context.Context, handle storage.InventoryHandleRecord) (time.Time, error) {
+func (inventoryStubResolver) CheckListing(_ context.Context, _ storage.RefreshBinding, handle storage.InventoryHandleRecord) (time.Time, error) {
 	return handle.PublishedAt, nil
 }
 

@@ -289,6 +289,13 @@ var listingErrorSlot = inventoryErrorSlot{
 	},
 }
 
+// coverageCauses are the errors of the causes that a listing refused for what it
+// covers has (storage.CoverageCause).
+var coverageCauses = map[any]error{
+	storage.UseCauseIncomplete:    storage.ErrListingIncomplete,
+	storage.UseCauseUnreadEntries: storage.ErrListingUnreadEntries,
+}
+
 const inventoryUseFailureMessage = "the inventory could not be put in use"
 
 // useErrorSlot is an inventory's use_error: why it was not put in use.
@@ -347,9 +354,9 @@ func (slot inventoryErrorSlot) body(record storage.InventoryRecord, recorded sto
 	}
 	if cause := recorded.Details["cause"]; cause == storage.ReasonClientReader && reason == storage.UseRefusedUnreadable {
 		details["cause"], details["bucket_storage_id"] = cause, recorded.Details["bucket_storage_id"]
-	} else if cause == storage.UseCauseIncomplete && reason == storage.UseRefusedUnreadable {
+	} else if said, ok := coverageCauses[cause]; ok && reason == storage.UseRefusedUnreadable {
 		details["cause"] = cause
-		message = storage.ErrListingIncomplete.Error()
+		message = said.Error()
 	}
 	if slot.ids {
 		details["storage_id"] = record.StorageID.String()
