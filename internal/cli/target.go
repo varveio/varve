@@ -80,7 +80,7 @@ func (g grammar) read(word string) (typedTarget, error) {
 }
 
 func (g grammar) readOperand(word string, writing bool) (typedTarget, error) {
-	if err := g.refuseSignature(word); err != nil {
+	if err := g.refuseSignedTarget(word); err != nil {
 		return typedTarget{}, err
 	}
 
@@ -136,24 +136,32 @@ func (g grammar) readOperand(word string, writing bool) (typedTarget, error) {
 	return typedTarget{word: word, form: formHeadRest, head: head, tail: tail}, nil
 }
 
-// refuseSignature checks the literal query before the address is interpreted.
+// refuseSignature refuses an address with a signed URL's query before it is
+// interpreted. An address begins with a scheme, or with a reserved word and a
+// colon: s3:/BUCKET/KEY has lost a slash and names nothing else.
 func (g grammar) refuseSignature(word string) error {
-	prefix := uriShape.FindString(word)
-	if prefix == "" || (g.windows && len(prefix) == len("c://")) {
+	scheme, _, colon := strings.Cut(word, ":")
+	if g.windows && len(scheme) == 1 {
 		return nil
 	}
-
-	address, _, _ := strings.Cut(word, "#")
-	_, query, _ := strings.Cut(address, "?")
-	for member := range strings.SplitSeq(query, "&") {
-		name, _, _ := strings.Cut(member, "=")
-		switch strings.ToLower(name) {
-		case "sig", "x-amz-signature", "x-goog-signature":
-			return mistake("Remove the signature query from the address and try again.")
-		}
+	if !uriShape.MatchString(word) && !(colon && len(scheme) > 1 && storage.ReservedTargetHead(strings.ToLower(scheme))) {
+		return nil
+	}
+	if storage.SignedAddress(word) {
+		return mistake("Remove the signature query from the address and try again.")
 	}
 
 	return nil
+}
+
+// refuseSignedTarget is refuseSignature for a TARGET, which can name a key that
+// has such text of its own by its storage.
+func (g grammar) refuseSignedTarget(word string) error {
+	err := g.refuseSignature(word)
+	if usage, ok := errors.AsType[*usageError](err); ok {
+		usage.steps = []step{{"to name a key that holds this text", "type STORAGE:KEY, as in archive:report?token=x"}}
+	}
+	return err
 }
 
 // scheme reads the leading URI scheme, leaving a Windows drive for path parsing.
@@ -174,31 +182,18 @@ func (g grammar) scheme(word string) (string, error) {
 	return "", mistakef("%s has a scheme Varve does not read", displayWord(word))
 }
 
-// displayWord is an operand as a message, a detail or a step prints it:
-// user information masked in a word that begins with a scheme of any case and ://,
-// and any other word as it was typed.
+// displayWord is an operand as a message, a detail or a step prints it: with
+// what may be a credential in an address masked (storage.RedactAddress), and any
+// other word as it was typed.
 func displayWord(word string) string {
 	shown, _ := redacted(word)
 	return shown
 }
 
-// redacted masks only user information in the authority of a scheme word.
+// redacted is storage.RedactAddress: how word prints, and how much of it precedes
+// a mask.
 func redacted(word string) (shown string, kept int) {
-	if !uriShape.MatchString(word) {
-		return word, len(word)
-	}
-
-	scheme, rest, _ := strings.Cut(word, "://")
-	start := len(scheme) + len("://")
-	authority := rest
-	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
-		authority = rest[:end]
-	}
-	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
-		return word[:start] + "[redacted]" + rest[at:], start
-	}
-
-	return word, len(word)
+	return storage.RedactAddress(word)
 }
 
 func (s *session) traceTarget(word, names string) {

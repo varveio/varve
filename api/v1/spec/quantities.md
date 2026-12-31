@@ -101,4 +101,4 @@ A refusal says what the form takes and gives texts that are accepted. Where a te
 ## Options
 
 A report format's option that is a size, `max_bytes_billed`, or a time, `listed_at`, is typed in this grammar in `varve inventory import --option` and in `options` of [`createInventory`](api/createInventory.md).
-Varve reads it and passes on the whole bytes, rounded down, or the RFC 3339 time, a date as the start of its day and a minute as its start.
+Varve checks it and passes it on as typed. The conversion reads the same grammar: a size as its whole bytes, rounded down, a date as the start of its day in UTC, and a minute as its start.

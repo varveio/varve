@@ -111,6 +111,29 @@ const (
 	UseRefusedNotFinished = "use_not_finished"
 )
 
+// UseCauseIncomplete is the cause, beside the reason UseRefusedUnreadable, of a
+// listing refused for ErrListingIncomplete. LISTING_FAILED gives the same word
+// as the reason of a listing Varve made that ended so.
+const UseCauseIncomplete = "incomplete"
+
+// UseCauseUnreadEntries is the cause, beside the reason UseRefusedUnreadable, of
+// a listing refused for ErrListingUnreadEntries.
+const UseCauseUnreadEntries = "unread_entries"
+
+// CoverageCause is the cause of a refusal for err, why a listing was refused,
+// when that is what the listing says it covers, and the error of storage that says
+// so: no read takes such a listing, wherever its files are. It is "" and nil for
+// any other err.
+func CoverageCause(err error) (string, error) {
+	switch {
+	case errors.Is(err, ErrListingIncomplete):
+		return UseCauseIncomplete, ErrListingIncomplete
+	case errors.Is(err, ErrListingUnreadEntries):
+		return UseCauseUnreadEntries, ErrListingUnreadEntries
+	}
+	return "", nil
+}
+
 // UseNotFinished is the use_error of an inventory that was to be put in use and
 // was neither that nor refused.
 func UseNotFinished() *InventoryError {
@@ -120,6 +143,12 @@ func UseNotFinished() *InventoryError {
 // UseNotFinished reports whether e, nil for none, is use_not_finished.
 func (e *InventoryError) UseNotFinished() bool {
 	return e != nil && e.Details["reason"] == UseRefusedNotFinished
+}
+
+// OfCoverage reports whether e, nil for none, refuses a listing for what it covers
+// (CoverageCause).
+func (e *InventoryError) OfCoverage() bool {
+	return e != nil && e.Details["reason"] == UseRefusedUnreadable && (e.Details["cause"] == UseCauseIncomplete || e.Details["cause"] == UseCauseUnreadEntries)
 }
 
 // CheckUsable refuses putting inventory in use for the storage id, by the
@@ -210,14 +239,20 @@ func UseRefusal(err error) (InventoryError, bool) {
 // empty_listing while the storage has one with files in use, or one whose files
 // were not counted: an empty folder left by a disk that is not mounted lists as
 // such, and so does a new disk. Only updateStorage with its inventory_id puts it
-// in use.
+// in use. One refused for what it covers (OfCoverage) is refused as that: nothing
+// puts it in use.
 func (service *Refresher) PrepareAutomaticUse(ctx context.Context, inventory UsableInventory, location string) (InventoryUse, error) {
 	record := inventory.Record
 	if result := record.Result; result != nil && result.FileCount != nil && *result.FileCount == 0 {
-		if err := service.checkEmptyUse(ctx, record); err != nil {
-			return InventoryUse{}, err
+		empty := service.checkEmptyUse(ctx, record)
+		if empty != nil && result.Coverage == InventoryCoverageFull {
+			return InventoryUse{}, empty
 		}
-		return service.PrepareInventoryUse(ctx, inventory, location)
+		use, err := service.PrepareInventoryUse(ctx, inventory, location)
+		if refusal, refused := UseRefusal(err); empty != nil && !(refused && refusal.OfCoverage()) {
+			return InventoryUse{}, empty
+		}
+		return use, err
 	}
 
 	use, err := service.PrepareInventoryUse(ctx, inventory, location)
@@ -253,8 +288,10 @@ func (service *Refresher) checkEmptyUse(ctx context.Context, inventory Inventory
 // the root and every path of the storage registered now, as one read that
 // began and ended when the listing did; of a whole Bucket's listing of
 // more than ScanFileLimit files it reads none, and each keeps the
-// observation it has until an inventory analysis (unmeasured). It writes nothing: the write
-// transaction settles the read by refreshPath's rules
+// observation it has until an inventory analysis (unmeasured). A listing that
+// no read of the inventory in use would open is refused first, whatever its size
+// (ListingPublication.CheckListing). It writes nothing: the write transaction settles the
+// read by refreshPath's rules
 // (api/v1/spec/api/refreshPath-publication.md#what-a-read-publishes). A listing that
 // cannot be opened or read as recorded is INVENTORY_NOT_USABLE with the
 // reason unreadable, and one of a Filesystem whose volume changed with the
@@ -301,7 +338,7 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 		return InventoryUse{}, unreadable(ctx, id, inventoryID, err)
 	}
 
-	published, err := service.resolver.ListingPublishedAt(ctx, handle)
+	published, err := service.resolver.CheckListing(ctx, binding, handle)
 	if err != nil {
 		return InventoryUse{}, unreadable(ctx, id, inventoryID, err)
 	}
@@ -490,13 +527,17 @@ func internalFailure(err error) bool {
 
 // readRefusal is the reason of INVENTORY_NOT_USABLE for a listing that
 // could not be opened or read for err, with any further details: the cause, for
-// one inside a Bucket that only clients read (ClientBucketError).
+// one inside a Bucket that only clients read (ClientBucketError) and for one
+// refused for what it covers (CoverageCause).
 func readRefusal(err error) (reason string, more map[string]any) {
 	if errors.Is(err, ErrIndexLimit) {
 		return UseRefusedIndexLimit, nil
 	}
 	if inside, ok := errors.AsType[*ClientBucketError](err); ok {
 		return UseRefusedUnreadable, map[string]any{"cause": ReasonClientReader, "bucket_storage_id": inside.bucketID()}
+	}
+	if cause, refused := CoverageCause(err); refused != nil {
+		return UseRefusedUnreadable, map[string]any{"cause": cause}
 	}
 	return UseRefusedUnreadable, nil
 }

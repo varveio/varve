@@ -135,6 +135,9 @@ func TestImportEchoesNoQueryOfTheLocation(t *testing.T) {
 		"az://account/container/listing#sentinel",
 		"s3://inventories/listing?X-Amz-Signature=sentinel",
 		"gs://user:sentinel@inventories/listing/",
+		"s3://user:sentinel/listing/",
+		"s3://user%3Asentinel%40inventories/listing/",
+		"s3://inventories/listing%3FX-Amz-Signature=sentinel",
 	} {
 		body, err := json.Marshal(map[string]any{"location": location, "use": false})
 		if err != nil {

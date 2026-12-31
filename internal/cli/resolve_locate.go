@@ -478,7 +478,8 @@ func (s *session) bucketByURI(ctx context.Context, typed typedTarget) (location,
 // noSuchBucket refuses a URI that names no recorded Bucket. The URI is
 // printed, and kept in the details, as displayWord prints it; the step that
 // adds the Bucket is left out when its word holds a byte of the URI that
-// is not printed as typed, since a step never holds what may be a secret.
+// is not printed as typed, since a step never holds what may be a secret, and
+// for a URI that names no bucket, as s3:///KEY.
 func (s *session) noSuchBucket(typed typedTarget) error {
 	shown, kept := redacted(typed.word)
 	failure := apierr.New(apierr.CodeStorageNotFound, printable(shown)+" names no Bucket of this record", map[string]any{"storage": shown})
@@ -488,7 +489,7 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 	parts := len(protocol.Address)
 	address := strings.SplitN(typed.rest, "/", parts+1)
 	bare := typed.scheme + "://" + strings.Join(address[:min(parts, len(address))], "/")
-	if len(bare) <= kept {
+	if address[0] != "" && len(bare) <= kept {
 		add := s.app.commandLine(programName+" storage add", bare)
 		if typed.scheme == "s3" && add != untypable {
 			add += " --s3-region REGION"

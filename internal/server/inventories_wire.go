@@ -282,11 +282,18 @@ var listingErrorSlot = inventoryErrorSlot{
 		"timeout":         "the listing timed out",
 		"disk":            "the disk ran out of space while writing the listing",
 		"memory":          "the listing ran out of memory",
-		"incomplete":      "the listing ended before it covered the storage",
+		"incomplete":      storage.ErrListingIncomplete.Error(),
 		"not_listable":    "the lister cannot list this storage",
 		"host_not_found":  "the host of the storage was not found",
 		"unknown":         "the listing failed for an unknown reason",
 	},
+}
+
+// coverageCauses are the errors of the causes that a listing refused for what it
+// covers has (storage.CoverageCause).
+var coverageCauses = map[any]error{
+	storage.UseCauseIncomplete:    storage.ErrListingIncomplete,
+	storage.UseCauseUnreadEntries: storage.ErrListingUnreadEntries,
 }
 
 const inventoryUseFailureMessage = "the inventory could not be put in use"
@@ -347,6 +354,9 @@ func (slot inventoryErrorSlot) body(record storage.InventoryRecord, recorded sto
 	}
 	if cause := recorded.Details["cause"]; cause == storage.ReasonClientReader && reason == storage.UseRefusedUnreadable {
 		details["cause"], details["bucket_storage_id"] = cause, recorded.Details["bucket_storage_id"]
+	} else if said, ok := coverageCauses[cause]; ok && reason == storage.UseRefusedUnreadable {
+		details["cause"] = cause
+		message = said.Error()
 	}
 	if slot.ids {
 		details["storage_id"] = record.StorageID.String()

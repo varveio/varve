@@ -2536,18 +2536,23 @@ commands:
       Give a format its options with repeatable --option KEY=VALUE:
 
         s3-inventory   anonymous, duckdb, endpoint_url, mode,
-                       s3_profile, s3_region, seed_from
+                       s3_dualstack, s3_fips, s3_path_style, s3_profile,
+                       s3_region, s3_requester_pays, seed_from
         s3-metadata    duckdb, s3_profile, s3_region, seed_from, snapshot
-        gcs-insights   billing_project, bucket, duckdb, endpoint_url,
-                       gcs_credentials_file, location, max_bytes_billed,
-                       staging
-        gcs-inventory  duckdb, gcs_credentials_file, mode, seed_from
+        gcs-insights   bigquery_billing_project, bigquery_endpoint_url,
+                       bucket, duckdb, gcs_credentials_file, location,
+                       max_bytes_billed, staging
+        gcs-inventory  anonymous, duckdb, gcs_billing_project,
+                       gcs_credentials_file, mode, seed_from
         hdfs-fsimage   hdfs_nameservice, hdfs_version_file
         listing        duckdb, listed_at, mode, partial, source_uri
 
       Varve takes bucket, hdfs_nameservice and source_uri from the
       storage when you leave them out. max_bytes_billed is a size, such
-      as 20GiB, and listed_at a time, such as 2026-12-01.
+      as 20GiB, and listed_at a time, such as 2026-12-01, the start of
+      that day in UTC. With partial=true, which says that the listing
+      lacks entries, Varve records it with truncated coverage and does
+      not put it in use.
 
       When connected to a remote --endpoint for a server-readable
       storage, a remote location, a server-supported format available on
@@ -3934,6 +3939,7 @@ errors:
       - 'With `empty_listing` and `unread_path`: `if TARGET holds files: run Varve as a user that can read it`'
       - 'With `empty_listing`: `if its files are gone: varve inventory use INVENTORY_ID` for a listing, or `varve inventory create SLUG` for a refresh of one path. [Rules](spec/cli/errors-inventories.md#a-refresh-that-found-no-files).'
       - 'For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`, or for a Filesystem of another machine `to list it anew on MACHINE: varve inventory create SLUG`'
+      - 'For an unreadable inventory in use with `cause` `incomplete` or `unread_entries`: `to use a complete listing: find its ID with varve inventory list SLUG, then varve inventory use ID`. [Rules](spec/cli/errors-inventories.md#steps-for-a-listing-that-lacks-entries).'
       - 'For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`'
       - 'For an unreadable inventory in use, for any other cause: `to read it again: put its listing back where it was`. [Rules](spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).'
   - code: INVENTORY_NOT_RESUMABLE

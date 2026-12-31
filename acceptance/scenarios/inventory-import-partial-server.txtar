@@ -1,0 +1,73 @@
+# A partial report goes through a server, which answers the commit while it runs.
+# The command polls it to its end: the inventory completes truncated and not in
+# use, for the cause incomplete, whatever the storage has in use.
+# The prepared report is a Parquet listing of 5 files and 1500 bytes.
+
+cp $SCENARIO_HELPERS/listing.parquet.b64 listing.parquet.b64
+cp $SCENARIO_HELPERS/serve-front.py front.py
+
+stdin listing.parquet.b64
+exec python3 -m base64 -d
+cp stdout listing.parquet
+
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+freeport FRONT
+exec python3 front.py $FRONT $PORT &
+waitfor tcp 127.0.0.1:$FRONT
+env VARVE_ENDPOINT=http://127.0.0.1:$FRONT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+varve storage add --import-only https://data.example/ --slug opendata
+
+rm requests
+! varve inventory import opendata listing.parquet --format listing --option partial=true --option listed_at=2026-12-01
+status 1
+capture ID stdout '^(inv_[0-9a-v]{19}[0g]) completed \(at least 5 files, 1.5 KiB\)$'
+stdout '^Not in use because: +the listing ended before it covered the storage$'
+cmpvars stderr want/not-in-use.txt ID
+exec python3 polled.py
+cmp stdout want/polled.txt
+varve inventory show $ID -o json
+stdin stdout
+exec jq -c '[.status, .in_use, .result.coverage, .use_error.details.reason, .use_error.details.cause]'
+cmp stdout want/recorded.json
+
+# With a newer listing in use it is refused for the same cause, not passed over
+# as an older one.
+varve inventory import opendata listing.parquet --format listing --option listed_at=2026-12-02
+! varve inventory import opendata listing.parquet --format listing --option partial=true --option listed_at=2026-01-01
+status 1
+capture OLDER stdout '^(inv_[0-9a-v]{19}[0g]) '
+cmpvars stderr want/older.txt OLDER
+
+# Asked not to use it, the import succeeds.
+varve inventory import opendata listing.parquet --format listing --option partial=true --no-use
+stdout 'completed \(at least 5 files, 1.5 KiB\)$'
+! stderr .
+interrupt
+
+-- polled.py --
+# The commit and the reads of its inventory after it, a run of them once, with LF line ends on Windows too.
+import sys
+
+sys.stdout.reconfigure(newline="\n")
+seen = []
+for line in open("requests"):
+    if line.endswith("/inventories/commit\n"):
+        seen = ["commit"]
+    elif seen and line == "GET /api/v1/inventories/INVENTORY\n" and seen[-1] != "poll":
+        seen.append("poll")
+print("\n".join(seen))
+-- want/polled.txt --
+commit
+poll
+-- want/not-in-use.txt --
+error: @ID@ was not put in use: the listing ended before it covered the storage
+-- want/recorded.json --
+["completed",false,"truncated","unreadable","incomplete"]
+-- want/older.txt --
+error: @OLDER@ was not put in use: the listing ended before it covered the storage

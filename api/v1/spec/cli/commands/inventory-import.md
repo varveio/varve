@@ -45,6 +45,7 @@ Without the flag, any manifest is taken.
 
 Each gives exit 1, and puts nothing in use. The command makes the first three before it calls the server. One that the server gives after it has read the listing leaves a `failed` inventory.
 A report given with `--format` that the command cannot convert is refused with `failed to convert FORMAT report: ` and the cause. The cause names no credentials file, no user of an address and no query of one.
+A conversion that ended with a listing known to lack entries, as with `--option partial=true`, is no refusal: the listing is sent and recorded, and [not put in use](../../api/commitInventory.md#its-use).
 An answer `UNAVAILABLE` or `INTERNAL` to the commit [does not tell whether the listing was recorded](../sending-a-listing.md#when-the-listing-may-have-been-recorded).
 
 | Refusal | Code and reason | Sentence |

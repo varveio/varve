@@ -193,6 +193,9 @@ func (backend Backend) inventoryPage(list listRequest, records []storage.Invento
 	return page, nil
 }
 
+// inventoryNotFound is INVENTORY_NOT_FOUND for the inventory a request named, an
+// address without its credential as in storageNotFound.
 func inventoryNotFound(param string) error {
+	param, _ = storage.RedactAddress(param)
 	return apierr.New(apierr.CodeInventoryNotFound, fmt.Sprintf(`no inventory is called "%s"`, param), map[string]any{"inventory": param})
 }

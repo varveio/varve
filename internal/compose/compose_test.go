@@ -319,7 +319,7 @@ func (r stubResolver) Resolve(context.Context, extid.StorageID, storage.RefreshB
 	return nil, errors.New("underlying resolve should not be called")
 }
 
-func (r stubResolver) ListingPublishedAt(context.Context, storage.InventoryHandleRecord) (time.Time, error) {
+func (r stubResolver) CheckListing(context.Context, storage.RefreshBinding, storage.InventoryHandleRecord) (time.Time, error) {
 	return r.publishedAt, nil
 }
 
@@ -335,9 +335,9 @@ func TestRefuseLiveHelpers(t *testing.T) {
 	if src, err := resolver.Resolve(t.Context(), extid.StorageID{}, storage.RefreshBinding{}); src != nil || !errors.Is(err, wantErr) {
 		t.Fatalf("RefuseLiveResolver.Resolve() = (%v, %v), want (nil, %v)", src, err, wantErr)
 	}
-	gotPublished, err := resolver.ListingPublishedAt(t.Context(), storage.InventoryHandleRecord{})
+	gotPublished, err := resolver.CheckListing(t.Context(), storage.RefreshBinding{}, storage.InventoryHandleRecord{})
 	if err != nil || !gotPublished.Equal(published) {
-		t.Fatalf("RefuseLiveResolver.ListingPublishedAt() = (%v, %v), want (%v, nil)", gotPublished, err, published)
+		t.Fatalf("RefuseLiveResolver.CheckListing() = (%v, %v), want (%v, nil)", gotPublished, err, published)
 	}
 }
 

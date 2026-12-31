@@ -47,7 +47,7 @@ func TestReportFormatsCatalogExcludesVersionsAndFlagsPolicy(t *testing.T) {
 		{
 			name: "s3-inventory", targetProtocol: "s3", serverSupported: true,
 			availNoTool: true, availWithDuckDB: true,
-			settable:   []string{"anonymous", "mode", "s3_region"},
+			settable:   []string{"anonymous", "mode", "s3_dualstack", "s3_fips", "s3_path_style", "s3_region", "s3_requester_pays"},
 			clientOnly: []string{"duckdb", "endpoint_url", "s3_profile", "seed_from"},
 		},
 		{
@@ -59,13 +59,13 @@ func TestReportFormatsCatalogExcludesVersionsAndFlagsPolicy(t *testing.T) {
 		{
 			name: "gcs-insights", targetProtocol: "gcs", serverSupported: true,
 			availNoTool: true, availWithDuckDB: true,
-			settable:   []string{"billing_project", "bucket", "location", "max_bytes_billed"},
-			clientOnly: []string{"duckdb", "endpoint_url", "gcs_credentials_file", "staging"},
+			settable:   []string{"bigquery_billing_project", "bucket", "location", "max_bytes_billed"},
+			clientOnly: []string{"bigquery_endpoint_url", "duckdb", "gcs_credentials_file", "staging"},
 		},
 		{
 			name: "gcs-inventory", targetProtocol: "gcs", serverSupported: true,
 			availNoTool: true, availWithDuckDB: true,
-			settable:   []string{"mode"},
+			settable:   []string{"anonymous", "gcs_billing_project", "mode"},
 			clientOnly: []string{"duckdb", "gcs_credentials_file", "seed_from"},
 		},
 		{
@@ -108,6 +108,9 @@ func TestReportFormatsCatalogExcludesVersionsAndFlagsPolicy(t *testing.T) {
 				t.Errorf("%s: option %s found=%t ServerSettable=%t, want false", tc.name, optName, ok, opt.ServerSettable)
 			}
 		}
+		if got, want := len(f.Options), len(tc.settable)+len(tc.clientOnly); got != want {
+			t.Errorf("%s: %d options, want the %d named here", tc.name, got, want)
+		}
 	}
 
 	wantDerived := map[string]bool{
@@ -138,25 +141,27 @@ func TestReportFormatServerSettableMatchesSwathPolicy(t *testing.T) {
 		"listing":       "/tmp/listing.parquet",
 	}
 	sampleValues := map[string]string{
-		"anonymous":            "true",
-		"billing_project":      "billing-proj",
-		"bucket":               "target-bucket",
-		"duckdb":               "/usr/bin/duckdb",
-		"endpoint_url":         "https://endpoint.example.com/bigquery/v2/",
-		"gcs_credentials_file": "/tmp/creds.json",
-		"hdfs_nameservice":     "prod-ns",
-		"hdfs_version_file":    "/tmp/VERSION",
-		"listed_at":            "2026-11-20T00:00:00Z",
-		"location":             "US",
-		"max_bytes_billed":     "10GiB",
-		"mode":                 "stream",
-		"partial":              "true",
-		"s3_profile":           "prod",
-		"s3_region":            "us-east-1",
-		"seed_from":            "/tmp/seed",
-		"snapshot":             "123456789",
-		"source_uri":           "https://example.org/pub/",
-		"staging":              "gs://stage-bucket/prefix",
+		"anonymous":                "true",
+		"bigquery_billing_project": "billing-proj",
+		"bigquery_endpoint_url":    "https://endpoint.example.com/bigquery/v2/",
+		"bucket":                   "target-bucket",
+		"duckdb":                   "/usr/bin/duckdb",
+		"endpoint_url":             "https://endpoint.example.com",
+		"gcs_billing_project":      "billing-proj",
+		"gcs_credentials_file":     "/tmp/creds.json",
+		"hdfs_nameservice":         "prod-ns",
+		"hdfs_version_file":        "/tmp/VERSION",
+		"listed_at":                "2026-11-20T00:00:00Z",
+		"location":                 "US",
+		"max_bytes_billed":         "10GiB",
+		"mode":                     "stream",
+		"partial":                  "true",
+		"s3_profile":               "prod",
+		"s3_region":                "us-east-1",
+		"seed_from":                "/tmp/seed",
+		"snapshot":                 "123456789",
+		"source_uri":               "https://example.org/pub/",
+		"staging":                  "gs://stage-bucket/prefix",
 	}
 
 	for _, f := range ReportFormats() {
@@ -210,25 +215,26 @@ func TestReportFormatServerSettableMatchesSwathPolicy(t *testing.T) {
 }
 
 // TestReportOptionsReadInTheOneGrammar checks that an option that is a size or
-// a time is read as a flag's SIZE or TIME is, and passed on as whole bytes or an
-// RFC 3339 time.
+// a time is read as a flag's SIZE or TIME is, by Varve and by Swath, and passed
+// on as typed.
 func TestReportOptionsReadInTheOneGrammar(t *testing.T) {
-	for _, tc := range []struct{ option, value, want, refused string }{
-		{option: "max_bytes_billed", value: "20GiB", want: "21474836480"},
-		{option: "max_bytes_billed", value: "1.2 TiB", want: "1319413953331"},
-		{option: "max_bytes_billed", value: "1P", want: "1125899906842624"},
-		{option: "max_bytes_billed", value: "1eb", want: "1000000000000000000"},
-		{option: "max_bytes_billed", value: "1.1K", want: "1126"},
-		{option: "max_bytes_billed", value: "10737418240", want: "10737418240"},
+	for _, tc := range []struct{ option, value, refused string }{
+		{option: "max_bytes_billed", value: "20GiB"},
+		{option: "max_bytes_billed", value: "1.2 TiB"},
+		{option: "max_bytes_billed", value: "1P"},
+		{option: "max_bytes_billed", value: "1eb"},
+		{option: "max_bytes_billed", value: "1.1K"},
+		{option: "max_bytes_billed", value: "10737418240"},
 		{option: "max_bytes_billed", value: ".5G", refused: "option max_bytes_billed: want a number and a unit, as 10GiB, 500M or 1.5TB"},
 		{option: "max_bytes_billed", value: " 10GiB", refused: "option max_bytes_billed: want a number and a unit, as 10GiB, 500M or 1.5TB"},
 		{option: "max_bytes_billed", value: "10  GiB", refused: "option max_bytes_billed: want a number and a unit, as 10GiB, 500M or 1.5TB"},
 		{option: "max_bytes_billed", value: "8EiB", refused: "option max_bytes_billed: too large; a size is at most 9223372036854775807 bytes, just under 8 EiB"},
 		{option: "max_bytes_billed", value: "0.5", refused: "option max_bytes_billed: want a positive byte size, such as 20GiB"},
 		{option: "max_bytes_billed", value: "", refused: "option max_bytes_billed: empty: leave the option out for its default"},
-		{option: "listed_at", value: "2026-12-01", want: "2026-12-01T00:00:00Z"},
-		{option: "listed_at", value: "2026-12-01t09:30:00.5+02:00", want: "2026-12-01T07:30:00.5Z"},
-		{option: "listed_at", value: "2026-12-01 09:30 UTC", want: "2026-12-01T09:30:00Z"},
+		{option: "listed_at", value: "2026-12-01"},
+		{option: "listed_at", value: "2026-12-01t09:30:00.5+02:00"},
+		{option: "listed_at", value: "2026-12-01 09:30 UTC"},
+		{option: "listed_at", value: "now-1w"},
 		{option: "listed_at", value: "2026-02-29", refused: "option listed_at: no such day"},
 		{option: "listed_at", value: "2026-12-01T09:30:00,5Z", refused: "option listed_at: want a day in UTC as 2026-01-31, a minute as \"2026-01-31 09:00 UTC\", an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d"},
 		{option: "listed_at", value: "7d", refused: "option listed_at: want a day in UTC as 2026-01-31, a minute as \"2026-01-31 09:00 UTC\", an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d"},
@@ -246,27 +252,15 @@ func TestReportOptionsReadInTheOneGrammar(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || validated.Options[tc.option] != tc.want {
-			t.Errorf("%s=%q is passed on as %q, %v; want %q", tc.option, tc.value, validated.Options[tc.option], err, tc.want)
+		if err != nil || validated.Options[tc.option] != tc.value {
+			t.Errorf("%s=%q is passed on as %q, %v; want it as typed", tc.option, tc.value, validated.Options[tc.option], err)
 		}
-		if options[tc.option] != tc.value {
-			t.Errorf("%s=%q was changed in the caller's options", tc.option, tc.value)
-		}
-	}
-
-	options := map[string]string{"source_uri": "https://example.org/pub/", "listed_at": "now-1w"}
-	validated, err := ValidateReportRequest("listing", "/tmp/listing.parquet", options, report.ValidationPolicy{AllowLocal: true}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if at, err := time.Parse(time.RFC3339, validated.Options["listed_at"]); err != nil || time.Since(at).Round(time.Hour) != 7*24*time.Hour {
-		t.Errorf("listed_at=now-1w is passed on as %q, %v", validated.Options["listed_at"], err)
 	}
 }
 
 // TestEveryQuantityOptionIsRead fails when a report format gains an option that
-// by its description is a size, a duration or a time and that Varve would pass
-// on in another tool's spelling.
+// by its description is a size, a duration or a time and that Varve would refuse
+// in another tool's words.
 func TestEveryQuantityOptionIsRead(t *testing.T) {
 	quantity := regexp.MustCompile(`(?i)\b(bytes|size|sizes|duration|seconds|minutes|hours|days|when|time|times|date|rfc)\b`)
 	seen := 0

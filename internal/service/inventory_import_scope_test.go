@@ -291,27 +291,49 @@ func TestImportedReportWithUnreadPlacesIsTruncated(t *testing.T) {
 	}
 }
 
+// TestDefaultScopedImportDoesNotPrepareUseWithWholeSelected imports a listing of
+// one prefix that no use takes, with one of the whole Bucket in use. A filtered
+// one is recorded alone, with no use tried. One that ended early is refused for
+// that.
 func TestDefaultScopedImportDoesNotPrepareUseWithWholeSelected(t *testing.T) {
-	record, id := scopedImportBucket(t)
-	whole := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
-	if err := record.ImportInUse(t.Context(), id, whole); err != nil {
-		t.Fatal(err)
-	}
-	dataset := swathtest.BucketPrefixDataset(t, "lab/", "gs://fixture-gcs/lab/", true)
-	swathtest.EditManifest(t, dataset, func(manifest map[string]any) {
-		coverage := swathtest.Extension(manifest)["coverage"].(map[string]any)
-		coverage["stop_reason"] = "max_keys"
-		coverage["complete"] = false
-	})
+	for _, test := range []struct {
+		name string
+		edit func(coverage map[string]any)
+		// cause is that of the refusal, and of the use_error; empty for no use_error.
+		cause string
+	}{
+		{"filtered", func(coverage map[string]any) {
+			coverage["filters"] = []any{map[string]any{"filter": "min_size", "value": "1"}}
+		}, ""},
+		{"incomplete", func(coverage map[string]any) { coverage["stop_reason"], coverage["complete"] = "max_keys", false }, "incomplete"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			record, id := scopedImportBucket(t)
+			whole := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
+			if err := record.ImportInUse(t.Context(), id, whole); err != nil {
+				t.Fatal(err)
+			}
+			dataset := swathtest.BucketPrefixDataset(t, "lab/", "gs://fixture-gcs/lab/", true)
+			swathtest.EditManifest(t, dataset, func(manifest map[string]any) {
+				test.edit(swathtest.Extension(manifest)["coverage"].(map[string]any))
+			})
 
-	imported, err := record.ImportListing(t.Context(), id, swathtest.Import{Location: dataset})
-	if err != nil || !imported.Created || imported.Inventory.InUse || imported.Inventory.UseError != nil {
-		t.Fatalf("import with whole selected = (%+v, %v), want record-only success without use_error", imported, err)
-	}
-	_, err = record.UpdateStorage(t.Context(), id, apiv1.StoragePatch{InventoryID: wire.Of(imported.Inventory.ID)})
-	var refusal *apierr.Error
-	if !errors.As(err, &refusal) || refusal.Details()["reason"] != "unreadable" {
-		t.Fatalf("explicit use = %v, want unreadable refusal", err)
+			imported, err := record.ImportListing(t.Context(), id, swathtest.Import{Location: dataset})
+			if err != nil || !imported.Created || imported.Inventory.InUse {
+				t.Fatalf("import with whole selected = (%+v, %v), want it recorded and not in use", imported, err)
+			}
+			if useError := imported.Inventory.UseError; (useError != nil) != (test.cause != "") || useError != nil && useError.Details["cause"] != test.cause {
+				t.Errorf("use_error = %+v, want the cause %q, none when empty", useError, test.cause)
+			}
+			_, err = record.UpdateStorage(t.Context(), id, apiv1.StoragePatch{InventoryID: wire.Of(imported.Inventory.ID)})
+			var refusal *apierr.Error
+			if !errors.As(err, &refusal) || refusal.Details()["reason"] != "unreadable" {
+				t.Fatalf("explicit use = %v, want unreadable refusal", err)
+			}
+			if cause, _ := refusal.Details()["cause"].(string); cause != test.cause {
+				t.Errorf("explicit use has the cause %q, want %q", cause, test.cause)
+			}
+		})
 	}
 }
 

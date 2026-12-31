@@ -12,6 +12,8 @@ For `inventory use`, begin with `INVENTORY_ID cannot be put in use: `. For `refr
 | Incomplete inventory | `it is not completed` | `it is not completed` |
 | Unreadable listing | `its listing cannot be used as it is` | `its listing cannot be used as it is` |
 | Unreadable listing with `cause` `client_reader` | `its listing is in BUCKET, which only the client reads` | `its listing is in BUCKET, which only the client reads` |
+| Unreadable listing with `cause` `incomplete` | `its listing ended before it covered the storage` | `its listing ended before it covered the storage` |
+| Unreadable listing with `cause` `unread_entries` | `its listing could not read every entry of the storage` | |
 | `not_one_filesystem` | `its listing was not kept to one filesystem` | |
 | `index_too_large` | `its listing's key indexes need more memory than a read keeps` | `its listing's key indexes need more memory than a read keeps` |
 | `outside_prefix` | | `it lists SLUG:PREFIX, and PATH is not in that folder`. Print `details.scope_prefix` and `details.path` as TARGETs. |
@@ -20,6 +22,8 @@ For `inventory use`, begin with `INVENTORY_ID cannot be put in use: `. For `refr
 |---|---|
 | Inventory in use: `refresh` without `--inventory`, `ls` or `du`; `unreadable` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing is gone, was replaced or cannot be opened` |
 | The same, with `cause` `client_reader` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing is in BUCKET, which only the client reads` |
+| The same, with `cause` `incomplete` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing ended before it covered the storage` |
+| The same, with `cause` `unread_entries` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing could not read every entry of the storage` |
 | Imported one-prefix inventory in use: `ls`, `du`, `patterns` or `refresh` without `--inventory`; `outside_prefix` | `TARGET is not covered by the inventory in use (scope: SLUG:PREFIX)`. Print `details.path` and `details.scope_prefix` as TARGETs. Example: `error: work:lab-old is not covered by the inventory in use (scope: work:lab)`. Leave standard output empty and exit with code 1. Do not call the path missing. |
 | Inventory in use: any read; `index_too_large` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing's key indexes need more memory than a read keeps`. Print one step: `to use none: varve storage edit SLUG --no-inventory`. |
 | `du` or `patterns`; `multi_name_limit` | `the listing is readable, but this read reached its limit on files with several names` |
@@ -56,7 +60,7 @@ BUCKET is the slug of `details.bucket_storage_id`. Print these steps in order, a
 
 ## Steps to restore an unreadable listing
 
-These steps are for every cause but `client_reader`.
+These steps are for every cause but `client_reader`. With `cause` `incomplete` or `unread_entries`, print [the steps for a listing that lacks entries](#steps-for-a-listing-that-lacks-entries).
 
 For a Filesystem of another machine, the first step is `to list it anew on MACHINE: varve inventory create SLUG`, with the slug of the disk's machine: run there, the command lists the disk and sends the listing ([*Reading storage on the client or the server*](one-command-one-operation.md#reading-storage-on-the-client-or-the-server)).
 Print this non-command step last on every refusal for an unreadable inventory in use, whatever now occupies its `Location` from `varve inventory show INVENTORY_ID`.
@@ -66,6 +70,14 @@ Keep the inventory in use. Each read checks the [inventory in use](../../openapi
 |---|---|
 | The recorded listing is readable and its manifest matches the recorded digest (`result.manifest_digest`) | Answer the same command from that listing. No one needs to put it in use again. |
 | The listing is missing, unreadable, replaced, or has a changed manifest | Keep the same sentence and all three read-recovery steps. |
+
+## Steps for a listing that lacks entries
+
+With `cause` `incomplete` or `unread_entries`, no read can use the listing, wherever its files are. Varve puts no such listing in use, but a record may already have one. Print these steps in order.
+
+1. `to list it anew: varve inventory create SLUG`, with ` on MACHINE` for a Filesystem of another machine, as [for an unreadable listing](#steps-to-restore-an-unreadable-listing).
+2. `to use a complete listing: find its ID with varve inventory list SLUG, then varve inventory use ID`, ID left as that word.
+3. `to use none: varve storage edit SLUG --no-inventory`.
 
 ## Steps with no inventory in use
 

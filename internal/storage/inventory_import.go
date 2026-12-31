@@ -31,6 +31,17 @@ var ErrNotAListing = errors.New("no listing can be read at the location")
 // with it.
 var ErrIndexLimit = errors.New("the listing's key indexes need more memory than a read keeps")
 
+// ErrListingIncomplete reports a listing that says it did not reach the end of
+// its scope, as one converted from a source known to lack entries does. It is
+// recorded with truncated coverage and not put in use.
+var ErrListingIncomplete = errors.New("the listing ended before it covered the storage")
+
+// ErrListingUnreadEntries reports a listing of a Bucket that reached the end of
+// its scope and could not read some entries on the way. A read of a Bucket's
+// listing takes a key it lacks as absent, so the listing is not put in use. A
+// Filesystem's is: a read of it says which folders lack entries.
+var ErrListingUnreadEntries = errors.New("the listing could not read every entry of the storage")
+
 // ErrListingUnreachable reports a listing whose object store did not answer, or
 // answered that it cannot now. It says nothing of the listing, which a later
 // read may find sound.
@@ -119,6 +130,10 @@ type ImportedListing struct {
 	// PublishedAt is when the listing was published, nil when the manifest does
 	// not say. A refresh gives what it observes that time.
 	PublishedAt *time.Time
+
+	// Incomplete is true when the listing says that it ended before it covered
+	// its scope: it can never be put in use (ErrListingIncomplete).
+	Incomplete bool
 
 	// Full is true when the listing reached the end of the storage, read
 	// every entry, filtered nothing, and every entry it holds was counted.
@@ -455,8 +470,12 @@ func (listing ImportedListing) usesStoreReportLag() bool {
 }
 
 // keepsInUse reports whether the commit of listing leaves the inventory that
-// the storage id has in use as it is (ImportKeepsInUse).
+// the storage id has in use as it is (ImportKeepsInUse). An incomplete listing is
+// refused instead, whatever is in use.
 func (importer *InventoryImporter) keepsInUse(ctx context.Context, id extid.StorageID, listing ImportedListing) (bool, error) {
+	if listing.Incomplete {
+		return false, nil
+	}
 	selected, found, err := importer.store.InventoryInUse(ctx, id)
 	if err != nil || !found {
 		return false, err

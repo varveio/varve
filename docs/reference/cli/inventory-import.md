@@ -29,18 +29,23 @@ the resulting inventory in one step. FORMAT says what LOCATION is:
 Give a format its options with repeatable --option KEY=VALUE:
 
   s3-inventory   anonymous, duckdb, endpoint_url, mode,
-                 s3_profile, s3_region, seed_from
+                 s3_dualstack, s3_fips, s3_path_style, s3_profile,
+                 s3_region, s3_requester_pays, seed_from
   s3-metadata    duckdb, s3_profile, s3_region, seed_from, snapshot
-  gcs-insights   billing_project, bucket, duckdb, endpoint_url,
-                 gcs_credentials_file, location, max_bytes_billed,
-                 staging
-  gcs-inventory  duckdb, gcs_credentials_file, mode, seed_from
+  gcs-insights   bigquery_billing_project, bigquery_endpoint_url,
+                 bucket, duckdb, gcs_credentials_file, location,
+                 max_bytes_billed, staging
+  gcs-inventory  anonymous, duckdb, gcs_billing_project,
+                 gcs_credentials_file, mode, seed_from
   hdfs-fsimage   hdfs_nameservice, hdfs_version_file
   listing        duckdb, listed_at, mode, partial, source_uri
 
 Varve takes bucket, hdfs_nameservice and source_uri from the
 storage when you leave them out. max_bytes_billed is a size, such
-as 20GiB, and listed_at a time, such as 2026-12-01.
+as 20GiB, and listed_at a time, such as 2026-12-01, the start of
+that day in UTC. With partial=true, which says that the listing
+lacks entries, Varve records it with truncated coverage and does
+not put it in use.
 
 When connected to a remote --endpoint for a server-readable
 storage, a remote location, a server-supported format available on

@@ -41,7 +41,7 @@ func TestInventoryImportReportFlagValidation(t *testing.T) {
 		{"option missing equals", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "s3_region"}, "KEY=VALUE"},
 		{"option empty key", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "=us-east-1"}, "KEY=VALUE"},
 		{"duplicate option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "s3_region=us-east-1", "--option", "s3_region=us-west-2"}, "more than once"},
-		{"unknown option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "nope=1"}, `unknown option "nope" for report format s3-inventory, which takes anonymous, duckdb, endpoint_url, mode, s3_profile, s3_region or seed_from`},
+		{"unknown option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "nope=1"}, `unknown option "nope" for report format s3-inventory, which takes anonymous, duckdb, endpoint_url, mode, s3_dualstack, s3_fips, s3_path_style, s3_profile, s3_region, s3_requester_pays or seed_from`},
 		{"all_versions option hidden", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "all_versions=true"}, "unknown option"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -403,6 +403,24 @@ func TestInventoryImportReportRedactsCredentialPaths(t *testing.T) {
 		const want = "error: failed to convert gcs-inventory report: no .parquet file at https://inv-bucket.example/data?[redacted] with [redacted]\n"
 		if combined := stdout.String() + stderr.String(); combined != want {
 			t.Errorf("the failure says %q, want %q", combined, want)
+		}
+	})
+
+	// Swath words a usage error for its own command. Varve names the option, and
+	// leaves an address Swath redacted as it is.
+	t.Run("usage error names the option", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		cmd := New(nil, nil, &stdout, &stderr, BuildInfo{Version: developmentVersion}, Runners{
+			ImportReport: func(_ context.Context, _ swath.ImportOptions) (swath.ImportResult, error) {
+				return swath.ImportResult{}, fmt.Errorf("%w: --seed-from s3://b/p?[redacted]: want a local path", swath.ErrUsage)
+			},
+		})
+		cmd.SetArgs([]string{"--endpoint", srv.URL, "inventory", "import", "lake", "gs://inv-bucket/manifest.json", "--format", "gcs-inventory", "--option", "seed_from=/old/listing"})
+		if err := cmd.Execute(); err == nil {
+			t.Fatal("expected failure")
+		}
+		if got, want := stderr.String(), "option seed_from s3://b/p?[redacted]: want a local path\n"; !strings.HasSuffix(got, want) || strings.Contains(got, "--seed-from") {
+			t.Errorf("the failure says %q, want it to end %q", got, want)
 		}
 	})
 }

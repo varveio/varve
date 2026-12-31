@@ -49,6 +49,15 @@ func TestRefuseTypedSignature(t *testing.T) {
 		{"list-inventory", []string{"inventory", "list", "WORD"}, "s3://b?sig=x"},
 		{"register-batch", []string{"register", "WORD", "-f", "-"}, "s3://b/k?sig=x"},
 		{"register-batch-file-drive", []string{"register", "WORD", "-f", "-"}, "file:///C:/work/a?sig=DEMO_TOKEN/../a"},
+		{"fragment", []string{"ls", "WORD"}, "s3://b/k#X-Amz-Signature=demo"},
+		{"fragment-with-a-query", []string{"show", "WORD"}, "s3://fixture-bucket/report#fragment?sig=x"},
+		{"encoded", []string{"show", "WORD"}, "s3://fixture-bucket/report%3Fsig=x"},
+		{"encoded-twice", []string{"ls", "WORD"}, "gs://b/k%253FX%2DGoog%2DSignature%3Ddemo"},
+		{"session-token", []string{"ls", "WORD"}, "s3://b/k?X-Amz-Security-Token=demo"},
+		{"signature-version-2", []string{"storage", "add", "WORD"}, "s3://b/k?AWSAccessKeyId=a&Signature=demo"},
+		{"delegation-token", []string{"ls", "WORD"}, "hdfs://nn/p?delegation=demo"},
+		{"one-slash", []string{"ls", "WORD"}, "s3:/b/k?X-Amz-Signature=demo"},
+		{"no-slash", []string{"storage", "add", "WORD"}, "s3:b/k?X-Amz-Signature=demo"},
 		{"register-batch-dry-run", []string{"register", "WORD", "-f", "-", "--dry-run"}, "file:///C:/work/a?sig=DEMO_TOKEN/../a"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -63,8 +72,13 @@ func TestRefuseTypedSignature(t *testing.T) {
 			if command == "storage" || command == "inventory" {
 				command += " " + tc.args[1]
 			}
+			// Only what takes a TARGET can name the key by its storage.
+			step := "  to name a key that holds this text: type STORAGE:KEY, as in archive:report?token=x\n"
+			if strings.HasPrefix(command, "storage ") || strings.HasPrefix(command, "inventory ") {
+				step = ""
+			}
 			runAgainstInput(t, server, "", args...).check(t, commandRun{
-				stderr: "error: " + signatureRefusal + "\n  see: varve " + command + " --help\n",
+				stderr: "error: " + signatureRefusal + "\n" + step + "  see: varve " + command + " --help\n",
 				exit:   exitUsage,
 			})
 			machine := runAgainstInput(t, server, "", append(args, "-o", "json")...)
@@ -85,8 +99,10 @@ func TestSignatureLikePathNames(t *testing.T) {
 	for _, word := range []string{
 		"s3://fixture-bucket/report?",
 		"s3://fixture-bucket/report?designature=x",
-		"s3://fixture-bucket/report#fragment?sig=x",
-		"s3://fixture-bucket/report%3Fsig=x",
+		"s3://fixture-bucket/report#fragment?design=x",
+		"s3://fixture-bucket/report%3Fdesign=x",
+		"s3://fixture-bucket/tok/clip&sr=44100.wav",
+		"s3://fixture-bucket/tok;token=x/clip%26sig=x",
 		"sample:report?sig=x",
 	} {
 		t.Run(word, func(t *testing.T) {

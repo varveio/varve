@@ -226,6 +226,49 @@ func TestImportPublishesAbsenceWithoutProvider(t *testing.T) {
 	}
 }
 
+// TestAnIncompleteListingIsRefusedWhateverIsInUse imports a listing that says it
+// ended early, with one of a file in use: older or newer, and with files or none,
+// it is refused as incomplete, as no later call can put it in use either.
+func TestAnIncompleteListingIsRefusedWhateverIsInUse(t *testing.T) {
+	ctx := t.Context()
+	selected := openV1Record(t)
+	created, err := selected.AddStorage(ctx, apiv1.CreateStorageRequest{URI: new("gs://test-bucket"), LiveListing: new(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created.Storage.ID
+	inUse := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	if err := selected.ImportInUse(ctx, id, gcsListingAt(t, -1, inUse)); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name  string
+		parts int
+		at    time.Time
+	}{
+		{"older", -1, inUse.Add(-time.Minute)},
+		{"older and empty", 0, inUse.Add(-2 * time.Minute)},
+		{"newer", -1, inUse.Add(time.Minute)},
+		{"newer and empty", 0, inUse.Add(2 * time.Minute)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			directory := gcsListingAt(t, test.parts, test.at)
+			swathtest.EditManifest(t, directory, func(manifest map[string]any) {
+				swathtest.Extension(manifest)["coverage"].(map[string]any)["complete"] = false
+			})
+			imported, err := selected.ImportListing(ctx, id, swathtest.Import{Location: directory})
+			if err != nil {
+				t.Fatal(err)
+			}
+			refusal := imported.Inventory.UseError
+			if imported.Inventory.InUse || refusal == nil || refusal.Details["reason"] != "unreadable" || refusal.Details["cause"] != "incomplete" {
+				t.Fatalf("in_use = %t, use_error = %+v; want unreadable with the cause incomplete", imported.Inventory.InUse, refusal)
+			}
+		})
+	}
+}
+
 // gcsListingAt copies the Cloud Storage fixture as a listing of
 // test-bucket that keeps its first parts parts (all when negative) and
 // ended at finished.

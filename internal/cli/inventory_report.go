@@ -376,7 +376,7 @@ func (s *session) importReportOnClient(ctx context.Context, command *cobra.Comma
 	if s.app.flags.verbose {
 		logOut = redactor
 	}
-	_, err = importFn(ctx, swath.ImportOptions{
+	result, err := importFn(ctx, swath.ImportOptions{
 		Format:  args.format.Name,
 		Source:  validated.Source,
 		Output:  outDir,
@@ -385,7 +385,10 @@ func (s *session) importReportOnClient(ctx context.Context, command *cobra.Comma
 		Stderr:  logOut,
 	})
 	_ = redactor.Flush()
-	if err != nil {
+	// A partial conversion ends with an error too, and its listing is final. It
+	// says that it is incomplete, and is recorded as such.
+	partial := result.Committed && errors.Is(err, swath.ErrIncomplete)
+	if err != nil && !partial {
 		return classifyClientImportError(ctx, named, args.format.Name, err, redactor.scrub)
 	}
 
@@ -436,13 +439,28 @@ func classifyClientImportError(ctx context.Context, named apiv1.Storage, formatN
 		details["reason"] = string(storage.InventoryLocationUnreadable)
 		return newFailure(apierr.CodeInvalidInventory, details, printable("failed to convert "+formatName+" report: access to the report source was denied or credentials were unavailable"))
 	case errors.Is(err, swath.ErrUsage):
-		return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "format"}, printable("failed to convert "+formatName+" report: "+scrub(err.Error())))
+		return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "format"}, printable("failed to convert "+formatName+" report: "+optionWords(formatName, scrub(err.Error()))))
 	case errors.Is(err, swath.ErrOutputInUse):
 		return newFailure(apierr.CodeUnavailable, nil, printable("failed to convert "+formatName+" report: conversion output folder is in use"))
 	default:
 		return newFailure(apierr.CodeInvalidInventory, details, printable("failed to convert "+formatName+" report: "+scrub(err.Error())))
 	}
 }
+
+// optionWords is a refusal of Swath's with each flag of its command named as the
+// format's option that Varve takes: --seed-from is option seed_from.
+func optionWords(formatName, text string) string {
+	format, _ := storage.LookupReportFormat(formatName)
+	return swathFlag.ReplaceAllStringFunc(text, func(flag string) string {
+		name := strings.ReplaceAll(strings.TrimPrefix(flag, "--"), "-", "_")
+		if _, taken := format.Option(name); taken {
+			return "option " + name
+		}
+		return flag
+	})
+}
+
+var swathFlag = regexp.MustCompile(`--[a-z][a-z0-9-]*`)
 
 // sensitiveReportValues collects local-path, credential-reference, and
 // environment credential-file paths so verbose conversion logs never disclose
@@ -518,6 +536,9 @@ func (w *redactingWriter) scrub(text string) string {
 	}
 	text = uriQuery.ReplaceAllStringFunc(text, func(uri string) string {
 		address, query, _ := strings.Cut(uri, "?")
+		if strings.HasPrefix(query, "[redacted]") {
+			return uri
+		}
 		after := query[len(strings.TrimRight(query, `"'()[]{},;:.`)):]
 		return address + "?[redacted]" + after
 	})

@@ -47,15 +47,15 @@ func ValidImportFromPrefix(raw string) bool {
 // store is stored and compared
 // (api/v1/spec/api/commitInventory-record.md#store-the-location). Any other
 // address is INVALID_REQUEST with the field location. The message for one with
-// a query, a fragment or a credential echoes none of it.
+// a query, a fragment, a port or a credential echoes none of it.
 func ListingLocation(location string) (string, error) {
 	scheme, rest, found := strings.Cut(location, "://")
 	if !found || scheme != "s3" && scheme != "gs" && scheme != "az" {
 		return "", invalidLocation("is not an s3://, gs:// or az:// URI")
 	}
 	bucket, prefix, _ := strings.Cut(rest, "/")
-	if strings.ContainsAny(rest, "?#") || strings.ContainsAny(bucket, "@:") {
-		return "", invalidLocation("has a query, a fragment or a credential")
+	if strings.ContainsAny(rest, "?#") || SignedAddress(rest) || strings.Contains(bucket, "@") || HidesCredential(scheme, bucket) {
+		return "", invalidLocation("has a query, a fragment, a port or a credential")
 	}
 	if bucket == "" {
 		return "", invalidLocation("names no bucket")

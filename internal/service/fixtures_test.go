@@ -44,7 +44,7 @@ func checkInventory(ctx context.Context, binding storage.RefreshBinding, locatio
 
 	handle := storage.InventoryHandleRecord{Location: location, ManifestSHA256: listing.ManifestSHA256, Snapshot: listing.Snapshot}
 	publication := reads.Resolver("test").(storage.ListingPublication)
-	if handle.PublishedAt, err = publication.ListingPublishedAt(ctx, handle); err != nil {
+	if handle.PublishedAt, err = publication.CheckListing(ctx, binding, handle); err != nil {
 		return storage.InventoryHandleRecord{}, err
 	}
 	handle.Space, err = publication.ListingSpace(ctx, handle)

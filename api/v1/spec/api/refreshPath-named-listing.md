@@ -39,6 +39,7 @@ No disk is read, so a Filesystem of another machine is refreshed in this way fro
 
 Open the listing as for every inventory ([`Storage.inventory_id`](schemas/Storage.md#inventory_id)).
 If it cannot be opened as recorded, [check 7](refreshPath-checks.md#the-order-of-the-checks) refuses the request with `INVENTORY_NOT_USABLE` and reason `unreadable`.
+The refusal has the `cause` `incomplete` when the listing's manifest says that it ended before it covered the storage ([*Its use*](commitInventory.md#its-use)).
 
 ## Publish observations from the named listing
 

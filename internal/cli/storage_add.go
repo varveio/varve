@@ -419,7 +419,7 @@ func writeRemoteFilesystemAdd(body *apiv1.CreateStorageRequest, protocol storage
 		if len(without) > kept {
 			return mistakef("%s names a path", displayWord(word))
 		}
-		return mistakef("%s names a path; the Filesystem's URI is %s", word, without)
+		return mistakef("%s names a path; the Filesystem's URI is %s", displayWord(word), without)
 	}
 	uri := word
 	body.URI = &uri
@@ -429,14 +429,14 @@ func writeRemoteFilesystemAdd(body *apiv1.CreateStorageRequest, protocol storage
 // uriBucket is what follows the scheme of a bucket's URI: its first parts
 // components, the bucket, or the account and container. One "/" at the end
 // is no key; anything more is the mistake of a URI that names a key. A
-// bucket or container holding @, ? or # (a user, a query or a fragment) is
-// no Bucket URI, refused without echoing what it holds, whether or not a
-// key follows it.
+// bucket or container holding @, ? or # (a user, a query or a fragment) or %
+// (one of them encoded) is no Bucket URI, refused without echoing what it holds,
+// whether or not a key follows it.
 func uriBucket(word, scheme string, parts int) (string, error) {
 	rest := strings.TrimPrefix(word, scheme)
 	components := strings.SplitN(rest, "/", parts+1)
 	bucket := strings.Join(components[:min(parts, len(components))], "/")
-	if strings.ContainsAny(bucket, "@?#") {
+	if strings.ContainsAny(bucket, "@?#%") {
 		return "", mistakef("%q is not a Bucket URI", displayWord(word))
 	}
 
@@ -446,7 +446,7 @@ func uriBucket(word, scheme string, parts int) (string, error) {
 		if len(without) > kept {
 			return "", mistakef("%s names a key", displayWord(word))
 		}
-		return "", mistakef("%s names a key; the Bucket's URI is %s", word, without)
+		return "", mistakef("%s names a key; the Bucket's URI is %s", displayWord(word), without)
 	}
 
 	return bucket, nil
@@ -481,6 +481,10 @@ func serverPath(h host, operand, word string) (string, error) {
 		return path, nil
 	case word == "":
 		return "", mistakef("%q is not a %s", displayWord(word), operand)
+	}
+	if shown, kept := redacted(word); kept != len(word) {
+		// An address with a slash too few is no path to look for or to send.
+		return "", mistakef("%q is not a %s", shown, operand)
 	}
 
 	return grammar.nativePath(word, true)

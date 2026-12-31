@@ -115,7 +115,7 @@ func TestLocalOnlyReadsNoRemoteInventory(t *testing.T) {
 		wantIDs   bool
 		wantStore extid.StorageID
 	}{
-		{name: "publication time", read: func() error { _, err := publication.ListingPublishedAt(ctx, handle); return err }},
+		{name: "publication time", read: func() error { _, err := publication.CheckListing(ctx, bucket, handle); return err }},
 		{name: "space", read: func() error { _, err := publication.ListingSpace(ctx, handle); return err }},
 		{
 			name:      "named listing",
@@ -183,7 +183,7 @@ func TestDatasetLimitsReachEveryRead(t *testing.T) {
 		t.Cleanup(func() { _ = reads.Close() })
 		publication := reads.Resolver("test").(storage.ListingPublication)
 		for name, read := range map[string]func() error{
-			"publication time": func() error { _, err := publication.ListingPublishedAt(ctx, handle); return err },
+			"publication time": func() error { _, err := publication.CheckListing(ctx, bucket, handle); return err },
 			"space":            func() error { _, err := publication.ListingSpace(ctx, handle); return err },
 			"import": func() error {
 				_, err := reads.Importer().ReadListing(ctx, "s3://datasets/run/", bucket, anyManifest)
@@ -342,7 +342,7 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 				return done(err)
 			}},
 			"publication time": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
-				_, err := publication.ListingPublishedAt(ctx, handle)
+				_, err := publication.CheckListing(ctx, bucket, handle)
 				return done(err)
 			}},
 			"space": {holds: false, read: func(ctx context.Context) (io.Closer, error) {

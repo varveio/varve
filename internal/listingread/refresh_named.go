@@ -5,6 +5,7 @@ package listingread
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -94,8 +95,18 @@ func (resolver *inventoryResolver) resolveNamedListing(ctx context.Context, id e
 // of its scope, unfiltered: inventorySource.acceptWhole) is not asked: the
 // record holds the listing completed, and a refresh from one whose result
 // is truncated leaves out what it did not reach (storage.Refresher.RefreshNamed).
+// One refused all the same is refused as incomplete (incompleteCoverage) where
+// it is, as putting it in use is.
 func admitNamedListing(ctx context.Context, listing *swathListing, source inventorySource, handle storage.InventoryHandleRecord) error {
 	metadata := listing.Metadata()
+	if err := admitNamedManifest(metadata, source, handle); err != nil {
+		return cmp.Or(incompleteCoverage(metadata), err)
+	}
+	return checkOpenedParts(ctx, listing, handle)
+}
+
+// admitNamedManifest is what admitNamedListing asks of the manifest.
+func admitNamedManifest(metadata reader.Metadata, source inventorySource, handle storage.InventoryHandleRecord) error {
 	switch {
 	case !metadata.Swath:
 		return refuseInventory("the manifest has no extensions.swath")
@@ -115,10 +126,7 @@ func admitNamedListing(ctx context.Context, listing *swathListing, source invent
 			return err
 		}
 	}
-	if err := filesystemRefreshRefusal(metadata); err != nil {
-		return err
-	}
-	return checkOpenedParts(ctx, listing, handle)
+	return filesystemRefreshRefusal(metadata)
 }
 
 // acceptNamedScope accepts the scope of a listing of the whole source, or

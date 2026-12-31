@@ -139,6 +139,10 @@ A Swath listing of file names alone has no sizes Varve can use. The import
 can record it without putting it in use. Make a new listing with Swath's
 `stat` metadata and keep it to one filesystem, then import it.
 
+`the listing ended before it covered the storage` means that the listing or
+report says it lacks entries. Varve keeps it, and does not read the storage
+from it. Import a complete one.
+
 For a completed whole-storage listing, `inventory create` prints the reason
 after `was not put in use:`. Inspect that ID with `varve inventory show ID`.
 See
@@ -302,10 +306,12 @@ changes the record. This address uses a dummy signature.
 ```console
 $ varve register 's3://example-archive/runs/42/out.dat?X-Amz-Signature=example'
 stderr> error: Remove the signature query from the address and try again.
+stderr>   to name a key that holds this text: type STORAGE:KEY, as in archive:report?token=x
 stderr>   see: varve register --help
 ```
 
-Remove the signing query and try the plain address. If the query text is
+The same goes for one pasted with `#` or an encoded `?` (`%3F`), and for a token
+in the query. Remove the signing query and try the plain address. If the query text is
 part of the real object key, use `SLUG:KEY` as described in
 [Targets](../concepts/targets.md). Keep signed addresses already saved in
 descriptions out of shared logs.
@@ -335,6 +341,9 @@ Alternatively, [switch to another completed listing](switch-inventories.md).
 On Windows, Varve cannot make a new folder's name last through a loss of power,
 so a listing committed just before one can be missing afterwards while the
 record still names it; send it again.
+
+If its listing ended early or could not read every entry, list the storage again
+or switch to a complete one.
 
 With live listing on, use `--live` with `ls`, `du` or `patterns` on a reachable local disk or [supported Bucket](see-sizes.md#buckets-you-can-read-live).
 The provider may charge the Bucket owner for LIST requests.

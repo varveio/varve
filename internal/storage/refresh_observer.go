@@ -259,9 +259,12 @@ type InventoryRefreshObserverResolver interface {
 }
 
 // ListingPublication reads publication details from the manifest pinned by
-// a listing handle.
+// a listing handle. CheckListing returns when the listing was published, having
+// opened it with the one check that every read of the inventory in use opens it
+// with, so that no listing is put in use that a read then refuses. It checks no
+// publication time against handle's.
 type ListingPublication interface {
-	ListingPublishedAt(ctx context.Context, handle InventoryHandleRecord) (time.Time, error)
+	CheckListing(ctx context.Context, binding RefreshBinding, handle InventoryHandleRecord) (time.Time, error)
 	ListingSpace(ctx context.Context, handle InventoryHandleRecord) (*usage.FilesystemSpace, error)
 }
 

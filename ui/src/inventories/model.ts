@@ -122,6 +122,12 @@ const failureReasons: Record<string, string> = {
   host_not_found: vocabulary["listing-failed-host-not-found"].sentence,
 };
 
+/** coverageCauses say what a listing lacks, by the `cause` of an INVENTORY_NOT_USABLE: no retry puts it in use. */
+const coverageCauses = new Map([
+  ["incomplete", "Its listing ended without covering the storage."],
+  ["unread_entries", "Its listing could not read every entry of the storage."],
+]);
+
 /** unusableReasons say why an inventory could not be put in use, by the `reason` of its INVENTORY_NOT_USABLE. */
 const unusableReasons: Record<string, string> = {
   other_storage: "Its listing is of other storage.",
@@ -424,8 +430,9 @@ function completedState(inventory: Inventory): InventoryState {
   const usable = (inventory.scope_prefix ?? null) === null || inventory.origin === "imported";
   const refusal = inventory.use_error;
   if (refusal) {
-    const { sentence, code } = reasonOf(refusal, "INVENTORY_NOT_USABLE", unusableReasons);
-    const retried = usable && refusal.details.reason !== "other_storage" && refusal.details.reason !== "scoped";
+    const lacks = refusal.details.reason === "unreadable" ? coverageCauses.get(String(refusal.details.cause)) : undefined;
+    const { sentence, code } = lacks ? { sentence: lacks, code: refusal.code } : reasonOf(refusal, "INVENTORY_NOT_USABLE", unusableReasons);
+    const retried = usable && !lacks && refusal.details.reason !== "other_storage" && refusal.details.reason !== "scoped";
     return { ...completed, status: "Not in use", tone: "warning", shown: "Varve could not put this inventory in use.", detail: sentence ?? code, actions: retried ? ["use", "start"] : ["start"], useLabel: "Retry use" };
   }
 
