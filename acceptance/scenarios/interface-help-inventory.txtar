@@ -146,13 +146,20 @@ the resulting inventory in one step. FORMAT says what LOCATION is:
 
 Give a format its options with repeatable --option KEY=VALUE:
 
-  s3-inventory   anonymous, duckdb, endpoint_url, mode,
-                 s3_profile, s3_region, seed_from
-  s3-metadata    duckdb, s3_profile, s3_region, seed_from, snapshot
-  gcs-insights   billing_project, bucket, duckdb, endpoint_url,
-                 gcs_credentials_file, location, max_bytes_billed,
-                 staging
-  gcs-inventory  duckdb, gcs_credentials_file, mode, seed_from
+  s3-inventory   anonymous, ca_bundle, duckdb, endpoint_url,
+                 mode, no_verify_ssl, s3_credentials_file,
+                 s3_dualstack, s3_fips, s3_path_style,
+                 s3_profile, s3_region, s3_requester_pays,
+                 seed_from
+  s3-metadata    duckdb, s3_credentials_file, s3_profile,
+                 s3_region, seed_from, snapshot
+  gcs-insights   bigquery_billing_project,
+                 bigquery_endpoint_url, bucket, ca_bundle,
+                 duckdb, gcs_credentials_file, location,
+                 max_bytes_billed, no_verify_ssl, staging
+  gcs-inventory  anonymous, ca_bundle, duckdb, endpoint_url,
+                 gcs_billing_project, gcs_credentials_file,
+                 mode, no_verify_ssl, seed_from
   hdfs-fsimage   hdfs_nameservice, hdfs_version_file
   listing        duckdb, listed_at, mode, partial, source_uri
 

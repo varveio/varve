@@ -41,7 +41,7 @@ func TestInventoryImportReportFlagValidation(t *testing.T) {
 		{"option missing equals", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "s3_region"}, "KEY=VALUE"},
 		{"option empty key", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "=us-east-1"}, "KEY=VALUE"},
 		{"duplicate option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "s3_region=us-east-1", "--option", "s3_region=us-west-2"}, "more than once"},
-		{"unknown option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "nope=1"}, `unknown option "nope" for report format s3-inventory, which takes anonymous, duckdb, endpoint_url, mode, s3_profile, s3_region or seed_from`},
+		{"unknown option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "nope=1"}, `unknown option "nope" for report format s3-inventory, which takes anonymous, ca_bundle, duckdb, endpoint_url, mode, no_verify_ssl, s3_credentials_file, s3_dualstack, s3_fips, s3_path_style, s3_profile, s3_region, s3_requester_pays or seed_from`},
 		{"all_versions option hidden", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "all_versions=true"}, "unknown option"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
