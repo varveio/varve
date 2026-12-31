@@ -42,7 +42,7 @@ func (p *pageInventory) CheckLevelSortable(context.Context, storage.BucketRecord
 	return nil
 }
 
-func (p *pageInventory) CheckInventoryListing(context.Context, extid.StorageID, storage.InventoryHandleRecord) error {
+func (p *pageInventory) CheckInventoryListing(context.Context, *storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord) error {
 	return p.changed
 }
 

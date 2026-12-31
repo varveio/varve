@@ -202,7 +202,8 @@ func RecheckRemoteReadOnlyForTest(ctx context.Context, reads Reads, id extid.Sto
 	browser := reads.listingSource.inventories
 	source := bucketInventorySource(storage.BucketProviderS3, "", bucketName)
 	_, acquireErr := browser.acquire(ctx, source, id, handle)
-	return []error{acquireErr, browser.recheck(ctx, id, handle), reads.CheckInventoryListing(ctx, id, handle)}
+	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Name: bucketName}
+	return []error{acquireErr, browser.recheck(ctx, id, handle), reads.CheckInventoryListing(ctx, &bucket, id, handle)}
 }
 
 // AcquireAndReleaseBucketForTest acquires and immediately releases a Bucket
