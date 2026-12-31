@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -673,6 +675,236 @@ func TestCollapseStopsAtItsLimit(t *testing.T) {
 
 	if want := strings.Repeat("x/", collapseLimit); result.Scope != want {
 		t.Fatalf("scope = %q, want %q", result.Scope, want)
+	}
+}
+
+// walkedScopes keeps the scope of each scan of a Scanner, and calls entered,
+// when set, as each begins.
+type walkedScopes struct {
+	Scanner
+	scopes  *[]string
+	entered func()
+}
+
+func (objects walkedScopes) ScanBatches(ctx context.Context, prefix []byte, workers int, fn func(Batch) error) error {
+	*objects.scopes = append(*objects.scopes, string(prefix))
+	if objects.entered != nil {
+		objects.entered()
+	}
+	return objects.Scanner.ScanBatches(ctx, prefix, workers, fn)
+}
+
+// A report of a Bucket walks the requested scope once, and then the folder
+// that holds every object of it, if there is one, whatever lies between and
+// whatever the filter keeps.
+func TestCollapseWalksTheFirstLevelAndTheLast(t *testing.T) {
+	logs := Filter{Types: []string{"log"}}
+	for name, test := range map[string]struct {
+		keys   []string
+		scope  string
+		filter Filter
+		want   []string
+	}{
+		"empty":                             {want: []string{""}},
+		"objects at the root":               {keys: []string{"x", "y"}, want: []string{""}},
+		"branching at the root":             {keys: []string{"a/x", "b/x"}, want: []string{""}},
+		"an object beside the child":        {keys: []string{"a/x", "b"}, want: []string{""}},
+		"names that share letters":          {keys: []string{"ab/c/x", "ab/cd/x"}, want: []string{"", "ab/"}},
+		"one level":                         {keys: []string{"a/x", "a/y"}, want: []string{"", "a/"}},
+		"three levels":                      {keys: []string{"a/b/c/x", "a/b/c/y/z"}, want: []string{"", "a/b/c/"}},
+		"from below the root":               {keys: []string{"a/b/c/x", "z"}, scope: "a/", want: []string{"a/", "a/b/c/"}},
+		"a filtered-out sibling":            {keys: []string{"a/b/c/x.log", "a/b/y"}, filter: logs, want: []string{"", "a/b/"}},
+		"a lone marker":                     {keys: []string{"a/b/"}, want: []string{"", "a/b/"}},
+		"a marker above the objects":        {keys: []string{"a/b/", "a/b/c/d"}, want: []string{"", "a/b/"}},
+		"empty names":                       {keys: []string{"a//b", "a//c"}, want: []string{"", "a//"}},
+		"as many levels as a read descends": {keys: []string{strings.Repeat("x/", collapseLimit+1) + "f"}, want: []string{"", strings.Repeat("x/", collapseLimit)}},
+	} {
+		var rows []testRow
+		for _, key := range test.keys {
+			size := int64(1)
+			if strings.HasSuffix(key, "/") {
+				size = 0
+			}
+			rows = append(rows, row(key, size, 0, ""))
+		}
+		run := writeRun(t, rows)
+		var scopes []string
+		run.Objects = walkedScopes{Scanner: run.Objects, scopes: &scopes}
+		result, err := Compute(t.Context(), run, Request{Scope: test.scope, Filter: test.filter, ChildDepth: 1, CollapseSingleChild: true})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !slices.Equal(scopes, test.want) || result.Scope != test.want[len(test.want)-1] {
+			t.Errorf("%s: scope %q after walks of %q, want walks of %q", name, result.Scope, scopes, test.want)
+		}
+	}
+}
+
+// A report that looks from three levels down ranks the folders there, a tie
+// by name and an unsized object as none, and keeps the requested scope's
+// tree, registered paths and tags.
+func TestCollapseKeepsTheRequestedScopesFigures(t *testing.T) {
+	size := int64(unknownLength)
+	unknown := testRow{Key: "a/b/c/none/x", Size: &size}
+	run := writeRun(t, []testRow{row("a/b/c/two/x", 5, time.Hour, ""), row("a/b/c/one/x", 5, 2*time.Hour, ""), row("a/b/c/big/x", 7, time.Hour, ""), unknown})
+	result, err := Compute(t.Context(), run, Request{
+		CollapseSingleChild: true, ChildDepth: 1, Ranking: RankByBytes, Parts: PartTags | PartDescribed,
+		Registrations: []Registration{tagged("a/", "outer"), {Path: "a/b/c/big/", Description: "the big one"}, tagged("a/b/c/one/", "inner")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var children []string
+	for _, child := range result.Children {
+		children = append(children, fmt.Sprintf("%s %d %d %t", child.Label, child.Bytes, child.Unsized, child.Newest != nil))
+	}
+	if want := []string{"big/ 7 0 true", "one/ 5 0 true", "two/ 5 0 true", "none/ 0 1 false"}; result.Scope != "a/b/c/" || !slices.Equal(children, want) {
+		t.Errorf("scope %q holds %q, want a/b/c/ to hold %q", result.Scope, children, want)
+	}
+	if tree := result.RequestedTree; tree == nil || len(tree.Children) != 1 || tree.Children[0].Label != "a/" || tree.Children[0].Bytes != 17 || tree.Children[0].Unsized != 1 {
+		t.Errorf("requested tree = %+v, want a/ alone", tree)
+	}
+	registered := map[string]int64{}
+	for _, path := range result.Registered {
+		registered[path.Path] = path.Inclusive.Bytes
+	}
+	if want := map[string]int64{"a/": 17, "a/b/c/one/": 5, "a/b/c/big/": 7}; !maps.Equal(registered, want) {
+		t.Errorf("registered = %v, want %v", registered, want)
+	}
+	if result.Described.Bytes != 7 {
+		t.Errorf("described = %+v, want the 7 bytes of a/b/c/big/", result.Described)
+	}
+	valued := map[string]int64{}
+	for _, tag := range result.Tags {
+		for _, value := range tag.Values {
+			valued[tag.Key+"="+value.Label] = value.Bytes
+		}
+	}
+	if want := map[string]int64{"kind=outer": 12, "kind=inner": 5}; !maps.Equal(valued, want) {
+		t.Errorf("tags = %v, want %v", valued, want)
+	}
+}
+
+// Under a folder limit a read passes over a level only where a scan of it
+// could hold no more folders than the limit, whatever batches each worker
+// counts, and walks every level in order otherwise, up to one refused.
+func TestCollapseKeepsToTheFolderLimitBetween(t *testing.T) {
+	// a/ holds three folders to a depth of 2, where the root and a/b/ each
+	// hold two.
+	rows := []testRow{row("a/b/c/x", 1, 0, ""), row("a/b/d/y", 2, 0, "")}
+	every := []string{"", "a/", "a/b/"}
+	for name, test := range map[string]struct {
+		workers int
+		request Request
+		want    []string
+		err     error
+	}{
+		"children within the limit":   {workers: 2, request: Request{ChildDepth: 1, FolderLimit: 4}, want: []string{"", "a/b/"}},
+		"a deeper tree":               {workers: 2, request: Request{ChildDepth: 2, FolderLimit: 1000}, want: every},
+		"the largest folders":         {workers: 2, request: Request{Largest: true, FolderLimit: 1000}, want: every},
+		"a deeper tree without limit": {workers: 2, request: Request{ChildDepth: 2}, want: []string{"", "a/b/"}},
+		"a level between refused":     {workers: 1, request: Request{ChildDepth: 2, FolderLimit: 2}, want: []string{"", "a/"}, err: ErrFolderLimit},
+	} {
+		run := writeRun(t, rows)
+		var scopes []string
+		run.Objects = walkedScopes{Scanner: run.Objects, scopes: &scopes}
+		test.request.CollapseSingleChild = true
+		if _, err := computeWith(t.Context(), run, test.request, test.workers); !errors.Is(err, test.err) {
+			t.Errorf("%s: %v, want %v", name, err, test.err)
+		}
+		if !slices.Equal(scopes, test.want) {
+			t.Errorf("%s: walks of %q, want %q", name, scopes, test.want)
+		}
+	}
+}
+
+// batchedWalks hands over the rows of the root in one batch and those of a
+// folder in a batch each, and keeps each walk's scope and workers. ended,
+// when set, gives the walk's error.
+type batchedWalks struct {
+	rows  []testRow
+	walks []string
+	ended func() error
+}
+
+func (objects *batchedWalks) ScanBatches(_ context.Context, prefix []byte, workers int, fn func(Batch) error) error {
+	objects.walks = append(objects.walks, fmt.Sprintf("%s by %d", prefix, workers))
+	size := 1
+	if len(prefix) == 0 {
+		size = len(objects.rows)
+	}
+	for batch := range slices.Chunk(objects.rows, size) {
+		if err := fn(lendBatch(batch, nil)); err != nil {
+			return err
+		}
+	}
+	if objects.ended != nil {
+		return objects.ended()
+	}
+	return nil
+}
+
+// The levels passed over are chosen for the workers every walk of the report
+// has: two that each count an object below a/ hold its one child twice, past
+// a limit of 1, and one holds it once.
+func TestCollapseChoosesLevelsForItsWorkers(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(4))
+	for workers, test := range map[int]struct {
+		want []string
+		err  error
+	}{
+		1: {want: []string{" by 1", "a/b/ by 1"}},
+		2: {want: []string{" by 2", "a/ by 2"}, err: ErrFolderLimit},
+	} {
+		objects := &batchedWalks{rows: []testRow{row("a/b/x", 1, 0, ""), row("a/b/y", 1, 0, "")}}
+		_, err := computeWith(t.Context(), Run{Objects: objects, ID: "run", PublishedAt: published}, Request{CollapseSingleChild: true, ChildDepth: 1, FolderLimit: 1}, workers)
+		if !errors.Is(err, test.err) || !slices.Equal(objects.walks, test.want) {
+			t.Errorf("%d workers: %v after walks %q, want %v after %q", workers, err, objects.walks, test.err, test.want)
+		}
+	}
+}
+
+// A report that collapses keeps the workers it began with when it counts a
+// scope again, and any other takes those of that moment.
+func TestOnlyACollapsingReportKeepsItsWorkers(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(0))
+	for collapses, want := range map[bool][]string{false: {" by 2", " by 3"}, true: {" by 2", " by 2"}} {
+		runtime.GOMAXPROCS(2)
+		objects := &batchedWalks{rows: []testRow{row("x", 1, 0, "")}}
+		objects.ended = func() error {
+			if len(objects.walks) > 1 {
+				return nil
+			}
+			runtime.GOMAXPROCS(3)
+			return errRescan
+		}
+		result, err := Compute(t.Context(), Run{Objects: objects, ID: "run", PublishedAt: published}, Request{CollapseSingleChild: collapses})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Scoped.Bytes != 1 || !slices.Equal(objects.walks, want) {
+			t.Errorf("collapse %t: %d bytes after walks %q, want 1 after %q", collapses, result.Scoped.Bytes, objects.walks, want)
+		}
+	}
+}
+
+// A report canceled as its second walk begins is not given.
+func TestCollapseHonorsCancellationInTheSecondWalk(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	run := writeRun(t, []testRow{row("a/b/x", 1, 0, "")})
+	var scopes []string
+	run.Objects = walkedScopes{Scanner: run.Objects, scopes: &scopes, entered: func() {
+		if len(scopes) == 2 {
+			cancel()
+		}
+	}}
+	if _, err := Compute(ctx, run, Request{CollapseSingleChild: true}); !errors.Is(err, context.Canceled) {
+		t.Errorf("a canceled report = %v, want %v", err, context.Canceled)
+	}
+	if want := []string{"", "a/b/"}; !slices.Equal(scopes, want) {
+		t.Errorf("walks of %q, want %q", scopes, want)
 	}
 }
 

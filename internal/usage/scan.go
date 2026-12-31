@@ -25,8 +25,9 @@ var ErrInvalidObject = errors.New("usage: invalid object")
 var errRescan = errors.New("usage: count the scope again")
 
 // scan counts every object under the plan's scope, in the batches objects
-// hands over from up to GOMAXPROCS readers, into GOMAXPROCS tallies at
-// once, and merges the tallies. Each tally counts the batches serial
+// hands over from up to workers readers, into as many tallies at once, and
+// merges the tallies. With 0 workers each scan, a repeated one too, takes
+// GOMAXPROCS as it starts. Each tally counts the batches serial
 // counting would give it in the order they were handed over (batchPool),
 // so for a walk that hands them over in a fixed order (one reader) the
 // merged figures do not depend on the schedule. A parallel walk hands them
@@ -40,17 +41,19 @@ var errRescan = errors.New("usage: count the scope again")
 //
 // DuckDB: read_parquet and the WHERE clause in the view; the engine schedules
 // the work itself.
-func scan(ctx context.Context, objects Scanner, plan *scanPlan) (*tally, error) {
+func scan(ctx context.Context, objects Scanner, plan *scanPlan, workers int) (*tally, error) {
 	for {
-		merged, err := scanOnce(ctx, objects, plan)
+		merged, err := scanOnce(ctx, objects, plan, workers)
 		if !errors.Is(err, errRescan) {
 			return merged, err
 		}
 	}
 }
 
-func scanOnce(ctx context.Context, objects Scanner, plan *scanPlan) (*tally, error) {
-	workers := runtime.GOMAXPROCS(0)
+func scanOnce(ctx context.Context, objects Scanner, plan *scanPlan, workers int) (*tally, error) {
+	if workers == 0 {
+		workers = runtime.GOMAXPROCS(0)
+	}
 	tallies := make([]*tally, workers)
 	for index := range tallies {
 		tallies[index] = newTally(plan)
