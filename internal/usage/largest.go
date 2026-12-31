@@ -46,9 +46,11 @@ type Heaviest struct {
 }
 
 // HeavyFile is one name of a file in Heaviest.Files, with its own space on
-// disk in File.Allocation.
+// disk in File.Allocation. Measure is the file alone: a length the listing
+// does not record is in Measure.Unsized, and File.Size is then 0.
 type HeavyFile struct {
 	File
+	Measure Measure
 	Classes []ClassGroup
 
 	// ObservedAt is the finish of the read that listed this name.
@@ -132,17 +134,19 @@ type heavyFile struct {
 }
 
 func (kept heavyFile) file() HeavyFile {
-	group := ClassGroup{
-		Group:    Group{Label: kept.class, Measure: Measure{Objects: 1, Bytes: kept.size}},
-		Billable: kept.size,
-	}
-	if kept.size < kept.minimum {
-		group.Billable, group.AtMinimum = kept.minimum, 1
-	}
+	var class classMeasure
+	class.add(kept.size, kept.minimum)
+	measure := class.Measure
+	measure.Allocation = kept.allocation
 
 	file := HeavyFile{
-		File:    File{Key: kept.key, Size: kept.size, Allocation: kept.allocation},
-		Classes: []ClassGroup{group},
+		File:    File{Key: kept.key, Size: measure.Bytes, Allocation: kept.allocation},
+		Measure: measure,
+		Classes: []ClassGroup{{
+			Group:     Group{Label: kept.class, Measure: class.Measure},
+			Billable:  class.billable,
+			AtMinimum: class.atMinimum,
+		}},
 	}
 	if kept.dated {
 		modified := time.UnixMicro(kept.modified).UTC()
