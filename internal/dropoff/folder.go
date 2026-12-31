@@ -25,12 +25,11 @@ import (
 
 // Names inside a drop-off folder, plus lockName at the top of the folder.
 const (
-	stateName     = "state"
-	endedName     = "ended"
-	usedName      = "used"
-	lockName      = "lock"
-	recordingName = "recording"
-	filesName     = "files"
+	stateName = "state"
+	endedName = "ended"
+	usedName  = "used"
+	lockName  = "lock"
+	filesName = "files"
 )
 
 const lockRetry = 5 * time.Millisecond
@@ -289,14 +288,15 @@ func find(top *localfs.Folder, storage extid.StorageID, handle string, now time.
 	return place, found, nil
 }
 
-// findOpen opens a drop-off that is neither expired nor already over. A
+// findOpen opens a drop-off that is neither expired nor already over, which
+// Options.Over tells of one that a commit recorded and did not live to end. A
 // drop-off found to be over is ended and refused with errHandle.
 func (drops *DropOffs) findOpen(ctx context.Context, top *localfs.Folder, storage extid.StorageID, handle string) (*localfs.Folder, state, error) {
 	place, found, err := find(top, storage, handle, drops.options.Now())
 	if err != nil {
 		return nil, state{}, err
 	}
-	over, err := drops.isOver(ctx, place, storage, found.CommitKey)
+	over, err := drops.options.Over(ctx, storage, found.CommitKey)
 	if err == nil && over {
 		err = errors.Join(errHandle, endState(place))
 	}
@@ -305,21 +305,6 @@ func (drops *DropOffs) findOpen(ctx context.Context, top *localfs.Folder, storag
 		return nil, state{}, err
 	}
 	return place, found, nil
-}
-
-// isOver reports whether an open drop-off is actually finished because an
-// abandoned recording mark exists or Options.Over reports it over.
-func (drops *DropOffs) isOver(ctx context.Context, place *localfs.Folder, storage extid.StorageID, commitKey string) (bool, error) {
-	_, err := place.Look(recordingName)
-	if err == nil {
-		// The commit that created the mark may still be running.
-		if left, err := isFree(place); err != nil || left {
-			return left, err
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return false, err
-	}
-	return drops.options.Over(ctx, storage, commitKey)
 }
 
 func openState(place *localfs.Folder, now time.Time) (state, error) {

@@ -1,7 +1,8 @@
 # A folder is imported through a server by each kind of drop-off. An address in
 # an object store is read by the server only where it was started to read. Every
-# other address is refused, and nothing is recorded. Nothing listens on port 1,
-# where the provider's own variables put the store.
+# other address is refused, and nothing is recorded. Nor is anything when the
+# store of an address that it may read does not answer: nothing listens on port
+# 1, where the provider's own variables put the store.
 
 cp $SCENARIO_HELPERS/s3-inventory-listing.zip.b64 listing.zip.b64
 
@@ -40,9 +41,9 @@ stdin stdout
 exec jq -e '.total == 2'
 interrupt
 
-# One that was told reads below that prefix alone. What it cannot reach there is
-# refused as unreadable, and an address in a Bucket that only the client reads is
-# refused wherever it may read.
+# One that was told reads below that prefix alone. An address in a Bucket that
+# only the client reads is refused wherever it may read. What the server cannot
+# reach there fails as unreadable, in the record too.
 env VARVE_HOME=$WORK/other-home
 varve storage add s3://fixture-bucket --slug sample --s3-region us-east-1
 varve storage add s3://example-inventories --slug private --s3-region us-east-1 --reader client
@@ -64,10 +65,10 @@ varve storage edit private --reader server
 ! varve inventory import sample s3://example-inventories/sample/ --endpoint http://127.0.0.1:$OTHER --token-file $VARVE_HOME/serve-token
 status 1
 empty stdout
-cmp stderr want/unreadable.txt
+cmp stderr want/no-answer.txt
 varve inventory list sample -o json
 stdin stdout
-exec jq -e '.total == 0'
+exec jq -e '.items == []'
 interrupt
 
 -- want/not-allowed.txt --
@@ -77,6 +78,5 @@ error: this server does not read listings at s3://example-inventories/sample/
 -- want/client-reader.txt --
 error: s3://example-inventories/sample/ is in private, which only the client reads
   to import a copy: download the listing and give its folder
--- want/unreadable.txt --
-error: the listing at s3://example-inventories/sample/ cannot be read
-  to let the server read it: give the server's account read access to s3://example-inventories/sample/
+-- want/no-answer.txt --
+error: the store of the listing at s3://example-inventories/sample/ does not answer now; try again later

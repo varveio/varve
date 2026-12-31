@@ -94,6 +94,72 @@ INSERT INTO inventories (
 RETURNING
   *;
 
+-- name: InsertCommittedInventory :one
+-- An inventory a client commits, recorded before its listing is read: it is
+-- running from the start, with no attempt.
+INSERT INTO inventories (
+  inventory_id,
+  storage_pk,
+  status,
+  created_at,
+  attempt_started_at,
+  ownership,
+  origin,
+  commit_key,
+  committed_manifest_sha256,
+  imported_from,
+  location
+) VALUES (
+  sqlc.arg(inventory_id),
+  sqlc.arg(storage_pk),
+  'running',
+  sqlc.arg(created_at),
+  sqlc.arg(created_at),
+  sqlc.arg(ownership),
+  sqlc.arg(origin),
+  sqlc.narg(commit_key),
+  sqlc.narg(committed_manifest_sha256),
+  sqlc.narg(imported_from),
+  sqlc.narg(location)
+)
+RETURNING
+  *;
+
+-- name: SettleCommittedInventory :execrows
+-- An active inventory that a client committed ends: its status, when, and
+-- what the status holds. Only a completed one keeps its commit_key, so that
+-- the drop-off of any other can be committed again. A cancel asked for since
+-- the status was decided (cancel_seen) leaves the row as it is, to be decided
+-- again.
+UPDATE inventories
+SET
+  status = sqlc.arg(status),
+  stage = NULL,
+  finished_at = sqlc.arg(finished_at),
+  interruption_reason = sqlc.narg(interruption_reason),
+  listing_error = sqlc.narg(listing_error),
+  commit_key = CASE WHEN sqlc.arg(status) = 'completed' THEN commit_key END,
+  committed_manifest_sha256 = coalesce(sqlc.narg(manifest_sha256), committed_manifest_sha256),
+  scope_prefix = sqlc.narg(scope_prefix),
+  snapshot = sqlc.arg(snapshot),
+  storage_match = sqlc.narg(storage_match),
+  coverage = sqlc.narg(coverage),
+  unread_entries_only = sqlc.narg(unread_entries_only),
+  file_count = sqlc.narg(file_count),
+  size_bytes = sqlc.narg(size_bytes),
+  allocated_bytes = sqlc.narg(allocated_bytes),
+  unsized_files = sqlc.arg(unsized_files),
+  unmeasured_entries = sqlc.arg(unmeasured_entries),
+  observed_from = sqlc.narg(observed_from),
+  observed_at = sqlc.narg(observed_at),
+  report_format = sqlc.narg(report_format),
+  hierarchical_namespace = sqlc.narg(hierarchical_namespace),
+  manifest_sha256 = sqlc.narg(manifest_sha256)
+WHERE inventory_id = sqlc.arg(inventory_id)
+  AND ownership <> 'managed'
+  AND (cancel_requested_at IS NOT NULL) = CAST(sqlc.arg(cancel_seen) AS INTEGER)
+  AND status IN ('pending', 'running', 'canceling');
+
 -- name: GetImportedInventory :one
 SELECT
   *
@@ -227,9 +293,9 @@ LEFT JOIN inventory_selections AS h
 WHERE inventories.storage_pk = sqlc.arg(storage_pk)
   AND inventories.status IN ('pending', 'running', 'canceling');
 
--- name: ListActiveManagedInventories :many
--- Every managed inventory that is pending, running or canceling, with
--- its storage: those a reader asks whether a process still carries.
+-- name: ListActiveInventories :many
+-- Every inventory that is pending, running or canceling, with its storage:
+-- those a reader asks whether a process still carries.
 SELECT
   sqlc.embed(inventories),
   CAST(storages.resource_kind AS TEXT) AS resource_kind,
@@ -240,8 +306,7 @@ JOIN storages
   ON storages.storage_pk = inventories.storage_pk
 LEFT JOIN inventory_selections AS h
   ON h.storage_pk = inventories.storage_pk
-WHERE inventories.ownership = 'managed'
-  AND inventories.status IN ('pending', 'running', 'canceling')
+WHERE inventories.status IN ('pending', 'running', 'canceling')
 ORDER BY inventories.inventory_pk;
 
 -- name: MarkInventoryStarting :execrows

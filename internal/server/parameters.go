@@ -43,6 +43,7 @@ var queryParameters = map[string][]string{
 	"GET /api/v1/machines/{machine}/mounts":                  {"all"},
 	"GET /api/v1/cloud-accounts":                             {"limit", "cursor"},
 	"GET /api/v1/inventories":                                {"storage", "status", "limit", "cursor"},
+	"GET /api/v1/inventories/{inventory}":                    {"analysis"},
 	"PUT /api/v1/storage/{storage}/drop-offs/{handle}/files": {"handle", "name"},
 }
 

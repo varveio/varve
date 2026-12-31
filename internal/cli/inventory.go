@@ -295,7 +295,7 @@ func (a *app) newInventoryShow() *cobra.Command {
 		}
 
 		return a.run(command, readRecord, limit, func(ctx context.Context, s *session) error {
-			response, err := s.client.GetInventoryWithResponse(ctx, id)
+			response, err := s.client.GetInventoryWithResponse(ctx, id, nil)
 			if err != nil {
 				return err
 			}

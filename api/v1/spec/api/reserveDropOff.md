@@ -103,10 +103,10 @@ A handle is *not valid* in these cases:
 
 - the server did not issue it, or issued it for another storage or to another user or program;
 - it was reserved for a listing and given to `completePathRefresh`, or reserved for a plan and given to `commitInventory` or to `completePathRefresh` with another `plan_token`;
-- it has expired, and it committed no inventory;
-- it committed an inventory that has since been deleted, or completed a refresh patch;
-- its commit was cut off while the server was recording the inventory, whether or not the inventory was recorded. [A repeat](commitInventory.md#a-repeat-is-safe) still answers one that was.
+- it has expired, and it committed no inventory that completed or still runs;
+- it committed an inventory that completed and has since been deleted, or it completed a refresh patch.
 
+A handle whose commit failed, was canceled or was interrupted is valid until it expires, also when its server ended without a word.
 An operation refuses a handle that is not valid with `INVALID_REQUEST`, `field` `handle` and `reason` `handle_not_valid`.
 The `message` does not say which case holds.
 To go on, the client reserves another drop-off and transfers the files again.
@@ -117,7 +117,7 @@ These are the temporary files at the drop-off. The files the client copied them 
 
 | Where the files are | After a commit | When never committed |
 |---|---|---|
-| `upload`, `server_folder` | The server deletes them. | The server deletes them once the handle has expired. |
+| `upload`, `server_folder` | The server deletes them once the inventory has completed. | The server deletes them once the handle has expired. |
 
 The server deletes what has expired when it starts and periodically while it runs. A request does not wait for it.
 No cleanup deletes the files of an upload or a commit that is running, however long it runs.
@@ -130,9 +130,10 @@ No cleanup deletes the files of an upload or a commit that is running, however l
 | The handle expires while a file is being uploaded | The upload is refused with `handle_not_valid` when its body has arrived. Nothing of it is kept. |
 | The handle expires while its commit runs | The commit goes on to its end. The handle is checked when it begins, and no later. |
 | The storage is removed while a file is being uploaded | The upload is refused with `STORAGE_NOT_FOUND`. |
-| The storage is removed while a commit runs | The removal succeeds, and takes the inventory if the commit had recorded it. The commit deletes its copy and is refused with `STORAGE_NOT_FOUND`. |
+| The storage is removed while a commit runs | The removal is refused with `INVENTORY_ACTIVE`. |
 | A file is uploaded while the drop-off is being committed | The upload is `UNAVAILABLE`. |
 | A drop-off is committed while a file is being uploaded to it | The commit is `UNAVAILABLE`. |
-| Two commits of one handle, or two uploads of one `name` to it | The second is `UNAVAILABLE`. |
+| A handle is committed again while its commit runs | [The repeat](commitInventory.md#a-repeat-is-safe) answers the running inventory. |
+| Two uploads of one `name` to one handle | The second is `UNAVAILABLE`. |
 | The Bucket's reader changes before the commit | The commit is refused, as [*Who may send a listing*](#who-may-send-a-listing) says. |
 | The Bucket's reader changes after the commit, and the commit is repeated | [The repeat](commitInventory.md#a-repeat-is-safe) answers what was recorded. It reads and changes nothing. |

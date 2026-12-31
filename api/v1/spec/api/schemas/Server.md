@@ -80,16 +80,16 @@ A server enforces bounded capacities, concurrency limits, and timeouts on drop-o
 | Bytes in one drop-off (`max_bytes` from `Server.drop_offs`) | Status 413 for `upload`, `too_large` at commit |
 | Bytes of a listing named by `location` | `too_large` |
 | Open drop-offs per storage or server (listings and patches together) | `reserveDropOff` is `UNAVAILABLE` |
-| Total staging bytes across drop-offs and running copies, or disk full | `uploadDropOffFile`, `commitInventory` or `completePathRefresh` is `UNAVAILABLE` |
+| Total staging bytes across drop-offs and running copies, or disk full | `uploadDropOffFile` or `completePathRefresh` is `UNAVAILABLE`, and the inventory of a commit fails with it |
 | Files in one `upload` drop-off | `too_many_files` |
 | Parts or manifest bytes in `manifest.json` or `patch.json` | `not_a_listing` or `not_a_patch` |
 | Concurrent uploads, or concurrent commits and patch completions together | `uploadDropOffFile`, `commitInventory` or `completePathRefresh` is `UNAVAILABLE` |
 | Time for one uploaded file to arrive (total or idle) | Status 408 |
-| Time for a commit to read, copy, check, record, and activate (2 hours) | Status 408 before recording, and [`use_not_finished`](../commitInventory.md#record-it-then-put-it-in-use) after |
 | Time for a patch completion before asking the record to publish (30 minutes) | Status 408 |
 | Per-read key-index or decoder memory limits | `index_too_large`, `not_a_listing`, or `not_a_patch` |
 | Life of a handle (24 hours for a listing; the plan's `expires_at` for a patch) | `handle_not_valid` |
 
+A commit has no time limit ([*How it ends*](../commitInventory.md#how-it-ends)).
 A drop-off is *open* from its reservation until it is committed, completed, or expires.
 The bytes of an expired drop-off or removed storage count until deleted.
 The limits do not reserve disk space, and files written directly to a `server_folder` are not counted against the server's upload byte total.

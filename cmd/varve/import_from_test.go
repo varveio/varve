@@ -4,9 +4,7 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/cli"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestWhoMayNameAListingsAddress asks each server that varve starts to import
@@ -38,9 +36,14 @@ func TestWhoMayNameAListingsAddress(t *testing.T) {
 
 	served := func(t *testing.T, address, token string) string {
 		t.Helper()
-		reason := ""
-		for _, call := range []struct{ route, body string }{{"/storage", bucket}, {"/storage/archive/inventories/commit", commit}} {
-			request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, address+"/api/v1"+call.route, strings.NewReader(call.body))
+		type failure struct{ Details struct{ Reason string } }
+		var answer struct {
+			Error     *failure // Of a refusal, and of getInventory's inventory.
+			Status    string
+			Inventory struct{ ID string }
+		}
+		ask := func(method, route, body string) {
+			request, err := http.NewRequestWithContext(t.Context(), method, address+"/api/v1"+route, strings.NewReader(body))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -54,17 +57,23 @@ func TestWhoMayNameAListingsAddress(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var answer struct {
-				Error struct{ Details struct{ Reason string } }
-			}
-			err = json.NewDecoder(response.Body).Decode(&answer)
-			response.Body.Close()
-			if err != nil {
+			defer response.Body.Close()
+			if err := json.NewDecoder(response.Body).Decode(&answer); err != nil {
 				t.Fatal(err)
 			}
-			reason = answer.Error.Details.Reason
 		}
-		return reason
+		ask(http.MethodPost, "/storage", bucket)
+		ask(http.MethodPost, "/storage/archive/inventories/commit", commit)
+		if answer.Error == nil {
+			swathtest.Poll(t, "the import", func() bool {
+				ask(http.MethodGet, "/inventories/"+answer.Inventory.ID, "")
+				return answer.Status != "running"
+			})
+		}
+		if answer.Error == nil {
+			t.Fatalf("the import ended %s, want it refused or failed", answer.Status)
+		}
+		return answer.Error.Details.Reason
 	}
 
 	for _, test := range []struct{ name, from, want string }{
@@ -124,10 +133,21 @@ func TestWhoMayNameAListingsAddress(t *testing.T) {
 		if _, err := client.AddStorageWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(bucket)); err != nil {
 			t.Fatal(err)
 		}
-		_, err = client.CommitInventoryWithResponse(context.Background(), "archive", apiv1.CommitInventoryRequest{Location: new("s3://datasets/run/")})
-		refusal, ok := errors.AsType[*apierr.Error](err)
-		if !ok || refusal.Details()["reason"] != "location_unreadable" {
-			t.Errorf("commitInventory = %v, want location_unreadable", err)
+		started, err := client.CommitInventoryWithResponse(t.Context(), "archive", apiv1.CommitInventoryRequest{Location: new("s3://datasets/run/")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		inventory := started.JSON201.Inventory
+		swathtest.Poll(t, "the import", func() bool {
+			answer, err := client.GetInventoryWithResponse(t.Context(), inventory.ID, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inventory = *answer.JSON200
+			return inventory.Status != apiv1.InventoryStatusRunning
+		})
+		if inventory.Error == nil || inventory.Error.Details["reason"] != "location_unreadable" {
+			t.Errorf("the import ended %s for %v, want location_unreadable", inventory.Status, inventory.Error)
 		}
 	})
 }

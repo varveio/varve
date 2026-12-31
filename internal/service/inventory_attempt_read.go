@@ -63,6 +63,16 @@ func (store *settlingStore) SettleListing(ctx context.Context, settlement storag
 	return writable.SettleListing(ctx, settlement, home, plan)
 }
 
+// SettleCommit settles through the record opened for writing.
+func (store *settlingStore) SettleCommit(ctx context.Context, settlement storage.CommitSettlement, home string) (bool, []storage.ListingFiles, error) {
+	writable, err := store.openWritable(ctx)
+	if err != nil {
+		return false, nil, err
+	}
+	defer store.inUse.Done()
+	return writable.SettleCommit(ctx, settlement, home)
+}
+
 // ClaimRegistrationObservation claims through the record opened for writing.
 func (store *settlingStore) ClaimRegistrationObservation(ctx context.Context, id extid.StorageID, path string, key storage.RegistrationKey, replace bool) (storage.FirstObservationClaim, error) {
 	writable, err := store.openWritable(ctx)

@@ -367,69 +367,6 @@ func TestARecordedHandleNamesNoDropOff(t *testing.T) {
 	}
 }
 
-// TestADropOffMarkedAsRecording treats a recording drop-off as busy while its
-// commit runs and as over once the commit releases the lock without clearing it.
-func TestADropOffMarkedAsRecording(t *testing.T) {
-	for _, asked := range []string{"an upload", "a commit", "a cleanup"} {
-		t.Run(asked, func(t *testing.T) {
-			home := newHome(t)
-			drops, other := home.serve(t), home.serve(t)
-			made := reserve(t, drops, lake, dropoff.Upload)
-			mustPut(t, drops, made.Handle, "a", "1")
-			upload := func() error { _, err := put(t, other, made.Handle, "b", "2"); return err }
-			commit := func() error { _, err := openTo(other, lake, made.Handle); return err }
-			held := mustOpen(t, drops, made.Handle)
-			if err := held.Recording(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			wantRefusal(t, upload(), busy)
-			wantRefusal(t, commit(), busy)
-			if err := other.Clean(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			home.wantFiles(t, map[string]string{"a": "1"})
-
-			// Simulate a process ending without running background cleanup.
-			drops.Close()
-			held.Close()
-			switch asked {
-			case "an upload":
-				wantRefusal(t, upload(), badHandle)
-			case "a commit":
-				wantRefusal(t, commit(), badHandle)
-			}
-			if err := other.Clean(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			home.wantFiles(t, map[string]string{})
-			wantRefusal(t, upload(), badHandle)
-			wantRefusal(t, commit(), badHandle)
-		})
-	}
-}
-
-// TestADropOffThatWasNotRecorded verifies NotRecorded restores a drop-off for
-// subsequent cleanup and commits.
-func TestADropOffThatWasNotRecorded(t *testing.T) {
-	home := newHome(t)
-	drops, other := home.serve(t), home.serve(t)
-	made := reserve(t, drops, lake, dropoff.Upload)
-	mustPut(t, drops, made.Handle, "a", "1")
-	for range 2 {
-		held := mustOpen(t, drops, made.Handle)
-		if err := errors.Join(held.Recording(t.Context()), held.NotRecorded(t.Context())); err != nil {
-			t.Fatal(err)
-		}
-		held.Close()
-		if err := other.Clean(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	held := mustOpen(t, other, made.Handle)
-	defer held.Close()
-	wantContent(t, held, "a", "1")
-}
-
 func TestOpenFileFollowsNoLink(t *testing.T) {
 	home := newHome(t)
 	drops := home.serve(t)
@@ -547,5 +484,43 @@ func TestPlanDropOffBindingAndHeldFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Dir(filesPath)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("expired plan drop-off folder still exists after Clean: %v", err)
+	}
+}
+
+// committedInventories answers what the record knows of a commit key.
+type committedInventories func() (storage.InventoryRecord, bool, error)
+
+func (answer committedInventories) FindCommittedInventory(context.Context, extid.StorageID, string) (storage.InventoryRecord, bool, error) {
+	return answer()
+}
+
+// TestADropOffIsOverOnceItsInventoryIsComplete goes by the status of the
+// inventory that a commit of the handle recorded: one on its way, or that ended
+// otherwise, keeps the files for a repeat.
+func TestADropOffIsOverOnceItsInventoryIsComplete(t *testing.T) {
+	unreadable := errors.New("the record cannot be read")
+	for _, test := range []struct {
+		name   string
+		status storage.InventoryStatus
+		found  bool
+		err    error
+		over   bool
+		fails  error
+	}{
+		{name: "no commit"},
+		{name: "running", status: storage.InventoryRunning, found: true},
+		{name: "interrupted", status: storage.InventoryInterrupted, found: true},
+		{name: "completed", status: storage.InventoryCompleted, found: true, over: true},
+		{name: "no storage", err: storage.ErrStorageNotFound, over: true},
+		{name: "no answer", err: unreadable, fails: unreadable},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			over, err := dropoff.OverByRecord(committedInventories(func() (storage.InventoryRecord, bool, error) {
+				return storage.InventoryRecord{Status: test.status}, test.found, test.err
+			}))(t.Context(), lake, "key")
+			if over != test.over || !errors.Is(err, test.fails) {
+				t.Errorf("over = %v, %v, want %v, %v", over, err, test.over, test.fails)
+			}
+		})
 	}
 }

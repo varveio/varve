@@ -60,6 +60,9 @@ func TestAReceivedInventoryIsShownAtNoFolder(t *testing.T) {
 		t.Fatalf("commitInventory = %d %v", status, sent)
 	}
 	id := received["id"].(string)
+	if ended := record.ended(t, received); ended["status"] != "completed" {
+		t.Fatalf("the inventory ended as %v, want it completed", ended)
+	}
 	if info, err := os.Stat(filepath.Join(record.backend.ListingHome, "inventories", record.id, id)); err != nil || !info.IsDir() {
 		t.Fatalf("the received listing's folder: %v", err)
 	}

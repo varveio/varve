@@ -1,0 +1,65 @@
+type: object
+description: |
+  An analysis of an inventory in use (`analyzeInventory`), running or
+  ended, as the server that makes it knows it.
+
+  The full rules are in spec/api/analyzeInventory.md.
+required: [id, status, started_at, progress, result, error]
+properties:
+  id:
+    allOf:
+      - $ref: 'AnalysisID.yaml'
+    description: >-
+      Which analysis it is. Each start gets another, and a request that
+      joins one on its way is answered with that one's.
+  status:
+    allOf:
+      - $ref: 'InventoryStatus.yaml'
+    description: >-
+      Where the analysis is, in the words of an inventory's status:
+      `running`; `canceling`, asked to stop and not stopped yet;
+      `completed`, its totals stored; or `failed`, `canceled` or
+      `interrupted` (the server that made it was stopping), nothing stored.
+      It is never `pending`.
+  started_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: When the analysis began.
+  progress:
+    oneOf:
+      - $ref: 'InventoryProgress.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryProgress
+    description: >-
+      How much of the listing has been read, while the analysis is
+      `running` or `canceling`; null before the first of it is read and in
+      every other status.
+  result:
+    oneOf:
+      - $ref: 'InventoryAnalysis.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryAnalysis
+    description: What was counted and stored, once it is `completed`; null in every other status.
+  error:
+    oneOf:
+      - $ref: 'ErrorBody.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: ErrorBody
+    description: >-
+      Why it is `failed`, such as `INVENTORY_NOT_USABLE` or
+      `INVENTORY_CONFLICT` (spec/api/analyzeInventory.md); null in every
+      other status.
+example:
+  id: ana_d6jgb1gfctc5g3p2m7l0
+  status: running
+  started_at: '2026-11-26T09:18:40.000000000Z'
+  progress:
+    entry_count: 31200000
+    size_bytes: 844102266880
+    allocated_bytes: null
+    updated_at: '2026-11-26T09:20:14.000000000Z'
+  result: null
+  error: null

@@ -62,18 +62,23 @@ func TestCommitInventoryAnswers(t *testing.T) {
 	body := commitBody(t, map[string]any{"handle": handle, "manifest_digest": digest, "imported_from": "/old", "use": false})
 	status, first := record.post(t, commitScratch, "application/json", body)
 	inventory, _ := first["inventory"].(map[string]any)
-	if status != http.StatusCreated || first["created"] != true || inventory["origin"] != "imported" || inventory["imported_from"] != "/old" || inventory["in_use"] != false {
+	if status != http.StatusCreated || first["created"] != true || inventory["status"] != "running" || inventory["origin"] != "imported" || inventory["imported_from"] != "/old" {
 		t.Fatalf("commitInventory = %d %v", status, first)
 	}
+	ended := record.ended(t, inventory)
+	if ended["status"] != "completed" || ended["in_use"] != false {
+		t.Fatalf("the inventory ended as %v, want it completed and not in use", ended)
+	}
 	status, again := record.post(t, commitScratch, "application/json", body)
-	if status != http.StatusOK || again["created"] != false || !reflect.DeepEqual(again["inventory"], first["inventory"]) {
-		t.Fatalf("commitInventory again = %d %v, want 200 with %v", status, again, first["inventory"])
+	if status != http.StatusOK || again["created"] != false || !reflect.DeepEqual(again["inventory"], any(ended)) {
+		t.Fatalf("commitInventory again = %d %v, want 200 with %v", status, again, ended)
 	}
 }
 
 // TestCommitInventoryRefusals is in the order of the operation's checks: each
 // request also breaks a later one, but the one whose listing is all sent. A
-// location is not built. No refusal commits a drop-off.
+// location is not built. No refusal commits a drop-off, nor does a commit whose
+// listing is not there, which fails.
 func TestCommitInventoryRefusals(t *testing.T) {
 	record := newSendRecord(t)
 	client, digest := record.dropListing(t, "client")
@@ -107,18 +112,38 @@ func TestCommitInventoryRefusals(t *testing.T) {
 		{"no storage", "absent", map[string]any{"handle": "x", "manifest_digest": zeros}, 404, "STORAGE_NOT_FOUND", map[string]any{"storage": "absent"}},
 		{"a handle not issued", "scratch", map[string]any{"handle": "x", "manifest_digest": zeros, "imported_from": "/old"}, 400, "INVALID_REQUEST", notValid},
 		{"imported_from of a client's", "scratch", map[string]any{"handle": client, "manifest_digest": zeros, "imported_from": "/old"}, 400, "INVALID_REQUEST", field("imported_from")},
-		{"nothing sent", "scratch", map[string]any{"handle": unsent, "manifest_digest": zeros, "imported_from": strings.Repeat("é", 4096)}, 400, "INVALID_INVENTORY", map[string]any{"storage_id": record.id, "location": nil, "reason": "not_a_listing"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			status, answer := record.post(t, "/storage/"+test.storage+"/inventories/commit", "application/json", commitBody(t, test.body))
 			wantFailure(t, status, answer, test.status, test.code, test.details)
 		})
 	}
+	status, answer := record.post(t, commitScratch, "application/json", commitBody(t, map[string]any{"handle": unsent, "manifest_digest": zeros, "imported_from": strings.Repeat("é", 4096)}))
+	if status != http.StatusCreated {
+		t.Fatalf("the commit of nothing sent = %d %v, want 201", status, answer)
+	}
+	ended := record.ended(t, answer["inventory"].(map[string]any))
+	failure, _ := ended["error"].(map[string]any)
+	if ended["status"] != "failed" || failure["code"] != "INVALID_INVENTORY" || !reflect.DeepEqual(failure["details"], map[string]any{"storage_id": record.id, "location": nil, "reason": "not_a_listing"}) {
+		t.Fatalf("the commit of nothing sent ended as %v, want it failed as not_a_listing", ended)
+	}
 	for handle, digest := range map[string]string{client: digest, imported: importedDigest} {
-		if status, answer := record.post(t, commitScratch, "application/json", commitBody(t, map[string]any{"handle": handle, "manifest_digest": digest})); status != http.StatusCreated {
+		status, answer := record.post(t, commitScratch, "application/json", commitBody(t, map[string]any{"handle": handle, "manifest_digest": digest}))
+		if status != http.StatusCreated {
 			t.Fatalf("the handle after its refusals = %d %v, want 201", status, answer)
 		}
+		if ended := record.ended(t, answer["inventory"].(map[string]any)); ended["status"] != "completed" {
+			t.Fatalf("the inventory of the handle after its refusals ended as %v, want it completed", ended)
+		}
 	}
+}
+
+// ended reads inventory until its commit has ended.
+func (record sendRecord) ended(t *testing.T, inventory map[string]any) map[string]any {
+	t.Helper()
+	return swathtest.WaitEnded(t, func(_, target, _ string) (int, map[string]any) {
+		return httpGet(t, record.url+strings.TrimPrefix(target, "/api/v1"))
+	}, inventory["id"].(string))
 }
 
 func TestCommitInventoryNeedsDropOffs(t *testing.T) {

@@ -9,7 +9,6 @@ import { type ReportFormat, reportFormatsQuery } from "../api/v1/reportFormats";
 import { APIFailure } from "../api/v1/request";
 import { bucketProtocolsQuery, type Protocol } from "../api/v1/protocols";
 import { addStorage, checkNewStorage, type NewStorage, storageKeys, storageListQuery } from "../api/v1/storage";
-import { invalidateAfterUse } from "../inventories/InventoryPanel";
 import { ReportFormatsUnavailable, ReportImportError, ReportImportFields } from "../inventories/ReportImport";
 import { emptyReportDraft, formatsForStorage, type ReportDraft, type ReportErrors, reportExecutionMode, reportImportCommand, reportImportWords, reportRequest, type ReportTarget, selectedReportFormat, serverEligibility } from "../inventories/reportDraft";
 import { AppError, isUnreachable, Unreachable, useOffline } from "../app/App";
@@ -219,11 +218,7 @@ function AddStorageForm() {
 
       if (then === "list") await createInventory(storage.id, false);
       if (then === "report" && reportReq) await createInventory(storage.id, reportReq);
-      if (then === "existing") {
-        await importListing(storage.id, draft.inventoryLocation);
-        // The storage may have existed, with reads of another inventory still cached.
-        await invalidateAfterUse(queryClient, storage.id);
-      }
+      if (then === "existing") await importListing(storage.id, draft.inventoryLocation);
       return storage;
     },
     onSuccess: (storage) => router.navigate({

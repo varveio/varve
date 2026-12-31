@@ -17,9 +17,8 @@ import (
 // TestACallerWhoLeavesDuringAReadOfABucketsListingChangesNothing reads a
 // Bucket's managed inventory in use for a caller who leaves while each
 // read waits for its admission (Options.Admit): a registration's first
-// observation, a refresh from the inventory, the resolution of a path, a
-// build of the stored totals, and a registration's figures once they are
-// built. None records
+// observation, a refresh from the inventory, the resolution of a path, and a
+// registration's figures once the stored totals are built. None records
 // anything, none falls back to a live read of the Bucket, and none reads
 // the listing again once its caller has left.
 func TestACallerWhoLeavesDuringAReadOfABucketsListingChangesNothing(t *testing.T) {
@@ -67,20 +66,12 @@ func TestACallerWhoLeavesDuringAReadOfABucketsListingChangesNothing(t *testing.T
 			method: http.MethodGet, target: "/api/v1/storage/lake/path?path=runs",
 		},
 		{
-			name: "build", frame: "AnalyzeInventory",
-			method: http.MethodPost, target: "/api/v1/storage/lake/inventories/analyze", body: `{}`,
-			check: func(t *testing.T) {
-				if complete() {
-					t.Error("the stored totals are complete, want them as they were")
-				}
-			},
-		},
-		{
 			name: "registration figures", frame: "registrationFigures",
 			method: http.MethodPost, target: "/api/v1/storage/lake/paths", body: `{"path": "runs/2/", "refresh": false}`,
 			before: func() {
-				if status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories/analyze", `{}`); status != http.StatusOK || !complete() {
-					t.Fatalf("analyzeInventory = %d %v", status, answer)
+				swathtest.Analyzed(t, record.Lister.Serve, "lake", `{}`)
+				if !complete() {
+					t.Fatal("the stored totals are not complete after an analysis")
 				}
 			},
 			check: func(t *testing.T) {

@@ -10,7 +10,7 @@
 
 ## A listing the command sends
 
-The command waits for the whole listing, and then for the server's answer. `--no-wait` is refused with `INVALID_REQUEST`, exit 1, before anything is listed.
+The command waits for the whole listing, and then until the server has read it. `--no-wait` is refused with `INVALID_REQUEST`, exit 1, before anything is listed.
 It prints [the inventory line](#the-inventory-line) and the notes and errors of this page, as for a listing the server made.
 It exits 1 when the inventory was not put in use.
 [How the files travel](../sending-a-listing.md#choose-how-the-files-travel), and [each refusal with its exit code](../sending-a-listing.md#refusals), are the same for every command that sends a listing.

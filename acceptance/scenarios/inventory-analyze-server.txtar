@@ -1,0 +1,50 @@
+# Through a server, inventory analyze starts the analysis in one request, which
+# is answered before the inventory has been read, and then asks for the
+# inventory until the analysis has ended. What it prints is the analysis. The
+# server alone knows of it: once it has stopped, analysis is null.
+
+cp $SCENARIO_HELPERS/s3-inventory-listing.zip.b64 listing.zip.b64
+cp $SCENARIO_HELPERS/serve-front.py front.py
+
+stdin listing.zip.b64
+exec python3 -m base64 -d
+cp stdout listing.zip
+exec python3 -m zipfile -e listing.zip .
+varve storage add s3://fixture-bucket --slug sample --s3-region us-east-1
+varve inventory import sample listing
+
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+freeport FRONT
+exec python3 front.py $FRONT $PORT &
+waitfor tcp 127.0.0.1:$FRONT
+env TOKEN=$VARVE_HOME/serve-token
+varve inventory analyze sample -o json --endpoint http://127.0.0.1:$FRONT --token-file $TOKEN
+cp stdout analysis.json
+exec python3 sent.py
+cmp stdout analyzed.txt
+varve inventory list sample -o json --endpoint http://127.0.0.1:$PORT --token-file $TOKEN
+stdin stdout
+exec jq -e --slurpfile printed analysis.json '.items[0].analysis | .status == "completed" and .result == $printed[0]'
+interrupt
+
+varve inventory list sample -o json
+stdin stdout
+exec jq -e '.items[0] | has("analysis") and .analysis == null'
+-- sent.py --
+# The requests of the analysis alone, in order, a read repeated in a row shown
+# once, with LF line ends on Windows too.
+import sys
+
+sys.stdout.reconfigure(newline="\n")
+last = ""
+for line in open("requests"):
+    if "/inventories" in line and not (line == last and line.startswith("GET ")):
+        print(line, end="")
+        last = line
+-- analyzed.txt --
+POST /api/v1/storage/sample/inventories/analyze
+GET /api/v1/inventories/INVENTORY

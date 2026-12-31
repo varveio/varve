@@ -6,10 +6,12 @@ package cli
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -31,7 +33,7 @@ func (a *app) newInventoryUse() *cobra.Command {
 		}
 
 		return a.run(command, writeRecord, thingLimit, func(ctx context.Context, s *session) error {
-			read, err := s.client.GetInventoryWithResponse(ctx, id)
+			read, err := s.client.GetInventoryWithResponse(ctx, id, nil)
 			if err != nil {
 				return err
 			}
@@ -72,7 +74,7 @@ func (a *app) newInventoryUse() *cobra.Command {
 func (a *app) newInventoryCancel() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "cancel INVENTORY",
-		Short: "Stop a listing",
+		Short: "Stop a listing, an import or an analysis",
 		Args:  operands([]string{"INVENTORY"}, 0, false),
 	}
 	operationCommand(command)
@@ -103,11 +105,16 @@ func (a *app) newInventoryCancel() *cobra.Command {
 			}
 
 			receipt := inventory.ID + " is not active; nothing changed"
+			analysis := inventory.Analysis
 			switch {
+			case canceled.Changed && inventory.Status == apiv1.InventoryStatusCompleted && analysis != nil:
+				receipt = "Requested stop of the analysis of " + inventory.ID
 			case canceled.Changed:
 				receipt = "Requested stop of " + inventory.ID
 			case inventory.Status == apiv1.InventoryStatusCanceling:
 				receipt = inventory.ID + " is stopping already; nothing changed"
+			case analysis != nil && analysis.Status == apiv1.InventoryStatusCanceling:
+				receipt = "the analysis of " + inventory.ID + " is stopping already; nothing changed"
 			}
 			if _, err := fmt.Fprintln(stdout, receipt); err != nil {
 				return err
@@ -116,7 +123,13 @@ func (a *app) newInventoryCancel() *cobra.Command {
 				return err
 			}
 
-			return s.writeInventory(ctx, stdout, nil, inventory)
+			if err := s.writeInventory(ctx, stdout, nil, inventory); err != nil {
+				return err
+			}
+			if s.endpoint == "" && !canceled.Changed && analysis == nil && inventory.InUse && strings.HasPrefix(inventory.StorageID, string(extid.Bucket)+"_") {
+				a.note(command, "this command cannot see an analysis that a running server makes", step{"to stop one", a.commandLine(programName+" inventory cancel", inventory.ID, "--endpoint", "URL")})
+			}
+			return nil
 		})
 	}
 

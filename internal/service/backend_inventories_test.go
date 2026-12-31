@@ -37,6 +37,14 @@ type wiredRecord struct {
 	home  Home
 }
 
+// serving is Call for a helper that serves requests of any record.
+func (record wiredRecord) serving(t *testing.T) func(method, target, body string) (int, map[string]any) {
+	return func(method, target, body string) (int, map[string]any) {
+		t.Helper()
+		return record.Call(t, method, target, body)
+	}
+}
+
 // newWiredRecord opens a new record composed with teststorage's cursor
 // secret, so that a test may serve a Service of teststorage's beside the
 // record's Explore.
@@ -127,15 +135,15 @@ func TestImportRecordsACopy(t *testing.T) {
 	}
 	inventory := imported["inventory"].(map[string]any)
 	id, _ := inventory["id"].(string)
-	if !strings.HasPrefix(id, "inv_") || inventory["created_at"] != inventory["finished_at"] {
+	if !strings.HasPrefix(id, "inv_") || inventory["created_at"].(string) > inventory["finished_at"].(string) {
 		t.Fatalf("inventory = %v", inventory)
 	}
 	want := map[string]any{
 		"id": id, "storage_id": storageID, "origin": "imported", "files_kept": "in_record", "refreshable": true,
 		"imported_from": listing, "status": "completed",
-		"in_use": false, "location": filepath.Join(record.home.InventoriesDirectory(), storageID, id), "scope_prefix": nil, "anonymous": false,
+		"analysis": nil, "in_use": false, "location": filepath.Join(record.home.InventoriesDirectory(), storageID, id), "scope_prefix": nil, "anonymous": false,
 		"created_at": inventory["created_at"], "attempt": nil, "attempt_started_at": nil,
-		"finished_at": inventory["created_at"], "cancel_requested_at": nil, "resumable": false,
+		"finished_at": inventory["finished_at"], "cancel_requested_at": nil, "resumable": false,
 		"progress": nil, "error": nil, "use_error": nil, "deleted_inventory_ids": []any{},
 		"result": map[string]any{
 			"artifact_state":      "available",
@@ -183,9 +191,9 @@ func TestImportOfAFilesystemIsAListingOfItsRoot(t *testing.T) {
 	work := created.ID
 
 	status, answer := record.Importing(t, work, map[string]any{"location": swathtest.LocalAt(t, swathtest.LocalEntries, root+"-other"), "use": false})
-	swathtest.WantError(t, "a listing of another root", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "other_storage"})
+	swathtest.WantImportFailed(t, "a listing of another root", status, answer, map[string]any{"reason": "other_storage"})
 	status, answer = record.Importing(t, work, map[string]any{"location": swathtest.GCSListing(t), "use": false})
-	swathtest.WantError(t, "a Bucket's listing", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "other_storage"})
+	swathtest.WantImportFailed(t, "a Bucket's listing", status, answer, map[string]any{"reason": "other_storage"})
 
 	status, imported := record.Importing(t, work, map[string]any{"location": swathtest.LocalAt(t, swathtest.LocalEntries, root), "use": false})
 	if status != http.StatusCreated {
@@ -254,13 +262,13 @@ func TestImportRefusesByTheContractsOrder(t *testing.T) {
 		{"an az:// URI with no container", "fixture-gcs", map[string]any{"location": "az://account/"}, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "location"}},
 		{"an az:// URI of no form", "fixture-gcs", map[string]any{"location": "az://"}, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "location"}},
 		{"a URI with no bucket", "fixture-gcs", map[string]any{"location": "gs:///listing/"}, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "location"}},
-		{"a folder with no listing", "fixture-gcs", map[string]any{"location": t.TempDir(), "use": false}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "not_a_listing"}},
-		{"a listing without its end", "fixture-gcs", map[string]any{"location": noEnd, "use": false}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "not_a_listing"}},
-		{"a part linked from outside", "fixture-gcs", map[string]any{"location": partOutside, "use": false}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "not_a_regular_file", "part": "data/part-00000.parquet"}},
-		{"another digest", "fixture-gcs", map[string]any{"location": swathtest.GCSListing(t), "use": false, "manifest_digest": wrongDigest}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "digest_mismatch"}},
-		{"another bucket", "fixture-gcs", map[string]any{"location": otherBucket, "use": false}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "other_storage"}},
-		{"a Filesystem's listing", "fixture-gcs", map[string]any{"location": localListing, "use": false}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "other_storage"}},
-		{"a listing of a prefix", "fixture-gcs", map[string]any{"location": scoped, "use": false}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "scoped"}},
+		{"a folder with no listing", "fixture-gcs", map[string]any{"location": t.TempDir(), "use": false}, http.StatusCreated, "INVALID_INVENTORY", map[string]any{"reason": "not_a_listing"}},
+		{"a listing without its end", "fixture-gcs", map[string]any{"location": noEnd, "use": false}, http.StatusCreated, "INVALID_INVENTORY", map[string]any{"reason": "not_a_listing"}},
+		{"a part linked from outside", "fixture-gcs", map[string]any{"location": partOutside, "use": false}, http.StatusCreated, "INVALID_INVENTORY", map[string]any{"reason": "not_a_regular_file", "part": "data/part-00000.parquet"}},
+		{"another digest", "fixture-gcs", map[string]any{"location": swathtest.GCSListing(t), "use": false, "manifest_digest": wrongDigest}, http.StatusCreated, "INVALID_INVENTORY", map[string]any{"reason": "digest_mismatch"}},
+		{"another bucket", "fixture-gcs", map[string]any{"location": otherBucket, "use": false}, http.StatusCreated, "INVALID_INVENTORY", map[string]any{"reason": "other_storage"}},
+		{"a Filesystem's listing", "fixture-gcs", map[string]any{"location": localListing, "use": false}, http.StatusCreated, "INVALID_INVENTORY", map[string]any{"reason": "other_storage"}},
+		{"a listing of a prefix", "fixture-gcs", map[string]any{"location": scoped, "use": false}, http.StatusCreated, "INVALID_INVENTORY", map[string]any{"reason": "scoped"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if test.name == "a part linked from outside" {
@@ -273,8 +281,14 @@ func TestImportRefusesByTheContractsOrder(t *testing.T) {
 			}
 
 			status, answer := record.Importing(t, test.storage, test.members)
-			swathtest.WantError(t, test.name, status, answer, test.status, test.code, test.details)
-			message := answer["error"].(map[string]any)["message"].(string)
+			failure := answer
+			if test.code == "INVALID_INVENTORY" {
+				swathtest.WantImportFailed(t, test.name, status, answer, test.details)
+				failure = answer["inventory"].(map[string]any)
+			} else {
+				swathtest.WantError(t, test.name, status, answer, test.status, test.code, test.details)
+			}
+			message := failure["error"].(map[string]any)["message"].(string)
 			// A refusal can echo the caller's location, including its temp directory.
 			listingMessage := message
 			if location, ok := test.members["location"].(string); ok {
@@ -286,9 +300,9 @@ func TestImportRefusesByTheContractsOrder(t *testing.T) {
 		})
 	}
 
-	// No refusal recorded anything, nor left a copy.
-	if page := record.Inventories(t, ""); page["total"] != float64(0) {
-		t.Fatalf("listInventories = %v", page)
+	// Only a listing at fault recorded anything, and nothing left a copy.
+	if all, failed := record.Inventories(t, ""), record.Inventories(t, "status=failed"); all["total"] != float64(7) || failed["total"] != float64(7) {
+		t.Fatalf("listInventories = %v, want the 7 failed alone", all)
 	}
 	entries, err := os.ReadDir(filepath.Join(record.home.InventoriesDirectory(), storageID))
 	if err != nil && !os.IsNotExist(err) || len(entries) != 0 {
@@ -296,9 +310,9 @@ func TestImportRefusesByTheContractsOrder(t *testing.T) {
 	}
 }
 
-// TestALocationTheServerDoesNotTake refuses each such address by its text
-// alone, as not_a_listing, and cleans none into another
-// (api/v1/spec/api/commitInventory-checks.md#an-address-the-server-takes).
+// TestALocationTheServerDoesNotTake fails the import of each such address by its
+// text alone, as not_a_listing, and cleans none into another
+// (api/v1/spec/api/commitInventory.md#an-address-the-server-takes).
 func TestALocationTheServerDoesNotTake(t *testing.T) {
 	record := newWiredRecord(t)
 	storageID := record.AddGCSBucket(t, "fixture-gcs")
@@ -316,9 +330,9 @@ func TestALocationTheServerDoesNotTake(t *testing.T) {
 		"gs://fixture-gcs/archive\x7f/",
 	} {
 		status, answer := record.Importing(t, "fixture-gcs", map[string]any{"location": location, "use": false})
-		swathtest.WantError(t, location, status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "not_a_listing", "storage_id": storageID, "location": location})
+		swathtest.WantImportFailed(t, location, status, answer, map[string]any{"reason": "not_a_listing", "storage_id": storageID, "location": location})
 	}
-	if page := record.Inventories(t, ""); page["total"] != float64(0) {
+	if page := record.Inventories(t, "status=completed"); page["total"] != float64(0) {
 		t.Fatalf("listInventories = %v", page)
 	}
 }

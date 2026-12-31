@@ -16,10 +16,9 @@ import (
 
 // inventoryUseRules are the rules of which inventory a storage has in use.
 // A patch selects one (storage.InventorySelection). An import puts one in
-// use automatically, or records why not (storage.InventoryImportStore).
+// use automatically, or records why not (storage.CommitSettler).
 var inventoryUseRules = []rule{
 	{"Selection", testInventorySelection, core},
-	{"RefusalRecorded", testInventoryUseRefusal, core},
 	{"AutomaticPrefix", testAutomaticPrefixUse, core},
 	{"PreparedAtAnOlderManifest", testUsePreparedAtAnOlderManifest, core},
 	{"ObservationWindowSettlement", testInventoryUseObservationWindow, core},
@@ -300,120 +299,28 @@ func testInventorySelection(t *testing.T, s *suite) {
 	}
 }
 
-// refuse records that inventory was refused for reason before the
-// transaction of its use, and returns the refusal.
-func (u inventoryUseRecord) refuse(inventory storage.InventoryRecord, reason string) *storage.InventoryError {
-	u.t.Helper()
-	refusal := storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": reason}}
-	if err := u.store.RecordInventoryUseRefusal(u.ctx(), inventory.ID, refusal); err != nil {
-		u.t.Fatalf("RecordInventoryUseRefusal = %v", err)
-	}
-	return &refusal
-}
-
-// testInventoryUseRefusal records why an inventory was not put in use
-// (RecordInventoryUseRefusal) while a listing of the whole storage is in
-// use. The inventory reads the refusal as its use error, by ID and in the
-// list; it stays completed, and the one in use stays. Put in use since,
-// automatically or by a patch, it has no use error, and none is recorded
-// on it then. A listing of a prefix keeps the use error it had, or none.
-// Recording the refusal of an inventory that is gone writes nothing and is
-// no error.
-func testInventoryUseRefusal(t *testing.T, s *suite) {
-	t.Run("Recorded", func(t *testing.T) {
-		u := newInventoryUseRecord(t, s)
-		u.useWhole()
-		want := u.everything()
-		u.other.UseError = u.refuse(u.other, storage.UseRefusedUnreadable)
-		want[inventoryName(u.other)] = u.other
-		wantHeld(t, "after the refusal", u.everything(), want)
-	})
-	t.Run("Gone", func(t *testing.T) {
-		u := newInventoryUseRecord(t, s)
-		u.useWhole()
-		u.remove(u.other)
-		held := u.everything()
-		u.refuse(u.other, storage.UseRefusedUnreadable)
-		wantHeld(t, "after the refusal", u.everything(), held)
-	})
-	for _, test := range []struct {
-		name string
-		put  func(u inventoryUseRecord)
-	}{
-		{"UsedAutomatically", func(u inventoryUseRecord) { u.use(u.lake, u.other, 5) }},
-		{"UsedByPatch", func(u inventoryUseRecord) {
-			if _, err := u.selecting(&storage.InventorySelection{Use: new(useOf(u.lake, u.other, 5))}, nil); err != nil {
-				u.t.Fatalf("UpdateStorage = %v", err)
-			}
-		}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			u := newInventoryUseRecord(t, s)
-			u.useWhole()
-			u.refuse(u.other, storage.UseRefusedUnreadable)
-			test.put(u)
-			u.count(u.lake)
-			held := u.everything()
-			if used := u.inventory(u.other.ID); !used.InUse || used.UseError != nil {
-				t.Errorf("the inventory put in use = %s, want it in use with no use error", format(used))
-			}
-			u.refuse(u.other, storage.UseRefusedVolumeChanged)
-			wantHeld(t, "after a refusal of the one in use", u.everything(), held)
-		})
-	}
-	for _, test := range []struct {
-		name  string
-		tried bool
-	}{{"PrefixNeverTried", false}, {"PrefixRefusedBefore", true}} {
-		t.Run(test.name, func(t *testing.T) {
-			u := newInventoryUseRecord(t, s)
-			if test.tried {
-				u.prefix.UseError = u.refuse(u.prefix, storage.UseRefusedUnreadable)
-			}
-			wantSame(t, "the prefix's inventory", u.inventory(u.prefix.ID), &u.prefix)
-			u.useWhole()
-			held := u.everything()
-			u.refuse(u.prefix, storage.UseRefusedVolumeChanged)
-			wantHeld(t, "after the refusal", u.everything(), held)
-		})
-	}
-}
-
 // testAutomaticPrefixUse puts a listing of a prefix in use automatically
-// (PutInventoryInUse), as an import does. A listing of the whole storage
-// stays in use, and nothing is written: the prefix keeps its use error, or
-// none. The answer is then neither a change nor a refusal. With no
-// inventory in use, or one of a prefix, it is put in use.
+// (PutInventoryInUse), as an import does, when no inventory is in use, or one of
+// a prefix. testImportUseSkipped has the listing of the whole storage that stays
+// in use.
 func testAutomaticPrefixUse(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name string
 		// inUse puts an inventory in use before, or none.
 		inUse func(u inventoryUseRecord)
-		whole bool
 	}{
-		{"BesideWhole", func(u inventoryUseRecord) { u.useWhole() }, true},
-		{"BesideWholeOnceRefused", func(u inventoryUseRecord) {
-			u.refuse(u.prefix, storage.UseRefusedUnreadable)
-			u.useWhole()
-		}, true},
-		{"BesideNone", func(inventoryUseRecord) {}, false},
+		{"BesideNone", func(inventoryUseRecord) {}},
 		{"BesidePrefix", func(u inventoryUseRecord) {
 			first, _ := u.externalUnder(u.lake, "lab/", "gs://inventories/lab", 5, 1)
 			u.use(u.lake, first, 4)
-		}, false},
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			u := newInventoryUseRecord(t, s)
 			test.inUse(u)
-			held := u.everything()
 			result, err := u.store.PutInventoryInUse(u.ctx(), useOf(u.lake, u.prefix, 5), at(5))
-			if err != nil || result.Changed == test.whole || result.Refusal != nil {
-				t.Fatalf("PutInventoryInUse = (%s, %v), want changed %t and no refusal", format(result), err, !test.whole)
-			}
-			if test.whole {
-				u.wantInUse(&u.whole)
-				wantHeld(t, "after the use", u.everything(), held)
-				return
+			if err != nil || !result.Changed || result.Refusal != nil {
+				t.Fatalf("PutInventoryInUse = (%s, %v), want it changed and no refusal", format(result), err)
 			}
 			u.wantInUse(&u.prefix)
 		})
@@ -425,7 +332,7 @@ func testAutomaticPrefixUse(t *testing.T, s *suite) {
 //
 // While the inventory is in use, the answer is neither a change nor a refusal
 // (StoragePatch.inventory_id, Putting an inventory in use). Once another is, it
-// is storage.ErrSelectionChanged (storage.InventoryImportStore.PutInventoryInUse).
+// is storage.ErrSelectionChanged.
 // Nothing is written in either case. A use prepared at the new manifest is
 // taken.
 func testUsePreparedAtAnOlderManifest(t *testing.T, s *suite) {
@@ -439,12 +346,7 @@ func testUsePreparedAtAnOlderManifest(t *testing.T, s *suite) {
 			lake := r.clientBucket("lake", storage.RetentionLatest)
 			put := func(use storage.InventoryUse, minutes int) (storage.InventoryUseResult, error) {
 				t.Helper()
-				if !test.received {
-					return r.store.PutInventoryInUse(r.ctx(), use, at(minutes))
-				}
-				result, dropped, err := r.store.PutReceivedInventoryInUse(r.ctx(), use, at(minutes), "")
-				wantNone(t, "the files deleted", dropped, nil)
-				return result, err
+				return r.store.PutInventoryInUse(r.ctx(), use, at(minutes))
 			}
 			var listed storage.InventoryRecord
 			if test.received {

@@ -100,8 +100,8 @@ varve inventory import STORAGE LOCATION
 
 ## Operation
 
-- for a folder: [`reserveDropOff`](../api.md#reservedropoff), then [`uploadDropOffFile`](../api.md#uploaddropofffile) for each file when the files travel in requests, then [`commitInventory`](../api.md#commitinventory) (*The calls, in order* in spec/cli/sending-a-listing.md)
-- for an address in an object store: [`commitInventory`](../api.md#commitinventory) alone
+- for a folder: [`reserveDropOff`](../api.md#reservedropoff), then [`uploadDropOffFile`](../api.md#uploaddropofffile) for each file when the files travel in requests, then [`commitInventory`](../api.md#commitinventory) and [`getInventory`](../api.md#getinventory) until it ends (*The calls, in order* in spec/cli/sending-a-listing.md)
+- for an address in an object store: [`commitInventory`](../api.md#commitinventory), then [`getInventory`](../api.md#getinventory) until it ends
 - with `--format` on a remote server when the format, location, storage reader and options allow server-side conversion and the server reports `server_available`: [`createInventory`](../api.md#createinventory) with `report`, then [`getInventory`](../api.md#getinventory) until it ends unless `--no-wait`
 - with `--format` otherwise: converts on the client into a temporary folder, then sends and commits the listing via drop-off
 
@@ -118,11 +118,11 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 - For a Bucket matched by name alone, print the name-match note.
 - If the listing is refused, print the refusal alone.
 
-Columns of `row`: the row of `inventory list` for the inventory the operation answered
+Columns of `row`: the row of `inventory list` for the inventory as it ended
 
 ## Exit code
 
-It exits 1 when `use_error` is not null, as well as for an error ([exit codes](../exit-codes.md)).
+It exits 1 when the inventory did not end `completed`, or its `use_error` is not null, as well as for an error ([exit codes](../exit-codes.md)).
 
 ## Examples
 

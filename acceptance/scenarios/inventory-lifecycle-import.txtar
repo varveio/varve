@@ -150,6 +150,7 @@ gamma!
 {
   "created": true,
   "inventory": {
+    "analysis": null,
     "anonymous": false,
     "attempt": null,
     "attempt_started_at": null,
