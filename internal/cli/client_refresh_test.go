@@ -381,8 +381,13 @@ func TestReadOnClientElsewhere(t *testing.T) {
 
 	unmounted := thisHost()
 	unmounted.locateMount = diskMountLocator(disks[1])
-	runLocal(t, unmounted, listener, "inventory", "create", "scratch").check(t, commandRun{exit: 1,
-		stderr: "error: scratch is a disk of the machine sandbox, not of the one this record is on\n  to run it on sandbox: varve inventory create scratch\n"})
+	// The second value is no machine's slug: without an endpoint it is not read.
+	for _, named := range []string{"", "a/b"} {
+		t.Setenv(machineVariable, named)
+		runLocal(t, unmounted, listener, "inventory", "create", "scratch").check(t, commandRun{exit: 1,
+			stderr: "error: scratch is a disk of the machine sandbox, not of the one this record is on\n  to run it on sandbox: varve inventory create scratch\n"})
+	}
+	t.Setenv(machineVariable, "")
 
 	// Its steps are never those of the machine VARVE_MACHINE names, which write a
 	// marker.
