@@ -106,8 +106,11 @@ func (s *session) clientDiskFor(ctx context.Context, named apiv1.Storage) (*clie
 	if refusal == nil || mine {
 		return disk, refusal, nil
 	}
-	variable, err := s.app.machineVariable()
-	if err != nil || variable != "" || s.endpoint == "" || !absolute || !settings.MarkerRequired {
+	// Without an endpoint the variable is not read, so not even checked.
+	if s.endpoint == "" || !absolute || !settings.MarkerRequired {
+		return nil, nil, nil
+	}
+	if variable, err := s.app.machineVariable(); err != nil || variable != "" {
 		return nil, nil, err
 	}
 	refusal.unnamed = true
