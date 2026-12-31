@@ -247,7 +247,7 @@ func canonical(result Result) Result {
 	if result.Heaviest != nil {
 		floor := LargestFloor(result.Scoped.Bytes)
 		result.Heaviest.Files = slices.DeleteFunc(result.Heaviest.Files, func(file HeavyFile) bool {
-			return file.Size < floor
+			return file.Measure.Bytes < floor
 		})
 	}
 	return result
