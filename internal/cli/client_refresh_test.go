@@ -384,6 +384,11 @@ func TestReadOnClientElsewhere(t *testing.T) {
 	runLocal(t, unmounted, listener, "inventory", "create", "scratch").check(t, commandRun{exit: 1,
 		stderr: "error: scratch is a disk of the machine sandbox, not of the one this record is on\n  to run it on sandbox: varve inventory create scratch\n"})
 
+	// Its steps are never those of the machine VARVE_MACHINE names, which write a
+	// marker.
+	runAgainstOn(t, unmounted, listener, "du", "scratch:a", "--refresh").check(t, commandRun{exit: 1,
+		stderr: "error: the disk is on another machine\n  to list it on sandbox: varve inventory create scratch\n"})
+
 	if run := runAgainstOn(t, h, served, "register", "elsewhere:a", "-o", "json"); run.exit != 0 || !strings.Contains(run.stdout, `"outcome": "skipped"`) {
 		t.Errorf("register elsewhere:a = %+v, want no first measurement", run)
 	}
