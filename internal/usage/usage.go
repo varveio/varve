@@ -570,9 +570,7 @@ type FileRow struct {
 // CollapseSingleChild descends through levels that hold one child and no direct
 // objects, because such a level has nothing to compare. A filter never changes
 // that choice: it is made on every object in scope, so narrowing a view cannot
-// move it. A Bucket's keys give every such level in one walk, so those between
-// the first and the last are walked only where FolderLimit could refuse one
-// (scanPlan.descends). Result.Scope reports the level actually summarized.
+// move it. Result.Scope reports the level actually summarized.
 type Request struct {
 	// FilesystemMeasures requests lengths and allocations from a Filesystem listing
 	// and a partition by nearest registered path.
@@ -1007,17 +1005,12 @@ type ScopeTree struct {
 // package comment and one query per panel. Parallelism, projection, and
 // cancellation become the engine's job.
 func Compute(ctx context.Context, run Run, request Request) (Result, error) {
-	workers := 0
+	workers := 0 // Each scan reads GOMAXPROCS as it starts.
 	if request.CollapseSingleChild {
-		// Read once: GOMAXPROCS can change, and scanPlan.descends must know the walks' workers.
+		// Read once: GOMAXPROCS can change, and descentLimit must know the walks' workers.
 		workers = runtime.GOMAXPROCS(0)
 	}
-	return computeWith(ctx, run, request, workers)
-}
 
-// computeWith is Compute with each walk counted by workers tallies, or where
-// workers is 0 by GOMAXPROCS as each scan starts.
-func computeWith(ctx context.Context, run Run, request Request, workers int) (Result, error) {
 	if err := validate(ctx, run, request); err != nil {
 		return Result{}, err
 	}
@@ -1056,7 +1049,7 @@ func computeWith(ctx context.Context, run Run, request Request, workers int) (Re
 			described, tags = merged.owned()
 		}
 
-		if folder, levels := merged.shape.descent(min(plan.descends(workers), collapseLimit-level)); levels > 0 {
+		if folder, levels := merged.shape.descent(min(plan.descentLimit(workers), collapseLimit-level)); levels > 0 {
 			if level == 0 {
 				requestedTree = &ScopeTree{
 					Direct:        merged.direct,

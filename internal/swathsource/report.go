@@ -102,8 +102,7 @@ func openReport(inventory Inventory, metadata reader.Metadata) Inventory {
 	if provenance.Kind != storage.ProvenanceStoreReport || !provenance.CanEstablishAbsence() || !ReadEverything(metadata.Coverage) {
 		return inventory
 	}
-	_, at := ReadTimes(metadata)
-	return reportInventory{Inventory: inventory, at: *at}
+	return reportInventory{Inventory: inventory, at: *metadata.SourceTime.At}
 }
 
 func (inventory reportInventory) evidence(evidence listing.Evidence) listing.Evidence {
