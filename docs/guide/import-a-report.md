@@ -41,7 +41,8 @@ varve inventory import archive s3://example-reports/archive/2026-11-24T01-00Z/ -
 Give the options of a format with `--option KEY=VALUE`, such as `--option s3_region=eu-west-1`.
 `varve inventory import --help` lists the options of each format.
 
-The new inventory goes into use unless a newer one is, or you add `--no-use`.
+The new inventory goes into use unless a newer one is.
+`--no-use` keeps the current one in use, except when [the server converts the report](#through-a-server).
 A `listing` imported with `--option partial=true` is recorded with [truncated coverage](../concepts/coverage.md) and is not put in use.
 
 ### In the browser
@@ -61,6 +62,11 @@ varve serve --allow-import-from s3://example-reports
 
 A local report is converted where you run the command, which then sends the listing to the server.
 So is one with an option that names something on your machine, such as `s3_profile`, and one whose required `duckdb` the server lacks.
+
+`--no-use` does not work when the server converts the report: the command stops with `--no-use cannot be used with server-side report conversion` and imports nothing.
+To go back to the earlier inventory afterward, [switch the inventory in use](switch-inventories.md).
+With the `latest` [retention setting](../concepts/inventories.md#how-many-listings-varve-keeps), there can be nothing to go back to:
+an earlier inventory that the server or a client listed is deleted when the converted one goes into use.
 
 ## Check it worked
 
