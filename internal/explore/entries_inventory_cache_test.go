@@ -24,6 +24,8 @@ type pageInventory struct {
 	inventory *extid.Payload
 	manifest  string
 	reads     int
+	checks    int
+	changed   error
 	stop      func() error
 	records   []storage.PathRecord
 }
@@ -33,13 +35,15 @@ func (p *pageInventory) GetInventoryHandle(context.Context, extid.StorageID) (st
 }
 
 // CheckLevelSortable and CheckInventoryListing admit every level: the
-// fake's listing is small and never changes.
-func (*pageInventory) CheckLevelSortable(context.Context, storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord, string) error {
+// fake's listing is small, and unchanged but for changed. The first counts
+// its calls.
+func (p *pageInventory) CheckLevelSortable(context.Context, storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord, string) error {
+	p.checks++
 	return nil
 }
 
-func (*pageInventory) CheckInventoryListing(context.Context, extid.StorageID, storage.InventoryHandleRecord) error {
-	return nil
+func (p *pageInventory) CheckInventoryListing(context.Context, extid.StorageID, storage.InventoryHandleRecord) error {
+	return p.changed
 }
 
 func (*pageInventory) GetBucketByID(context.Context, extid.Payload) (storage.BucketRecord, error) {
@@ -106,6 +110,20 @@ func TestInventoryFolderCache(t *testing.T) {
 	}
 	if p.reads != 1 {
 		t.Errorf("two pages read the folder %d times, want 1", p.reads)
+	}
+	if p.checks != 1 {
+		t.Errorf("two pages checked %d times that the folder can be sorted, want 1", p.checks)
+	}
+
+	// A kept folder is refused once its listing has changed, and not kept.
+	p.changed = errors.New("the listing changed")
+	if _, err := s.ListEntries(t.Context(), id, "", req); !errors.Is(err, p.changed) {
+		t.Errorf("a page of a kept folder whose listing changed = %v, want %v", err, p.changed)
+	}
+	p.changed = nil
+	list(t.Context(), "", req)
+	if p.reads != 2 || p.checks != 2 {
+		t.Errorf("the page after read the folder %d times and checked it %d times, want 2 and 2", p.reads, p.checks)
 	}
 
 	for _, sort := range []EntrySort{EntrySortName, EntrySortKind, EntrySortFileSize, EntrySortFiles, EntrySortModified} {
