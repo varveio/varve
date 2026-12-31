@@ -295,11 +295,6 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 	if !namesFirst && position.token != "" {
 		return EntryPage{}, invalidEntryCursor()
 	}
-	if bucket != nil && source == storage.EntrySourceInventory && !namesFirst && s.bucketSource != nil {
-		if err := s.bucketSource.CheckLevelSortable(ctx, *bucket, id, *handle, path); err != nil {
-			return EntryPage{}, entryPathError(path, err)
-		}
-	}
 
 	pageTotals := !aboveScope && s.bucketSource != nil && source == storage.EntrySourceInventory && id.Type == extid.Filesystem && byName
 	if source == storage.EntrySourceLive && bucket != nil {
@@ -634,7 +629,9 @@ type cachedInventoryLevel struct {
 
 // Each version of a published inventory is immutable, and selecting
 // another inventory or version changes the key. The stored level is
-// read-only and has no registration data.
+// read-only and has no registration data. A Bucket's level is checked
+// (InventoryReader.CheckLevelSortable) before it is read, so a stored one
+// is not checked again.
 func (s *Service) inventoryFolderLevel(ctx context.Context, id extid.StorageID, path string, handle *storage.InventoryHandleRecord, bucket *storage.BucketRecord, cost *storageCost, deferTotals bool) (level, error) {
 	key := inventoryFolderKey{deferTotals: deferTotals, storage: id, inventory: inventoryIdentity(handle), manifest: handle.ManifestSHA256, path: path, pricing: cost.identity()}
 	cache := &s.inventoryFolder
@@ -660,6 +657,11 @@ func (s *Service) inventoryFolderLevel(ctx context.Context, id extid.StorageID, 
 	if bucket == nil {
 		read, err = s.readInventoryLevel(ctx, id, path, *handle, storage.FilesystemContentsRequest{DeferTotals: deferTotals})
 	} else {
+		if s.bucketSource != nil {
+			if err := s.bucketSource.CheckLevelSortable(ctx, *bucket, id, *handle, path); err != nil {
+				return level{}, err
+			}
+		}
 		read, err = s.bucketLevel(ctx, id, *bucket, path, 0, handle, false, cost)
 	}
 	if err == nil && !read.truncated {
