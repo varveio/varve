@@ -294,7 +294,7 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 				return done(reads.CheckLevelSortable(ctx, bucketRecord, bucketID, handle, ""))
 			}},
 			"an inventory checked again": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
-				return done(reads.CheckInventoryListing(ctx, bucketID, handle))
+				return done(reads.CheckInventoryListing(ctx, &bucketRecord, bucketID, handle))
 			}},
 			"the files under a path": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
 				_, err := reads.BucketFiles(ctx, bucketRecord, bucketID, handle, "")

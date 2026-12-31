@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -120,6 +122,38 @@ func TestBucketSortCountsNamesAlone(t *testing.T) {
 	if !reflect.DeepEqual(*named, []bool{true, false}) {
 		t.Fatalf("the sort read pages of names alone %t, want one of names, then one with values", *named)
 	}
+}
+
+// TestBucketSortedPageRefusesAListingThatLostAPart deletes a part of a listing
+// after a level of it was sorted and four other listings closed it: the next
+// page, whose rows are kept, is refused as any read that opens the listing is.
+func TestBucketSortedPageRefusesAListingThatLostAPart(t *testing.T) {
+	harness := newBrowseHarness(t)
+	id := harness.Bucket(t, "fixture-bucket")
+	directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+	harness.ImportSwath(t, id, directory)
+	bySize := explore.EntriesRequest{Sort: explore.EntrySortSize, Limit: 1}
+	first, err := harness.Inventories.ListEntries(t.Context(), id, "", bySize)
+	if err != nil || first.NextCursor == nil {
+		t.Fatalf("first page = %+v, %v", first, err)
+	}
+
+	for _, name := range []string{"other-1", "other-2", "other-3", "other-4"} {
+		other := harness.Bucket(t, name)
+		listed := swathtest.Copy(t, directory)
+		swathtest.SetSourceBucket(t, listed, name)
+		harness.ImportSwath(t, other, listed)
+		if _, err := contentsPage(harness, other, "", 1, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(directory, "data", "part-00001.parquet")); err != nil {
+		t.Fatal(err)
+	}
+
+	bySize.Cursor = first.NextCursor
+	_, err = harness.Inventories.ListEntries(t.Context(), id, "", bySize)
+	swathtest.AssertUnusableInventory(t, err)
 }
 
 // invalidSize gives the object at key a negative size: as swath does, it
