@@ -272,11 +272,18 @@ func folderNoteBucket(bucket string, live, inUse bool) string {
 	return body + "}"
 }
 
-// TestStorageAddSends checks the request storage add sends for a Bucket:
+// TestStorageAddSends checks the request storage add sends. A PATH is made
+// absolute, also one that prints without what may be a credential. For a Bucket,
 // --s3-path-style sends path_style true, --no-s3-path-style false, and
 // neither no member (cli.yaml, storage add); a URI is sent as typed, and
 // one with no container is the operation's to refuse.
 func TestStorageAddSends(t *testing.T) {
+	folder := testtemp.ResolvedDir(t)
+	t.Chdir(folder)
+	addsPath := func(name string) string {
+		return `POST /api/v1/storage {"filesystem":{"path":` + strconv.Quote("/"+strings.TrimPrefix(folder, "/")+"/"+name) + `}}`
+	}
+
 	for _, c := range []struct {
 		args []string
 		sent string
@@ -291,11 +298,13 @@ func TestStorageAddSends(t *testing.T) {
 		{[]string{"vercel://store_a1B2c3D4"}, `POST /api/v1/storage {"uri":"vercel://store_a1B2c3D4"}`},
 		{[]string{"vercel://store_a1B2c3D4", "--vercel-token-env", "MEDIA_READ_WRITE_TOKEN"}, `POST /api/v1/storage {"options":{"token_env":"MEDIA_READ_WRITE_TOKEN"},"uri":"vercel://store_a1B2c3D4"}`},
 		{[]string{"az://mediastore"}, `POST /api/v1/storage {"uri":"az://mediastore"}`},
+		{[]string{"KEY:SECRET@bucket"}, addsPath("KEY:SECRET@bucket")},
+		{[]string{"./s3//KEY:SECRET@bucket"}, addsPath("s3/KEY:SECRET@bucket")},
 	} {
 		server, stand := serveRoutes(t, map[string][]standInAnswer{
 			"POST /api/v1/storage": {refusal(400, "INVALID_REQUEST", `{}`)},
 		})
-		runAgainst(t, server, append([]string{"storage", "add"}, c.args...)...)
+		runAgainstOn(t, posixHost(), server, append([]string{"storage", "add"}, c.args...)...)
 		sameWrites(t, stand, c.sent)
 	}
 }

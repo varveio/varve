@@ -78,7 +78,7 @@ const (
 // a Filesystem's root, which it returns as it is (session.storageName).
 func parseOperand(h host, kind operandKind, word string) (string, error) {
 	if kind == operandStorage {
-		if err := h.grammar().refuseSignature(word); err != nil {
+		if err := h.grammar().refuseAddress(word); err != nil {
 			return "", err
 		}
 	}

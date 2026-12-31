@@ -80,7 +80,7 @@ func (g grammar) read(word string) (typedTarget, error) {
 }
 
 func (g grammar) readOperand(word string, writing bool) (typedTarget, error) {
-	if err := g.refuseSignedTarget(word); err != nil {
+	if err := g.refuseTargetAddress(word); err != nil {
 		return typedTarget{}, err
 	}
 
@@ -136,10 +136,19 @@ func (g grammar) readOperand(word string, writing bool) (typedTarget, error) {
 	return typedTarget{word: word, form: formHeadRest, head: head, tail: tail}, nil
 }
 
-// refuseSignature refuses an address with a signed URL's query before it is
-// interpreted. An address begins with a scheme, or with a reserved word and a
-// colon: s3:/BUCKET/KEY has lost a slash and names nothing else.
-func (g grammar) refuseSignature(word string) error {
+// refuseAddress refuses, before it is interpreted, an address that would be read
+// as a local path (storage.MistypedAddress), and one with a signed URL's query. An
+// address begins with a scheme, or with a reserved word and a colon: s3:/BUCKET/KEY
+// has lost a slash and names nothing else.
+func (g grammar) refuseAddress(word string) error {
+	if scheme, _, mistyped := storage.MistypedAddress(word); mistyped {
+		sentence := fmt.Sprintf("%q may hold a credential, so it is not read as a path", displayWord(word))
+		if scheme != "" {
+			sentence = fmt.Sprintf("%q has no colon after its scheme: an address begins %s://[redacted]", displayWord(word), scheme)
+		}
+		return &usageError{sentence: sentence, steps: []step{{"to name a local folder", "type it with ./ before it, or its full path"}}}
+	}
+
 	scheme, _, colon := strings.Cut(word, ":")
 	if g.windows && len(scheme) == 1 {
 		return nil
@@ -154,11 +163,11 @@ func (g grammar) refuseSignature(word string) error {
 	return nil
 }
 
-// refuseSignedTarget is refuseSignature for a TARGET, which can name a key that
+// refuseTargetAddress is refuseAddress for a TARGET, which can name a key that
 // has such text of its own by its storage.
-func (g grammar) refuseSignedTarget(word string) error {
-	err := g.refuseSignature(word)
-	if usage, ok := errors.AsType[*usageError](err); ok {
+func (g grammar) refuseTargetAddress(word string) error {
+	err := g.refuseAddress(word)
+	if usage, ok := errors.AsType[*usageError](err); ok && usage.steps == nil {
 		usage.steps = []step{{"to name a key that holds this text", "type STORAGE:KEY, as in archive:report?token=x"}}
 	}
 	return err

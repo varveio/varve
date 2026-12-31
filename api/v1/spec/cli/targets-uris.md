@@ -42,6 +42,25 @@ On this refusal the CLI never prints the word, including in the sentence, a step
 | `HEAD:REST` or a path | `?` is a name character. To address an object with such a key, type `STORAGE:KEY`, as in `archive:report?sig=x`. |
 | A stored name or description containing signature text | Varve prints it as it is in every format. The check applies only to typed addresses. |
 
+## Refuse an address without its colon
+
+An address typed without the colon of its scheme reads as a local path. With the signature check, and for the same operands, the CLI refuses the words below. It looks only at a word that [form 2](targets-forms.md#choose-the-target-form) reads as a path and that does not begin with `./`, `../` or a single `/`.
+
+| Word | Sentence |
+|---|---|
+| Begins with a [word that cannot be a HEAD](targets-forms.md#look-up-the-head), of two or more letters, or with an alias scheme, in any letter case, and two or more slashes: `s3//KEY:SECRET@bucket`, `https//host/x` | `"s3//[redacted]" has no colon after its scheme: an address begins s3://[redacted]`, the second scheme in lower case |
+| Has `NAME:SECRET@` directly after such a word and one slash, or directly after two slashes anywhere: `s3/KEY:SECRET@bucket`, `data//KEY:SECRET@bucket` | `"s3/[redacted]" may hold a credential, so it is not read as a path` |
+
+NAME has no `/` or `:`. SECRET may have either. All that follows the slashes prints as `[redacted]`.
+
+The refusal is a [command-line mistake](errors.md#command-line-mistakes) with exit 2. It calls no operation. A step says how to name a real folder of such a name: `to name a local folder: type it with ./ before it, or its full path`.
+
+A word that begins with `NAME:SECRET@`, where NAME can be neither a slug nor an ID (an uppercase key, an email address), prints as `[redacted]@` and the rest wherever a message, its `details` or a step names it, as in `"[redacted]@bucket" is not a TARGET`. This hides text and refuses nothing more: as a PATH the word is still a local name. A NAME of one letter may be a drive and is not hidden.
+
+These rules never refuse or hide a `HEAD:REST` whose `HEAD` can be a slug or an ID, as in `work:a@b`, `archive:report@v2`, `devbox:/mnt/a@b` or `backup:2026@host`.
+
+Outside the first row, they do not cover a mistyped address with no `@` (`KEY:SECRET/path`), one whose head is a valid slug (`minioadmin:SECRET@bucket`, of which a TARGET prints the head and a PATH the whole word), percent-encoded separators, or a signature in a word read as a local path (`report?X-Amz-Signature=x`), which the signature check does not read.
+
 ## Resolve a supported URI target
 
 | URI target after the scheme and signature checks | Path it names |

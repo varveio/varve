@@ -40,7 +40,7 @@ func (a *app) readTargetOperand(word string, writing bool) (typedTarget, error) 
 	g := a.grammar()
 	notUTF8 := mistakef("%q is not a TARGET: its path is not UTF-8", displayWord(word))
 	if !utf8.ValidString(word) {
-		if err := g.refuseSignedTarget(word); err != nil {
+		if err := g.refuseTargetAddress(word); err != nil {
 			return typedTarget{}, err
 		}
 		return typedTarget{}, notUTF8

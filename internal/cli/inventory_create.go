@@ -475,7 +475,7 @@ func importNetworkPathWithPassword(word string) bool {
 // s3://, gs:// or az:// is remote, an address exactly as typed. Any other is a
 // path on this machine, made absolute.
 func importLocation(h host, word string) (location string, remote bool, err error) {
-	if err := h.grammar().refuseSignature(word); err != nil {
+	if err := h.grammar().refuseAddress(word); err != nil {
 		return "", false, err
 	}
 

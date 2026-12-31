@@ -95,7 +95,7 @@ func reportFormatNames() []string {
 // scheme:// address stays remote as typed; any other word is resolved as a
 // local path on this machine.
 func reportImportLocation(h host, word string) (location string, remote bool, err error) {
-	if err := h.grammar().refuseSignature(word); err != nil {
+	if err := h.grammar().refuseAddress(word); err != nil {
 		return "", false, err
 	}
 	if strings.Contains(word, "://") {

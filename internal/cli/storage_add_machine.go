@@ -118,9 +118,9 @@ func (disk *otherDisk) request(body *apiv1.CreateStorageRequest, id apiv1.Machin
 // mount could not be found here. A folder that is not there is
 // INVALID_REQUEST. One that could not be opened, or whose mount could not be
 // verified, is UNAVAILABLE.
-func hereDiskFailure(path string, err error) error {
+func (s *session) hereDiskFailure(path string, err error) error {
 	if errors.Is(err, storage.ErrDirectoryUnreachable) {
-		return notAFolderHere(path)
+		return s.notAFolderHere(path)
 	}
 	return newFailure(apierr.CodeUnavailable, nil, fmt.Sprintf("%s could not be opened on this machine: %s", path, printableError(err)))
 }
@@ -144,7 +144,7 @@ func (s *session) checkOtherDisk(ctx context.Context, path string, machine apiv1
 		return nil, newFailure(apierr.CodeUnavailable, nil, fmt.Sprintf("the top of the mount at %s could not be opened", path))
 	}
 	if err != nil {
-		return nil, hereDiskFailure(path, err)
+		return nil, s.hereDiskFailure(path, err)
 	}
 	if found != nil && (!top.Top() || top.Location.Mount != found.Mount) {
 		return nil, storage.MountsChanged()
@@ -213,9 +213,13 @@ func bootVolumeGroupToSend(group *storage.BootVolumeGroup) *apiv1.BootVolumeGrou
 	return sent
 }
 
-// notAFolderHere refuses a PATH that is no folder of this machine reached
-// through no symbolic link.
-func notAFolderHere(path string) error {
+// notAFolderHere refuses the PATH of storage add, absolute as path, that is no
+// folder of this machine reached through no symbolic link. It prints a word that
+// may hold a credential as displayWord does.
+func (s *session) notAFolderHere(path string) error {
+	if typed := s.command.Flags().Arg(0); displayWord(typed) != typed {
+		path = displayWord(typed)
+	}
 	return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "filesystem.path"},
 		fmt.Sprintf("%s is not an existing folder on this machine, or is reached through a symbolic link", path))
 }
@@ -337,11 +341,11 @@ func (s *session) namedMachineFilesystem(ctx context.Context, body *apiv1.Create
 		}
 		if err != nil {
 			// Only a platform with no mount lookup goes on without it.
-			return nil, hereFolder{}, hereDiskFailure(folder, err)
+			return nil, hereFolder{}, s.hereDiskFailure(folder, err)
 		}
 		if place.Located {
 			if place.Unreached != "" {
-				return nil, hereFolder{}, notAFolderHere(folder)
+				return nil, hereFolder{}, s.notAFolderHere(folder)
 			}
 			top, below, found = place.Point, place.Relative, &place
 		}

@@ -87,7 +87,7 @@ interpreting the address. A query member named `sig`, `X-Amz-Signature` or
 `X-Goog-Signature` (ignoring case) causes exit 2 before any request or write,
 with the message
 “Remove the signature query from the address and try again.”
-[refuseSignature](../../internal/cli/target.go) · [TestRefuseTypedSignature](../../internal/cli/signature_test.go)
+[refuseAddress](../../internal/cli/target.go) · [TestRefuseTypedSignature](../../internal/cli/signature_test.go)
 
 Which field holds the query decides what is printed. For a stored S3
 endpoint, storage details and the wide and TSV endpoint columns replace the
