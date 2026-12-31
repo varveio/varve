@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -267,10 +268,43 @@ func (s *session) ofNamedMachine(ctx context.Context, id string) bool {
 // refusal is its error.
 func (s *session) hereReaderFor(ctx context.Context, named apiv1.Storage, anonymous bool) (clientReader, error) {
 	reader, refusal, err := s.clientReaderFor(ctx, named, anonymous)
-	if refusal != nil {
-		return nil, refusal.failure(s.app.host, s.storageLabel(ctx, string(named.ID)))
+	if refusal == nil {
+		return reader, err
 	}
-	return reader, err
+	failure := refusal.failure(s.app.host, s.storageLabel(ctx, string(named.ID)))
+	var made *madeFailure
+	if refusal.unnamed && errors.As(failure, &made) {
+		return nil, explained(made.err, failureText{sentence: made.text.sentence, steps: s.unnamedSteps(ctx, named)})
+	}
+	return nil, failure
+}
+
+// unnamedSteps are the steps of an unnamed refusal of named. They hold on the
+// disk's own machine and on any other, so none writes a marker: what is at the
+// disk's place here can be another machine's disk.
+func (s *session) unnamedSteps(ctx context.Context, named apiv1.Storage) []step {
+	ctx, cancel := s.stepsContext(ctx)
+	defer cancel()
+
+	settings := named.Filesystem
+	other := nameThisMachineStep
+	if s.refreshableFromInventory(ctx, named) {
+		other = step{"to read it from its inventory, if this is another machine",
+			"add --inventory " + string(*named.InventoryID) + ", or set " + machineVariable + " to this machine's slug"}
+	}
+	return []step{elsewhereStep("", s.machineSlug(ctx, string(settings.MachineID)), "read it"), itsDisk(settings.Path), other}
+}
+
+// refreshableFromInventory reports whether the command is a refresh that the
+// inventory in use of named can answer: of a registered path below the root,
+// without a limit, which only a live read takes.
+func (s *session) refreshableFromInventory(ctx context.Context, named apiv1.Storage) bool {
+	if s.target == nil || s.target.path == "" || named.InventoryID == nil ||
+		s.command.Flags().Changed("max-entries") || s.command.Flags().Changed("max-duration") {
+		return false
+	}
+	_, err := s.client.GetPathWithResponse(ctx, string(named.ID), &apiv1.GetPathParams{Path: s.target.path})
+	return err == nil
 }
 
 // describeHereDisk words ON_OTHER_MACHINE for label, a Filesystem of the

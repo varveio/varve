@@ -16,6 +16,7 @@ The message names the first one given, in that order: `--max-entries applies onl
 For a folder or key prefix that is not registered, the command sends what was typed.
 Before reading anything, the operation refuses --inventory, --max-entries and --max-duration with `INVALID_REQUEST`, exit 1, each with its own field.
 It reads the folder live, and refuses it as it refuses a live read when the Filesystem is on another machine (`ON_OTHER_MACHINE`) or live listing is off (`INVENTORY_REQUIRED`).
+The command itself refuses a [disk that is not found while `VARVE_MACHINE` is unset](../errors-paths.md#a-disk-that-is-not-found-while-varve_machine-is-unset) first (`STORAGE_UNREACHABLE`).
 Without --require-full, a read that left something out publishes what it read: the answer is 200 and the exit code 0 ([the unregistered folder receipt](#the-unregistered-folder-receipt)).
 With --require-full, such a read is `INCOMPLETE_COVERAGE`, exit 1, and nothing is written.
 A read that left out something the inventory cannot record is `INCOMPLETE_COVERAGE`, exit 1, with the flag or without it.
@@ -27,6 +28,7 @@ See [*A folder that is not registered* in `refreshPath`](../../api/refreshPath-u
 
 For a registered path the operation chooses where to read ([*Which source* in `refreshPath`](../../api/refreshPath-source.md#which-source)).
 It measures the storage live or reads an inventory, and records what it found.
+For a Filesystem of another machine it reads the inventory. Before asking for that, the command refuses a [disk that is not found while `VARVE_MACHINE` is unset](../errors-paths.md#a-disk-that-is-not-found-while-varve_machine-is-unset), since the answer would hide that the disk is missing.
 
 The `--live` of `ls` only browses ([*The inventory first, and live by name*](../the-inventory-first-and-live-by-name.md)).
 `varve refresh TARGET --live` is refused as `unknown flag --live`.

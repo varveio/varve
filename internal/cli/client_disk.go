@@ -56,16 +56,22 @@ type clientDisk struct {
 }
 
 // diskRefusal is why this machine does not read the disk of a Filesystem of
-// the machine VARVE_MACHINE names. No server reads that disk either.
+// the machine VARVE_MACHINE names, or of one that can be this machine. No
+// server reads that disk either.
 type diskRefusal struct {
 	storage apiv1.Storage
 	reason  apiv1.UnreachableReason
 	top     storage.TopMarker
+	// unnamed is whether nothing says which machine this is, so the disk can be
+	// missing here or be on another machine.
+	unnamed bool
 }
 
 // clientDiskFor returns the disk of the Filesystem named, nil when this
 // machine does not read it. It is an error only when the record or the machine
-// VARVE_MACHINE names cannot be read, or ctx ended.
+// VARVE_MACHINE names cannot be read, or ctx ended. A refusal comes for a disk
+// of the machine VARVE_MACHINE names. Through an endpoint with the variable
+// unset, it also comes for one that requires its marker.
 func (s *session) clientDiskFor(ctx context.Context, named apiv1.Storage) (*clientDisk, *diskRefusal, error) {
 	settings := named.Filesystem
 	if named.Kind != apiv1.StorageKindFilesystem || settings == nil {
@@ -97,29 +103,33 @@ func (s *session) clientDiskFor(ctx context.Context, named apiv1.Storage) (*clie
 		}
 	}
 	disk, refusal := s.app.checkTop(named, found, mine)
-	return disk, refusal, nil
+	if refusal == nil || mine {
+		return disk, refusal, nil
+	}
+	variable, err := s.app.machineVariable()
+	if err != nil || variable != "" || s.endpoint == "" || !absolute || !settings.MarkerRequired {
+		return nil, nil, err
+	}
+	refusal.unnamed = true
+	return nil, refusal, nil
 }
 
 // checkTop returns the disk of named when top is its top on this machine. mine
 // is whether named is of the machine VARVE_MACHINE names. Only such a disk is
-// read without a marker, and only when one is not required. Only for such a
-// disk does a nil disk come with a refusal.
+// read without a marker, and only when one is not required. A nil disk comes
+// with a refusal.
 func (h host) checkTop(named apiv1.Storage, top *storage.TopMarker, mine bool) (*clientDisk, *diskRefusal) {
 	settings := named.Filesystem
 	required := !mine || settings.MarkerRequired
 	reason := topUnreachable(top, string(named.ID), required)
-	switch {
-	case reason == "":
+	if reason == "" {
 		return &clientDisk{storage: named, path: settings.Path, top: *top, required: required, markers: h.markerDisk()}, nil
-	case mine:
-		refusal := &diskRefusal{storage: named, reason: reason}
-		if top != nil {
-			refusal.top = *top
-		}
-		return nil, refusal
-	default:
-		return nil, nil
 	}
+	refusal := &diskRefusal{storage: named, reason: reason}
+	if top != nil {
+		refusal.top = *top
+	}
+	return nil, refusal
 }
 
 // topUnreachable is storage.TopUnreachable as the wire's UnreachableReason. A
@@ -136,7 +146,8 @@ func topUnreachable(top *storage.TopMarker, id string, required bool) apiv1.Unre
 	}
 }
 
-// failure is STORAGE_UNREACHABLE for label, with the refusal's reason.
+// failure is STORAGE_UNREACHABLE for label, with the refusal's reason. The steps
+// are for the disk's own machine: hereReaderFor gives an unnamed refusal others.
 func (refusal *diskRefusal) failure(h host, label string) error {
 	details := map[string]any{"storage_id": string(refusal.storage.ID), "reason": string(refusal.reason)}
 	path := refusal.storage.Filesystem.Path
@@ -149,8 +160,12 @@ func (refusal *diskRefusal) failure(h host, label string) error {
 		return newFailure(apierr.CodeStorageUnreachable, details,
 			printable(fmt.Sprintf("%s cannot be reached: it requires its marker, and %s on this machine holds none", label, path)), itsDisk(path), replaceStep(h, refusal.storage), mounts)
 	case apiv1.UnreachableReasonMarkerMismatch:
+		disk := "its disk"
+		if refusal.unnamed {
+			disk = "the disk at " + path + " on this machine"
+		}
 		return newFailure(apierr.CodeStorageUnreachable, details,
-			printable(label+" cannot be reached: its disk has another Filesystem's marker"), itsDisk(path),
+			printable(label+" cannot be reached: "+disk+" has another Filesystem's marker"), itsDisk(path),
 			step{"to see the Filesystem the marker names", h.commandLine(programName+" storage show", refusal.top.ID)})
 	default:
 		return newFailure(apierr.CodeStorageUnreachable, details,
