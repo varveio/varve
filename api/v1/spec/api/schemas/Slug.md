@@ -28,8 +28,10 @@ read as a slug with a key after it:
 version may reserve more schemes, and no patch release does
 (*Stability* in spec/api/README.md). It refuses the new word only when a
 slug is given:
-a resource keeps the slug it has, and is still found by it (including
-through `SLUG:PATH` targets in the CLI and by ID).
+a resource keeps the slug it has, and is still found by it and by its
+ID. The CLI also still takes it in `SLUG:PATH`, unless it is the scheme
+of a protocol that the version adds, such as `vercel`
+([head lookup](../../cli/targets-forms.md#look-up-the-head)).
 
 A resource added without a slug may take one from its name, by the same
 rules. When it cannot, `SLUG_REQUIRED` gives the reason: `invalid` for a
