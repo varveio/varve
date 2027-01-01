@@ -478,10 +478,13 @@ func sensitiveReportValues(g grammar, args reportImportArgs, options map[string]
 			secrets = append(secrets, cleaned)
 		}
 	}
-	for hidden := hiddenPart(args.typed); hidden != ""; hidden = hidden[:max(0, strings.LastIndexByte(hidden, '/'))] {
-		addSecret(hidden)
-		if path, err := g.absolute(hidden); err == nil {
-			addSecret(path)
+	// A part of separators alone is in any text. One that .. folds into another
+	// folder no longer names what is hidden, but text the converter needs.
+	for hidden := hiddenPart(args.typed); strings.Trim(hidden, ":/") != ""; hidden = hidden[:max(0, strings.LastIndexByte(hidden, '/'))] {
+		secrets = append(secrets, hidden)
+		name, _, _ := strings.Cut(hidden, "/")
+		if path, err := g.absolute(hidden); err == nil && strings.HasPrefix(filepath.Clean(hidden), name) {
+			secrets = append(secrets, path)
 		}
 	}
 	for key, val := range options {

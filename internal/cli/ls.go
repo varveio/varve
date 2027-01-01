@@ -155,7 +155,7 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 	defer stream.end()
 	// ls shows progress for one page too, from the first request: a
 	// page read live or from a large inventory can take seconds.
-	shown := printableTarget(at.address())
+	shown := printableTarget(at.shownAddress())
 	if params.Source != nil {
 		shown += " live"
 	}

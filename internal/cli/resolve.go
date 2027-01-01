@@ -145,6 +145,16 @@ func (r resolved) address() string {
 	return r.at(r.path)
 }
 
+// shownAddress is address without what may be a credential in the address of a
+// public read, which is as it was typed.
+func (r resolved) shownAddress() string {
+	if r.public != nil {
+		return displayWord(r.address())
+	}
+
+	return r.address()
+}
+
 // at is another path of the same storage as it is printed: slug:path, or
 // for a Filesystem that has no slug its machine's path (machineSpelling),
 // or failing that its ID and the path.
@@ -243,7 +253,7 @@ func (s *session) resolve(ctx context.Context, typed typedTarget) (resolved, err
 	s.typedLocal = typed.unmapped
 	if target.storage.ID == "" && target.storage.Kind == apiv1.StorageKindBucket {
 		target.public = &publicReadTarget{uri: typed.word}
-		s.traceTarget(typed.word, displayWord(target.address()))
+		s.traceTarget(typed.word, target.shownAddress())
 	} else {
 		s.traceTarget(typed.word, target.address()+" ("+string(target.storage.ID)+")")
 	}
