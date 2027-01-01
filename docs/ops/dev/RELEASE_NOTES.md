@@ -1,0 +1,128 @@
+# Varve 0.5.0
+
+<!-- Maintainers:
+1. The release workflow does not read this file. It drafts the GitHub release with generated notes; paste this text in their place.
+2. For a candidate, put the candidate's version in the title and in every `v0.5.0` link.
+3. Under "Bundled versions", write the tags that go.mod names when you tag.
+-->
+
+Varve shows what is in your buckets and disks, what it costs and who owns it, from the command line or a browser.
+This release finds file-name patterns with `varve patterns`, imports the reports that stores already make, and keeps the disks of other machines in one record.
+It keeps its record in a new format and renames commands, flags and API fields, so read the next two sections before you upgrade.
+
+New to Varve? Follow [Getting started](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/getting-started.md).
+
+## Upgrading
+
+Varve 0.5.0 refuses an older record and leaves it unchanged. Stop every `varve ui` and `varve serve`, and back up the record first.
+
+- **From a 0.4.0 release candidate:** [convert the record](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/upgrade-a-record.md#convert-a-record-of-a-04-release-candidate) with a script. Everything in it is carried over.
+- **From 0.3.0 or earlier:** [create a new record](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/upgrade-a-record.md#create-a-new-record-after-030-or-earlier). You can carry over descriptions, tags and attributes, and you list each storage again.
+
+Upgrade clients and the server together: adding storage and importing a listing fail between 0.4.0-rc.2 and 0.5.0.
+
+## What breaks
+
+Each line compares with 0.4.0-rc.2. "0.3.0" marks a change that only users of 0.3.0 meet.
+
+### Command line
+
+- `varve summary` is now `varve patterns`.
+- `summary --all` is now `patterns --full`, and `--fields` is now `--values`. Both are refused with `-o json` and `-o tsv`.
+- `summary --patterns` and `--folders` are gone, and so is `--layouts` (0.3.0). The report chooses what to show.
+- `ls` and `du` refuse `--refresh` with `--live` or `--max-duration`, with exit code 2 instead of 1.
+- `refresh STORAGE:` refuses `--inventory`, `--max-duration`, `--max-entries` and `--require-full`, with exit code 2 instead of 1. Use them on a path below the root.
+- An empty `--tag KEY=` on the `storage`, `machine` and `cloud-account` commands exits with 2 instead of 1.
+- `du` of a bucket that does not exist exits with 1. It printed 0 files and exited with 0.
+- `inventory create` exits with 1 when it finds no files and the inventory in use has some. The new inventory is kept and not put in use.
+- `inventory import` of a local folder reads it on the client's machine, not the server's. From another machine, a listing can have at most 1 GiB.
+- `inventory import` of a local folder copies the listing into the record, and a repeat makes another inventory. Unless retention is `all`, Varve keeps at most eight unused copies and deletes older ones.
+- `inventory import` of a listing older than the one in use no longer replaces it. Run `varve inventory use ID` to use the older one.
+- `inventory import` of a bucket address through `varve serve` needs `serve --allow-import-from PREFIX`.
+- `--attr` with the same key twice stores both values. It kept the last one.
+- A query refuses a size or time cut by a space, as in `size:>=1.2 KiB`. Write `size:>=1.2KiB`, or quote the value.
+- A new Bucket with `--endpoint-url` puts the bucket name in the URL path. Use `--no-s3-path-style` for a store that needs it in the host name.
+- `--slug` refuses five newly reserved words: `b2`, `r2`, `t3`, `tigris` and `vercel`. A storage or machine that has one keeps it.
+- Tag values and descriptions refuse control characters other than tab and line break. A tag value or a single attribute string holds at most 2,048 bytes, each of several attribute values 1,024, and a description 4,096.
+- An address without its colon, such as `s3//bucket`, is refused with exit code 2 instead of being read as a path.
+- `serve --socket` refuses a path too long for a client to connect to: over 107 bytes on Linux.
+
+### HTTP API
+
+The contract is version 2.0.0, still under `/api/v1`.
+
+- `POST /storage` and `PATCH /storage/{storage}` take no `kind`, `protocol` or `settings`. Send `uri` with `options` and `pricing_settings`, or `filesystem`.
+- `Storage.settings` is now `options`, `pricing_settings` and `filesystem`.
+- `POST …/inventories/import` is now `POST …/inventories/commit`. It answers at once; poll `GET /inventories/{inventory}` until `status` ends.
+- Under `varve serve`, `location` takes only a bucket address that `--allow-import-from` covers. Send a local listing through `POST …/drop-offs`, and commit its `handle` with the `manifest_digest`.
+- `POST …/analysis` is now `POST …/inventories/analyze`. It answers at once; poll `GET /inventories/{inventory}` until `analysis.status` ends.
+- `POST …/path/refresh` refuses the root and never answers 202. Use `POST …/inventories` to list a whole storage.
+- Public-bucket reads take `option=region=REGION` in place of `s3_region`, and answer with `options` in place of `s3_region`.
+- `Inventory.ownership` is now `origin` (`server`, `client`, `imported`) and `files_kept` (`in_record`, `in_place`).
+- `listing_started_at` and `listing_finished_at` can be null, and an attribute's value can be an array of strings.
+- `…/file-patterns` is now `…/path-patterns`, and the error codes `FILE_PATTERNS_TIME_LIMIT` and `FILE_PATTERNS_ROW_LIMIT` are `PATH_PATTERNS_TIME_LIMIT` and `PATH_PATTERNS_READ_LIMIT` (0.3.0).
+
+### JSON and TSV output
+
+- `storage show` and `storage list -o json` change as `Storage` does above, and `inventory list` and `show` as `Inventory` does.
+- `inventory analyze -o json`: `object_count` is now `file_count`, and `total_bytes` is now `size_bytes`.
+- `storage remove -o json`: `external_inventory_locations` is now `in_place_inventory_locations`.
+- `storage list -o tsv`, `--fields` and `--add-field` drop `region`, `endpoint_url`, `s3.profile`, `storage_account`, `path_style`, `redundancy` and `account_kind`. Read `options` and `pricing_settings`. The column order changed, so read columns by name.
+- `inventory list -o tsv`: the column `ownership` is now `origin`.
+- `patterns -o tsv` adds `display_pattern` as its second column, and `abstained` and `coverage` at the end. The first column is `pattern`; it was `template` in 0.3.0.
+
+### Record
+
+- The record has a new format. Neither 0.3.0 nor a 0.4.0 release candidate can open it.
+- Varve keeps times to the microsecond. An answer still has nine decimal digits, and the last three are zeros.
+
+## New
+
+- **Patterns.** `varve patterns` and the browser's **Patterns** tab show the repeating names that fill a folder or bucket, with counts and sizes. [Find file-name patterns](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/summarize-file-patterns.md).
+- **Import a store's own report.** `inventory import --format` reads S3 Inventory, S3 Metadata, Google Cloud Storage inventory reports, Storage Insights and HDFS images in one step. [Import a report](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/import-a-report.md).
+- **Disks of other machines.** Name a machine with `machine add`, and list its disks from there into one server's record. [Add a disk of another machine](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/add-a-disk-of-another-machine.md).
+- **Buckets only you can read.** With `storage add --reader client`, the machine that runs the command reads the Bucket, not the server.
+- **More stores.** Add Backblaze B2, Cloudflare R2, Tigris and Vercel Blob by `b2://`, `r2://`, `t3://` and `vercel://`, and HDFS by `hdfs://`. `varve protocol list` shows each store's options.
+- **Check before you add.** `varve storage check` says whether Varve can read a Bucket.
+- **Attributes with several values.** Use `--add-attr`, `--remove-attr KEY=VALUE` and `find --facet @KEY`. Storage takes attributes too.
+- **One way to write sizes and times.** Flags and queries take `2k`, `now-2w`, `now-1.5h` and `2026-11-25`. Flags also take `2w` and `1.5h`.
+
+## Fixed
+
+- `du` of a mistyped bucket name no longer reports an empty bucket that costs $0.
+- An empty or unmounted disk no longer replaces a good listing.
+- Importing an old listing no longer replaces a newer one.
+- `size:>=1.2 KiB` in a query no longer matches nothing without a word.
+- A usage report no longer mixes the figures of one inventory version with the coverage of the next.
+- A path below a mount that the listing did not enter is no longer recorded as gone.
+- In the browser, the `varve du` command under a filtered Overview now carries the filter.
+- Cloudflare R2 Standard estimates use the price from January 1, 2027: $0.0185 per GB-month.
+- Error messages mask an address or word that may hold a credential.
+- `--verbose` lines, a report converter's messages and the progress line mask it too.
+
+## Known issues
+
+- A total of 8 EiB or more prints as a negative number. Ask for the folders below it, each under 8 EiB.
+- A disk with folders, none of which holds anything, is reported as incomplete, with `≥`. `varve du SLUG: --live` is right.
+- With `--anonymous`, a broken AWS configuration on your machine fails the read with "anonymous listing was denied". For that one command, unset `AWS_PROFILE` and point both other variables at an empty file:
+
+  ```sh
+  touch /tmp/empty
+  env -u AWS_PROFILE AWS_CONFIG_FILE=/tmp/empty AWS_SHARED_CREDENTIALS_FILE=/tmp/empty \
+    varve du s3://BUCKET --anonymous
+  ```
+
+- `patterns` can split one numbered series in two when a two-level tree of hexadecimal folders is beside it. Run `patterns` on the series' own folder.
+- A size condition such as `-q 'size:>0'` leaves out files whose length the listing does not record, and prints no note. `du` without the condition says how many there are.
+- An S3 Inventory report with no size for an object that you registered by its exact key is not put in use. [Add Size to the report, or register the object's folder in its place](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/troubleshooting.md#the-inventory-could-not-be-put-in-use).
+- An S3 Inventory report made with a prefix filter does not say so. `--format s3-inventory` takes it for the whole bucket: totals drop, and registered paths outside the prefix are shown as absent, with no warning.
+  Convert it with `varve swath import s3-inventory LOCATION --prefix PREFIX --output DIR`, then run `varve inventory import SLUG DIR`. [Import a report](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/import-a-report.md).
+- An HDFS image, or a `--format listing` file without `listed_at`, is recorded as listed when you import it. An old one can replace a newer inventory in use. Give a listing its date with `--option listed_at=TIME`, and import an older image with `--no-use`.
+
+For limits by design, see [Known limits](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/known-limits.md).
+
+## Bundled versions
+
+- Swath, which lists storage: commit `ed6c00a8`.
+- Pathshape, which finds patterns: commit `9ec144ef`, algorithm `sample-frozen-24`. 0.4.0-rc.2 used `sample-frozen-16`, so stored patterns can differ. `varve inventory analyze SLUG --pattern-counts fresh` finds them again.
+- SeekParquet, which reads listings: commit `39132633`.
