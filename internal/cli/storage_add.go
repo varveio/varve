@@ -236,7 +236,7 @@ type preparedStorageAdd struct {
 // pending reader-side alias lookup, and finds the mistakes the operand's form
 // makes: a flag of another form, s3:// without --s3-region, a URI with a key.
 func storageAddRequest(h host, command *cobra.Command, word string, given storageAddFlags) (preparedStorageAdd, error) {
-	if err := h.grammar().refuseSignature(word); err != nil {
+	if err := h.grammar().refuseAddress(word, true); err != nil {
 		return preparedStorageAdd{}, err
 	}
 
@@ -460,7 +460,7 @@ func uriBucket(word, scheme string, parts int) (string, error) {
 // working directory.
 func serverPath(h host, operand, word string) (string, error) {
 	grammar := h.grammar()
-	if err := grammar.refuseSignature(word); err != nil {
+	if err := grammar.refuseAddress(word, true); err != nil {
 		return "", err
 	}
 
