@@ -11,7 +11,7 @@ import { LocationLink } from "../components/LocationLink";
 import type { components } from "../api/v1.gen";
 import { readGaps } from "./coverage";
 import { sizeLabel } from "../overview/cost";
-import { formatBytes, idSizeBasis, lengthLabel, ON_DISK, savedSizeBound, type SizeBasis, swathRunSuffix } from "./metrics";
+import { formatBytes, idSizeBasis, lengthLabel, ON_DISK, savedSizeBound, type SizeBasis, swathRunSuffix, unsizedNote } from "./metrics";
 import { ExactTime, isAfter, RelativeTime, utcDate, utcTime } from "./RelativeTime";
 
 function label(value: string) {
@@ -136,8 +136,9 @@ type HeaderLineProps = {
  * HeaderLine is a location's one header line: one fact from the path's own last refresh. A
  * measurement is its size, file count and age, ending at its source, its figures plain whatever
  * the refresh could not open. A root listed with no measurement says so; otherwise the path was
- * not refreshed. The line never mixes sources: when the attached run is newer than
- * the refresh, a second line says so. It reads the same on every view.
+ * not refreshed. A line under it says what its size leaves out (unsizedNote). The line never mixes
+ * sources: when the attached run is newer than the refresh, a last line says so. It reads the same
+ * on every view.
  */
 export function HeaderLine({ cost, end, listing, machine, overviewHref, row, refresh, run, sizeBasis }: HeaderLineProps) {
   const newerRun = run && row?.current_through && isAfter(run.currentThrough, row.current_through) ? run : undefined;
@@ -146,12 +147,14 @@ export function HeaderLine({ cost, end, listing, machine, overviewHref, row, ref
   // estimate, for a path with figures to price, or one below the root never refreshed, as show prices it.
   const late = cost && row && (row.kind != null || row.path !== "") && own.length > 0 ? [cost] : [];
   const parts = [...own, ...late, ...(end ? [end] : [])];
+  const unsized = row && unsizedNote(sizeBasis ?? idSizeBasis(row.storage_id), row.stats);
 
   return <div className="flex min-w-0 flex-col gap-1">
     <p aria-label="Path facts" className="header-line">
       {machine && <>On {machine} · </>}
       {parts.map((part, index) => <Fragment key={index}>{index > 0 && " · "}{part}</Fragment>)}
     </p>
+    {unsized && <p className="meta m-0">{unsized}</p>}
     {newerRun && <p className="meta m-0">A newer inventory is in use. {vocabulary["inventory-date"].term}: <RelativeTime value={newerRun.publishedAt} />.{refresh && ` ${newerRunWords(refresh)}`}</p>}
   </div>;
 }

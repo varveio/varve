@@ -64,6 +64,15 @@ it("says a Filesystem's two sizes, its space on disk even where its length is un
   expect(line()).toMatch(/^41.0 GiB in 310,442 files · refreshed .+ ago$/);
 });
 
+it("says what a registered path's size leaves out by what its storage shows: lengths, not space on disk", () => {
+  const partial = measured({ stats: { bytes: 4096, count: 5, modified_at: null, unsized_files: 3 } });
+  const { rerender } = render(<HeaderLine row={partial} sizeBasis="logical" />);
+  expect(screen.getByText("Sizes exclude 3 files with no recorded length.")).toBeTruthy();
+
+  rerender(<HeaderLine row={partial} />);
+  expect(screen.queryByText(/with no recorded length/)).toBeNull();
+});
+
 it("tells once in a read's result what it could not open, its count leading to what is known", async () => {
   const onOpen = vi.fn();
   const { container, rerender } = render(<ReadGaps exclusions={{ ...none, permission_denied: 12, io_error: 5, nested_mount: 3 }} onOpen={onOpen} />);

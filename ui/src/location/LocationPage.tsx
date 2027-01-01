@@ -6,7 +6,7 @@ import { inventoryQuery } from "../api/v1/inventories";
 import { APIFailure } from "../api/v1/request";
 import { useInUse } from "../inventories/InventoryPanel";
 import { storageListQuery, storageQuery } from "../api/v1/storage";
-import { sizeBasisFor } from "../paths/metrics";
+import { sizeBasisFor, unsizedNote } from "../paths/metrics";
 import { useCanEdit, useCanWrite } from "../app/access";
 import { useTitleLead } from "../app/pageTitle";
 import { buttonVariants } from "../components/ui/button";
@@ -42,7 +42,7 @@ import { SavedViews } from "./SavedViews";
 import { listsNothing } from "../api/v1/usage";
 import { AbsentPath } from "./AbsentPath";
 import { useReplaceAddress } from "./replaceAddress";
-import { InventoryFigures } from "./InventoryFigures";
+import { InventoryFigures, shownSubtree } from "./InventoryFigures";
 import { unlistedCost, UnlistedCostNote } from "./PathCost";
 import { largeRefusal, pathPatternsQuery, PatternsLens } from "./PatternsLens";
 import { PatternsLine } from "./PatternsLine";
@@ -181,6 +181,7 @@ export function LocationPage({ location, now, search }: {
     // The count of registered paths widens its lens once read, which can push the one shown out again.
   }, [view, count.data]);
   const panelID = useId();
+  const [storageNote, setStorageNote] = useState<string>();
   const panel = useRegisteredPanel(location?.relativePath === "");
   const aboutRow = location && current.data?.registered ? current.data : undefined;
   // A file has nothing inside it: its page is its record alone, with no views. A key ending in a
@@ -243,7 +244,22 @@ export function LocationPage({ location, now, search }: {
     </>;
   }
 
+  // A path the record does not hold and the inventory in use does not list is one plain page.
+  // Registered paths under it are still reached from its lenses, so it then keeps its page.
+  // A Bucket key with no closing slash that is no object is such a path whatever is registered under
+  // the folder of its name: its page looks for that folder, and opens it in place of this address.
+  const absent = hasRun && current.data === null && usage.data !== undefined && listsNothing(usage.data) && location?.relativePath !== "" && (count.data === 0 || bareKey);
+
+  // The header shows the inventory's figures where the record is known to hold no such path, but never
+  // at a storage's root, whose header names its inventory.
+  const showsFigures = current.data === null && !showsInventory && hasRun && !absent;
+  // What the page above a lens says its sizes leave out: Record's storage list, or a location's header
+  // of the figures it shows, a registered path's own, which a failed read of it hides, or the inventory's.
+  const headed = aboutRow ? current.error ? undefined : aboutRow.stats : showsFigures ? shownSubtree(usage.data, usage.error) : undefined;
+  const headerNote = location ? unsizedNote(sizeBasisFor(location.kind, location.resource), headed) : storageNote;
+
   const paths = <RecordPage
+    headerNote={headerNote}
     now={now}
     scope={location ? { attributes: current.data?.attributes, base, byID: location.resource.byID, coverage: current.data?.coverage, description: current.data?.description, kind: current.data?.kind, path: location.relativePath, exact: current.data?.exact, observedAt: current.data?.observed_at, registeredAt: current.data?.registered_at, selfRegistered: current.data?.registered ?? false, stats: current.data?.stats, storageID: location.resource.id, tags: current.data?.tags, otherMachine: Boolean(location.resource.machine) } : undefined}
     search={pathsSearch}
@@ -283,11 +299,12 @@ export function LocationPage({ location, now, search }: {
           hasRun={hasRun}
           search={search}
           inventoryView={(controls, noInventory) => location.kind === "bucket"
-            ? <StorageOverview {...location} asks controls={controls} search={search} sectionLabel="Overview" />
-            : <StorageOverview {...location} asks controls={controls} noInventory={noInventory} search={search} />}
+            ? <StorageOverview {...location} asks controls={controls} headerNote={headerNote} search={search} sectionLabel="Overview" />
+            : <StorageOverview {...location} asks controls={controls} headerNote={headerNote} noInventory={noInventory} search={search} />}
         />
         : view === "patterns"
         ? <PatternsLens
+            headerNote={headerNote}
             inventoryID={inventoryID}
             key={JSON.stringify([location.resource.id, location.relativePath])}
             kind={location.kind}
@@ -305,7 +322,7 @@ export function LocationPage({ location, now, search }: {
           ? <LoadingRegion label="Loading storage">Loading…</LoadingRegion>
           : bareKey && !usage.isError ? (usage.isPending || current.isPending) && <LoadingRegion label="Looking for this path">Loading…</LoadingRegion> : <>
             {location.relativePath === "" && <SavedViews base={base} kind={location.kind} resource={location.resource} views={display.views} />}
-            <FilesView hasRun={hasRun} inside lead={summarized && <PatternsLine href={recordHref({ ...search, ask: undefined, view: "patterns" }, base)} large={largeRefusal(patterns.error) !== undefined} onDisk={sizeBasisFor(location.kind, location.resource) === "allocated"} pending={patterns.isLoading} summary={patterns.data && (!usage.data || usage.data.inventory_id === patterns.data.inventory_id) ? patterns.data : undefined} />} kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
+            <FilesView hasRun={hasRun} headerNote={headerNote} inside lead={summarized && <PatternsLine href={recordHref({ ...search, ask: undefined, view: "patterns" }, base)} large={largeRefusal(patterns.error) !== undefined} onDisk={sizeBasisFor(location.kind, location.resource) === "allocated"} pending={patterns.isLoading} summary={patterns.data && (!usage.data || usage.data.inventory_id === patterns.data.inventory_id) ? patterns.data : undefined} />} kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
           </>
         : paths}
     </div>
@@ -322,7 +339,7 @@ export function LocationPage({ location, now, search }: {
           <h1 className="page-title">Record</h1>
           <p className="secondary text-sm">Every registered path, across all configured storage.</p>
         </div>
-        <RecordStorage />
+        <RecordStorage onNote={setStorageNote} />
         {content}
       </div>
     </AddTagProvider>;
@@ -346,12 +363,6 @@ export function LocationPage({ location, now, search }: {
   // why, and never says $0.
   const unlisted = location?.kind === "bucket" && aboutRow && usage.data ? unlistedCost(usage.data, aboutRow) : undefined;
 
-  // A path the record does not hold and the inventory in use does not list is one plain page.
-  // Registered paths under it are still reached from its lenses, so it then keeps its page.
-  // A Bucket key with no closing slash that is no object is such a path whatever is registered under
-  // the folder of its name: its page looks for that folder, and opens it in place of this address.
-  const absent = hasRun && current.data === null && usage.data !== undefined && listsNothing(usage.data) && location.relativePath !== "" && (count.data === 0 || bareKey);
-
   // The record comes before the lenses in reading order at every width; only the grid places it
   // beside them. The lenses stay while a path is read, so moving between paths keeps them mounted.
   return <AddTagProvider>
@@ -363,7 +374,7 @@ export function LocationPage({ location, now, search }: {
           below={showsInventory ? <>
             {inventoryDetails && <InventoryChipDetails kind={location.kind} resource={location.resource} />}
             <InventoryStrip kind={location.kind} resource={location.resource} />
-          </> : current.data === null && hasRun && !absent && <div className="header-line-room"><InventoryFigures basis={sizeBasisFor(location.kind, location.resource)} error={usage.error} usage={usage.data} /></div>}
+          </> : showsFigures && <div className="header-line-room"><InventoryFigures basis={sizeBasisFor(location.kind, location.resource)} error={usage.error} usage={usage.data} /></div>}
           absent={absent}
           kind={location.kind}
           inventoriesHref={showsInventory ? inventoriesHref(storageRef(location.resource)) : undefined}

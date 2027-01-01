@@ -17,7 +17,7 @@ import { varveCommand } from "../lib/command";
 import { resourceHref } from "../navigation";
 import { isBigOverview } from "../overview/analysis";
 import { amount, type Amount, bucketRemainder, filesText, type FoldersView, summaryView } from "../overview/patternNotation";
-import { savedSizeBound, formatBytes, shareLabel, sizeBasisFor } from "../paths/metrics";
+import { savedSizeBound, formatBytes, shareLabel, sizeBasisFor, unsizedNote } from "../paths/metrics";
 import { aboutShare, Coverage, PatternMap } from "./PatternMap";
 import { RelativeTime } from "../paths/RelativeTime";
 import { linkAddress, rowAddress } from "../storage/addresses";
@@ -91,7 +91,9 @@ export function ownSplit(usage: PathUsage, onDisk: boolean, selfRegistered: bool
  * not read on request it says so of in one line, with Read anyway, which reads it within the
  * operation's time limit, once asked.
  */
-export function PatternsLens({ inventoryID, kind, offered, patterns, relativePath, resource, rootSize, selfRegistered, usage }: {
+export function PatternsLens({ headerNote, inventoryID, kind, offered, patterns, relativePath, resource, rootSize, selfRegistered, usage }: {
+  /** headerNote is what the page's header already says its size leaves out (unsizedNote): it is said again here only of another count. */
+  headerNote?: string;
   /** inventoryID is the inventory in use, which the page's own summary read names in its key. */
   inventoryID?: string | null;
   kind: StorageKind;
@@ -161,14 +163,14 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
   } else if (summary) {
     // A summary of a path of any size is shown: one over the files a summary reads is the record's, or the one a person asked for.
     const view = summaryView(summary, onDisk);
-    const missing = onDisk ? summary.subtree.unmeasured_entries : summary.subtree.unsized_files;
+    const unmeasured = onDisk ? summary.subtree.unmeasured_entries : 0;
+    const unsized = unsizedNote(sizeBasisFor(kind, resource), summary.subtree);
     body = <>
       {summary.read_stopped
         ? <p className="inside-note">{stoppedText(summary)}</p>
         : savedSizeBound(summary) && <p className="inside-note">The inventory is incomplete, so every count and size here is a lower bound.</p>}
-      {missing > 0 && <p className="inside-note">{onDisk
-        ? `Disk usage excludes ${missing.toLocaleString("en-US")} ${missing === 1 ? "entry" : "entries"} with no recorded allocation.`
-        : `Sizes exclude ${filesText(missing)} with no recorded length.`}</p>}
+      {unmeasured > 0 && <p className="inside-note">{`Disk usage excludes ${unmeasured.toLocaleString("en-US")} ${unmeasured === 1 ? "entry" : "entries"} with no recorded allocation.`}</p>}
+      {unsized && unsized !== headerNote && <p className="inside-note">{unsized}</p>}
       {summary.outdated_algorithm && <Outdated canWrite={canWrite} resource={resource} />}
       {view.view === "empty" && <p className="inside-lead">{summary.coverage === "truncated" ? "No files observed." : "No files here."}</p>}
       {view.view === "patterns" && <Coverage branch={view.branches[0] && { ...view.branches[0], href: at(folderPath(view.branches[0].name), "patterns") }} count={view.count} covered={view.covered} onDisk={onDisk} others={summary.other_entries} outside={view.outside} total={view.total}>
