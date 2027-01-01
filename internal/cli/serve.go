@@ -51,7 +51,7 @@ func (a *app) newServeCommand(run func(context.Context, ServeOptions) error) *co
 		Args:  operands(nil, 0, false),
 		RunE: func(command *cobra.Command, _ []string) error {
 			if reader := serveOptions.DefaultReader; reader != readerClient && reader != readerServer {
-				return mistakef("--default-reader needs client or server, got %q", displayOperand(reader))
+				return mistakef("--default-reader needs client or server, got %q", displayWord(reader))
 			}
 			if command.Flags().Changed("allow-import-from") {
 				if serveOptions.ReadOnly {

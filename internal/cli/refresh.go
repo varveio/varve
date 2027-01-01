@@ -215,7 +215,7 @@ func (f refreshFlags) request(command *cobra.Command) (apiv1.RefreshRequest, err
 	if command.Flags().Changed("max-entries") {
 		count, err := parseN(f.maxEntries)
 		if err != nil {
-			return body, mistakef("--max-entries needs N, got %q", displayOperand(f.maxEntries))
+			return body, mistakef("--max-entries needs N, got %q", displayWord(f.maxEntries))
 		}
 		body.MaxEntryCount = &count
 	}

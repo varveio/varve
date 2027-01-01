@@ -303,7 +303,7 @@ func unknownCommandArgs(command *cobra.Command, args []string) error {
 		return nil
 	}
 
-	return &usageError{sentence: fmt.Sprintf("unknown command %q", displayOperand(args[0])), help: commandName(command)}
+	return &usageError{sentence: fmt.Sprintf("unknown command %q", displayWord(args[0])), help: commandName(command)}
 }
 
 // flagMistake words a flag the parser refused as cli.yaml does. A global

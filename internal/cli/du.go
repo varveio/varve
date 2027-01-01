@@ -49,7 +49,7 @@ func (a *app) newDu() *cobra.Command {
 			var err error
 			levels, err = strconv.Atoi(depth)
 			if err != nil {
-				return mistakef("--depth needs N, got %q", displayOperand(depth))
+				return mistakef("--depth needs N, got %q", displayWord(depth))
 			}
 		}
 		typed, err := a.refreshReadTarget(args[0], live.refresh)

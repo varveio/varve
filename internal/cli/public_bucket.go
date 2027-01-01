@@ -62,9 +62,9 @@ func (s *session) resolveBucketRead(ctx context.Context, t typedTarget, anonymou
 			recordedRegion := optionOf(at.storage, storage.OptionRegion)
 			if recordedRegion != region {
 				if recordedRegion == "" {
-					return resolved{}, mistakef("--s3-region %q does not match the recorded Bucket's region", displayOperand(region))
+					return resolved{}, mistakef("--s3-region %q does not match the recorded Bucket's region", region)
 				}
-				return resolved{}, mistakef("--s3-region %q does not match the recorded Bucket's region %q", displayOperand(region), recordedRegion)
+				return resolved{}, mistakef("--s3-region %q does not match the recorded Bucket's region %q", region, recordedRegion)
 			}
 		} else {
 			return resolved{}, mistake("--s3-region needs an unrecorded S3 Bucket or a b2:// Bucket")

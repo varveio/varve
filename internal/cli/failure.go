@@ -91,7 +91,7 @@ func quantityMistake(name, form, value string) error {
 	}
 
 	return &usageError{
-		sentence: fmt.Sprintf("--%s needs %s, got %q", name, form, displayOperand(value)),
+		sentence: fmt.Sprintf("--%s needs %s, got %q", name, form, displayWord(value)),
 		steps:    []step{{form, takes}},
 	}
 }

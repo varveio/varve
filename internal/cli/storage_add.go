@@ -376,7 +376,7 @@ func checkAWSRegion(region string) error {
 		return nil
 	}
 
-	return mistakef("--s3-region needs an AWS region such as us-east-1, got %q", displayOperand(region))
+	return mistakef("--s3-region needs an AWS region such as us-east-1, got %q", displayWord(region))
 }
 
 func boolOf(value bool) *bool {

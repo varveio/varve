@@ -88,7 +88,7 @@ func checkForms(now func() time.Time, command *cobra.Command) error {
 		}
 		for _, value := range flagValues(flag) {
 			if !validForm(now, flag, value) {
-				refused = mistakef("--%s needs %s, got %q", flag.Name, flagForm(flag), displayOperand(value))
+				refused = mistakef("--%s needs %s, got %q", flag.Name, flagForm(flag), displayWord(value))
 				if _, explained := formTakes[flagForm(flag)]; explained {
 					refused = quantityMistake(flag.Name, flagForm(flag), value)
 				}

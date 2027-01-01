@@ -79,7 +79,7 @@ func (a *app) newTag() *cobra.Command {
 
 		for _, pair := range args[1:] {
 			if _, _, err := parseKeyValue(pair); err != nil {
-				return mistakef(programName+" tag needs KEY=VALUE, got %q", displayOperand(pair))
+				return mistakef(programName+" tag needs KEY=VALUE, got %q", displayWord(pair))
 			}
 		}
 		tags, err := parseTagEdit(args[1:], nil)
