@@ -5,11 +5,14 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { rowKeys } from "../explorer/legacyRows";
+import { invalidateAfterUse } from "../inventories/InventoryPanel";
 import { pageQuery } from "../overview/analysis";
 import { parseRecordSearch, parseSearch, stringifySearch } from "../navigation";
+import { utcDate } from "../paths/RelativeTime";
 import { storageResource } from "../storage/machines";
 import { archive, archiveRoot, Failure, fakeAPI, page, record, storyAnswers, work } from "../test/v1";
 import { v1Entry } from "../test/v1-explorer";
+import { archiveInUse } from "../test/v1-inventories";
 import { atlasUsage, measure } from "../test/v1-usage";
 import { HomePage, StorageLocationPage } from "./LocationPage";
 
@@ -877,11 +880,13 @@ it("arrives with the Registered panel hidden at a storage's root and shown on a 
 });
 
 it.each([
-  // `own` is what the registered path's measurement leaves out, `listed` what the inventory's figures and the lens's do;
+  // `own` is what the registered path's measurement, in the inventory in use or in `measuredIn`, leaves out,
+  // `listed` what the inventory's figures and the lens's do;
   // `ready` is text the lens shows with its figures.
   { page: "Inside of a path that is not registered", own: undefined, listed: 69, query: "?view=files", ready: "164", said: [69] },
   { page: "Overview", own: 69, listed: 69, query: "?view=overview", ready: "Folders", said: [69] },
   { page: "Overview of a newer inventory", own: 69, listed: 70, query: "?view=overview", ready: "Folders", said: [69, 70] },
+  { page: "Overview of a path measured in another inventory", own: 14, measuredIn: "inv_d6jf8q0fctc5g3p2m7k0", listed: 69, query: "?view=overview", ready: "Folders", said: [69] },
   { page: "Patterns", own: 69, listed: 69, query: "?view=patterns", ready: "See what it holds on Inside", said: [69] },
   { page: "Patterns of a newer inventory", own: 69, listed: 70, query: "?view=patterns", ready: "See what it holds on Inside", said: [69, 70] },
   { page: "Registered paths", own: 69, listed: 69, query: "?view=paths", ready: "All", said: [69] },
@@ -892,7 +897,7 @@ it.each([
   { page: "Patterns where the path's own read fails", own: "fails", listed: 69, query: "?view=patterns", ready: "See what it holds on Inside", said: [69] },
   { page: "Inside of a path refreshed after the inventory in use", own: 0, listed: 69, query: "?view=files", ready: "164", said: [69] },
   { page: "Overview with every length known", own: 0, listed: 0, query: "?view=overview", ready: "Folders", said: [] },
-])("says each count of the files its sizes leave out once: $page", async ({ own, listed, query, ready, said }) => {
+])("says each count of the files its sizes leave out once: $page", async ({ own, measuredIn = archive.inventory_id, listed, query, ready, said }) => {
   const part = (unsized_files: number) => ({ ...measure(164, 8250000000), unsized_files });
   const total = {
     ...part(listed), path_count: 1, size_unknown_count: 0, allocation_unknown_count: 0, cost_unknown_count: 0, estimated_storage_cost: null, last_modified_at: null, unobserved_count: 0,
@@ -912,7 +917,7 @@ it.each([
         immediate_folders: [], uncovered_branches: [], largest_files: [], outside_examples: [], rows: [],
       },
     },
-    pathOf: own === undefined ? undefined : own === "fails" ? () => new Failure(500, "INTERNAL", "the record cannot be read") : () => ({ ...archiveRoot, path: "atlas/", observation: { ...archiveRoot.observation, subtree: { ...part(own as number), last_modified_at: null } } }),
+    pathOf: own === undefined ? undefined : own === "fails" ? () => new Failure(500, "INTERNAL", "the record cannot be read") : () => ({ ...archiveRoot, path: "atlas/", observation: { ...archiveRoot.observation, inventory_id: measuredIn, subtree: { ...part(own as number), last_modified_at: null } } }),
     query,
   });
 
@@ -1008,6 +1013,50 @@ it("says no count on Inside while its rows are of another inventory than the usa
   listed = atlasUsage.inventory_id;
   await client.refetchQueries({ queryKey: rowKeys.level(archive.id, "atlas/") });
   expect(await screen.findByText("Sizes exclude 69 files with no recorded length.")).toBeTruthy();
+});
+
+/** dated is a line's text with each age read as its day, so the words hold whenever the test runs. */
+function dated(line: HTMLElement) {
+  return [...line.querySelectorAll("time")].reduce((text, time) => text.replace(time.textContent!, utcDate(time.dateTime) ?? ""), line.textContent!);
+}
+
+it.each([
+  { measured: "in another inventory", observation: { inventory_id: "inv_d6jf8q0fctc5g3p2m7k0" }, usage: atlasUsage, facts: "7.7 GiB in 322 files · inventory of 24 Nov 2026", note: "This path's last measurement in the record is 2.0 KiB in 3 files, taken 20 Nov 2026." },
+  { measured: "live, outside any inventory", observation: { source: "live", inventory_id: null }, usage: atlasUsage, facts: "7.7 GiB in 322 files · inventory of 24 Nov 2026", note: "This path's last measurement in the record is 2.0 KiB in 3 files, taken 20 Nov 2026." },
+  { measured: "live, before the inventory in use was listed", observation: { source: "live", inventory_id: null }, usage: atlasUsage, answers: { [`/api/v1/inventories/${archive.inventory_id}`]: archiveInUse }, facts: "7.7 GiB in 322 files · inventory of 24 Nov 2026", note: "This path's last measurement in the record is 2.0 KiB in 3 files, taken 20 Nov 2026." },
+  { measured: "in another inventory that counted the same", observation: { inventory_id: "inv_d6jf8q0fctc5g3p2m7k0", subtree: { ...archiveRoot.observation.subtree, file_count: 322, size_bytes: 8250000000 } }, usage: atlasUsage, facts: "7.7 GiB in 322 files · inventory of 24 Nov 2026", note: undefined },
+  { measured: "live, into the inventory in use", observation: { source: "live" }, usage: atlasUsage, facts: "2.0 KiB in 3 files · refreshed 20 Nov 2026", note: undefined },
+  { measured: "in the inventory the storage still names, where a newer read names another", observation: { inventory_id: archive.inventory_id }, usage: { ...atlasUsage, inventory_id: "inv_d6jf8q0fctc5g3p2m7k0" }, facts: "7.7 GiB in 322 files · inventory of 24 Nov 2026", note: "This path's last measurement in the record is 2.0 KiB in 3 files, taken 20 Nov 2026." },
+  { measured: "live, where the inventory in use lists a file", observation: { source: "live", inventory_id: null }, usage: { ...nothingAt, kind: "object" }, facts: "2.0 KiB in 3 files · refreshed 20 Nov 2026", note: undefined },
+  { measured: "missing, where the inventory in use lists files", observation: { source: "live", inventory_id: null, kind: "absent", subtree: null }, usage: atlasUsage, facts: "7.7 GiB in 322 files · inventory of 24 Nov 2026", note: "Missing when last refreshed, 20 Nov 2026." },
+  { measured: "live, where the inventory in use lists nothing", observation: { source: "live", inventory_id: null }, usage: nothingAt, facts: "2.0 KiB in 3 files · refreshed 20 Nov 2026", note: undefined },
+])("heads a folder with what the inventory in use counts, and says its own measurement apart where that differs: measured $measured", async ({ observation, usage, answers, facts, note }) => {
+  const { client } = openKey("atlas/", () => usage, 1, { answers, pathOf: () => ({ ...archiveRoot, path: "atlas/", observation: { ...archiveRoot.observation, ...observation } }), query: "?view=overview" });
+
+  await waitFor(() => expect(dated(screen.getByLabelText("Path facts"))).toBe(facts));
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(screen.queryAllByText(/^(This path's last measurement|Missing when last refreshed,|A newer inventory is in use)/).map(dated)).toEqual(note ? [note] : []);
+  if (usage === atlasUsage && facts.startsWith("7.7")) expect((await screen.findByTestId("scope-strip")).textContent).toContain("7.7 GiB in 322 files · inventory of 24 Nov 2026");
+});
+
+it.each([
+  { reread: "fails", answer: () => new Failure(409, "INVENTORY_NOT_USABLE"), facts: "2.0 KiB in 3 files · refreshed 20 Nov 2026" },
+  { reread: "is under way", answer: () => new Promise(() => undefined), facts: "" },
+])("never gives a folder the count of the inventory used before the one put in use on the page: the new one's read $reread", async ({ answer, facts }) => {
+  let inUse: string | null = archive.inventory_id;
+  const next = "inv_d6jf8q0fctc5g3p2m7k0";
+  const priced = { ...atlasUsage, pricing: { service: "aws-s3", region: "us-east-1", dimensions: {}, currency: "USD", rates_as_of: "2026-11-21", price_basis: "provider" }, estimated_storage_cost: { monthly_usd: "0.180000", billable_bytes: 8250000000, unpriced_objects: 0, unpriced_bytes: 0, price_basis: "provider", objects_at_minimum: 0 } };
+  const { client } = openKey("atlas/", () => inUse === next ? answer() : priced, 1, {
+    answers: { [`/api/v1/storage/${archive.id}`]: () => ({ ...archive, inventory_id: inUse }) },
+    pathOf: () => ({ ...archiveRoot, path: "atlas/", observation: { ...archiveRoot.observation, inventory_id: next } }),
+    query: "?view=overview",
+  });
+  await waitFor(() => expect(dated(screen.getByLabelText("Path facts"))).toBe("7.7 GiB in 322 files · inventory of 24 Nov 2026 · est. $0.18 / month"));
+
+  inUse = next;
+  void invalidateAfterUse(client, archive.id);
+  await waitFor(() => expect(dated(screen.getByLabelText("Path facts"))).toBe(facts));
+  expect(screen.queryByText(/^This path's last measurement/)).toBeNull();
 });
 
 /** insideAtlas is what Inside of atlas/ lists, its one folder 2026/, from the inventory `id`. */

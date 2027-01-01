@@ -40,11 +40,14 @@ there.
 A reserved slug is added only by a new minor version, and its
 release notes name the word: until then the word was a slug that
 `--slug` took. From then on the
-word is refused where a slug is given, and nothing else changes. No
+word is refused where a slug is given. No
 machine or storage loses a slug it has ([`Slug`](../api/schemas/Slug.md)),
-and a TARGET whose `HEAD` is that slug names what it named before:
-the reservation changes neither the form a word has nor what a
-`HEAD` is looked up as ([head lookup](targets-forms.md#look-up-the-head)).
+and a TARGET whose `HEAD` is that slug names what it named before,
+with one exception. The scheme of a protocol that the version adds,
+such as `vercel`, is also refused as a `HEAD`
+([head lookup](targets-forms.md#look-up-the-head)). The ID of a
+machine or storage with that slug still names it, and it can be given
+another slug.
 
 **Text for people is not covered.** What `table` and `wide` print, the
 lines of one thing, the line of a write, the sentence and the steps of

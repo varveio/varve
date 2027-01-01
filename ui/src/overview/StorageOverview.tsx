@@ -143,7 +143,7 @@ function pageLinks(kind: Kind, resource: StorageResource, state: RecordSearch): 
  * does not permit it (405). Only then does the page fall back to the Overview of the Filesystem at
  * `/`.
  */
-function machineRouteRefused(error: unknown) {
+export function machineRouteRefused(error: unknown) {
   return error instanceof APIFailure && (error.status === 405 || ["NOT_FOUND", "NOT_IMPLEMENTED", "READ_ONLY"].includes(error.code));
 }
 
@@ -1105,7 +1105,7 @@ export function StorageOverview({ asks = false, headerNote, kind, machine, noInv
   const sized = (part: Measure) => formatBytes(bytes(part));
   const noneHere = !combined && inventoryRequired(overview.error);
   const strip = <ScopeStrip
-    source={noneHere ? "no inventory in use" : counted && `inventory of ${utcTime(counted.observed_at) ?? counted.observed_at}`}
+    source={noneHere ? "no inventory in use" : machineRead.failure && !fault ? null : counted && `inventory of ${utcTime(counted.observed_at) ?? counted.observed_at}`}
     what={noneHere || (machineRead.failure && !fault) || (!combined && overview.error && !fault) ? null : applied ? whole && matched && `${sized(matched)} of ${sized(whole)} (${shareLabel(bytes(matched), bytes(whole))})` : whole && `${sized(whole)} in ${filesLabel(whole.file_count)}`}
     where={stripWhere}
   />;
