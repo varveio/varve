@@ -111,7 +111,7 @@ The contract is version 2.0.0, still under `/api/v1`.
 - A total of 8 EiB or more prints as a negative number. Ask for the folders below it, each under 8 EiB.
   `inventory create` of a storage that holds as much fails "for an unknown reason". Sparse files count at their full length.
 - A disk with folders, none of which holds anything, is reported as incomplete, with `≥`. `varve du SLUG: --live` is right.
-- Refreshing a parent folder shows 0 files, marked as truncated, for a registered folder below a directory that you can enter but not list. Refresh the registered folder itself to restore its figures.
+- Refreshing a registered parent folder shows 0 files, marked as truncated, for a registered folder below a directory that you can enter but not list. Refresh the registered folder itself to restore its figures.
 - `register` accepts a mount point inside a recorded disk, and reports 0 files with full coverage. Add that disk with `varve storage add PATH --mount-only`.
 - With `--anonymous`, a broken AWS configuration on your machine fails the read with "anonymous listing was denied". For that one command, unset `AWS_PROFILE` and point both other variables at an empty file:
 

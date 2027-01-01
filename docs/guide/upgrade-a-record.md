@@ -85,15 +85,15 @@ With the earlier release, print your storage, and save the paths of each. This n
 The last command counts the paths that a tag applies to, to compare later. Use a tag you set on the storage in place of `site=lab`.
 
 If the record's home is on this disk, Varve registered its own folders there, and the new release refuses their tags.
-Both commands leave out `.varveio` folders. If your home has another name, put it in place of `[.]varveio`:
+Both commands leave out `.varveio` folders. If your home has another name, put it in place of `.varveio`:
 
 ```sh
 varve storage list
 varve find work: --all -o json |
-  jq '{items: [.items[] | select(.path | test("(^|/)[.]varveio(/|$)") | not)
+  jq '{items: [.items[] | select(.path | split("/") | index(".varveio") == null)
     | {path, description, tags, attributes} | del(.[] | nulls)]}' > work.json
 varve find work: --tag site=lab --all -o json |
-  jq '[.items[].path | select(test("(^|/)[.]varveio(/|$)") | not)] | length'
+  jq '[.items[].path | select(split("/") | index(".varveio") == null)] | length'
 ```
 
 [Install the new release](install.md), and move the old home aside:
@@ -121,7 +121,7 @@ jq -c '.items | range(0; length; 200) as $n | {items: .[$n:$n + 200]}' work.json
     printf '%s\n' "$batch" | varve register work: -f - --atomic || break
   done
 varve find work: --tag site=lab --all -o json |
-  jq '[.items[].path | select(test("(^|/)[.]varveio(/|$)") | not)] | length'
+  jq '[.items[].path | select(split("/") | index(".varveio") == null)] | length'
 varve inventory create work
 ```
 
