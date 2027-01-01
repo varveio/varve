@@ -123,6 +123,6 @@ For limits by design, see [Known limits](https://github.com/varveio/varve/blob/v
 
 ## Bundled versions
 
-- Swath, which lists storage: commit `ed6c00a8`.
-- Pathshape, which finds patterns: commit `9ec144ef`, algorithm `sample-frozen-24`. 0.4.0-rc.2 used `sample-frozen-16`, so stored patterns can differ. `varve inventory analyze SLUG --pattern-counts fresh` finds them again.
-- SeekParquet, which reads listings: commit `39132633`.
+- Swath, which lists storage: `v0.7.0-rc.1`, a release candidate.
+- Pathshape, which finds patterns: `v0.4.0-rc.1`, a release candidate, algorithm `sample-frozen-24`. Varve 0.4.0-rc.2 used `sample-frozen-16`, so stored patterns can differ. `varve inventory analyze SLUG --pattern-counts fresh` finds them again.
+- SeekParquet, which reads listings: `go/v0.6.0-rc.1`, a release candidate.
