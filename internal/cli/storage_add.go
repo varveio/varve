@@ -96,7 +96,7 @@ func (a *app) newStorageAdd() *cobra.Command {
 	stringFlag(command, &given.description, "description", "d", "TEXT", "Set the description")
 	arrayFlag(command, &given.tags, "tag", "t", formKeyValue, "Set a tag")
 	arrayFlag(command, &given.attributes, "attr", "", formKeyValue, `Set an attribute string (repeat KEY for a string set; KEY=a,b writes literal "a,b")`)
-	arrayFlag(command, &given.attrJSON, "attr-json", "", formKeyJSON, "Set an attribute to a JSON string, string array, number or boolean ([] removes key)")
+	arrayFlag(command, &given.attrJSON, "attr-json", "", formKeyJSON, "Set an attribute to a JSON string, string array, number or boolean")
 	flags.Bool("live-listing", false, "Let Varve read it directly (the default for a disk or a bucket)")
 	flags.Bool("no-live-listing", false, "Read it only from an inventory")
 	stringFlag(command, &given.retention, "inventory-retention", "", "RETENTION", "Inventories made by Varve to keep: latest, two (the default) or all")

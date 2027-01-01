@@ -64,7 +64,9 @@
       - {use_flag: description}
       - {use_flag: tag}
       - {use_flag: attr}
-      - {use_flag: attr_json}
+      - use_flag: attr_json
+        sends: 'attributes.KEY: the JSON value (`[]` is refused)'
+        help: Set an attribute to a JSON string, string array, number or boolean
       - name: live-listing
         sends: 'live_listing: true'
         help: Allow direct reads (the default for new storage). The Bucket owner pays for live listing requests
