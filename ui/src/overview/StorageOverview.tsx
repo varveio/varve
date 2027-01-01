@@ -1105,7 +1105,7 @@ export function StorageOverview({ asks = false, headerNote, kind, machine, noInv
   const sized = (part: Measure) => formatBytes(bytes(part));
   const noneHere = !combined && inventoryRequired(overview.error);
   const strip = <ScopeStrip
-    source={noneHere ? "no inventory in use" : counted && `inventory of ${utcTime(counted.observed_at) ?? counted.observed_at}`}
+    source={noneHere ? "no inventory in use" : machineRead.failure && !fault ? null : counted && `inventory of ${utcTime(counted.observed_at) ?? counted.observed_at}`}
     what={noneHere || (machineRead.failure && !fault) || (!combined && overview.error && !fault) ? null : applied ? whole && matched && `${sized(matched)} of ${sized(whole)} (${shareLabel(bytes(matched), bytes(whole))})` : whole && `${sized(whole)} in ${filesLabel(whole.file_count)}`}
     where={stripWhere}
   />;

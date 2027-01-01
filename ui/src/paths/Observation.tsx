@@ -7,7 +7,6 @@ import { FilesystemSizeText } from "../components/PathList";
 import { SizeText } from "../components/PathRowParts";
 import type { RefreshSource } from "../inventories/model";
 import { Button } from "../components/ui/button";
-import { Skeleton } from "../components/ui/skeleton";
 import { listsNothing, type Measure, type PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
 import type { components } from "../api/v1.gen";
@@ -152,14 +151,19 @@ export type Counted = { subtree: Measure; observed_at: string };
  * in that inventory, whose figures it then has, or is all there is: nothing was measured, no
  * inventory is in use, or the inventory lists nothing there, lists a file or another disk, whose
  * subtree counts nothing, or was refused. The usage read names the inventory it is of, which a
- * page open since before `inventory use` learns from it first.
+ * page open since before `inventory use` learns from it first. Once an inventory is put in use on
+ * the page itself, the answer kept from the one before is not its count: until the read is made
+ * again it is pending, and where that fails there is none.
  */
-export function countedInUse(row: PathRow | undefined, inventoryID: string | null, usage: { data?: PathUsage; isLoading: boolean }): Counted | "pending" | undefined {
-  if (!row || !(measuresSubtree(row) || row.kind === "absent") || inventoryID === null || row.observation_inventory_id === (usage.data?.inventory_id ?? inventoryID)) return undefined;
+export function countedInUse(row: PathRow | undefined, inventoryID: string | null, usage: { data?: PathUsage; isError: boolean; isFetching: boolean; isLoading: boolean }): Counted | "pending" | undefined {
+  const answer = usage.isError ? undefined : usage.data;
+  if (!row || !(measuresSubtree(row) || row.kind === "absent") || inventoryID === null) return undefined;
+  if (answer && usage.isFetching && answer.inventory_id !== inventoryID) return "pending";
+  if (row.observation_inventory_id === (answer?.inventory_id ?? inventoryID)) return undefined;
   if (usage.isLoading) return "pending";
 
-  const folder = usage.data && !listsNothing(usage.data) && usage.data.issue !== "nested_mount" && (usage.data.kind === null || measuresSubtree(usage.data));
-  return folder ? usage.data : undefined;
+  const folder = answer && !listsNothing(answer) && answer.issue !== "nested_mount" && (answer.kind === null || measuresSubtree(answer));
+  return folder ? answer : undefined;
 }
 
 /**
@@ -174,12 +178,12 @@ export function countedInUse(row: PathRow | undefined, inventoryID: string | nul
 export function HeaderLine({ cost, counted, end, listing, machine, overviewHref, row, refresh, run, sizeBasis = row && idSizeBasis(row.storage_id) }: HeaderLineProps) {
   const read = counted === "pending" ? undefined : counted;
   const newerRun = !counted && run && row?.current_through && isAfter(run.currentThrough, row.current_through) ? run : undefined;
-  const own = counted === "pending" ? [<Skeleton className="scope-strip-skeleton" />]
+  const own = counted === "pending" ? [<span aria-hidden className="animate-pulse rounded-md bg-muted scope-strip-skeleton" data-slot="skeleton" />]
     : read ? [figureText(sizeBasis, read.subtree.size_bytes, read.subtree.allocated_bytes, read.subtree.file_count), <ListingWords listing={listing}>inventory of <ExactDate value={read.observed_at} /></ListingWords>]
     : row ? lineParts({ listing, overviewHref, row, refresh, run, sizeBasis }) : [];
   // What another read says arrives later, so it ends the line and moves nothing already shown: the
   // estimate, for a path with figures to price, or one below the root never refreshed, as show prices it.
-  const late = cost && row && (row.kind != null || row.path !== "") && own.length > 0 ? [cost] : [];
+  const late = cost && counted !== "pending" && row && (row.kind != null || row.path !== "") && own.length > 0 ? [cost] : [];
   const parts = [...own, ...late, ...(end ? [end] : [])];
   const unsized = counted === "pending" ? undefined : unsizedNote(sizeBasis, read ? read.subtree : row?.stats);
   const apart = read && row?.stats && row.observed_at && !sameFigures(sizeBasis, read.subtree, row.stats) ? row.stats : undefined;

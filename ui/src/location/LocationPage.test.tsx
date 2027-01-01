@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { rowKeys } from "../explorer/legacyRows";
+import { invalidateAfterUse } from "../inventories/InventoryPanel";
 import { pageQuery } from "../overview/analysis";
 import { parseRecordSearch, parseSearch, stringifySearch } from "../navigation";
 import { utcDate } from "../paths/RelativeTime";
@@ -1014,6 +1015,11 @@ it("says no count on Inside while its rows are of another inventory than the usa
   expect(await screen.findByText("Sizes exclude 69 files with no recorded length.")).toBeTruthy();
 });
 
+/** dated is a line's text with each age read as its day, so the words hold whenever the test runs. */
+function dated(line: HTMLElement) {
+  return [...line.querySelectorAll("time")].reduce((text, time) => text.replace(time.textContent!, utcDate(time.dateTime) ?? ""), line.textContent!);
+}
+
 it.each([
   { measured: "in another inventory", observation: { inventory_id: "inv_d6jf8q0fctc5g3p2m7k0" }, usage: atlasUsage, facts: "7.7 GiB in 322 files · inventory of 24 Nov 2026", note: "This path's last measurement in the record is 2.0 KiB in 3 files, taken 20 Nov 2026." },
   { measured: "live, outside any inventory", observation: { source: "live", inventory_id: null }, usage: atlasUsage, facts: "7.7 GiB in 322 files · inventory of 24 Nov 2026", note: "This path's last measurement in the record is 2.0 KiB in 3 files, taken 20 Nov 2026." },
@@ -1027,12 +1033,30 @@ it.each([
 ])("heads a folder with what the inventory in use counts, and says its own measurement apart where that differs: measured $measured", async ({ observation, usage, answers, facts, note }) => {
   const { client } = openKey("atlas/", () => usage, 1, { answers, pathOf: () => ({ ...archiveRoot, path: "atlas/", observation: { ...archiveRoot.observation, ...observation } }), query: "?view=overview" });
 
-  // An age is read as its day, so the words hold whenever the test runs.
-  const dated = (line: HTMLElement) => [...line.querySelectorAll("time")].reduce((text, time) => text.replace(time.textContent!, utcDate(time.dateTime) ?? ""), line.textContent!);
   await waitFor(() => expect(dated(screen.getByLabelText("Path facts"))).toBe(facts));
   await waitFor(() => expect(client.isFetching()).toBe(0));
   expect(screen.queryAllByText(/^(This path's last measurement|Missing when last refreshed,|A newer inventory is in use)/).map(dated)).toEqual(note ? [note] : []);
   if (usage === atlasUsage && facts.startsWith("7.7")) expect((await screen.findByTestId("scope-strip")).textContent).toContain("7.7 GiB in 322 files · inventory of 24 Nov 2026");
+});
+
+it.each([
+  { reread: "fails", answer: () => new Failure(409, "INVENTORY_NOT_USABLE"), facts: "2.0 KiB in 3 files · refreshed 20 Nov 2026" },
+  { reread: "is under way", answer: () => new Promise(() => undefined), facts: "" },
+])("never gives a folder the count of the inventory used before the one put in use on the page: the new one's read $reread", async ({ answer, facts }) => {
+  let inUse: string | null = archive.inventory_id;
+  const next = "inv_d6jf8q0fctc5g3p2m7k0";
+  const priced = { ...atlasUsage, pricing: { service: "aws-s3", region: "us-east-1", dimensions: {}, currency: "USD", rates_as_of: "2026-11-21", price_basis: "provider" }, estimated_storage_cost: { monthly_usd: "0.180000", billable_bytes: 8250000000, unpriced_objects: 0, unpriced_bytes: 0, price_basis: "provider", objects_at_minimum: 0 } };
+  const { client } = openKey("atlas/", () => inUse === next ? answer() : priced, 1, {
+    answers: { [`/api/v1/storage/${archive.id}`]: () => ({ ...archive, inventory_id: inUse }) },
+    pathOf: () => ({ ...archiveRoot, path: "atlas/", observation: { ...archiveRoot.observation, inventory_id: next } }),
+    query: "?view=overview",
+  });
+  await waitFor(() => expect(dated(screen.getByLabelText("Path facts"))).toBe("7.7 GiB in 322 files · inventory of 24 Nov 2026 · est. $0.18 / month"));
+
+  inUse = next;
+  void invalidateAfterUse(client, archive.id);
+  await waitFor(() => expect(dated(screen.getByLabelText("Path facts"))).toBe(facts));
+  expect(screen.queryByText(/^This path's last measurement/)).toBeNull();
 });
 
 /** insideAtlas is what Inside of atlas/ lists, its one folder 2026/, from the inventory `id`. */

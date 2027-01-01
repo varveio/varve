@@ -215,7 +215,7 @@ it("bounds both saved subtree figures and keeps exact entries and unread-only fi
 
 it("gives no figure of a path's own while what another inventory in use counts there is being read", () => {
   const row = measured({ observation_source: "inventory", observation_inventory_id: "inv_d6jf8q0fctc5g3p2m7k0" });
-  render(<HeaderLine counted={countedInUse(row, "inv_d6jd41gfctc5g3p2m7j0", { isLoading: true })} end="3 registered paths" row={row} />);
+  render(<HeaderLine counted={countedInUse(row, "inv_d6jd41gfctc5g3p2m7j0", { isError: false, isFetching: true, isLoading: true })} end="3 registered paths" row={row} />);
 
   expect(screen.getByLabelText("Path facts").textContent).toBe(" · 3 registered paths");
 });
@@ -231,5 +231,5 @@ it("keeps a path's own figure where the inventory in use has another disk there,
   const row = measured({ observation_source: "live", observation_inventory_id: null });
   const usage = { ...workUsage, kind: "directory" as const, issue: "nested_mount" as const, children: [], subtree: { ...workUsage.subtree, file_count: 0, size_bytes: 0, allocated_bytes: 0 } };
 
-  expect(countedInUse(row, usage.inventory_id, { data: usage, isLoading: false })).toBeUndefined();
+  expect(countedInUse(row, usage.inventory_id, { data: usage, isError: false, isFetching: false, isLoading: false })).toBeUndefined();
 });

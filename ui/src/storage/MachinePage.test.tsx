@@ -372,7 +372,7 @@ it("says the machine's total could not be read, and whose figures the header giv
   const header = await treeHeader();
   expect(await within(header).findByText("The total of this machine could not be read.")).toBeTruthy();
   expect((await within(header).findByLabelText("Path facts")).textContent).toMatch(/^On the filesystem at \/ · /);
-  expect((await screen.findByTestId("scope-strip")).textContent).toMatch(/^On machine devbox · /);
+  await waitFor(() => expect(screen.getByTestId("scope-strip").textContent).toBe("On machine devbox"));
 });
 
 it("gives no figure, not one Filesystem's either, while the machine's total is being read", async () => {
