@@ -82,11 +82,11 @@ admits the host of an `http://` endpoint. A setting from the environment (`VARVE
 the shell that ran the command still has it, and no step ever prints a
 token. Nor does a step repeat what may be a secret. A step that is a
 command is left out whole when the command would need a word or a flag's
-value of which a message [hides a part](#what-a-message-hides), a `--query`
-with such a term, an
-`--endpoint` with user information, a query or a fragment, or a
-`--token-file` that names no file of a token, which may be the token
-itself.
+value of which a message [hides a part](#what-a-message-hides), an
+`--endpoint` of which a message hides a part, or a `--token-file` that
+names no file of a token, which may be the token itself. But the step of
+`inventory import` that says how to start the server has LOCATION as a
+message prints it, with `[redacted]`.
 After `varve --endpoint unix:/S show second:two-record`:
 
     error: second:two-record is not registered
@@ -100,22 +100,27 @@ A step of a mistake of the command line (below) has none of them, but for the `f
 `VARVE_ENDPOINT`, `VARVE_TOKEN_FILE`, `VARVE_MACHINE` and
 `VARVE_PATH_MAP` print without what may be a credential in them, in the
 sentence of an error, its `details` and a line of `--verbose`, in text
-and with `-o json`. Each side of a `KEY=VALUE` is read by itself.
+and with `-o json`. Each side of a `KEY=VALUE` whose KEY has no `:` and
+no `/` is read by itself, and any other word as a whole.
 
 | What was typed | How it prints |
 |---|---|
-| User information of an address | `https://[redacted]@h/x` ([the rule](#command-line-mistakes), in the row of a scheme Varve does not read) |
+| User information of an address that begins a word | `https://[redacted]@h/x` ([the rule](#command-line-mistakes), in the row of a scheme Varve does not read) |
 | `NAME:SECRET@REST` where NAME can be no slug or ID | `[redacted]@REST` ([the rule](targets-uris.md#refuse-an-address-without-its-colon)) |
 | The token of a Vercel Blob store, `vercel_blob_rw_…`, anywhere in a word | `[redacted]`. In text, a step may say where it belongs: `to give a Vercel Blob store's token: set BLOB_READ_WRITE_TOKEN in the environment` |
-| `--endpoint` or `VARVE_ENDPOINT` | Without its user information, query and fragment. One that is no URL prints as `https://[redacted]`, or as `[redacted]` where it has no scheme. But a host's name in lower case, `HOST:PORT` and an address of another scheme, as `localhost`, `localhost:7410` and `ftp://host/x`, print as typed |
+| `--endpoint` or `VARVE_ENDPOINT` | `https://[redacted]@h/x[redacted]`: without its user information, query and fragment. Its host, port and path print as typed, in a step too. One that is no URL prints as `[redacted]`, after its scheme where it has one, as `https://[redacted]`. But these print as typed where they have no `@`: a host's name in lower case (`localhost`), `HOST:PORT` with a path or without (`localhost:7410/base`), where a HOST in brackets is an IP address, an absolute path (`/run/varve.sock`), and an address of another scheme (`ftp://host/x`) |
 | `--token-file` or `VARVE_TOKEN_FILE` | Not at all ([a file that cannot be read](files-and-the-environment.md#a-token-file-that-cannot-be-read)). A step repeats `--token-file` only when it names the file of a token |
 
 This changes what is printed, and nothing that is accepted, sent or
 stored. The rule does not cover these, which may print whole:
 
 - a path or a setting in the record, and the answer of an operation;
-- a term of `--query`, in a message that says how to write it: `write
-  owner:alice@example.com`;
+- the text of a query, in a message, a step and a line of `--verbose`:
+  `--query`, the terms of `search`, and the `query` that the two send,
+  which has each `--tag` of `find` and `search`. Only a store's token is
+  hidden in it;
+- with `-o json`, the `error` of an item of `register -f` that repeats
+  something else than the item's path;
 - the name of a flag that does not exist, up to the first `:`, `/`, `@`,
   `?` or `#`;
 - the query or the fragment of an address that is not the endpoint,
@@ -143,7 +148,7 @@ and never the usage itself:
 | an operand too many | `varve COMMAND takes N operand(s), got M`; `takes at most N operand(s), got M` when one is optional |
 | a flag that must be given (the flag's `required`) is not | `varve COMMAND needs --NAME` |
 | a flag without its value | `--NAME needs FORM` |
-| a flag's value of the wrong form: not a whole number, not `KEY=VALUE`, a size, time or duration that cannot be read, a word outside the flag's `one_of` | `--NAME needs FORM, got "VALUE"`. For a SIZE, a DURATION or a TIME, a step comes before the one that names the help and says what [the form](../quantities.md) takes: `SIZE: a number and a unit, as 10GiB, 500M or 1.5TB`, `DURATION: a number and s, m, h, d or w, as 90s, 1.5h, 1h30m or 2w; at least 1s`, or `TIME: a day in UTC as 2026-01-31, a minute as "2026-01-31 09:00 UTC", an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d; 90d alone is now-90d`. Where the value is of the form and names nothing, the step says why instead: `SIZE: too large; a size is at most 9223372036854775807 bytes, just under 8 EiB`, `DURATION: too long; a duration is at most 9223372036.854775807s, about 292 years`, which a TIME says too, or `TIME: no such day`. For `--endpoint` or `VARVE_ENDPOINT`, the step is `URL: http://HOST:PORT, https://HOST or https://HOST:PORT, unix:///PATH, or on Windows npipe:///NAME`. VALUE prints without [what a message hides](#what-a-message-hides) |
+| a flag's value of the wrong form: not a whole number, not `KEY=VALUE`, a size, time or duration that cannot be read, a word outside the flag's `one_of` | `--NAME needs FORM, got "VALUE"`. For a SIZE, a DURATION or a TIME, a step comes before the one that names the help and says what [the form](../quantities.md) takes: `SIZE: a number and a unit, as 10GiB, 500M or 1.5TB`, `DURATION: a number and s, m, h, d or w, as 90s, 1.5h, 1h30m or 2w; at least 1s`, or `TIME: a day in UTC as 2026-01-31, a minute as "2026-01-31 09:00 UTC", an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d; 90d alone is now-90d`. Where the value is of the form and names nothing, the step says why instead: `SIZE: too large; a size is at most 9223372036854775807 bytes, just under 8 EiB`, `DURATION: too long; a duration is at most 9223372036.854775807s, about 292 years`, which a TIME says too, or `TIME: no such day`. For `--endpoint` or `VARVE_ENDPOINT`, the step is `URL: http://HOST:PORT, https://HOST or https://HOST:PORT, unix:///PATH, or on Windows npipe:///NAME`, and there is none for a value that is empty or is not UTF-8. VALUE prints without [what a message hides](#what-a-message-hides) |
 | An empty tag value, `KEY=`, as an operand of `tag` or in `--tag` of any command that writes tags: `edit`, `register`, and `add` and `edit` of `storage`, `machine` and `cloud-account` | Before resolving the operand, print `tag "KEY" needs a value`. |
 | two flags that exclude each other (the entry's `excludes`, named in that order), or one key set and removed in one call | `--A and --B cannot be used together`, and for `--read-large` of `patterns` the reason after a colon: `--read-large and --anonymous cannot be used together: --read-large reads an inventory, which an unrecorded Bucket does not have`, and `--read-large reads the inventory in use` with `--live` |
 | a flag given without the flag it needs (the entry's `needs`) | `--A needs --B` |

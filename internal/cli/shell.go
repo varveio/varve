@@ -37,12 +37,14 @@ func (h host) commandLine(fixed string, words ...string) string {
 	windows := h.windows
 	var line strings.Builder
 	line.WriteString(fixed)
-	for _, word := range words {
+	for i, word := range words {
 		value := word
-		if _, after, found := strings.Cut(word, "="); found && strings.HasPrefix(word, "--") {
+		flag, after, found := strings.Cut(word, "=")
+		if found && strings.HasPrefix(word, "--") {
 			value = after
 		}
-		if displayValue(value) != value {
+		query := found && flag == "--query" || i > 0 && words[i-1] == "--query"
+		if !query && displayValue(value) != value {
 			return withheld
 		}
 		quoted, ok := typedWord(word, windows)

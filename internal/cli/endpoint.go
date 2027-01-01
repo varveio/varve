@@ -173,16 +173,23 @@ func redactedEndpoint(endpoint string) string {
 }
 
 // redactedHost is redactedEndpoint for an endpoint without an @, a query or a
-// fragment. What has no scheme is masked whole, unless it is HOST:PORT. What
+// fragment. What has no scheme is masked whole, unless it is HOST:PORT, with a path
+// or without, a host's name or the path of a socket. What
 // follows a scheme is masked where it is no URL, or may hold a credential before
 // the first / of its host (storage.HidesCredential), and for http and https where
 // it has no host.
 func redactedHost(endpoint string) string {
 	const redacted = "[redacted]"
-	if _, port, err := net.SplitHostPort(endpoint); err == nil {
-		if _, err := strconv.ParseUint(port, 10, 16); err == nil {
+	address, _, _ := strings.Cut(endpoint, "/")
+	if host, port, err := net.SplitHostPort(address); err == nil {
+		_, notPort := strconv.ParseUint(port, 10, 16)
+		_, notIP := netip.ParseAddr(host)
+		if notPort == nil && (notIP == nil || address[0] != '[') {
 			return endpoint
 		}
+	}
+	if strings.HasPrefix(endpoint, "/") && !strings.HasPrefix(endpoint, "//") {
+		return endpoint
 	}
 	if hostName.MatchString(strings.TrimSuffix(endpoint, "/")) {
 		return endpoint

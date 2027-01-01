@@ -268,7 +268,8 @@ func redactStoreToken(text string) string {
 // operand, a path of register -f, VARVE_MACHINE or a part of VARVE_PATH_MAP. It
 // also masks the NAME:SECRET@ such a word begins with where NAME can be no slug or
 // ID, as an access key or an email address cannot. A single letter may be a drive of
-// Windows, and a scheme before a slash begins an address, or a path after file. A
+// Windows, a NAME has no space, as prose has, and a scheme before a slash begins an
+// address, or a path after file: displayWord masks the part before its host alone. A
 // mistypedAddress is masked too.
 func displayOperand(word string) string {
 	if shown, _ := mistypedAddress(word); shown != "" {
@@ -280,11 +281,17 @@ func displayOperand(word string) string {
 	if strings.EqualFold(name, "file") {
 		named = strings.HasPrefix(rest, "/")
 	}
-	if at <= 0 || named || strings.Contains(name, "/") || strings.HasPrefix(rest, " ") {
+	if at <= 0 || named || strings.ContainsAny(name, " /") || strings.HasPrefix(rest, " ") || inPath(rest, at) {
 		return displayWord(word)
 	}
 
 	return displayWord("[redacted]" + rest[at:])
+}
+
+// inPath reports whether what follows a scheme and its colon has byte at in the path
+// of an address, which is after the first / of //HOST/PATH.
+func inPath(rest string, at int) bool {
+	return strings.HasPrefix(rest, "//") && strings.Contains(rest[2:at], "/")
 }
 
 // displayPart is part, which a separator cut from whole, as a message prints it:
@@ -367,19 +374,18 @@ func (a *app) requestShown(u *url.URL, directory string) string {
 }
 
 // queryShown is an escaped query without what may be a credential in the words that
-// were typed for its parameters. A path is as the target line above it says.
+// were typed for its parameters. A path is as the target line above it says, and
+// the text of a query, which has the tags of find, as it was sent.
 func queryShown(query string) string {
 	members := strings.Split(query, "&")
 	for i, member := range members {
 		name, escaped, _ := strings.Cut(member, "=")
 		shown := displayValue
 		switch name {
-		case "path", "under_path", "prefix", "location":
+		case "path", "under_path", "prefix", "location", "query":
 			continue
 		case "uri":
 			shown = displayWord
-		case "query":
-			shown = termsShown
 		}
 		members[i] = name + "=" + escapedShown(escaped, url.QueryUnescape, url.QueryEscape, shown)
 	}
@@ -398,29 +404,11 @@ func escapedShown(escaped string, unescape func(string) (string, error), escape,
 	return strings.ReplaceAll(escape(shown(word)), escape("[redacted]"), "[redacted]")
 }
 
-// termsShown is the text of a query with each of its words, in quotes or not, as
-// displayOperand prints it, and so the value after a field and a colon.
-func termsShown(query string) string {
-	return queryTerm.ReplaceAllStringFunc(query, func(term string) string {
-		if quoted, found := strings.CutPrefix(term, `"`); found {
-			return `"` + displayOperand(quoted)
-		}
-		if field, value, found := strings.Cut(term, ":"); found && displayOperand(term) == term {
-			return field + ":" + displayOperand(value)
-		}
-		return displayOperand(term)
-	})
-}
-
 // handleInPath is a drop-off's handle in the escaped path of an operation.
 var handleInPath = regexp.MustCompile(`(/drop-offs/)[^/]+`)
 
 // tagKeyInPath is a tag key in the escaped path of an operation.
 var tagKeyInPath = regexp.MustCompile(`/tag-keys/[^/]+`)
-
-// queryTerm is a word of a query's text: from a quote to the one that ends it, or
-// between spaces, parentheses and quotes.
-var queryTerm = regexp.MustCompile(`"(?:[^"\\]|\\.)*"?|[^\s()"]+`)
 
 // absolute makes a path on this machine absolute against the working
 // directory as the system resolves it, then removes ".", "..", empty

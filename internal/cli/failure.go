@@ -236,16 +236,20 @@ func wordMask(word, shown string) func(string) string {
 // operand, a flag's value or a side of its =, as displayOperand prints it: a command
 // that refuses what was typed need not mask it itself. Of a word NAME:SECRET@ the
 // operation that failed may repeat what follows NAME: alone, which is hidden where it
-// stands in quotes, since unquoted it may be a word of the sentence.
+// stands in quotes, since unquoted it may be a word of the sentence, unless it was
+// typed as a word of its own too.
 func hidingTyped(command *cobra.Command, text failureText, details map[string]any) (failureText, map[string]any) {
 	if command == nil {
 		return text, details
 	}
 
 	words := slices.Clone(command.Flags().Args())
+	if command.Name() == "search" {
+		words = nil // the terms of a query
+	}
 	command.Flags().Visit(func(flag *pflag.Flag) {
-		if flag.Name == "endpoint" {
-			return // redactedEndpoint says how it prints
+		if flag.Name == "endpoint" || flag.Name == "query" {
+			return // redactedEndpoint says how the first prints; the second prints as typed
 		}
 		words = append(words, flagValues(flag)...)
 	})
@@ -265,7 +269,7 @@ func hidingTyped(command *cobra.Command, text failureText, details map[string]an
 				continue
 			}
 			hide := []string{strconv.Quote(part), strconv.Quote(shown), part, shown}
-			if _, rest, _ := strings.Cut(part, ":"); strings.Contains(rest, "@") {
+			if _, rest, _ := strings.Cut(part, ":"); strings.Contains(rest, "@") && !slices.Contains(words, rest) {
 				hide = append(hide, strconv.Quote(rest), strconv.Quote(shown))
 			}
 			mask := strings.NewReplacer(hide...).Replace

@@ -58,6 +58,7 @@ func TestNoOutputPrintsACredential(t *testing.T) {
 		return ok(`{"storage_id": "` + fixtureFilesystemID + `", "atomic": true, "dry_run": true, "items": [{"path": "` + path + `", "status": "invalid", "result": null, ` +
 			`"error": {"code": "INVALID_PATH", "message": "\"` + path + `\" is not a valid path", "details": {"path": "` + path + `"}, "request_id": null}}]}`)
 	}
+	refusedText := standInAnswer{http.StatusBadRequest, `{"error": {"code": "INVALID_REQUEST", "message": "\"-dana:x@y\" or \"Dana:x@y\" is refused", "details": {"field": "filter.query"}, "request_id": null}}`}
 	noStorage := refusal(http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "`+token+`"}`)
 	runners := clientRunners
 	runners.Serve = func(_ context.Context, options ServeOptions) error {
@@ -142,7 +143,7 @@ func TestNoOutputPrintsACredential(t *testing.T) {
 		{name: "tag key of status", args: []string{"-v", "status", "--tag", pair + "=x"}, routes: map[string]standInAnswer{"GET /api/v1/record": refusal(http.StatusBadRequest, "INVALID_KEY", `{"key": "`+pair+`", "reason": "grammar"}`)},
 			want: commandRun{exit: 1, stderr: "verbose: GET /api/v1/record?view=status&tag=[redacted]%40bkt%3Dx&location=%7B%22unplaced%22%3A%22outside_recorded_filesystem%22%7D\n" +
 				"error: \"[redacted]@bkt\" is not a valid key\n  a key has: lowercase letters, digits, . _ and -, and starts with a letter or digit\n"}},
-		// A term of a query is no masked kind of value.
+		// The text of a query is no masked kind of value.
 		{name: "term of a query, repeated in lower case", args: []string{"find", "--query", "size:>1 Owner:alice@example.com"},
 			want: commandRun{exit: 1, stderr: "error: filter.query: keys are lower-case: write owner:alice@example.com; quote the text to search for it (at character 9)\n"}},
 		{name: "address to listen at", args: []string{"serve", "--listen", pair},
@@ -153,10 +154,21 @@ func TestNoOutputPrintsACredential(t *testing.T) {
 		{name: "address in a file", args: []string{"register", "work:", "-f", batch("address.json", "s3://"+pair), "--atomic", "--dry-run"},
 			routes: map[string]standInAnswer{"POST /api/v1/storage/" + fixtureFilesystemID + "/paths/batch": invalidPath("s3://" + pair)},
 			want:   commandRun{exit: 1, stdout: "invalid work:s3://[redacted]@bkt: \"s3://[redacted]@bkt\" is not a valid path\n"}},
-		{name: "text of a search", args: []string{"-v", "search", pair}, routes: map[string]standInAnswer{"POST /api/v1/paths/query": empty},
-			want: commandRun{stderr: "verbose: GET /api/v1/paths?query=%22[redacted]%40bkt%22\n" + noPaths}},
-		{name: "value of a tag", args: []string{"-v", "find", "--tag", "k=" + pair}, routes: map[string]standInAnswer{"POST /api/v1/paths/query": empty},
-			want: commandRun{stderr: "verbose: GET /api/v1/paths?query=k%3A%22[redacted]%40bkt%22\n" + noPaths + "verbose: GET /api/v1/paths?include=attribute_keys\n"}},
+		{name: "text of a query, in a step", args: []string{"find", "--query", "@owner:alice@example.com", "--facet", "env"},
+			want: commandRun{exit: 2, stderr: facet + "  to count the values of a tag: varve find --query @owner:alice@example.com --group-by env\n  see: varve find --help\n"}},
+		{name: "text of a query after a -, in a step", args: []string{"find", "--query", "-env:alice@example.com", "--facet", "env"},
+			want: commandRun{exit: 2, stderr: facet + "  to count the values of a tag: varve find --query=-env:alice@example.com --group-by env\n  see: varve find --help\n"}},
+		{name: "text of a query, in an answer", args: []string{"find", "--query", "-dana:x@y"}, routes: map[string]standInAnswer{"POST /api/v1/paths/query": refusedText},
+			want: commandRun{exit: 1, stderr: "error: \"-dana:x@y\" or \"Dana:x@y\" is refused\n"}},
+		{name: "text of a search, in an answer", args: []string{"search", "Dana:x@y"}, routes: map[string]standInAnswer{"POST /api/v1/paths/query": refusedText},
+			want: commandRun{exit: 1, stderr: "error: \"-dana:x@y\" or \"Dana:x@y\" is refused\n"}},
+		{name: "text of a search", args: []string{"-v", "search", "Owner:alice@example.com"}, routes: map[string]standInAnswer{"POST /api/v1/paths/query": empty},
+			want: commandRun{stderr: "verbose: GET /api/v1/paths?query=%22Owner%3Aalice%40example.com%22\n" + noPaths}},
+		{name: "value of a tag of status with an @ after a space", args: []string{"-v", "status", "--tag", "note=at 09:00 @ci"}, routes: map[string]standInAnswer{"GET /api/v1/record": refusal(http.StatusBadRequest, "INVALID_KEY", `{"key": "note", "reason": "grammar"}`)},
+			want: commandRun{exit: 1, stderr: "verbose: GET /api/v1/record?view=status&tag=note%3Dat+09%3A00+%40ci&location=%7B%22unplaced%22%3A%22outside_recorded_filesystem%22%7D\n" +
+				"error: \"note\" is not a valid key\n  a key has: lowercase letters, digits, . _ and -, and starts with a letter or digit\n"}},
+		{name: "what follows the NAME: of a tag, typed again", args: []string{"find", "--tag", "k=Team:alice@example.com", "--facet", "alice@example.com"},
+			want: commandRun{exit: 2, stderr: "error: --facet needs @KEY, got \"alice@example.com\"\n  see: varve find --help\n"}},
 
 		{name: "folder to add after a link", posix: true, args: []string{"storage", "add", pair + "/../x"},
 			want: commandRun{exit: 1, stderr: dotDot}},

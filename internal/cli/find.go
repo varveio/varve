@@ -786,9 +786,6 @@ func (s *session) groupByCommand(key string) string {
 		add("query", query)
 	}
 	add("group-by", key)
-	if termsShown(query) != query {
-		return withheld
-	}
 	if target == "" {
 		return s.app.commandLine(programName+" find", words...)
 	}
