@@ -306,16 +306,16 @@ func tokenFileReason(file string, err error) string {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return "no such file"
+	case statErr == nil && info.IsDir():
+		return "it is a directory"
+	case statErr == nil && info.Mode()&fs.ModeSymlink != 0:
+		return "it is a symbolic link"
+	case statErr == nil && !info.Mode().IsRegular():
+		return "it is not a regular file"
 	case errors.Is(err, fs.ErrPermission):
 		return "permission denied"
 	case statErr != nil:
 		return "it is not the name of a file"
-	case info.IsDir():
-		return "it is a directory"
-	case info.Mode()&fs.ModeSymlink != 0:
-		return "it is a symbolic link"
-	case !info.Mode().IsRegular():
-		return "it is not a regular file"
 	default:
 		return "it does not hold a token"
 	}
