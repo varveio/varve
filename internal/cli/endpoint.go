@@ -209,8 +209,8 @@ func redactedHost(endpoint string) string {
 	}
 }
 
-// hostName is a host's name in lower case, which no token of a server is: a label
-// has at most 63 characters.
+// hostName is a host's name in lower case. The token that serve makes is none: it is
+// 64 characters, and a label has at most 63.
 var hostName = regexp.MustCompile(`^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*$`)
 
 // noRedirects is an HTTP client over transport that follows no redirect:

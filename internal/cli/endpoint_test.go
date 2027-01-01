@@ -291,6 +291,7 @@ func TestEndpointRefusesAMalformedURL(t *testing.T) {
 		{"another scheme", "ftp://host/x", false, nil, "ftp://host/x"},
 		{"a host and no scheme", "localhost", false, nil, "localhost"},
 		{"a host's full name and no scheme", "varve.example.com/", false, nil, "varve.example.com/"},
+		{"the token that serve makes", strings.Repeat("0a", 32), false, nil, "[redacted]"},
 		{"an empty port", "http://localhost:/SECRET@h", true, []string{"-v", "show", "work:atlas"}, "http://[redacted]@h"},
 		{"user information, query and fragment", record, false, []string{"status", "-o", "table"}, "https://[redacted]@record.example/base[redacted]"},
 	} {
