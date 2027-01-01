@@ -619,7 +619,9 @@ func listingOf(t *testing.T, disk string) string {
 }
 
 // TestImportOfAFolder imports the listing in a folder by each kind of
-// drop-off. A second import of it records a second inventory.
+// drop-off. A second import of it records a second inventory, and says nothing
+// of the first, also when the answer to its commit is lost and the repeat of
+// the commit is answered created false.
 func TestImportOfAFolder(t *testing.T) {
 	disks, served := diskHereRecord(t, service.Home(t.TempDir()))
 	folder := listingOf(t, disks[0])
@@ -630,19 +632,27 @@ func TestImportOfAFolder(t *testing.T) {
 		name, kind string
 		args       []string
 		use        any
+		lost       bool
 	}{
-		{"a relative path, http", "upload", []string{"listing"}, nil},
-		{"a file:// URI, no endpoint", "server_folder", []string{fileuri.FromPath(folder), "--no-use"}, false},
-		{"the digest it has", "upload", []string{folder, "--expected-digest", digest}, nil},
+		{"a relative path, http", "upload", []string{"listing"}, nil, false},
+		{"a file:// URI, no endpoint", "server_folder", []string{fileuri.FromPath(folder), "--no-use"}, false, false},
+		{"the digest it has", "upload", []string{folder, "--expected-digest", digest}, nil, false},
+		{"the answer to the commit lost", "upload", []string{folder}, nil, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var reserved, committed map[string]any
+			lost := test.lost
 			front, _ := proxied(t, served, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
 				switch {
 				case strings.HasSuffix(r.URL.Path, "/drop-offs"):
 					_ = json.Unmarshal(requestBody(r), &reserved)
 				case strings.HasSuffix(r.URL.Path, "/inventories/commit"):
 					_ = json.Unmarshal(requestBody(r), &committed)
+					if lost {
+						lost = false
+						forward.ServeHTTP(httptest.NewRecorder(), r)
+						panic(http.ErrAbortHandler)
+					}
 				}
 				r.Header.Del("Expect")
 				forward.ServeHTTP(w, r)
@@ -656,7 +666,7 @@ func TestImportOfAFolder(t *testing.T) {
 			}
 			run := runConnected(t, "", connect, connect, append([]string{"inventory", "import", "scratch"}, test.args...)...)
 			id, _, _ := strings.Cut(run.stdout, " ")
-			if run.exit != 0 || strings.Contains(run.stderr, "error") || !strings.Contains(run.stdout, "\nFiles kept:     in record\n") || !strings.Contains(run.stdout, "\nImported from:  "+folder+"\n") {
+			if run.exit != 0 || strings.Contains(run.stderr, "error") || strings.Contains(run.stderr, "already imported") || !strings.Contains(run.stdout, "\nFiles kept:     in record\n") || !strings.Contains(run.stdout, "\nImported from:  "+folder+"\n") {
 				t.Fatalf("inventory import = %+v, want a copy of %s", run, folder)
 			}
 			if reserved["kind"] != test.kind || reserved["origin"] != "imported" {
@@ -668,8 +678,8 @@ func TestImportOfAFolder(t *testing.T) {
 			ids[id] = true
 		})
 	}
-	if len(ids) != 3 {
-		t.Errorf("the imports recorded %v, want three inventories", ids)
+	if len(ids) != 4 {
+		t.Errorf("the imports recorded %v, want four inventories", ids)
 	}
 	if now := manifestDigestIn(t, folder); now != digest {
 		t.Errorf("the folder's manifest is %s now, was %s", now, digest)

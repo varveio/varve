@@ -261,13 +261,23 @@ func TestInventoryImport(t *testing.T) {
 	notUsed = strings.Replace(notUsed, `"result": {`, `"created_at": "2026-11-20T16:00:00Z", "result": {`, 1)
 	clientListing := strings.Replace(external, `"use_error": null`, `"use_error": {"code": "INVENTORY_NOT_USABLE", "details": {"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "unreadable", "cause": "client_reader", "bucket_storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0"}, "message": "the inventory could not be put in use", "request_id": null}`, 1)
 	notOneFilesystem := strings.Replace(external, `"use_error": null`, `"use_error": {"code": "INVENTORY_NOT_USABLE", "details": {"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "not_one_filesystem", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0"}, "message": "the inventory could not be put in use", "request_id": null}`, 1)
+	// again is the answer to a repeat of the import of external, with edit replaced
+	// in it.
+	again := func(edit ...string) standInAnswer {
+		edit = append(edit, `"created": true`, `"created": false`, `"coverage":`, `"current_through": "2026-11-19T13:00:00Z", "coverage":`)
+		return ok(strings.NewReplacer(edit...).Replace(started(external)))
+	}
+	const anotherInUse = "inv_d6jd41gfctc5g3p2m7j0"
 	for _, test := range []struct {
 		name   string
 		args   []string
 		answer standInAnswer
-		sent   string
-		want   commandRun
-		json   string
+		// inUse is what anotherInUse, the inventory that work has in use, is
+		// current through. Without it work has no other in use.
+		inUse string
+		sent  string
+		want  commandRun
+		json  string
 	}{
 		{
 			name:   "with --no-use and --expected-digest",
@@ -437,6 +447,62 @@ func TestInventoryImport(t *testing.T) {
 			},
 		},
 		{
+			name:   "imported again, in use",
+			args:   []string{"s3://example-inventories/work/", "--no-use"},
+			answer: again(`"in_use": false`, `"in_use": true`),
+			sent:   `{"location":"s3://example-inventories/work/","use":false}`,
+			want: commandRun{
+				stdout: strings.NewReplacer(" on disk)", " on disk), in use", "In use:       no", "In use:       yes").Replace(externalReceipt),
+				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 is already imported and in use; nothing changed\n",
+			},
+		},
+		{
+			name:   "imported again, nothing in use",
+			args:   []string{"s3://example-inventories/work/"},
+			answer: again(),
+			sent:   `{"location":"s3://example-inventories/work/"}`,
+			want: commandRun{
+				stdout: externalReceipt,
+				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 is already imported but not in use; nothing changed\n" +
+					"  to browse it: varve inventory use inv_d6jf8q0fctc5g3p2m7k0\n",
+			},
+		},
+		{
+			name:   "a listing of a folder imported again, nothing in use",
+			args:   []string{"s3://example-inventories/work/"},
+			answer: again(`"in_use": false`, `"in_use": false, "scope_prefix": "lab"`),
+			sent:   `{"location":"s3://example-inventories/work/"}`,
+			want: commandRun{
+				stdout: strings.NewReplacer(" on disk)", " on disk), of work:lab", "Origin:", "Prefix:       work:lab\nOrigin:").Replace(externalReceipt),
+				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 is already imported but not in use; nothing changed\n" +
+					"  to browse it: varve inventory use inv_d6jf8q0fctc5g3p2m7k0\n",
+			},
+		},
+		{
+			name:   "imported again, an older listing in use",
+			args:   []string{"s3://example-inventories/work/"},
+			answer: again(),
+			inUse:  "2026-11-19T12:59:59Z",
+			sent:   `{"location":"s3://example-inventories/work/"}`,
+			want: commandRun{
+				stdout: externalReceipt,
+				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 is already imported but not in use; nothing changed\n" +
+					"  to browse it: varve inventory use inv_d6jf8q0fctc5g3p2m7k0\n",
+			},
+		},
+		{
+			name:   "imported again, a newer listing in use",
+			args:   []string{"s3://example-inventories/work/"},
+			answer: again(),
+			inUse:  "2026-11-19T13:00:01Z",
+			sent:   `{"location":"s3://example-inventories/work/"}`,
+			want: commandRun{
+				stdout: externalReceipt,
+				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 is already imported but not in use: work has a newer listing in use; nothing changed\n" +
+					"  to browse it: varve inventory use inv_d6jf8q0fctc5g3p2m7k0\n",
+			},
+		},
+		{
 			name:   "not put in use although asked",
 			args:   []string{"s3://example-inventories/work/"},
 			answer: standInAnswer{201, started(notUsed)},
@@ -498,7 +564,12 @@ func TestInventoryImport(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			server, stand := serveRoutes(t, map[string][]standInAnswer{commitInventoryRoute: {test.answer}, workByID: {ok(standInWork)}, "GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg": {ok(standInArchive)}})
+			routes := map[string][]standInAnswer{commitInventoryRoute: {test.answer}, workByID: {ok(standInWork)}, "GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg": {ok(standInArchive)}}
+			if test.inUse != "" {
+				routes[workByID] = []standInAnswer{ok(strings.Replace(standInWork, "{", `{"inventory_id": "`+anotherInUse+`", `, 1))}
+				routes["GET /api/v1/inventories/"+anotherInUse] = []standInAnswer{ok(`{"id": "` + anotherInUse + `", "status": "completed", "in_use": true, "result": {"current_through": "` + test.inUse + `"}}`)}
+			}
+			server, stand := serveRoutes(t, routes)
 
 			got := runAgainst(t, server, append([]string{"inventory", "import", "work"}, test.args...)...)
 			if test.json != "" {

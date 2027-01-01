@@ -20,6 +20,7 @@ After its operation, a command may use these reads to print any of the following
 - The words ` (this machine)`, or through a server ` (the server's machine)`, beside the record's own machine; through a server, ` (this machine)` beside the machine `VARVE_MACHINE` names.
 - The Filesystems under a folder that was tagged (`edit`).
 - The step that would run in [a note on how to see what is in a folder](output-terminal.md#the-step-to-see-what-is-in-a-folder).
+- Whether the inventory in use is newer than [one imported again](commands/inventory-import.md#the-note-on-the-listing-kept-in-use).
 - The storage's current [retention policy after a waited inventory create](commands/inventory-create.md#retention-note) or refresh of a root.
 
 ## The machine a command runs on
