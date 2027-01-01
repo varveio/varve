@@ -98,6 +98,18 @@ If the Bucket permits public listing, retry with `--anonymous`.
 If it requires credentials, use the provider setup in [Add a bucket](add-a-bucket.md).
 The verbose trace covers Varve's API calls and leaves out the provider's response.
 
+## the report could not be converted
+
+> `the listing of archive failed: the report could not be converted; the lister's log on the server's machine may say why`
+
+The server could not convert a [report](import-a-report.md), and does not send you the cause.
+Find the failed import's ID with `varve inventory list archive`, then its `Location` and `Attempt` with `varve inventory show ID`.
+
+On the server's machine, read the file at that location with `.ATTEMPT.log` after it, such as `…/inv_dcqd07h53gtleilqohl0.1.log` for attempt 1.
+The log can name the report's file and line at fault.
+
+A listing that failed `for an unknown reason` has its log at the same place.
+
 ## The bucket is in another region
 
 > `error: archive cannot be reached: the bucket is in another region (eu-west-1)`
@@ -148,6 +160,20 @@ after `was not put in use:`. Inspect that ID with `varve inventory show ID`.
 See
 [Import a listing](import-a-listing.md) and the
 [inventory import reference](../reference/cli/inventory-import.md).
+
+## the inventory could not be put in use
+
+> `INVENTORY_ID was not put in use: the inventory could not be put in use`
+
+> `INVENTORY_ID cannot be put in use: its listing cannot be used as it is`
+
+An S3 Inventory report can give no size for an object that you registered by its exact key.
+Varve keeps that inventory and does not put it in use.
+
+Add Size to the S3 Inventory configuration and import the next report.
+Or unregister the object, register its folder instead, and run `varve inventory use INVENTORY_ID`.
+
+For other causes, see [Not in use because:](#not-in-use-because).
 
 ## Varve UI could not connect
 

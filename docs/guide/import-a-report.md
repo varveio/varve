@@ -84,7 +84,9 @@ It does not replace a newer measurement, and does not call a path you registered
 A live refresh does not write into it.
 [The rule](../../api/v1/spec/api/schemas/InventoryResult.md#current_through).
 
-If the conversion fails, run the command again with `--verbose` to see its log.
+If the conversion fails on your machine, the error says why, and `--verbose` adds the conversion's log.
+If it fails on the server, the cause can be in a log on the server's machine, which `--verbose` does not show.
+[Find that log](troubleshooting.md#the-report-could-not-be-converted).
 
 ## Next
 
