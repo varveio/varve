@@ -45,7 +45,7 @@ func (s *session) listingDropOffs(ctx context.Context, untaken string) (dropOffs
 	switch named {
 	case "", apiv1.DropOffKindUpload, apiv1.DropOffKindServerFolder:
 	default:
-		return dropOffs{}, mistakef("%s: %q is not upload or server_folder", dropOffVariable, displayWord(string(named)))
+		return dropOffs{}, mistakef("%s: %q is not upload or server_folder", dropOffVariable, displayOperand(string(named)))
 	}
 	record, err := s.getRecord(ctx)
 	if err != nil {

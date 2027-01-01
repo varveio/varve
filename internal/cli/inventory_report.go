@@ -75,7 +75,7 @@ func parseReportOptions(format storage.ReportFormat, raw []string) (map[string]s
 			for _, option := range format.Options {
 				takes = append(takes, option.Name)
 			}
-			return nil, mistakef("unknown option %q for report format %s, which takes %s", key, format.Name, joinOr(takes))
+			return nil, mistakef("unknown option %q for report format %s, which takes %s", displayPart(entry, key), format.Name, joinOr(takes))
 		}
 		parsed[key] = value
 	}

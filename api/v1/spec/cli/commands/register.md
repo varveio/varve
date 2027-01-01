@@ -88,5 +88,6 @@ A Bucket path typed without its final slash has [its own note](../targets-forms.
 
 With -f, print one line per item. Write its `status`, one space and the path as a TARGET.
 For `invalid` and `failed`, append `: ` and the error sentence.
+The line prints the path without [what a message hides](../errors.md#what-a-message-hides). With `-o json`, so does the `path` of an item that is `invalid`, `failed` or `skipped`, and so does its `error` where it repeats that path; any other item has its path exactly, as the record does.
 
 With --dry-run, use the same lines. The values `created`, `updated` and `unchanged` of `PathBatchItemResult.status` say what would happen without --dry-run. Nothing was written.

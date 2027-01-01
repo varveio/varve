@@ -201,7 +201,7 @@ func (a *app) checkFacets(command *cobra.Command, facets []string) error {
 		if attribute && key != "" {
 			continue
 		}
-		mistake := &usageError{sentence: fmt.Sprintf("--facet needs @KEY, got %q", displayWord(facet))}
+		mistake := &usageError{sentence: fmt.Sprintf("--facet needs @KEY, got %q", displayOperand(facet))}
 		if storage.CheckReadKey(key) == nil {
 			finder := &session{app: a, command: command}
 			mistake.steps = a.connected(command, []step{
@@ -480,7 +480,7 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 		if paged && typed != nil {
 			shown := displayWord(typed.word)
 			if s.target != nil {
-				shown = s.target.address()
+				shown = s.target.shownAddress()
 			}
 			stream.progress.start(printableTarget(shown), false)
 		}
@@ -786,9 +786,6 @@ func (s *session) groupByCommand(key string) string {
 		add("query", query)
 	}
 	add("group-by", key)
-	if _, kept := redacted(target); kept != len(target) {
-		return untypable
-	}
 	if target == "" {
 		return s.app.commandLine(programName+" find", words...)
 	}

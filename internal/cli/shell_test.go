@@ -66,10 +66,10 @@ func TestTypedWord(t *testing.T) {
 }
 
 // TestStepsKeepTheConnection prints a step's command with the connection
-// flags typed to the command that failed, so that it runs against the same
-// record: an --allow-http-host only when it is a host, as the flag
-// documents, never a URL with a password or a token in it, and never the
-// token the token file holds.
+// flags that the command that failed used, so that it runs against the same
+// record: the token's file when the endpoint takes a token, the
+// --allow-http-host that admits the endpoint and no other, and never the token
+// the file holds.
 func TestStepsKeepTheConnection(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
@@ -87,16 +87,13 @@ func TestStepsKeepTheConnection(t *testing.T) {
 		step  string
 	}{
 		{[]string{"--token-file", tokenFile, "--allow-http-host", "example.test"},
-			"--token-file '" + tokenFile + "' --allow-http-host example.test"},
-		{[]string{"--allow-http-host", "http://name:pass@localhost/?token=EXAMPLE", "--allow-http-host", "example.test:8080",
-			"--allow-http-host", "fe80::1%eth0?token=EXAMPLE", "--allow-http-host", "[fe80::1%eth0?token=EXAMPLE]:80",
-			"--allow-http-host", "fe80::1%eth0.2"},
-			"--allow-http-host example.test:8080 --allow-http-host fe80::1%eth0.2"},
+			" --token-file '" + tokenFile + "'"},
+		{[]string{"--allow-http-host", "http://name:pass@localhost/?token=EXAMPLE", "--allow-http-host", "example.test:8080"}, ""},
 	} {
 		args := append([]string{"show", "archive:two-record", "--endpoint", server.URL}, c.flags...)
 		got := runConnectedOn(t, posixHost(), "", nil, nil, args...)
 		got.check(t, commandRun{exit: 1, stderr: "error: archive:two-record is not registered\n" +
-			"  to register it: varve --endpoint " + server.URL + " " + c.step + " register archive:two-record\n"})
+			"  to register it: varve --endpoint " + server.URL + c.step + " register archive:two-record\n"})
 		if strings.Contains(got.stderr, "a-secret-token") {
 			t.Errorf("the token is printed: %q", got.stderr)
 		}

@@ -482,7 +482,7 @@ func serverPath(h host, operand, word string) (string, error) {
 	case word == "":
 		return "", mistakef("%q is not a %s", displayWord(word), operand)
 	}
-	if shown, kept := redacted(word); kept != len(word) {
+	if shown, kept := storage.RedactAddress(word); kept != len(word) {
 		// An address with a slash too few is no path to look for or to send.
 		return "", mistakef("%q is not a %s", shown, operand)
 	}

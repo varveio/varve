@@ -313,7 +313,7 @@ func (s *session) writeStorageCheck(writer io.Writer, label string, reader check
 			if check.Reason != nil {
 				cause = *check.Reason
 			}
-			text = printable(label) + " cannot be read: " + checkWords(cause, reader)
+			text = printable(redactStoreToken(label)) + " cannot be read: " + checkWords(cause, reader)
 		}
 		if _, err := fmt.Fprintln(writer, text); err != nil {
 			return err

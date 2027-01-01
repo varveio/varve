@@ -4,20 +4,29 @@
 package cli
 
 import (
-	"net/netip"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
+
+	"github.com/varveio/varve/internal/loopback"
 )
 
 // untypable is the text of a step whose command cannot be printed, since a
 // word of it holds a character no command line here can carry
 // (api/v1/spec/cli/errors.md).
 const untypable = "no command can be printed, since it holds a character that cannot be typed here; -o json has it exactly"
+
+// withheld is the text of a step that would repeat what a message masks. The step
+// is left out whole (writeMessageText).
+const withheld = ""
+
+// carried reports whether command, the text of a step, is a command.
+func carried(command string) bool {
+	return command != untypable && command != withheld
+}
 
 // commandLine writes a step that is a command (api/v1/spec/cli/errors.md):
 // fixed is the command's own words, printed as they are, and each word
@@ -28,7 +37,16 @@ func (h host) commandLine(fixed string, words ...string) string {
 	windows := h.windows
 	var line strings.Builder
 	line.WriteString(fixed)
-	for _, word := range words {
+	for i, word := range words {
+		value := word
+		flag, after, found := strings.Cut(word, "=")
+		if found && strings.HasPrefix(word, "--") {
+			value = after
+		}
+		query := found && flag == "--query" || i > 0 && words[i-1] == "--query"
+		if !query && displayValue(value) != value {
+			return withheld
+		}
 		quoted, ok := typedWord(word, windows)
 		if !ok {
 			return untypable
@@ -117,43 +135,61 @@ func plainShellRune(r rune, windows bool) bool {
 // varve of each step that is a command, so that the step reads or changes
 // the same record (api/v1/spec/cli/errors.md). A setting from the
 // environment is not repeated, since the shell that ran the command still
-// has it; no flag carries a token itself. An --allow-http-host that is no
-// bare host is left out, so that a step never repeats what may be a
-// secret, unless it is the host name of the plain-HTTP endpoint, which
-// the endpoint already shows and which the step needs to connect again.
+// has it. A flag that this connection does not use is not repeated either.
+// Where a flag it uses may hold a secret, each step that is a command is
+// withheld.
 func (a *app) connected(command *cobra.Command, steps []step) []step {
+	endpoint := a.endpointValue(command)
+	scheme, _, _ := strings.Cut(endpoint, "://")
+	sendsToken := strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")
+
 	var flags []string
+	secret := false
 	if command.Flags().Changed("endpoint") {
-		flags = append(flags, "--endpoint", a.flags.endpoint)
+		flags = append(flags, "--endpoint", endpoint)
+		secret = redactedEndpoint(endpoint) != endpoint
 	}
-	if command.Flags().Changed("token-file") {
+	if command.Flags().Changed("token-file") && sendsToken {
 		flags = append(flags, "--token-file", a.flags.tokenFile)
+		secret = secret || !a.namesTokenFile()
 	}
-	if command.Flags().Changed("allow-http-host") {
-		endpointHost := plainHTTPHost(a.endpointValue(command))
-		for _, host := range a.flags.allowHTTPHosts {
-			if bareHost(host) || (host != "" && host == endpointHost) {
-				flags = append(flags, "--allow-http-host", host)
-			}
-		}
+	if host := plainHTTPHost(endpoint); host != "" && command.Flags().Changed("allow-http-host") && slices.Contains(a.flags.allowHTTPHosts, host) {
+		flags = append(flags, "--allow-http-host", host)
 	}
 	if len(flags) == 0 {
 		return steps
 	}
 
 	connection := a.commandLine(programName, flags...)
+	if secret {
+		connection = withheld
+	}
 	out := make([]step, len(steps))
 	for i, s := range steps {
 		if rest, isCommand := strings.CutPrefix(s.text, programName+" "); isCommand {
 			s.text = connection + " " + rest
-			if connection == untypable {
-				s.text = untypable
+			if !carried(connection) {
+				s.text = connection
 			}
 		}
 		out[i] = s
 	}
 
 	return out
+}
+
+// namesTokenFile reports whether --token-file is the name of a token's file and
+// not the token itself: a file by that name was read, or can be.
+func (a *app) namesTokenFile() bool {
+	if displayOperand(a.flags.tokenFile) != a.flags.tokenFile {
+		return false
+	}
+	if !a.readTokenFile {
+		_, err := loopback.ReadBearerTokenFile(a.flags.tokenFile)
+		a.readTokenFile = err == nil
+	}
+
+	return a.readTokenFile
 }
 
 // plainHTTPHost is the host name an http endpoint is admitted by, as
@@ -166,24 +202,4 @@ func plainHTTPHost(endpoint string) string {
 	}
 
 	return parsed.Hostname()
-}
-
-// hostShape is a host name, with a port or without.
-var hostShape = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.?(:[0-9]+)?$`)
-
-// zoneShape is the zone of an IPv6 address that names an interface, or
-// none. netip takes any text after % as the zone, a query too.
-var zoneShape = regexp.MustCompile(`^[A-Za-z0-9._-]*$`)
-
-// bareHost reports whether value is what --allow-http-host documents, a
-// host: a name or an IP address, with a port or without, and nothing else.
-func bareHost(value string) bool {
-	if addr, err := netip.ParseAddr(value); err == nil {
-		return zoneShape.MatchString(addr.Zone())
-	}
-	if addrPort, err := netip.ParseAddrPort(value); err == nil {
-		return zoneShape.MatchString(addrPort.Addr().Zone())
-	}
-
-	return hostShape.MatchString(value)
 }

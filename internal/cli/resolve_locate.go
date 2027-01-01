@@ -185,10 +185,15 @@ func (s *session) learnOwnMachine(ctx context.Context) {
 }
 
 func unmappedPath(path string) error {
-	return newFailure(apierr.CodeStorageNotFound, map[string]any{"storage": path},
-		path+" is a path on this machine, and nothing here says which Filesystem of the record it is in",
+	shown, mapping := displayPath(path), "VARVE_PATH_MAP="+path+"=SLUG:path"
+	if shown != path {
+		mapping = withheld
+	}
+
+	return newFailure(apierr.CodeStorageNotFound, map[string]any{"storage": shown},
+		shown+" is a path on this machine, and nothing here says which Filesystem of the record it is in",
 		step{"to name it in the record", "SLUG:path"},
-		step{"to map it", "VARVE_PATH_MAP=" + path + "=SLUG:path"},
+		step{"to map it", mapping},
 		nameThisMachineStep)
 }
 
@@ -484,6 +489,9 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 	shown, kept := redacted(typed.word)
 	failure := apierr.New(apierr.CodeStorageNotFound, printable(shown)+" names no Bucket of this record", map[string]any{"storage": shown})
 	text := failureText{sentence: printablePath(shown) + " names no Bucket of this record"}
+	if storeToken.MatchString(typed.word) {
+		text.steps = []step{storeTokenStep}
+	}
 
 	protocol, alias, _ := storage.ProtocolOrAlias(typed.scheme)
 	parts := len(protocol.Address)
@@ -491,7 +499,7 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 	bare := typed.scheme + "://" + strings.Join(address[:min(parts, len(address))], "/")
 	if address[0] != "" && len(bare) <= kept {
 		add := s.app.commandLine(programName+" storage add", bare)
-		if typed.scheme == "s3" && add != untypable {
+		if typed.scheme == "s3" && carried(add) {
 			add += " --s3-region REGION"
 		}
 		directoryBucket := typed.scheme == "s3" && storage.IsDirectoryBucket(storage.BucketProviderS3, address[0])
@@ -501,7 +509,7 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 		}
 		if canAnonymous && publicReadCommand(s.command.Name()) && kept == len(typed.word) && !directoryBucket {
 			anon := s.app.commandLine(programName+" "+s.command.Name()+" --anonymous", typed.word)
-			if alias != nil && alias.Resolution == source.AliasReaderLookup && anon != untypable {
+			if alias != nil && alias.Resolution == source.AliasReaderLookup && carried(anon) {
 				anon += " --s3-region REGION"
 			}
 			text.steps = append(text.steps, step{"to read a public Bucket once", anon})

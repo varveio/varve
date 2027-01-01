@@ -213,7 +213,11 @@ func (s *session) applyBatch(ctx context.Context, at resolved, file pathFile, dr
 
 	out := s.command.OutOrStdout()
 	if s.app.format == formatJSON {
-		if err := writeJSON(out, response.Body); err != nil {
+		answer, err := shownBatch(response.Body, at)
+		if err != nil {
+			return err
+		}
+		if err := writeJSON(out, answer); err != nil {
 			return err
 		}
 	} else if s.app.format == formatTSV {
@@ -240,16 +244,65 @@ func (s *session) applyBatch(ctx context.Context, at resolved, file pathFile, dr
 	return nil
 }
 
+// typedItemPath is the path the file gives for an item, without the path of the
+// target that joinItemPath put before it.
+func typedItemPath(at resolved, path string) string {
+	return strings.TrimPrefix(path, joinItemPath(at, ""))
+}
+
+// shownBatch is body, the answer of applyPathBatch, with the path of each item that
+// was refused, in the item and in its error, as displayOperand prints it. An item
+// that was or would be registered keeps its path exactly, as the record does.
+func shownBatch(body []byte, at resolved) ([]byte, error) {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	var answer map[string]any
+	if err := decoder.Decode(&answer); err != nil {
+		return nil, fmt.Errorf("the server's answer is not JSON: %w", err)
+	}
+
+	masked := false
+	items, _ := answer["items"].([]any)
+	for i, item := range items {
+		members, _ := item.(map[string]any)
+		path, _ := members["path"].(string)
+		typed := typedItemPath(at, path)
+		if shown := displayOperand(typed); shown != typed && members["result"] == nil && refusedItem(members["status"]) {
+			items[i] = maskStrings(item, wordMask(typed, shown))
+			masked = true
+		}
+	}
+	if !masked {
+		return body, nil
+	}
+
+	return json.Marshal(answer)
+}
+
+func refusedItem(status any) bool {
+	switch status {
+	case string(apiv1.PathBatchItemResultStatusInvalid), string(apiv1.PathBatchItemResultStatusFailed), string(apiv1.PathBatchItemResultStatusSkipped):
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *session) writeBatch(ctx context.Context, writer io.Writer, at resolved, result apiv1.PathBatchResult) error {
 	var lines strings.Builder
 	for _, item := range result.Items {
-		line := string(item.Status) + " " + printableTarget(at.at(item.Path))
+		typed := typedItemPath(at, item.Path)
+		shown := displayOperand(typed)
+		line := string(item.Status) + " " + printableTarget(at.at(joinItemPath(at, shown)))
 		switch item.Status {
 		case apiv1.PathBatchItemResultStatusInvalid, apiv1.PathBatchItemResultStatusFailed:
 			if item.Error != nil {
 				failure := apierr.New(apierr.Code(item.Error.Code), item.Error.Message, item.Error.Details)
 				sentence := s.describe(ctx, failure).sentence
-				line += ": " + printable(sentence)
+				if shown != typed {
+					sentence = wordMask(typed, shown)(sentence)
+				}
+				line += ": " + printable(redactStoreToken(sentence))
 			}
 		}
 		fmt.Fprintln(&lines, line)

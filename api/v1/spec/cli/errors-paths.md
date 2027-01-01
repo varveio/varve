@@ -186,7 +186,7 @@ Its steps are the same for every reason and hold on either machine. None writes 
 For a path on this machine refused through a server, print three steps in order. None is a command.
 
 1. Print `to name it in the record: SLUG:path`, as written.
-2. Print `to map it: VARVE_PATH_MAP=`, followed by the PATH of the sentence and `=SLUG:path`.
+2. Print `to map it: VARVE_PATH_MAP=`, followed by the PATH of the sentence and `=SLUG:path`. Omit this step if PATH prints with [a part hidden](errors.md#what-a-message-hides).
 3. Print `to name the machine this command runs on: VARVE_MACHINE=SLUG`, as written.
 
 ## The local filename step

@@ -99,7 +99,7 @@ func (a *app) mapPath(g grammar, typed typedTarget) (typedTarget, error) {
 
 	again, err := g.read(mapped)
 	if err != nil {
-		return typedTarget{}, mistakef("VARVE_PATH_MAP: %s maps to %q, which is not a TARGET", typed.local, mapped)
+		return typedTarget{}, mistakef("VARVE_PATH_MAP: %s maps to %q, which is not a TARGET", displayPath(typed.local), displayOperand(mapped))
 	}
 	again.word = typed.word
 	again.unmapped = typed.local
@@ -146,13 +146,13 @@ func (r resolved) address() string {
 }
 
 // shownAddress is address without what may be a credential in the address of a
-// public read, which is as it was typed.
+// public read, which is as it was typed, and without a store's token.
 func (r resolved) shownAddress() string {
 	if r.public != nil {
 		return displayWord(r.address())
 	}
 
-	return r.address()
+	return redactStoreToken(r.address())
 }
 
 // at is another path of the same storage as it is printed: slug:path, or

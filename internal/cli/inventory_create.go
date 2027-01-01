@@ -143,7 +143,7 @@ func (s *session) noteInventoryRetention(ctx context.Context, inventory apiv1.In
 	name := cmp.Or(slugText(*storage), storage.ID)
 	edit := s.app.commandLine(programName+" storage edit", name, "--inventory-retention", "all")
 	edit = s.app.connected(s.command, []step{{text: edit}})[0].text
-	if edit == untypable {
+	if !carried(edit) {
 		return
 	}
 	s.app.note(s.command, fmt.Sprintf("%s %s. To keep every listing: %s", name, keeps, edit))

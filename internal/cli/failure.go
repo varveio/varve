@@ -10,10 +10,12 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -152,12 +154,13 @@ func newFailure(code apierr.Code, details map[string]any, sentence string, steps
 // writer: "error: " and the sentence, then each step indented by two
 // spaces. Text from the record is escaped here, in the sentence and in
 // each step; a command that commandLine quoted is escaped already and is
-// left as it is.
+// left as it is. A withheld step is left out.
 func writeMessage(writer io.Writer, kind, sentence string, steps []step) {
 	writeMessageText(writer, kind, failureText{sentence: sentence, steps: steps})
 }
 
 func writeMessageText(writer io.Writer, kind string, text failureText) {
+	text = withoutStoreToken(text)
 	if !text.printableSentence {
 		text.sentence = printable(text.sentence)
 	}
@@ -177,6 +180,105 @@ func writeMessageText(writer io.Writer, kind string, text failureText) {
 	}
 
 	_, _ = io.WriteString(writer, out.String())
+}
+
+// storeTokenVariable is the variable a Vercel Blob store's token is read from
+// unless --vercel-token-env names another.
+const storeTokenVariable = "BLOB_READ_WRITE_TOKEN"
+
+// storeTokenStep says where a token that was typed elsewhere belongs.
+var storeTokenStep = step{"to give a Vercel Blob store's token", "set " + storeTokenVariable + " in the environment"}
+
+// withoutStoreToken is text with the token of a Vercel Blob store masked in its
+// sentence, without the steps that would repeat one or are withheld, and with a
+// step first that says where a token belongs when the sentence had one.
+func withoutStoreToken(text failureText) failureText {
+	sentence := redactStoreToken(text.sentence)
+	steps := slices.DeleteFunc(slices.Clone(text.steps), func(s step) bool {
+		return s.text == withheld || redactStoreToken(s.label+s.text) != s.label+s.text
+	})
+	if sentence != text.sentence {
+		steps = slices.Insert(steps, 0, storeTokenStep)
+	}
+	text.sentence, text.steps = sentence, steps
+
+	return text
+}
+
+// maskStrings is value, decoded JSON, with each string in it as mask prints it.
+func maskStrings(value any, mask func(string) string) any {
+	switch value := value.(type) {
+	case string:
+		return mask(value)
+	case map[string]any:
+		masked := make(map[string]any, len(value))
+		for key, member := range value {
+			masked[key] = maskStrings(member, mask)
+		}
+		return masked
+	case []any:
+		masked := make([]any, len(value))
+		for i, item := range value {
+			masked[i] = maskStrings(item, mask)
+		}
+		return masked
+	default:
+		return value
+	}
+}
+
+// wordMask replaces word in a text, in quotes with its escapes or not, by shown.
+func wordMask(word, shown string) func(string) string {
+	return strings.NewReplacer(strconv.Quote(word), strconv.Quote(shown), word, shown).Replace
+}
+
+// hidingTyped is a failure's text and details with each word typed to command, an
+// operand, a flag's value or a side of its =, as displayOperand prints it: a command
+// that refuses what was typed need not mask it itself. Of a word NAME:SECRET@ the
+// operation that failed may repeat what follows NAME: alone, which is hidden where it
+// stands in quotes, since unquoted it may be a word of the sentence, unless it was
+// typed as a word of its own too.
+func hidingTyped(command *cobra.Command, text failureText, details map[string]any) (failureText, map[string]any) {
+	if command == nil {
+		return text, details
+	}
+
+	words := slices.Clone(command.Flags().Args())
+	if command.Name() == "search" {
+		words = nil // the terms of a query
+	}
+	command.Flags().Visit(func(flag *pflag.Flag) {
+		if flag.Name == "endpoint" || flag.Name == "query" {
+			return // redactedEndpoint says how the first prints; the second prints as typed
+		}
+		words = append(words, flagValues(flag)...)
+	})
+	text = withoutStoreToken(text)
+	for _, word := range words {
+		key, value, _ := strings.Cut(word, "=")
+		parts, inside := []string{key, value}, strings.ContainsAny(key, ":/")
+		if inside {
+			parts = []string{word, key} // the = is no separator, as in displayValue
+		}
+		for _, part := range parts {
+			shown := displayOperand(part)
+			if inside && shown == part {
+				shown = displayPart(word, part)
+			}
+			if shown == part {
+				continue
+			}
+			hide := []string{strconv.Quote(part), strconv.Quote(shown), part, shown}
+			if _, rest, _ := strings.Cut(part, ":"); strings.Contains(rest, "@") && !slices.Contains(words, rest) {
+				hide = append(hide, strconv.Quote(rest), strconv.Quote(shown))
+			}
+			mask := strings.NewReplacer(hide...).Replace
+			text.sentence = mask(text.sentence)
+			details, _ = maskStrings(details, mask).(map[string]any)
+		}
+	}
+
+	return text, details
 }
 
 // warn writes a warning on standard error unless the format is json or
@@ -199,12 +301,13 @@ func (a *app) note(command *cobra.Command, sentence string, steps ...step) {
 
 // writeErrorJSON writes the contract's error object on writer.
 func writeErrorJSON(writer io.Writer, code apierr.Code, message string, details map[string]any, requestID *string) {
+	details, _ = maskStrings(details, redactStoreToken).(map[string]any)
 	if details == nil {
 		details = map[string]any{}
 	}
 	body, err := json.MarshalIndent(apiv1.Error{Error: apiv1.ErrorBody{
 		Code:      apiv1.ErrorCode(code),
-		Message:   message,
+		Message:   redactStoreToken(message),
 		Details:   details,
 		RequestID: requestID,
 	}}, "", "  ")
@@ -281,7 +384,8 @@ func (s *session) report(ctx context.Context, err error) error {
 
 	details := failure.Details()
 	if s.app.format == formatJSON {
-		s.app.writeDiagnostic(stderr, "error", true, failure.Code(), failureText{sentence: failure.Message()}, details, failure.RequestID())
+		text, details := hidingTyped(s.command, failureText{sentence: failure.Message()}, details)
+		s.app.writeDiagnostic(stderr, "error", true, failure.Code(), text, details, failure.RequestID())
 		return errReported
 	}
 
@@ -301,6 +405,7 @@ func (s *session) report(ctx context.Context, err error) error {
 	}
 	text.steps = append(slices.Clone(text.steps), s.colonSteps(ctx)...)
 	text.steps = s.app.connected(s.command, text.steps)
+	text, details = hidingTyped(s.command, text, details)
 	s.app.writeDiagnostic(stderr, "error", false, failure.Code(), text, details, failure.RequestID())
 
 	return errReported

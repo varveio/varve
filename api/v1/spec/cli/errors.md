@@ -76,19 +76,59 @@ And the command reads or changes the same record as the command that
 failed: the flags that chose its connection, when they were typed to it
 (`--endpoint`, `--token-file`, `--allow-http-host`), are put after
 `varve` in each step that is a command, as they were typed and quoted as
-above. A setting from the environment (`VARVE_ENDPOINT`) is not, since
+above. Only a flag that the connection uses is: `--token-file` for an
+`http://` or `https://` endpoint, and the one `--allow-http-host` that
+admits the host of an `http://` endpoint. A setting from the environment (`VARVE_ENDPOINT`) is not, since
 the shell that ran the command still has it, and no step ever prints a
-token. Nor does a step repeat what may be a secret: an
-`--allow-http-host` whose value is not a host, a name or an address
-with a port or without, is left out of it, and a step whose command
-would need a word that is printed with `[redacted]` in place of its
-user information (below) is left out whole.
+token. Nor does a step repeat what may be a secret. A step that is a
+command is left out whole when the command would need a word or a flag's
+value of which a message [hides a part](#what-a-message-hides), an
+`--endpoint` of which a message hides a part, or a `--token-file` that
+names no file of a token, which may be the token itself. But the step of
+`inventory import` that says how to start the server has LOCATION as a
+message prints it, with `[redacted]`.
 After `varve --endpoint unix:/S show second:two-record`:
 
     error: second:two-record is not registered
       to register it: varve --endpoint unix:/S register second:two-record
 
 A step of a mistake of the command line (below) has none of them, but for the `find` that a [`--facet` without `@`](commands/find.md#count-the-values-of-an-attribute) gives.
+
+<a id="what-a-message-hides"></a>
+
+**What a message hides.** A word that was typed, a flag's value, and
+`VARVE_ENDPOINT`, `VARVE_TOKEN_FILE`, `VARVE_MACHINE` and
+`VARVE_PATH_MAP` print without what may be a credential in them, in the
+sentence of an error, its `details` and a line of `--verbose`, in text
+and with `-o json`. Each side of a `KEY=VALUE` whose KEY has no `:` and
+no `/` is read by itself, and any other word as a whole.
+
+| What was typed | How it prints |
+|---|---|
+| User information of an address that begins a word | `https://[redacted]@h/x` ([the rule](#command-line-mistakes), in the row of a scheme Varve does not read) |
+| `NAME:SECRET@REST` where NAME can be no slug or ID | `[redacted]@REST` ([the rule](targets-uris.md#refuse-an-address-without-its-colon)) |
+| The token of a Vercel Blob store, `vercel_blob_rw_…`, anywhere in a word | `[redacted]`. In text, a step may say where it belongs: `to give a Vercel Blob store's token: set BLOB_READ_WRITE_TOKEN in the environment` |
+| `--endpoint` or `VARVE_ENDPOINT` | `https://[redacted]@h/x[redacted]`: without its user information, query and fragment. Its host, port and path print as typed, in a step too. One that is no URL prints as `[redacted]`, after its scheme where it has one, as `https://[redacted]`. But these print as typed where they have no `@`: a host's name in lower case (`localhost`), `HOST:PORT` with a path or without (`localhost:7410/base`), where a HOST in brackets is an IP address, an absolute path (`/run/varve.sock`), and an address of another scheme (`ftp://host/x`) |
+| `--token-file` or `VARVE_TOKEN_FILE` | Not at all ([a file that cannot be read](files-and-the-environment.md#a-token-file-that-cannot-be-read)). A step repeats `--token-file` only when it names the file of a token |
+
+This changes what is printed, and nothing that is accepted, sent or
+stored. The rule does not cover these, which may print whole:
+
+- a path or a setting in the record, and the answer of an operation;
+- the text of a query, in a message, a step and a line of `--verbose`:
+  `--query`, the terms of `search`, and the `query` of a request, which
+  also has the tags that `du`, `find` and `search` select by. Only a
+  store's token is hidden in it;
+- with `-o json`, the `error` of an item of `register -f` that repeats
+  something else than the item's path;
+- the name of a flag that does not exist, up to the first `:`, `/`, `@`,
+  `?` or `#`;
+- the query or the fragment of an address that is not the endpoint,
+  except [a signature](targets-uris.md#refuse-a-signature-in-a-typed-address)
+  in an address operand;
+- `VARVE_SITE`, `VARVE_HOME`, and the flags `--site` and `--base-path` of `ui`;
+- a name in the FILE of `register -f`: a member, or the key of a tag or an
+  attribute.
 
 <a id="command-line-mistakes"></a>
 
@@ -103,12 +143,12 @@ and never the usage itself:
 |---|---|
 | a command that does not exist | `unknown command "WORD"`, the one word that is not a command; the step names the help of the group it was typed in (`varve --help`, `varve storage --help`) |
 | one of the twelve words for moving, copying, reading or deleting data, or the word `add`, typed as the command at the top ([*Words for data*](words-and-letters-kept-for-later.md)). This row is before the row above | the `sentence` of the word in `reserved.data_words`, and its `step` in place of the step that names a help page |
-| a flag the command does not take | `unknown flag --NAME`, or `unknown flag -X` |
+| a flag the command does not take | `unknown flag --NAME`, or `unknown flag -X`. From the first `:`, `/`, `@`, `?` or `#` on, NAME prints as `[redacted]`: an address typed without the space before it may hold a secret |
 | an operand missing | `varve COMMAND needs OPERAND`, the first that is missing, by its name in the entry's `arguments` |
 | an operand too many | `varve COMMAND takes N operand(s), got M`; `takes at most N operand(s), got M` when one is optional |
 | a flag that must be given (the flag's `required`) is not | `varve COMMAND needs --NAME` |
 | a flag without its value | `--NAME needs FORM` |
-| a flag's value of the wrong form: not a whole number, not `KEY=VALUE`, a size, time or duration that cannot be read, a word outside the flag's `one_of` | `--NAME needs FORM, got "VALUE"`. For a SIZE, a DURATION or a TIME, a step comes before the one that names the help and says what [the form](../quantities.md) takes: `SIZE: a number and a unit, as 10GiB, 500M or 1.5TB`, `DURATION: a number and s, m, h, d or w, as 90s, 1.5h, 1h30m or 2w; at least 1s`, or `TIME: a day in UTC as 2026-01-31, a minute as "2026-01-31 09:00 UTC", an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d; 90d alone is now-90d`. Where the value is of the form and names nothing, the step says why instead: `SIZE: too large; a size is at most 9223372036854775807 bytes, just under 8 EiB`, `DURATION: too long; a duration is at most 9223372036.854775807s, about 292 years`, which a TIME says too, or `TIME: no such day` |
+| a flag's value of the wrong form: not a whole number, not `KEY=VALUE`, a size, time or duration that cannot be read, a word outside the flag's `one_of` | `--NAME needs FORM, got "VALUE"`. For a SIZE, a DURATION or a TIME, a step comes before the one that names the help and says what [the form](../quantities.md) takes: `SIZE: a number and a unit, as 10GiB, 500M or 1.5TB`, `DURATION: a number and s, m, h, d or w, as 90s, 1.5h, 1h30m or 2w; at least 1s`, or `TIME: a day in UTC as 2026-01-31, a minute as "2026-01-31 09:00 UTC", an RFC 3339 time as 2026-01-31T09:00:00Z, now or now-90d; 90d alone is now-90d`. Where the value is of the form and names nothing, the step says why instead: `SIZE: too large; a size is at most 9223372036854775807 bytes, just under 8 EiB`, `DURATION: too long; a duration is at most 9223372036.854775807s, about 292 years`, which a TIME says too, or `TIME: no such day`. For `--endpoint` or `VARVE_ENDPOINT`, the step is `URL: http://HOST:PORT, https://HOST or https://HOST:PORT, unix:///PATH, or on Windows npipe:///NAME`, and there is none for a value that is empty or is not UTF-8. VALUE prints without [what a message hides](#what-a-message-hides) |
 | An empty tag value, `KEY=`, as an operand of `tag` or in `--tag` of any command that writes tags: `edit`, `register`, and `add` and `edit` of `storage`, `machine` and `cloud-account` | Before resolving the operand, print `tag "KEY" needs a value`. |
 | two flags that exclude each other (the entry's `excludes`, named in that order), or one key set and removed in one call | `--A and --B cannot be used together`, and for `--read-large` of `patterns` the reason after a colon: `--read-large and --anonymous cannot be used together: --read-large reads an inventory, which an unrecorded Bucket does not have`, and `--read-large reads the inventory in use` with `--live` |
 | a flag given without the flag it needs (the entry's `needs`) | `--A needs --B` |
@@ -118,7 +158,7 @@ and never the usage itself:
 | a help topic or command that does not exist | `"WORD" is not a command or a topic`; the step is `see: varve --help`. `varve help` and one of the twelve words for data, or `add`, is the row of that word, above |
 | a TARGET, a PATH (the operand of `storage add`, and `--path`), a LOCATION or a STORAGE that begins with a scheme and has a signature parameter ([signature checks](targets-uris.md#refuse-a-signature-in-a-typed-address)). This row is before every other row for such a word, the three below included: it is asked of the word as it was typed, before the word is read as anything | `Remove the signature query from the address and try again.`, as it stands, with the step that names the help of the command. For a TARGET, the step `to name a key that holds this text: type STORAGE:KEY, as in archive:report?token=x` is before that one. The word is not printed, there or anywhere: with `-o json` the mistake has that sentence as its `message` and empty `details` |
 | a TARGET, a PATH, a LOCATION or a STORAGE that is [an address without its colon](targets-uris.md#refuse-an-address-without-its-colon) (`s3//KEY:SECRET@bucket`), or has a credential where such an address has one. This row is before the two below | `"WORD" has no colon after its scheme: an address begins SCHEME://[redacted]`, or `"WORD" may hold a credential, so it is not read as a path`, with all of WORD that may be a secret printed as `[redacted]`. Except for a STORAGE, the step `to name a local folder: type it with ./ before it, or its full path` is before the one that names the help |
-| a word that cannot be the operand asked for: a STORAGE, MACHINE or CLOUD_ACCOUNT with a `/` or with a `:` before its end, but for a STORAGE that is a machine's slug or ID, `:` and an absolute path, and for the STORAGE of an `inventory` command that is a Bucket's URI with no key ([operand forms](targets-operands.md#read-a-slug-or-id)); an INVENTORY that is not `inv_` and twenty characters; a TARGET that is empty or whose `HEAD` can be no slug; a SHELL that does not exist; a URI of `storage add` or `storage check` whose bucket or container, or the account of `az://`, holds `@`, `?` or `#` (a user, a query or a fragment). Of the rows of `storage add` below, that last case is before the row of a URI without `--s3-region` and before the row of a key: such a URI is this mistake with `--s3-region` or without, and with a key after its bucket or without | `"WORD" is not ` and what was asked for: `a STORAGE`, `a MACHINE`, `a CLOUD_ACCOUNT`, `an INVENTORY (inv_…)`, `a TARGET`, `a SHELL`, `a Bucket URI`. A TARGET or a STORAGE that begins with `NAME:SECRET@`, where NAME can be no slug or ID and is not one letter, prints as `[redacted]@` and what follows its last `@` ([the rule](targets-uris.md#refuse-an-address-without-its-colon)). The URI is printed as the row below prints a word (`"s3://[redacted]@bucket" is not a Bucket URI` for `varve storage add 's3://u:SECRET@bucket'`) |
+| a word that cannot be the operand asked for: a STORAGE, MACHINE or CLOUD_ACCOUNT with a `/` or with a `:` before its end, but for a STORAGE that is a machine's slug or ID, `:` and an absolute path, and for the STORAGE of an `inventory` command that is a Bucket's URI with no key ([operand forms](targets-operands.md#read-a-slug-or-id)); an INVENTORY that is not `inv_` and twenty characters; a TARGET that is empty or whose `HEAD` can be no slug; a SHELL that does not exist; a URI of `storage add` or `storage check` whose bucket or container, or the account of `az://`, holds `@`, `?` or `#` (a user, a query or a fragment). Of the rows of `storage add` below, that last case is before the row of a URI without `--s3-region` and before the row of a key: such a URI is this mistake with `--s3-region` or without, and with a key after its bucket or without | `"WORD" is not ` and what was asked for: `a STORAGE`, `a MACHINE`, `a CLOUD_ACCOUNT`, `an INVENTORY (inv_…)`, `a TARGET`, `a SHELL`, `a Bucket URI`. A word that begins with `NAME:SECRET@`, where NAME can be no slug or ID and is not one letter, prints as `[redacted]@` and what follows its last `@` ([the rule](targets-uris.md#refuse-an-address-without-its-colon)). The URI is printed as the row below prints a word (`"s3://[redacted]@bucket" is not a Bucket URI` for `varve storage add 's3://u:SECRET@bucket'`) |
 | a TARGET, a PATH (the operand of `storage add`, and `--path`) or a LOCATION that begins with a scheme Varve does not read ([scheme recognition](targets-uris.md#recognize-a-scheme)). For a TARGET this row is before the row above: the scheme is found first, whatever stands before `://` | `WORD has a scheme Varve does not read`, WORD as it was typed (`http://example.com/x has a scheme Varve does not read`), but for user information: where WORD holds an `@` before the first `/`, `?` or `#` that follows `://`, what stands between `://` and the last such `@` is printed as `[redacted]` (`https://[redacted]@example.com/x has a scheme Varve does not read` for `https://u:p@example.com/x`). Where that part has no `@` and may still hold a credential, all that follows `://` is printed as `[redacted]`: an encoded `@` (`%40`), a `:` that no port follows (`https://u:p/w@h`), and in a Bucket's URI, which has no port, any `:` or percent-encoded character (`s3://[redacted] names no Bucket of this record` for `s3://NAME:SECRET/key`, `s3://BUCKET:9000/key` and `s3://TENANT:BUCKET/key` alike). Nothing else of the word is masked: a query, a fragment and an `@` in a path or a key are printed as they were typed, and a word that has a signature parameter, in an address operand covered by the row above (a TARGET, a PATH, a LOCATION or a STORAGE; [signature checks](targets-uris.md#refuse-a-signature-in-a-typed-address)), is the mistake of that row and is not printed at all. Every word that was typed and begins with a scheme, in any case, is printed so wherever a message, its `details` or a step names it: a TARGET, a STORAGE or MACHINE that is not one (`"HTTPS://[redacted]@h/x" is not a TARGET`), an INVENTORY that is not one, a PATH, a URI that names no Bucket, a URI of `storage add` that is not a Bucket URI (`"s3://[redacted]@bucket/key" is not a Bucket URI` for `s3://u:SECRET@bucket/key`), and the URI of `storage add` that has no `--s3-region` or names a key. A scheme that no slug can be ([look up the HEAD](targets-forms.md#look-up-the-head)), an alias scheme included, counts with any number of slashes after its colon, or none: `s3:/u:SECRET@bucket`, `s3:u:SECRET@bucket` and `s3:///u:SECRET@bucket` are printed as `s3:/[redacted]@bucket`, `s3:[redacted]@bucket` and `s3:///[redacted]@bucket`. So does any scheme followed by `://` and more slashes. Excepted are `file`, whose path may hold an `@`, and an `hdfs` address without a nameservice where no `:` is before the `@`. A PATH or a LOCATION that is such an address with fewer than two slashes is the mistake `"WORD" is not a PATH`, or `a LOCATION`: it is not looked for on the disk or sent. A step that would hold the user information masked from the word is left out |
 | `storage add s3://BUCKET` without `--s3-region` | `s3://BUCKET needs --s3-region` |
 | `storage add` or `storage check` of `s3://BUCKET` without `--endpoint-url`, and `storage edit` of an S3 Bucket that has no endpoint, with a `--s3-region` that is not shaped like the name of an AWS region: lowercase letters and digits in at least three parts joined by `-`, the last part a number (`us-east-1`, `eu-central-2`, `us-gov-west-1`, `cn-north-1`). Only the shape is checked: the command line keeps no list of regions and asks no provider. With an endpoint any region is sent, since an S3-compatible store names its own. `storage edit` finds this mistake after the one read it makes to know whether the Bucket has an endpoint, and writes nothing | `--s3-region needs an AWS region such as us-east-1, got "REGION"` |
@@ -130,7 +170,7 @@ and never the usage itself:
 | on `relink`, SRC and DST in different storages | `SRC and DST are in different storages: relink keeps a path in its storage` |
 | a plain `http://` endpoint that names a host which is neither loopback nor allowed | `ENDPOINT is plain http to another machine; --allow-http-host HOST allows it` |
 | `--no-wait` without an endpoint | `--no-wait needs a server (--endpoint)` |
-| a setting from the environment that cannot be read (`VARVE_PATH_MAP`, `VARVE_DROP_OFF_KIND`; never `VARVE_OUTPUT`) | `VARVE_NAME: ` and what is wrong |
+| a setting from the environment that cannot be read (`VARVE_PATH_MAP`, `VARVE_DROP_OFF_KIND`; never `VARVE_OUTPUT`) | `VARVE_NAME: ` and what is wrong, without [what a message hides](#what-a-message-hides) |
 
 ## Apply the file checks in order
 

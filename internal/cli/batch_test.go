@@ -171,6 +171,8 @@ func TestRegisterFileOutput(t *testing.T) {
 		{"failed read alone", []string{"work:", "-f", file}, "", batch(skipped, failed, unwritten), manifest, commandRun{stdout: lines, stderr: note, exit: 1}, false},
 		{"skipped and inventory reads", []string{"work:", "-f", file}, "", batch(skipped, inventory, unwritten), manifest, commandRun{stdout: lines, exit: 1}, false},
 		{"JSON", []string{"work:", "-f", file, "-o", "json"}, "", batch(live, failed, unwritten), manifest, commandRun{exit: 1}, true},
+		{"JSON of an accepted path, which is exact", []string{"work:", "-f", "-", "-o", "json", "--dry-run"}, `{"items":[{"path":"KEY:name@bucket"}]}`,
+			batch(`{"path":"KEY:name@bucket","status":"created","result":null}`), `{"dry_run":true,"items":[{"path":"KEY:name@bucket"}]}`, commandRun{}, true},
 		{"an invalid path escaped", []string{"s3://fixture-bucket/key", "-f", "-"}, nul, invalid, `{"items":[{"path":"keyx\u0000y"}]}`,
 			commandRun{stdout: `invalid sample:keyx\u{0}y: "keyx\u{0}y" is not a valid path for this storage` + "\n", exit: 1}, false},
 		{"an invalid path escaped, dry run", []string{"s3://fixture-bucket/key", "-f", "-", "--dry-run"}, nul, invalid, `{"dry_run":true,"items":[{"path":"keyx\u0000y"}]}`,
