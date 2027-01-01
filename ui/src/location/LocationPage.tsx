@@ -181,6 +181,7 @@ export function LocationPage({ location, now, search }: {
     // The count of registered paths widens its lens once read, which can push the one shown out again.
   }, [view, count.data]);
   const panelID = useId();
+  const [storageNote, setStorageNote] = useState<string>();
   const panel = useRegisteredPanel(location?.relativePath === "");
   const aboutRow = location && current.data?.registered ? current.data : undefined;
   // A file has nothing inside it: its page is its record alone, with no views. A key ending in a
@@ -243,10 +244,11 @@ export function LocationPage({ location, now, search }: {
     </>;
   }
 
-  // What the header says its size leaves out, of the figures it shows: a registered path's own, else
-  // the inventory's, which a root's header does not show. A lens says it again only of another count.
-  const headed = aboutRow ? aboutRow.stats : showsInventory && current.data === null ? undefined : usage.data?.subtree;
-  const headerNote = location && unsizedNote(sizeBasisFor(location.kind, location.resource), headed);
+  // What the page above a lens says its sizes leave out: Record's storage list, or a location's header
+  // of the figures it shows. Those are a registered path's own, which a failed read of it hides, or,
+  // once the record is known to hold no such path, the inventory's; until then the header has none.
+  const headed = aboutRow ? current.error ? undefined : aboutRow.stats : current.data === null ? usage.data?.subtree : undefined;
+  const headerNote = location ? unsizedNote(sizeBasisFor(location.kind, location.resource), headed) : storageNote;
 
   const paths = <RecordPage
     headerNote={headerNote}
@@ -312,7 +314,7 @@ export function LocationPage({ location, now, search }: {
           ? <LoadingRegion label="Loading storage">Loading…</LoadingRegion>
           : bareKey && !usage.isError ? (usage.isPending || current.isPending) && <LoadingRegion label="Looking for this path">Loading…</LoadingRegion> : <>
             {location.relativePath === "" && <SavedViews base={base} kind={location.kind} resource={location.resource} views={display.views} />}
-            <FilesView hasRun={hasRun} inside lead={summarized && <PatternsLine href={recordHref({ ...search, ask: undefined, view: "patterns" }, base)} large={largeRefusal(patterns.error) !== undefined} onDisk={sizeBasisFor(location.kind, location.resource) === "allocated"} pending={patterns.isLoading} summary={patterns.data && (!usage.data || usage.data.inventory_id === patterns.data.inventory_id) ? patterns.data : undefined} />} kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
+            <FilesView hasRun={hasRun} headerNote={headerNote} inside lead={summarized && <PatternsLine href={recordHref({ ...search, ask: undefined, view: "patterns" }, base)} large={largeRefusal(patterns.error) !== undefined} onDisk={sizeBasisFor(location.kind, location.resource) === "allocated"} pending={patterns.isLoading} summary={patterns.data && (!usage.data || usage.data.inventory_id === patterns.data.inventory_id) ? patterns.data : undefined} />} kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
           </>
         : paths}
     </div>
@@ -329,7 +331,7 @@ export function LocationPage({ location, now, search }: {
           <h1 className="page-title">Record</h1>
           <p className="secondary text-sm">Every registered path, across all configured storage.</p>
         </div>
-        <RecordStorage />
+        <RecordStorage onNote={setStorageNote} />
         {content}
       </div>
     </AddTagProvider>;

@@ -236,6 +236,28 @@ it("dims the old rows and marks the list busy while a new query is asked", async
   expect(panel.getAttribute("aria-busy")).toBeNull();
 });
 
+it("dims what the last totals leave out while the totals of a new query are read", async () => {
+  const user = userEvent.setup();
+  const measured = directory(200, 4);
+  renderRecord({ paths: [registered(archive, "a/", { tags: { project: "atlas" }, observation: { ...measured, subtree: { ...measured.subtree!, unsized_files: 3 } } }), registered(archive, "b/", { tags: { project: "other" }, observation: directory(100, 1) })], storage: [archive] });
+  const note = await screen.findByText("Sizes exclude 3 files with no recorded length.");
+  expect(note.hasAttribute("data-stale")).toBe(false);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const served = vi.mocked(fetch).getMockImplementation()!;
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) as { filter?: { query?: string }; group_figures?: string } : {};
+    if (body.filter?.query === "project:other" && body.group_figures === "record") await held;
+    return served(input, init);
+  }));
+  await user.type(screen.getByRole("searchbox", { name: "Search and filter paths" }), "project:other{Enter}");
+
+  await waitFor(() => expect(rowNames()).toEqual(["b/"]));
+  expect(note.hasAttribute("data-stale")).toBe(true);
+  release();
+  await waitFor(() => expect(screen.queryByText(/with no recorded length/)).toBeNull());
+});
+
 it("keeps the page still when a value is chosen at the top of the page", async () => {
   renderRecord({ paths: fiveKeys });
   await valueRows();

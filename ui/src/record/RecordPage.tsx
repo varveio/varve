@@ -267,7 +267,7 @@ export type RecordMachineScope = { base: string; storageIDs: string[] };
  * record, one location's (`scope`) or one machine's (`machine`).
  */
 export function RecordPage({ headerNote, machine: machineScope, now, scope, search, views, where }: {
-  /** What the page's header already says its size leaves out (unsizedNote): it is said again here only of another count. */
+  /** What the page says above this, in its header or its storage list, that its sizes leave out (unsizedNote): it is said again here only of another count. */
   headerNote?: string;
   machine?: RecordMachineScope;
   now: () => number;

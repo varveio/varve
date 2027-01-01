@@ -22,7 +22,7 @@ import { absoluteAddress } from "../basePath";
 import { tagField, valuesTerm } from "../record/query";
 import { absolutePath, ADD_STORAGE_HREF, filesState, inventoriesHref, machineAddressPath, machineHref, pathComponents, recordHref, resourceHref, type MountedAt, type RecordSearch } from "../navigation";
 import type { LocationSegment, LocationSegmentPart } from "../paths/LocationBreadcrumb";
-import { APPARENT_SIZE, apparentSizeFact, formatBytes, shareLabel, lengthLabel, ON_DISK, onDiskText, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
+import { APPARENT_SIZE, apparentSizeFact, formatBytes, shareLabel, lengthLabel, ON_DISK, onDiskText, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading, unsizedNote } from "../paths/metrics";
 import { kindLabels } from "../paths/kindLabels";
 import { linkAddress, resolveMachinePath, rowAddress } from "../storage/addresses";
 import { locatorComponents } from "../storage/placement";
@@ -1133,9 +1133,11 @@ function VolumeContentsRow({ apparent, canRead, cols = ALL_COLUMNS, priced, shar
  * connecting folders the listing did not return follow it as Record only rows, so the record is
  * never hidden by a listing.
  */
-function ContentsList({ canRegister, controls, here, inside = false, kind, lead, live, noInventory, pinned, relativePath, registered, recordLayer, register, resource, sort: asSorted, sortTo, state, volumes, where }: {
+function ContentsList({ canRegister, controls, headerNote, here, inside = false, kind, lead, live, noInventory, pinned, relativePath, registered, recordLayer, register, resource, sort: asSorted, sortTo, state, volumes, where }: {
   /** inside draws the level as Inside does: one list with a share bar on each row, a choice of columns, and no scope strip. */
   inside?: boolean;
+  /** What the page's header already says its size leaves out: Inside says it only of another count. */
+  headerNote?: string;
   /** lead is one line over the list, beside its choice of columns. */
   lead?: ReactNode;
   /** The open live listing's pages; undefined while the inventory, or the record, is shown. */
@@ -1215,6 +1217,7 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, lead,
   const usage = useQuery({ ...pageQuery(resource.id, relativePath), enabled: inside && !live });
   const measured = usage.data?.subtree ? usage.data : undefined;
   const whole = measured ? bytesOf(measured.subtree, sizeBasis) : null;
+  const unsized = inside && !live ? unsizedNote(sizeBasis, measured?.subtree) : undefined;
   // One scale for the page: the largest row loaded or the largest folder the usage read names, so
   // folders and files compare, and loading more rows by size never rescales the bars.
   const size = (measure: { allocated_bytes?: number | null; size_bytes?: number | null }) => bytesOf(measure, sizeBasis) ?? 0;
@@ -1370,6 +1373,7 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, lead,
       ? entries > 0 && <span className="contents-columns"><ListColumnsMenu columns={insideColumns} display={display} onChange={setDisplay} size="sm" /></span>
       : entries > 0 && sizeBasis === "allocated" && <span className="contents-columns"><ListColumnsMenu columns={["apparentSize"]} display={display} onChange={setDisplay} /></span>}</div></div>
     {diskNote && <p className="meta">{diskNote}</p>}
+    {unsized && unsized !== headerNote && <p className="meta">{unsized}</p>}
     {live && <p className="meta"><span>To see folder totals here, use a saved listing.</span>{" "}This listing saves nothing.</p>}
     {!ancestorScope && !live && first?.listing.source === "inventory" && newerMeasurement(relativePath, first.listing.current_through)}
     {pinnedRows.length === 0 && items.length === 0 && recordOnly.length === 0 ? <div className="panel empty-region"><h2>{listing?.coverage === "truncated" ? "No files listed" : "No files at this level"}</h2></div> : <div className="contents-region"><Table aria-label="Files" className="contents-table" data-inside={inside || undefined} data-no-about={!cols.about || undefined} data-testid="files-table">{header}<TableBody>
@@ -1420,6 +1424,8 @@ export function FilesView(props: LocationProps & {
   hasRun: boolean;
   search: RecordSearch;
   inventoryView?(controls: ReactNode, noInventory: ReactNode): ReactNode;
+  /** What the page's header already says its size leaves out (unsizedNote): Inside says it only of another count. */
+  headerNote?: string;
   /** inside lists the level as Inside does (ContentsList). */
   inside?: boolean;
   /** lead is one line over the inventory's list, beside its choice of columns. */
@@ -1430,7 +1436,7 @@ export function FilesView(props: LocationProps & {
   return <FilesFolderView key={JSON.stringify([props.resource.id, props.relativePath, props.search.sort, Boolean(props.inventoryView)])} {...props} />;
 }
 
-function FilesFolderView({ base, hasRun, inside = false, inventoryView, kind, lead, relativePath, resource, search, where = locationWhere(kind, resource, relativePath) }: Parameters<typeof FilesView>[0]) {
+function FilesFolderView({ base, hasRun, headerNote, inside = false, inventoryView, kind, lead, relativePath, resource, search, where = locationWhere(kind, resource, relativePath) }: Parameters<typeof FilesView>[0]) {
   const canWrite = useCanWrite();
   const canEdit = useCanEdit();
   const canList = listsFromHere(kind, resource);
@@ -1487,7 +1493,7 @@ function FilesFolderView({ base, hasRun, inside = false, inventoryView, kind, le
   return <section aria-label="Files">
     {ownError(register.error) && <Notice kind="error">Registration failed: {register.error!.message}</Notice>}
     {register.data && <Notice kind="success">{printablePath(registrationOf(register.data)?.path || "Root")} was {register.data.created ? "registered" : "already registered"}.</Notice>}
-    {hasRun || live ? <ContentsList key={live ? "live" : "inventory"} canRegister={canEdit} controls={controls} here={here} inside={inside} kind={kind} lead={live ? undefined : lead} live={live} noInventory={noInventory} pinned={pinned} relativePath={relativePath} registered={collection.data?.items ?? []} recordLayer={collection.error || collection.data?.partial ? null : collection.data && browseLayer(kind, relativePath, collection.data.items)} register={register} resource={resource} sort={sort} sortTo={(to) => openLive(Boolean(live), to)} state={state} volumes={volumes} where={where} />
+    {hasRun || live ? <ContentsList key={live ? "live" : "inventory"} canRegister={canEdit} controls={controls} here={here} headerNote={headerNote} inside={inside} kind={kind} lead={live ? undefined : lead} live={live} noInventory={noInventory} pinned={pinned} relativePath={relativePath} registered={collection.data?.items ?? []} recordLayer={collection.error || collection.data?.partial ? null : collection.data && browseLayer(kind, relativePath, collection.data.items)} register={register} resource={resource} sort={sort} sortTo={(to) => openLive(Boolean(live), to)} state={state} volumes={volumes} where={where} />
       : noInventory}
   </section>;
 }

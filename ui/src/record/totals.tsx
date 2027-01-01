@@ -99,7 +99,7 @@ export function AllRow({ basis, columns, filters, headerNote, total }: {
     {columns.modified && <span />}
     {columns.refreshed && <span />}
   </div>
-  {unsized && unsized !== headerNote && <p className="meta px-3 py-2">{unsized}</p>}</>;
+  {unsized && unsized !== headerNote && <p className="all-row-note meta px-3 py-2" data-stale={totals.isPlaceholderData || undefined}>{unsized}</p>}</>;
 }
 
 /**
