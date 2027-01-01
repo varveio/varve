@@ -796,14 +796,9 @@ func (s *session) groupByCommand(key string) string {
 	return s.app.targetLine(programName+" find", target, words...)
 }
 
-// hidesValue reports whether displayOperand hides a part of a flag's value, or of
-// what follows the = of a KEY=VALUE.
+// hidesValue reports whether displayValue hides a part of a flag's value.
 func hidesValue(value string) bool {
-	if _, after, found := strings.Cut(value, "="); found {
-		value = after
-	}
-
-	return displayOperand(value) != value
+	return displayValue(value) != value
 }
 
 // isTagKey reports whether a path that filter matches has the tag key, and

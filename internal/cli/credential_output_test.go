@@ -4,6 +4,9 @@
 package cli
 
 import (
+	"bytes"
+	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -56,6 +59,11 @@ func TestNoOutputPrintsACredential(t *testing.T) {
 			`"error": {"code": "INVALID_PATH", "message": "\"` + path + `\" is not a valid path", "details": {"path": "` + path + `"}, "request_id": null}}]}`)
 	}
 	noStorage := refusal(http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "`+token+`"}`)
+	runners := clientRunners
+	runners.Serve = func(_ context.Context, options ServeOptions) error {
+		_, port, _ := strings.Cut(options.Listen, ":")
+		return &UsageError{fmt.Errorf("listen port %q must be a number from 0 to 65535", port)}
+	}
 	empty := ok(`{"items": [], "total": 0, "next_cursor": null}`)
 
 	for _, c := range []struct {
@@ -116,6 +124,13 @@ func TestNoOutputPrintsACredential(t *testing.T) {
 				"  a key has: lowercase letters, digits, . _ and -, and starts with a letter or digit\n"}},
 		{name: "tag key of a filter", args: []string{"find", "--tag", pair + "=x"},
 			want: commandRun{exit: 2, stderr: "error: --tag: \"[redacted]@bkt\" is not a key: a key is at most 128 lowercase letters, digits, '.', '_' and '-', starting with a letter or digit\n  see: varve find --help\n"}},
+		{name: "tag key of status", args: []string{"-v", "status", "--tag", pair + "=x"}, routes: map[string]standInAnswer{"GET /api/v1/record": refusal(http.StatusBadRequest, "INVALID_KEY", `{"key": "`+pair+`", "reason": "grammar"}`)},
+			want: commandRun{exit: 1, stderr: "verbose: GET /api/v1/record?view=status&tag=[redacted]%40bkt%3Dx&location=%7B%22unplaced%22%3A%22outside_recorded_filesystem%22%7D\n" +
+				"error: \"[redacted]@bkt\" is not a valid key\n  a key has: lowercase letters, digits, . _ and -, and starts with a letter or digit\n"}},
+		{name: "term of a query, repeated in lower case", args: []string{"find", "--query", pair},
+			want: commandRun{exit: 1, stderr: "error: filter.query: keys are lower-case: write key:[redacted]@bkt; quote the text to search for it (at character 1)\n"}},
+		{name: "address to listen at", args: []string{"serve", "--listen", pair},
+			want: commandRun{exit: 2, stderr: "error: listen port \"[redacted]@bkt\" must be a number from 0 to 65535\n  see: varve serve --help\n"}},
 		{name: "path of a file", args: []string{"register", "work:", "-f", batch("pair.json", pair), "--atomic", "--dry-run"},
 			routes: map[string]standInAnswer{"POST /api/v1/storage/" + fixtureFilesystemID + "/paths/batch": invalidPath(pair)},
 			want:   commandRun{exit: 1, stdout: "invalid work:[redacted]@bkt: \"[redacted]@bkt\" is not a valid path\n"}},
@@ -168,9 +183,15 @@ func TestNoOutputPrintsACredential(t *testing.T) {
 				t.Setenv("VARVE_ENDPOINT", endpoint)
 			}
 
-			runConnectedOn(t, posixHost(), "", nil, nil, c.args...).check(t, c.want)
+			run := func(args ...string) commandRun {
+				var stdout, stderr bytes.Buffer
+				exit := Run(t.Context(), newRoot(posixHost(), nil, nil, &stdout, &stderr, BuildInfo{}, runners), args)
+				return commandRun{stdout.String(), stderr.String(), exit}
+			}
+
+			run(c.args...).check(t, c.want)
 			for _, flags := range [][]string{{"-o", "json"}, {"-v"}, {"-v", "-o", "json"}} {
-				got := runConnectedOn(t, posixHost(), "", nil, nil, append(flags, c.args...)...)
+				got := run(append(flags, c.args...)...)
 				if got.exit != c.want.exit || strings.Contains(got.stdout+got.stderr, secret) {
 					t.Errorf("%q: %+v; want exit %d and no %s", flags, got, c.want.exit, secret)
 				}

@@ -3656,11 +3656,11 @@ environment:
     help: Keep the record in this folder instead.
   - name: VARVE_ENDPOINT
     flag: endpoint
-    reads: 'The URL is `unix:///path/to/varve.sock` on Unix, `npipe:///NAME` on Windows, `http://HOST:PORT` or `https://HOST[:PORT]`. The client adds `/api/v1`. A plain `http://` endpoint must name a loopback address or a host that is allowed, or it is a mistake of the command line.'
+    reads: 'The URL is `unix:///path/to/varve.sock` on Unix, `npipe:///NAME` on Windows, `http://HOST:PORT` or `https://HOST[:PORT]`. The client adds `/api/v1`. A plain `http://` endpoint must name a loopback address or a host that is allowed, or it is a mistake of the command line. A message prints the URL without [what may be a credential](spec/cli/errors.md#what-a-message-hides).'
     help: 'Use the server at this URL: --endpoint.'
   - name: VARVE_TOKEN_FILE
     flag: token-file
-    reads: 'The file supplies a token for its configured HTTP or HTTPS server. [Endpoint selection](spec/cli/files-and-the-environment.md#choose-a-token-for-an-endpoint).'
+    reads: 'The file supplies a token for its configured HTTP or HTTPS server. [Endpoint selection](spec/cli/files-and-the-environment.md#choose-a-token-for-an-endpoint). A message never repeats the value. [A file that cannot be read](spec/cli/files-and-the-environment.md#a-token-file-that-cannot-be-read).'
     help: 'The file that holds its token: --token-file.'
   - name: VARVE_TOKEN
     reads: 'No file is named when neither --token-file nor VARVE_TOKEN_FILE is given. It is used for the endpoints `VARVE_TOKEN_FILE` is read for and no other. It has no flag: a token on a command line is seen by other users.'
@@ -3790,7 +3790,7 @@ errors:
       - 'For a `..` after a link or an uninspectable component, ask for a path that names the intended folder directly. [Rules](spec/cli/errors-paths.md#the-parent-component-step).'
       - 'For a missing path on disk, show its parent folder. [Rules](spec/cli/errors-paths.md#a-missing-path-on-disk).'
       - 'For `ls` with `not_in_inventory`, where live listing applies, show how to list the path live. [Rules](spec/cli/errors-paths.md#the-live-read-after-a-missing-inventory-entry).'
-    made_by_the_command_line: 'For `HEAD:REST`, with `details.path` the `REST`. For a `..` after a symbolic link or after a component that cannot be inspected, with `details.path` the word as it was typed and `details.reason` `dotdot_across_link`, the same for both.'
+    made_by_the_command_line: 'For `HEAD:REST`, with `details.path` the `REST`. For a `..` after a symbolic link or after a component that cannot be inspected, with `details.path` the word as a message prints it and `details.reason` `dotdot_across_link`, the same for both.'
   - code: INVALID_KEY
     sentence: '`"KEY" is not a valid key` for `grammar`; `"KEY" is one of Varve''s own keys` for `reserved`'
     steps:

@@ -270,7 +270,8 @@ func Run(ctx context.Context, root *cobra.Command, args []string) int {
 		a.reportUsage(root.ErrOrStderr(), asksJSON(h.env, command, args), help, text.sentence, usage.field, text.steps...)
 		return exitUsage
 	case errors.As(err, &runnerUsage):
-		a.reportUsage(root.ErrOrStderr(), false, commandName(command), runnerUsage.Error(), nil)
+		text, _ := hidingTyped(command, failureText{sentence: runnerUsage.Error()}, nil)
+		a.reportUsage(root.ErrOrStderr(), false, commandName(command), text.sentence, nil)
 		return exitUsage
 	case errors.As(err, &made):
 		text, details := hidingTyped(command, made.text, made.err.Details())

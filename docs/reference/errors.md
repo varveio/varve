@@ -45,7 +45,7 @@ Steps:
 - For a missing path on disk, show its parent folder. [Rules](../../api/v1/spec/cli/errors-paths.md#a-missing-path-on-disk).
 - For `ls` with `not_in_inventory`, where live listing applies, show how to list the path live. [Rules](../../api/v1/spec/cli/errors-paths.md#the-live-read-after-a-missing-inventory-entry).
 
-Made by the command line: For `HEAD:REST`, with `details.path` the `REST`. For a `..` after a symbolic link or after a component that cannot be inspected, with `details.path` the word as it was typed and `details.reason` `dotdot_across_link`, the same for both.
+Made by the command line: For `HEAD:REST`, with `details.path` the `REST`. For a `..` after a symbolic link or after a component that cannot be inspected, with `details.path` the word as a message prints it and `details.reason` `dotdot_across_link`, the same for both.
 
 ## [INVALID_KEY](../../api/v1/cli/errors/INVALID_KEY.yaml)
 

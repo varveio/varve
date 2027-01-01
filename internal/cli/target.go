@@ -297,6 +297,17 @@ func displayPart(whole, part string) string {
 	return displayOperand(part)
 }
 
+// displayValue is the value of a flag as displayOperand prints it, and of a KEY=VALUE
+// each side.
+func displayValue(value string) string {
+	key, after, found := strings.Cut(value, "=")
+	if shown := displayOperand(value); shown != value || !found {
+		return shown
+	}
+
+	return displayOperand(key) + "=" + displayOperand(after)
+}
+
 // displayPath is a path on this machine without the NAME:SECRET@ that
 // displayOperand hides at the start of one of its names.
 func displayPath(path string) string {
@@ -355,19 +366,22 @@ func (a *app) requestShown(u *url.URL, directory string) string {
 	return path
 }
 
-// queryShown is an escaped query without what may be a credential in the two
-// parameters that carry words as they were typed: the address in uri, and the
-// terms of query.
+// queryShown is an escaped query without what may be a credential in the words that
+// were typed for its parameters. A path is as the target line above it says.
 func queryShown(query string) string {
 	members := strings.Split(query, "&")
 	for i, member := range members {
 		name, escaped, _ := strings.Cut(member, "=")
+		shown := displayValue
 		switch name {
+		case "path", "under_path", "prefix", "location":
+			continue
 		case "uri":
-			members[i] = "uri=" + escapedShown(escaped, url.QueryUnescape, url.QueryEscape, displayWord)
+			shown = displayWord
 		case "query":
-			members[i] = "query=" + escapedShown(escaped, url.QueryUnescape, url.QueryEscape, termsShown)
+			shown = termsShown
 		}
+		members[i] = name + "=" + escapedShown(escaped, url.QueryUnescape, url.QueryEscape, shown)
 	}
 
 	return strings.Join(members, "&")

@@ -234,8 +234,8 @@ func wordMask(word, shown string) func(string) string {
 
 // hidingTyped is a failure's text and details with each word typed to command, an
 // operand, a flag's value or a side of its =, as displayOperand prints it. The
-// operation that failed repeats the word as it was sent. A step that repeats a
-// hidden word is withheld.
+// operation that failed repeats the word as it was sent, or only what follows its
+// NAME:. A step that repeats a hidden word is withheld.
 func hidingTyped(command *cobra.Command, text failureText, details map[string]any) (failureText, map[string]any) {
 	if command == nil {
 		return text, details
@@ -261,6 +261,10 @@ func hidingTyped(command *cobra.Command, text failureText, details map[string]an
 				continue
 			}
 			mask := wordMask(part, shown)
+			if _, rest, _ := strings.Cut(part, ":"); strings.Contains(rest, "@") {
+				whole, after := mask, wordMask(rest, "[redacted]"+rest[strings.LastIndexByte(rest, '@'):])
+				mask = func(text string) string { return after(whole(text)) }
+			}
 			text.sentence = mask(text.sentence)
 			for i, s := range text.steps {
 				if mask(s.text) != s.text {

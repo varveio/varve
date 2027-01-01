@@ -29,6 +29,12 @@ For example, leave the endpoint variable unset and set `VARVE_TOKEN_FILE`.
 Then `varve ls --endpoint https://h:8443` sends no token.
 With `varve ls --endpoint https://h:8443 --token-file FILE`, the client sends the token in FILE.
 
+## A token file that cannot be read
+
+The command exits 1 before it connects, with `the file of --token-file cannot be read: REASON`, or `the file of VARVE_TOKEN_FILE …`.
+REASON is `no such file`, `permission denied`, `it is a directory`, `it is a symbolic link`, `it is not a regular file`, `it is not the name of a file` or `it does not hold a token`.
+The message does not repeat the value, since the token itself may have been typed there.
+
 ## Identify the command line to an endpoint
 
 The command line sends `User-Agent: varve/VERSION` with each request to an

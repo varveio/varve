@@ -50,6 +50,7 @@ It calls no command operation and writes nothing.
 
 The refusal names the component and the path that lexical cleanup gives. For a symbolic link, it identifies the component as a symbolic link.
 For a component it could not inspect, the CLI reports the system's reason without calling the component a link.
+Where the word [prints with a part hidden](errors.md#what-a-message-hides), the refusal names neither: `WORD has a .. after a symbolic link, or after a name that could not be checked for one`.
 
 The step asks for the intended folder. Varve does not follow the link to choose one. The CLI contract's `errors` entry for this refusal gives the sentences and steps.
 
