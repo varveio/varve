@@ -115,6 +115,8 @@ The contract is version 2.0.0, still under `/api/v1`.
 - `patterns` can split one numbered series in two when a two-level tree of hexadecimal folders is beside it. Run `patterns` on the series' own folder.
 - A size condition such as `-q 'size:>0'` leaves out files whose length the listing does not record, and prints no note. `du` without the condition says how many there are.
 - An S3 Inventory report with no size for an object that you registered by its exact key is not put in use. [Add Size to the report, or register the object's folder in its place](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/troubleshooting.md#the-inventory-could-not-be-put-in-use).
+- An S3 Inventory report made with a prefix filter does not say so. `--format s3-inventory` takes it for the whole bucket: totals drop, and registered paths outside the prefix are shown as absent, with no warning.
+  Convert it with `varve swath import s3-inventory LOCATION --prefix PREFIX --output DIR`, then run `varve inventory import SLUG DIR`. [Import a report](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/import-a-report.md).
 - An HDFS image, or a `--format listing` file without `listed_at`, is recorded as listed when you import it. An old one can replace a newer inventory in use. Give a listing its date with `--option listed_at=TIME`, and import an older image with `--no-use`.
 
 For limits by design, see [Known limits](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/known-limits.md).
