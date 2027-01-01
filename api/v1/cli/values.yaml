@@ -1,6 +1,6 @@
 values:
   KEY=VALUE: A key, `=`, and a value; split at the first `=`. The value may be empty only where the operation allows it.
-  KEY=JSON: A key, `=`, and a JSON string, number or boolean. An object, an array or null is a mistake of the command line.
+  KEY=JSON: A key, `=`, and a JSON string, string array, number or boolean. An object, null or an array of anything but strings is a mistake of the command line.
   N: A whole number, written in digits.
   SIZE: A number and an optional unit, in either letter case. `K`, `M`, `G`, `T`, `P`, `E` and `KiB`… are powers of 1024; `KB`, `MB`… powers of 1000; no unit or `B` is bytes. `1.5G` and `1k` are allowed ([the grammar](spec/quantities.md)).
   DURATION: One or more parts written together, each a number and `s`, `m`, `h`, `d` or `w`, at least one second in all (`90s`, `1.5h`, `1h30m`, `2w`). The parts are added up ([the grammar](spec/quantities.md)).

@@ -42,8 +42,8 @@ Not built yet for such a machine, and refused in words that say so ([`errors`, `
 
 ## Reading storage on the client or the server
 
-A Bucket's reader is who reads it ([`Storage.reader`](../api/schemas/Storage.md#reader)): the `client` that runs the command, or the `server`.
-A Filesystem has no `reader`: the server reads the Filesystems of its own machine, and the client reads a disk of another machine, run on that machine, and sends what it read; the server never reads it ([`addStorage`](../api/addStorage.md)).
+The reader of a Bucket or listable remote Filesystem is who reads it ([`Storage.reader`](../api/schemas/Storage.md#reader)): the `client` that runs the command, or the `server`.
+A disk has no `reader`: the server reads the Filesystems of its own machine, and the client reads a disk of another machine, run on that machine, and sends what it read; the server never reads it ([`addStorage`](../api/addStorage.md)).
 A Bucket whose `reader` is `client` is read by the client alone, with its own credentials and network, which sends what it read; the server refuses to read it.
 These commands may call the operations below, in this order, in place of or beside their own operation.
 The server cannot do any of these reads of a disk it does not reach.

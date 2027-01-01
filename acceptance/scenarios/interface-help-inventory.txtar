@@ -144,6 +144,13 @@ the resulting inventory in one step. FORMAT says what LOCATION is:
   listing        Parquet files here that list an import-only
                  Filesystem
 
+An S3 Inventory report has to cover the whole Bucket. One made
+with a prefix filter does not say so: it replaces the whole
+listing, and registered paths outside the prefix are called
+absent. Convert it with
+`varve swath import s3-inventory LOCATION --prefix PREFIX -o DIR`,
+then import DIR without --format.
+
 Give a format its options with repeatable --option KEY=VALUE:
 
   s3-inventory   anonymous, duckdb, endpoint_url, mode,

@@ -32,7 +32,7 @@ flags:
     name: attr-json
     value: KEY=JSON
     repeatable: true
-    sends: 'attributes.KEY: the JSON value (`[]` or `null` removes the key)'
+    sends: 'attributes.KEY: the JSON value (`[]` removes the key)'
     help: Set an attribute to a JSON string, string array, number or boolean ([] removes key)
   add_attr: &add_attr
     name: add-attr

@@ -111,8 +111,8 @@ inventories the record already holds.
 `getRecord`, `listStorage`, `getStorage`, `listPaths`,
 `getPath`, `queryPaths`, `queryPathsGet`, `listEntries`, `getUsage`,
 `getPathPatterns`, `listTagKeys`, `listTagValues`,
-`listInventories`, `getInventory`, `listMachines` and
-`getMachine`. `queryPaths` is the one `POST` among them: it
+`listInventories`, `getInventory`, `listMachines`,
+`getMachine`, `listProtocols` and `listReportFormats`. `queryPaths` is the one `POST` among them: it
 reads.
 
 **What it refuses.** Every other operation answers `READ_ONLY`
