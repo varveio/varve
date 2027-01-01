@@ -233,10 +233,10 @@ func wordMask(word, shown string) func(string) string {
 }
 
 // hidingTyped is a failure's text and details with each word typed to command, an
-// operand, a flag's value, a side of its = or a term of --query, as displayOperand
-// prints it: a command that refuses what was typed need not mask it itself. The
-// operation that failed repeats the word as it was sent, or only what follows its
-// NAME:. A step that repeats a hidden word is withheld.
+// operand, a flag's value or a side of its =, as displayOperand prints it: a command
+// that refuses what was typed need not mask it itself. Of a word NAME:SECRET@ the
+// operation that failed may repeat what follows NAME: alone, which is hidden where it
+// stands in quotes, since unquoted it may be a word of the sentence.
 func hidingTyped(command *cobra.Command, text failureText, details map[string]any) (failureText, map[string]any) {
 	if command == nil {
 		return text, details
@@ -247,34 +247,29 @@ func hidingTyped(command *cobra.Command, text failureText, details map[string]an
 		if flag.Name == "endpoint" {
 			return // redactedEndpoint says how it prints
 		}
-		if several, ok := flag.Value.(pflag.SliceValue); ok {
-			words = append(words, several.GetSlice()...)
-			return
-		}
-		words = append(words, flag.Value.String())
-		if flag.Name == "query" {
-			words = append(words, queryTerm.FindAllString(flag.Value.String(), -1)...)
-		}
+		words = append(words, flagValues(flag)...)
 	})
 	text = withoutStoreToken(text)
 	for _, word := range words {
 		key, value, _ := strings.Cut(word, "=")
-		for _, part := range []string{word, key, value} {
+		parts, inside := []string{key, value}, strings.ContainsAny(key, ":/")
+		if inside {
+			parts = []string{word, key} // the = is no separator, as in displayValue
+		}
+		for _, part := range parts {
 			shown := displayOperand(part)
+			if inside && shown == part {
+				shown = displayPart(word, part)
+			}
 			if shown == part {
 				continue
 			}
-			mask := wordMask(part, shown)
+			hide := []string{strconv.Quote(part), strconv.Quote(shown), part, shown}
 			if _, rest, _ := strings.Cut(part, ":"); strings.Contains(rest, "@") {
-				whole, after := mask, wordMask(rest, "[redacted]"+rest[strings.LastIndexByte(rest, '@'):])
-				mask = func(text string) string { return after(whole(text)) }
+				hide = append(hide, strconv.Quote(rest), strconv.Quote(shown))
 			}
+			mask := strings.NewReplacer(hide...).Replace
 			text.sentence = mask(text.sentence)
-			for i, s := range text.steps {
-				if mask(s.text) != s.text {
-					text.steps[i].text = withheld
-				}
-			}
 			details, _ = maskStrings(details, mask).(map[string]any)
 		}
 	}

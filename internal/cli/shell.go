@@ -38,6 +38,13 @@ func (h host) commandLine(fixed string, words ...string) string {
 	var line strings.Builder
 	line.WriteString(fixed)
 	for _, word := range words {
+		value := word
+		if _, after, found := strings.Cut(word, "="); found && strings.HasPrefix(word, "--") {
+			value = after
+		}
+		if displayValue(value) != value {
+			return withheld
+		}
 		quoted, ok := typedWord(word, windows)
 		if !ok {
 			return untypable

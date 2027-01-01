@@ -45,6 +45,21 @@ func TestConflictText(t *testing.T) {
 			posixOnly: true,
 		},
 		{
+			name:     "a typed value that may hold a credential",
+			field:    "description",
+			typed:    addTyped{"description": {"KEY:it's-SECRET@bucket"}},
+			sentence: "work is recorded already, and its --description is not the one given",
+			steps:    []step{{"to change it", withheld}},
+		},
+		{
+			name:      "a typed value that holds an email address",
+			field:     "description",
+			typed:     addTyped{"description": {"Contact: alice@example.com"}},
+			sentence:  "work is recorded already, and its --description is not the one given",
+			steps:     []step{{"to change it", "varve storage edit work --description 'Contact: alice@example.com'"}},
+			posixOnly: true,
+		},
+		{
 			name:     "the one pair of the tag named",
 			field:    "tags.site",
 			typed:    addTyped{"tag": {"owner=dana", "site=lab-3"}},

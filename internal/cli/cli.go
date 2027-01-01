@@ -324,7 +324,7 @@ func flagMistake(command *cobra.Command, err error) error {
 
 	switch {
 	case strings.HasPrefix(text, "unknown flag: "):
-		return mistake("unknown flag " + strings.TrimPrefix(text, "unknown flag: "))
+		return mistake("unknown flag " + shownFlag(strings.TrimPrefix(text, "unknown flag: ")))
 	case strings.HasPrefix(text, "unknown shorthand flag: "):
 		short, _, _ := strings.Cut(strings.TrimPrefix(text, "unknown shorthand flag: "), " in ")
 		return mistake("unknown flag -" + strings.Trim(short, "'"))
@@ -344,6 +344,16 @@ func flagMistake(command *cobra.Command, err error) error {
 	default:
 		return mistake(text)
 	}
+}
+
+// shownFlag is the name of a flag that does not exist, up to the first character
+// that an address has and a name does not: one typed without the space before it
+// may hold a secret.
+func shownFlag(name string) string {
+	if end := strings.IndexAny(name, ":/@?#"); end >= 0 {
+		return name[:end] + "[redacted]"
+	}
+	return name
 }
 
 // valueFlag is the flag whose value err refuses: one given no value or a

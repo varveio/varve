@@ -88,7 +88,7 @@ func checkForms(now func() time.Time, command *cobra.Command) error {
 		}
 		for _, value := range flagValues(flag) {
 			if !validForm(now, flag, value) {
-				refused = mistakef("--%s needs %s, got %q", flag.Name, flagForm(flag), displayWord(value))
+				refused = mistakef("--%s needs %s, got %q", flag.Name, flagForm(flag), shownValue(flag.Name, value))
 				if _, explained := formTakes[flagForm(flag)]; explained {
 					refused = quantityMistake(flag.Name, flagForm(flag), value)
 				}
@@ -98,6 +98,14 @@ func checkForms(now func() time.Time, command *cobra.Command) error {
 	})
 
 	return refused
+}
+
+// shownValue is the value of --name as a message prints it.
+func shownValue(name, value string) string {
+	if name == "endpoint" && value != "" {
+		return redactedEndpoint(value)
+	}
+	return displayWord(value)
 }
 
 func flagValues(flag *pflag.Flag) []string {

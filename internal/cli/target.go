@@ -280,7 +280,7 @@ func displayOperand(word string) string {
 	if strings.EqualFold(name, "file") {
 		named = strings.HasPrefix(rest, "/")
 	}
-	if at < 0 || named || strings.Contains(name, "/") {
+	if at <= 0 || named || strings.Contains(name, "/") || strings.HasPrefix(rest, " ") {
 		return displayWord(word)
 	}
 
@@ -301,8 +301,8 @@ func displayPart(whole, part string) string {
 // each side.
 func displayValue(value string) string {
 	key, after, found := strings.Cut(value, "=")
-	if shown := displayOperand(value); shown != value || !found {
-		return shown
+	if !found || strings.ContainsAny(key, ":/") {
+		return displayOperand(value)
 	}
 
 	return displayOperand(key) + "=" + displayOperand(after)
@@ -539,6 +539,9 @@ func rejectDotDotAfterLink(word, base, clean string, parts []string, lstat func(
 		}
 		// The folders it names repeat the word.
 		shown := displayOperand(word)
+		if shown == word {
+			shown = displayPath(word)
+		}
 		if shown != word {
 			sentence = shown + " has a .. after a symbolic link, or after a name that could not be checked for one"
 		}

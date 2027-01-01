@@ -242,7 +242,8 @@ func TestFindFacetsCLI(t *testing.T) {
 	}{
 		{"a tag key", nil, []standInAnswer{ok(noValues), ok(envTag)}, "", "note: no matching path has the attribute \"env\", which is a tag key\n  to count its values: varve find --group-by env\n"},
 		{"a tag key, and a tag that may hold a credential", []string{"--tag", "k=KEY:SECRET@bucket"}, []standInAnswer{ok(noValues), ok(envTag)}, "", "note: no matching path has the attribute \"env\", which is a tag key\n"},
-		{"a tag key, and a query that may", []string{"-q", `"KEY:SECRET@bucket"`}, []standInAnswer{ok(noValues), ok(envTag)}, "", "note: no matching path has the attribute \"env\", which is a tag key\n"},
+		{"a tag key, and a query that may", []string{"-q", `size:>1 "KEY:SECRET@bucket"`}, []standInAnswer{ok(noValues), ok(envTag)}, "", "note: no matching path has the attribute \"env\", which is a tag key\n"},
+		{"a tag key, and a tag whose value is a target", []string{"--tag", "ref=archive:report@v2"}, []standInAnswer{ok(noValues), ok(envTag)}, "", "note: no matching path has the attribute \"env\", which is a tag key\n  to count its values: varve find --tag ref=archive:report@v2 --group-by env\n"},
 		{"a key of no path", nil, []standInAnswer{ok(noValues), ok(noTag)}, "", "note: no matching path has the attribute \"env\"\n"},
 		{"no path", nil, []standInAnswer{ok(nothing)}, "", "note: no registered paths match\n"},
 		{"no path has it, as TSV", []string{"-o", "tsv"}, []standInAnswer{ok(noValues)}, "key\ttype\tvalue\tpath_count\n", ""},

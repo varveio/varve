@@ -752,9 +752,8 @@ var plainTerm = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 func (s *session) groupByCommand(key string) string {
 	flags := s.command.Flags()
 	target := flags.Arg(0)
-	var words, values []string
+	var words []string
 	add := func(name, value string) {
-		values = append(values, value)
 		if strings.HasPrefix(value, "-") {
 			words = append(words, "--"+name+"="+value)
 			return
@@ -787,18 +786,13 @@ func (s *session) groupByCommand(key string) string {
 		add("query", query)
 	}
 	add("group-by", key)
-	if _, kept := redacted(target); kept != len(target) || slices.ContainsFunc(values, hidesValue) || termsShown(query) != query {
+	if termsShown(query) != query {
 		return withheld
 	}
 	if target == "" {
 		return s.app.commandLine(programName+" find", words...)
 	}
 	return s.app.targetLine(programName+" find", target, words...)
-}
-
-// hidesValue reports whether displayValue hides a part of a flag's value.
-func hidesValue(value string) bool {
-	return displayValue(value) != value
 }
 
 // isTagKey reports whether a path that filter matches has the tag key, and

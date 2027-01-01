@@ -364,9 +364,6 @@ func (s *session) readAgain(word, source string) string {
 			words = append(words, "--"+flag.Name+"="+value)
 		}
 	})
-	if _, kept := redacted(word); kept != len(word) {
-		return withheld
-	}
 	if strings.HasPrefix(word, "-") {
 		words = append(words, "--")
 	}

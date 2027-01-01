@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -183,6 +184,9 @@ func redactedHost(endpoint string) string {
 			return endpoint
 		}
 	}
+	if hostName.MatchString(strings.TrimSuffix(endpoint, "/")) {
+		return endpoint
+	}
 	scheme, rest, found := strings.Cut(endpoint, ":")
 	host := strings.TrimLeft(rest, "/")
 	slashes := rest[:len(rest)-len(host)]
@@ -204,6 +208,10 @@ func redactedHost(endpoint string) string {
 		return redactStoreToken(endpoint)
 	}
 }
+
+// hostName is a host's name in lower case, which no token of a server is: a label
+// has at most 63 characters.
+var hostName = regexp.MustCompile(`^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*$`)
 
 // noRedirects is an HTTP client over transport that follows no redirect:
 // the answer is the redirect itself, so neither the token nor the request

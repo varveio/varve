@@ -499,7 +499,7 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 	bare := typed.scheme + "://" + strings.Join(address[:min(parts, len(address))], "/")
 	if address[0] != "" && len(bare) <= kept {
 		add := s.app.commandLine(programName+" storage add", bare)
-		if typed.scheme == "s3" && add != untypable {
+		if typed.scheme == "s3" && carried(add) {
 			add += " --s3-region REGION"
 		}
 		directoryBucket := typed.scheme == "s3" && storage.IsDirectoryBucket(storage.BucketProviderS3, address[0])
@@ -509,7 +509,7 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 		}
 		if canAnonymous && publicReadCommand(s.command.Name()) && kept == len(typed.word) && !directoryBucket {
 			anon := s.app.commandLine(programName+" "+s.command.Name()+" --anonymous", typed.word)
-			if alias != nil && alias.Resolution == source.AliasReaderLookup && anon != untypable {
+			if alias != nil && alias.Resolution == source.AliasReaderLookup && carried(anon) {
 				anon += " --s3-region REGION"
 			}
 			text.steps = append(text.steps, step{"to read a public Bucket once", anon})

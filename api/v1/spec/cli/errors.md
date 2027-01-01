@@ -82,7 +82,8 @@ admits the host of an `http://` endpoint. A setting from the environment (`VARVE
 the shell that ran the command still has it, and no step ever prints a
 token. Nor does a step repeat what may be a secret. A step that is a
 command is left out whole when the command would need a word or a flag's
-value of which a message [hides a part](#what-a-message-hides), an
+value of which a message [hides a part](#what-a-message-hides), a `--query`
+with such a term, an
 `--endpoint` with user information, a query or a fragment, or a
 `--token-file` that names no file of a token, which may be the token
 itself.
@@ -95,22 +96,34 @@ A step of a mistake of the command line (below) has none of them, but for the `f
 
 <a id="what-a-message-hides"></a>
 
-**What a message hides.** A word that was typed, a flag's value and a
-setting from the environment print without what may be a credential in
-them, in a sentence, its `details`, a step and a line of `--verbose`, in
-text and with `-o json`:
+**What a message hides.** A word that was typed, a flag's value, and
+`VARVE_ENDPOINT`, `VARVE_TOKEN_FILE`, `VARVE_MACHINE` and
+`VARVE_PATH_MAP` print without what may be a credential in them, in the
+sentence of an error, its `details` and a line of `--verbose`, in text
+and with `-o json`. Each side of a `KEY=VALUE` is read by itself.
 
 | What was typed | How it prints |
 |---|---|
 | User information of an address | `https://[redacted]@h/x` ([the rule](#command-line-mistakes), in the row of a scheme Varve does not read) |
 | `NAME:SECRET@REST` where NAME can be no slug or ID | `[redacted]@REST` ([the rule](targets-uris.md#refuse-an-address-without-its-colon)) |
-| The token of a Vercel Blob store, `vercel_blob_rw_…`, anywhere in a word | `[redacted]`. In text, a step says where it belongs: `to give a Vercel Blob store's token: set BLOB_READ_WRITE_TOKEN in the environment` |
-| `--endpoint` or `VARVE_ENDPOINT` | Without its user information, query and fragment. One that is no URL prints its scheme alone, as `https://[redacted]`, or `[redacted]` where it has none |
-| `--token-file` or `VARVE_TOKEN_FILE` | Not at all ([a file that cannot be read](files-and-the-environment.md#a-token-file-that-cannot-be-read)) |
+| The token of a Vercel Blob store, `vercel_blob_rw_…`, anywhere in a word | `[redacted]`. In text, a step may say where it belongs: `to give a Vercel Blob store's token: set BLOB_READ_WRITE_TOKEN in the environment` |
+| `--endpoint` or `VARVE_ENDPOINT` | Without its user information, query and fragment. One that is no URL prints as `https://[redacted]`, or as `[redacted]` where it has no scheme. But a host's name in lower case, `HOST:PORT` and an address of another scheme, as `localhost`, `localhost:7410` and `ftp://host/x`, print as typed |
+| `--token-file` or `VARVE_TOKEN_FILE` | Not at all ([a file that cannot be read](files-and-the-environment.md#a-token-file-that-cannot-be-read)). A step repeats `--token-file` only when it names the file of a token |
 
 This changes what is printed, and nothing that is accepted, sent or
-stored. A path in the record, and the answer of an operation that was
-done, print as the record has them.
+stored. The rule does not cover these, which may print whole:
+
+- a path or a setting in the record, and the answer of an operation;
+- a term of `--query`, in a message that says how to write it: `write
+  owner:alice@example.com`;
+- the name of a flag that does not exist, up to the first `:`, `/`, `@`,
+  `?` or `#`;
+- the query or the fragment of an address that is not the endpoint,
+  except [a signature](targets-uris.md#refuse-a-signature-in-a-typed-address)
+  in an address operand;
+- `VARVE_SITE`, `VARVE_HOME`, and the flags `--site` and `--base-path` of `ui`;
+- a name in the FILE of `register -f`: a member, or the key of a tag or an
+  attribute.
 
 <a id="command-line-mistakes"></a>
 
@@ -125,7 +138,7 @@ and never the usage itself:
 |---|---|
 | a command that does not exist | `unknown command "WORD"`, the one word that is not a command; the step names the help of the group it was typed in (`varve --help`, `varve storage --help`) |
 | one of the twelve words for moving, copying, reading or deleting data, or the word `add`, typed as the command at the top ([*Words for data*](words-and-letters-kept-for-later.md)). This row is before the row above | the `sentence` of the word in `reserved.data_words`, and its `step` in place of the step that names a help page |
-| a flag the command does not take | `unknown flag --NAME`, or `unknown flag -X` |
+| a flag the command does not take | `unknown flag --NAME`, or `unknown flag -X`. From the first `:`, `/`, `@`, `?` or `#` on, NAME prints as `[redacted]`: an address typed without the space before it may hold a secret |
 | an operand missing | `varve COMMAND needs OPERAND`, the first that is missing, by its name in the entry's `arguments` |
 | an operand too many | `varve COMMAND takes N operand(s), got M`; `takes at most N operand(s), got M` when one is optional |
 | a flag that must be given (the flag's `required`) is not | `varve COMMAND needs --NAME` |
