@@ -120,11 +120,11 @@ func TestRemoteNativeTargetRequiresAMapOrMarker(t *testing.T) {
 }
 
 // TestTraceNamesTheTypedWord checks the trace of a TARGET under -v: the
-// word as typed, then the target it resolves to and its storage's ID, and
-// that the path in that storage is asked for exactly. A file:// path is
-// placed in the Filesystem that holds it deepest by POSIX components on
-// this machine's POSIX grammar, whichever is listed first, and a Bucket
-// key keeps an @.
+// word as an error prints it, then the target it resolves to and its storage's
+// ID, and that the path in that storage, or the address, is asked for exactly.
+// A file:// path is placed in the Filesystem that holds it deepest by POSIX
+// components on this machine's POSIX grammar, whichever is listed first, and a
+// Bucket key keeps an @.
 func TestTraceNamesTheTypedWord(t *testing.T) {
 	filesystem := func(id, slug, path string) string {
 		return `{"id": "` + id + `", "slug": "` + slug + `", "kind": "filesystem", "filesystem": {"path": ` + strconv.Quote(path) + `, "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
@@ -152,9 +152,10 @@ func TestTraceNamesTheTypedWord(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		routes map[string][]standInAnswer
+		args   []string // show when empty
 		word   string
 		// lines are lines stderr holds: the trace, the request and the
-		// refusal.
+		// refusal. None holds PRIVATE.
 		lines []string
 		// route and queries are the path the command asked for.
 		route   string
@@ -183,12 +184,25 @@ func TestTraceNamesTheTypedWord(t *testing.T) {
 			// and for the root that the refusal names.
 			route:   "GET /api/v1/storage/" + bucketID + "/path",
 			queries: []string{"path=DEMO_TOKEN%40part", "include_automatic=true&path=DEMO_TOKEN%40part", "path=DEMO_TOKEN%40part%2F", "path="}},
+		{name: "a public Bucket's address that may hold a credential",
+			routes: withPath(filesystems(), "GET /api/v1/public-bucket/usage", []standInAnswer{refusal(http.StatusBadRequest, "INVALID_REQUEST", `{"field": "uri"}`)}),
+			args:   []string{"du", "--anonymous"},
+			word:   "s3:///KEY:PRIVATE@bucket/a",
+			lines: []string{
+				"verbose: target s3:///[redacted]@bucket/a is s3:///[redacted]@bucket/a\n",
+				"verbose: GET /api/v1/public-bucket/usage?uri=s3%3A%2F%2F%2F[redacted]%40bucket%2Fa&depth=1\n",
+			},
+			route: "GET /api/v1/public-bucket/usage", queries: []string{"uri=s3%3A%2F%2F%2FKEY%3APRIVATE%40bucket%2Fa&depth=1"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			server, stand := serveRoutes(t, c.routes)
-			got := runAgainstOn(t, posixHost(), server, "-v", "show", c.word)
-			if got.exit != 1 {
-				t.Errorf("show = %+v, want exit 1", got)
+			args := c.args
+			if args == nil {
+				args = []string{"show"}
+			}
+			got := runAgainstOn(t, posixHost(), server, append(args, "-v", c.word)...)
+			if got.exit != 1 || strings.Contains(got.stderr, "PRIVATE") {
+				t.Errorf("%q = %+v, want exit 1 and no PRIVATE", args, got)
 			}
 			for _, line := range c.lines {
 				if !strings.Contains(got.stderr, line) {
