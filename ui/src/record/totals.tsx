@@ -118,9 +118,12 @@ function csvCell(value: unknown) {
  * rowsCSV writes the loaded rows with raw values: sizes in bytes, times in RFC 3339, each key
  * column's value. The size columns, what each size leaves out and the coverage have the names and
  * values of `varve paths -o tsv`, whichever size the list shows; an unknown value is an empty cell.
+ * Every header is unique: a key that an earlier column is headed by is written `KIND:KEY`, which no
+ * key can be, since `:` is outside the key grammar.
  */
 export function rowsCSV(rows: RecordRow[], fields: Field[]) {
-  const head = ["storage", "path", "description", "size_bytes", "allocated_bytes", "unsized_files", "unmeasured_entries", "coverage", "files", "registered_at", ...fields.map((field) => field.key)];
+  const head = ["storage", "path", "description", "size_bytes", "allocated_bytes", "unsized_files", "unmeasured_entries", "coverage", "files", "registered_at"];
+  for (const { kind, key } of fields) head.push(head.includes(key) ? `${kind}:${key}` : key);
   const lines = rows.map((row) => [row.storageName, row.path, row.description, rowSize(row), rowAllocated(row), row.stats?.unsized_files, row.stats?.unmeasured_entries, row.coverage,
     rowFiles(row), row.registered_at,
     ...fields.map((field) => field.kind === "tag" ? row.tags?.[field.key]?.value : row.attributes?.[field.key])]);

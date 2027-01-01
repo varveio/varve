@@ -49,4 +49,10 @@ it("writes each row's length and space on disk under the names of the command li
     "work,never,,,,,,,,2026-11-18T10:02:11.482019334Z",
     "",
   ]);
+
+  // A key column whose bare key would repeat a header is headed by its kind too.
+  const keyed = { ...rowFields(registered(work, "atlas", { observation: folder, tags: { coverage: "wide", site: "lab-2" }, attributes: { coverage: 30, site: "north" } })), storageName: "work" } as RecordRow;
+  expect(rowsCSV([keyed], [{ kind: "tag", key: "coverage" }, { kind: "attribute", key: "coverage" }, { kind: "tag", key: "site" }, { kind: "attribute", key: "site" }])).toBe(
+    "storage,path,description,size_bytes,allocated_bytes,unsized_files,unmeasured_entries,coverage,files,registered_at,tag:coverage,attribute:coverage,site,attribute:site\r\n"
+    + "work,atlas,,1921508554,1921508554,0,0,full,3353,2026-11-18T10:02:11.482019334Z,wide,30,lab-2,north\r\n");
 });
