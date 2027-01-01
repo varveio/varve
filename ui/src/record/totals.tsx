@@ -7,7 +7,7 @@ import { Skeleton } from "../components/ui/skeleton";
 import { sizeLabel, bytesOf } from "../overview/cost";
 import type { Field } from "./fields";
 import { type SizeBasis, unsizedNote } from "../paths/metrics";
-import { insideFilter, type PathSummary, type RecordFilters, type RecordRow, rowDisplaySize, rowFiles } from "./model";
+import { insideFilter, type PathSummary, type RecordFilters, type RecordRow, rowAllocated, rowFiles, rowSize } from "./model";
 import { recordKeys } from "./reads";
 
 type GroupAttribute = components["schemas"]["PathGroupAttribute"];
@@ -114,10 +114,15 @@ function csvCell(value: unknown) {
   return /[",\r\n]/.test(text) ? `"${text.replaceAll("\"", "\"\"")}"` : text;
 }
 
-/** rowsCSV writes the loaded rows with raw values: sizes in bytes, times in RFC 3339, each key column's value. */
+/**
+ * rowsCSV writes the loaded rows with raw values: sizes in bytes, times in RFC 3339, each key
+ * column's value. The size columns, what each size leaves out and the coverage have the names and
+ * values of `varve paths -o tsv`, whichever size the list shows; an unknown value is an empty cell.
+ */
 export function rowsCSV(rows: RecordRow[], fields: Field[]) {
-  const head = ["storage", "path", "description", "size_bytes", "files", "registered_at", ...fields.map((field) => field.key)];
-  const lines = rows.map((row) => [row.storageName, row.path, row.description, rowDisplaySize(row), rowFiles(row), row.registered_at,
+  const head = ["storage", "path", "description", "size_bytes", "allocated_bytes", "unsized_files", "unmeasured_entries", "coverage", "files", "registered_at", ...fields.map((field) => field.key)];
+  const lines = rows.map((row) => [row.storageName, row.path, row.description, rowSize(row), rowAllocated(row), row.stats?.unsized_files, row.stats?.unmeasured_entries, row.coverage,
+    rowFiles(row), row.registered_at,
     ...fields.map((field) => field.kind === "tag" ? row.tags?.[field.key]?.value : row.attributes?.[field.key])]);
   return [head, ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
