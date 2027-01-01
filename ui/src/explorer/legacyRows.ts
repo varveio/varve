@@ -30,9 +30,10 @@ export type Exact = { bytes: number | null; allocated_bytes?: number | null; mod
 
 /**
  * Stats are a subtree's figures: its file count, its size and the files of no recorded length it
- * leaves out, its space on disk where the refresh recorded one, and its newest modification time.
+ * leaves out, its space on disk where the refresh recorded one and the entries of no recorded space
+ * it leaves out, and its newest modification time.
  */
-export type Stats = { count: number; bytes: number | null; unsized_files?: number; allocated_bytes?: number | null; modified_at: string | null };
+export type Stats = { count: number; bytes: number | null; unsized_files?: number; allocated_bytes?: number | null; unmeasured_entries?: number; modified_at: string | null };
 
 /** ListingStats are a listed folder's figures; `bytes` is null where one entry has no size. */
 export type ListingStats = { count: number; bytes: number | null; allocated_bytes?: number | null; modified_at: string | null };
