@@ -281,6 +281,14 @@ func TestEndpointRefusesAMalformedURL(t *testing.T) {
 		{"plain http with user information in the path", "http://example.test/u:pass@h", true, nil, "http://[redacted]@h"},
 		{"a slash in the user", "https://SE/CRET@h", true, nil, "https://[redacted]@h"},
 		{"a numeric port before the path", "https://u:123/SECRET@h", true, []string{"-v", "show", "work:atlas"}, "https://[redacted]@h"},
+		{"a password and no host", "https://u:SECRET", false, nil, "https://[redacted]"},
+		{"an escaped @", "https://u:SECRET%40host", true, nil, "https://[redacted]"},
+		{"a pair and no scheme", "KEY:SECRET", false, nil, "[redacted]"},
+		{"a word for the port", "https://host:SECRET/x", false, nil, "https://[redacted]"},
+		{"a word", "SECRET", true, nil, "[redacted]"},
+		{"one slash", "https:/KEY:SECRET/x", false, nil, "https:/[redacted]"},
+		{"a pair for a socket", "unix:KEY:SECRET", false, nil, "unix:[redacted]"},
+		{"another scheme", "ftp://host/x", false, nil, "ftp://host/x"},
 		{"an empty port", "http://localhost:/SECRET@h", true, []string{"-v", "show", "work:atlas"}, "http://[redacted]@h"},
 		{"user information, query and fragment", record, false, []string{"status", "-o", "table"}, "https://[redacted]@record.example/base[redacted]"},
 	} {
@@ -298,7 +306,8 @@ func TestEndpointRefusesAMalformedURL(t *testing.T) {
 			}
 
 			stdout, stderr, exit := runCommand(t, args)
-			want := fmt.Sprintf("error: --endpoint needs URL, got %q\n  see: varve %s --help\n", tc.shown, command)
+			want := fmt.Sprintf("error: --endpoint needs URL, got %q\n"+
+				"  URL: http://HOST:PORT, https://HOST or https://HOST:PORT, unix:///PATH, or on Windows npipe:///NAME\n  see: varve %s --help\n", tc.shown, command)
 			commandRun{stdout, stderr, exit}.check(t, commandRun{stderr: want, exit: exitUsage})
 		})
 	}
@@ -330,19 +339,28 @@ func TestEndpointRejectsUnsafeTokenFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	check := func(t *testing.T, file string) {
+	check := func(t *testing.T, file, reason string) {
 		t.Helper()
 		_, stderr, exit := runCommand(t, []string{"show", "work:atlas", "--endpoint", endpoint.URL, "--token-file", file})
-		want := "error: the token file " + file + " cannot be read\n"
+		want := "error: the file of --token-file cannot be read: " + reason + "\n"
 		if exit != exitFailure || requests.Swap(0) != 0 || stderr != want {
 			t.Errorf("exit = %d, stderr = %q, want %q before dialing", exit, stderr, want)
 		}
 	}
-	t.Run("oversized", func(t *testing.T) { check(t, large) })
+	t.Run("oversized", func(t *testing.T) { check(t, large, "it does not hold a token") })
+	t.Run("directory", func(t *testing.T) { check(t, dir, "it is a directory") })
+	t.Run("permission", func(t *testing.T) {
+		denied := filepath.Join(dir, "denied")
+		if err := os.WriteFile(denied, []byte("endpoint-token\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		testtemp.Unreadable(t, denied)
+		check(t, denied, "permission denied")
+	})
 	t.Run("symlink", func(t *testing.T) {
 		link := filepath.Join(dir, "link")
 		testtemp.Symlink(t, regular, link)
-		check(t, link)
+		check(t, link, "it is a symbolic link")
 	})
 }
 

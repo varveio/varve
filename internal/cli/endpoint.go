@@ -8,11 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +25,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/loopback"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // connectEndpoint opens a client for the server at --endpoint or
@@ -60,7 +64,7 @@ func (a *app) connectEndpoint(ctx context.Context, command *cobra.Command) (*api
 		}
 		return a.localClient(dial, unreachable)
 	case "http", "https":
-		if parsed.Hostname() == "" || parsed.Opaque != "" || redactedEndpoint(endpoint) != endpoint {
+		if parsed.Hostname() == "" || parsed.Opaque != "" || strings.Contains(endpoint, "@") {
 			return nil, nil, invalidEndpoint(endpoint)
 		}
 	default:
@@ -132,11 +136,15 @@ func (a *app) localClient(dial func(context.Context) (net.Conn, error), unreacha
 }
 
 func invalidEndpoint(endpoint string) error {
-	return mistakef("--endpoint needs URL, got %q", redactedEndpoint(endpoint))
+	return &usageError{
+		sentence: fmt.Sprintf("--endpoint needs URL, got %q", redactedEndpoint(endpoint)),
+		steps:    []step{{"URL", "http://HOST:PORT, https://HOST or https://HOST:PORT, unix:///PATH, or on Windows npipe:///NAME"}},
+	}
 }
 
-// redactedEndpoint treats misplaced URL delimiters as part of a possible
-// password while preserving ordinary socket paths containing an @.
+// redactedEndpoint is an endpoint as a message prints it. It treats misplaced URL
+// delimiters as part of a possible password while preserving ordinary socket paths
+// containing an @.
 func redactedEndpoint(endpoint string) string {
 	const redacted = "[redacted]"
 	at := strings.LastIndexByte(endpoint, '@')
@@ -148,7 +156,7 @@ func redactedEndpoint(endpoint string) string {
 		endpoint, suffix = endpoint[:cut], redacted
 	}
 	if at < 0 {
-		return endpoint + suffix
+		return redactedHost(endpoint) + suffix
 	}
 
 	for _, prefix := range []string{"//", "http://", "https://", "unix://"} {
@@ -161,6 +169,40 @@ func redactedEndpoint(endpoint string) string {
 		}
 	}
 	return redacted
+}
+
+// redactedHost is redactedEndpoint for an endpoint without an @, a query or a
+// fragment. What has no scheme is masked whole, unless it is HOST:PORT. What
+// follows a scheme is masked where it is no URL, or may hold a credential before
+// the first / of its host (storage.HidesCredential), and for http and https where
+// it has no host.
+func redactedHost(endpoint string) string {
+	const redacted = "[redacted]"
+	if _, port, err := net.SplitHostPort(endpoint); err == nil {
+		if _, err := strconv.ParseUint(port, 10, 16); err == nil {
+			return endpoint
+		}
+	}
+	scheme, rest, found := strings.Cut(endpoint, ":")
+	host := strings.TrimLeft(rest, "/")
+	slashes := rest[:len(rest)-len(host)]
+	local := strings.EqualFold(scheme, "unix") || strings.EqualFold(scheme, "npipe")
+	web := strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")
+	if !found || slashes != "//" && !local && !web {
+		return redacted
+	}
+
+	_, err := url.Parse(endpoint)
+	name, _, _ := strings.Cut(host, "/")
+	path := local && slashes != "" && slashes != "//"
+	switch {
+	case err != nil,
+		web && slashes != "//" && host != "",
+		!path && storage.HidesCredential(scheme, strings.TrimSuffix(name, ":")):
+		return scheme + ":" + slashes + redacted
+	default:
+		return redactStoreToken(endpoint)
+	}
 }
 
 // noRedirects is an HTTP client over transport that follows no redirect:
@@ -232,7 +274,7 @@ func dialPinned(dial func(context.Context, string, string) (net.Conn, error), ad
 // the local server workflow: another machine, an allowed host included,
 // gets none.
 func (a *app) token(command *cobra.Command, loopbackEndpoint bool) (string, error) {
-	file := a.flags.tokenFile
+	file, named := a.flags.tokenFile, "--token-file"
 	if !command.Flags().Changed("token-file") {
 		configured := a.env("VARVE_ENDPOINT")
 		if configured != "" {
@@ -242,7 +284,7 @@ func (a *app) token(command *cobra.Command, loopbackEndpoint bool) (string, erro
 		} else if !loopbackEndpoint {
 			return "", nil
 		}
-		file = a.env("VARVE_TOKEN_FILE")
+		file, named = a.env("VARVE_TOKEN_FILE"), "VARVE_TOKEN_FILE"
 		if file == "" {
 			return strings.TrimSpace(a.env("VARVE_TOKEN")), nil
 		}
@@ -250,10 +292,33 @@ func (a *app) token(command *cobra.Command, loopbackEndpoint bool) (string, erro
 
 	token, err := loopback.ReadBearerTokenFile(file)
 	if err != nil {
-		return "", newFailure(apierr.CodeUnauthorized, nil, "the token file "+file+" cannot be read")
+		return "", newFailure(apierr.CodeUnauthorized, nil, "the file of "+named+" cannot be read: "+tokenFileReason(file, err))
 	}
+	a.readTokenFile = true
 
 	return token, nil
+}
+
+// tokenFileReason says why the token's file could not be read, and not its name,
+// which may be the token itself.
+func tokenFileReason(file string, err error) string {
+	info, statErr := os.Lstat(file)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "no such file"
+	case errors.Is(err, fs.ErrPermission):
+		return "permission denied"
+	case statErr != nil:
+		return "it is not the name of a file"
+	case info.IsDir():
+		return "it is a directory"
+	case info.Mode()&fs.ModeSymlink != 0:
+		return "it is a symbolic link"
+	case !info.Mode().IsRegular():
+		return "it is not a regular file"
+	default:
+		return "it does not hold a token"
+	}
 }
 
 // failing turns a connection that fails into UNAVAILABLE.
@@ -328,7 +393,7 @@ func (a *app) traceRequests(client *apiv1.ClientWithResponses, stderr io.Writer)
 	// operation paths, so dot segments in the endpoint are normalized.
 	directory := base.ResolveReference(&url.URL{Path: "./"}).EscapedPath()
 	inner.RequestEditors = append(inner.RequestEditors, func(_ context.Context, request *http.Request) error {
-		fmt.Fprintf(stderr, "verbose: %s %s\n", request.Method, printable(a.requestShown(request.URL, directory)))
+		writeTrace(stderr, request.Method+" "+a.requestShown(request.URL, directory))
 		return nil
 	})
 }

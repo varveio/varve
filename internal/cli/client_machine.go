@@ -65,7 +65,7 @@ func (a *app) parseMachineVariable() (string, error) {
 	}
 	machine, err := parseOperand(a.host, operandMachine, named)
 	if err != nil {
-		return "", mistakef("%s %q is not a machine's slug or ID", machineVariable, displayWord(named))
+		return "", mistakef("%s %q is not a machine's slug or ID", machineVariable, displayOperand(named))
 	}
 	return machine, nil
 }

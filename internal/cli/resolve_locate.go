@@ -185,10 +185,15 @@ func (s *session) learnOwnMachine(ctx context.Context) {
 }
 
 func unmappedPath(path string) error {
-	return newFailure(apierr.CodeStorageNotFound, map[string]any{"storage": path},
-		path+" is a path on this machine, and nothing here says which Filesystem of the record it is in",
+	shown, mapping := displayPath(path), "VARVE_PATH_MAP="+path+"=SLUG:path"
+	if shown != path {
+		mapping = withheld
+	}
+
+	return newFailure(apierr.CodeStorageNotFound, map[string]any{"storage": shown},
+		shown+" is a path on this machine, and nothing here says which Filesystem of the record it is in",
 		step{"to name it in the record", "SLUG:path"},
-		step{"to map it", "VARVE_PATH_MAP=" + path + "=SLUG:path"},
+		step{"to map it", mapping},
 		nameThisMachineStep)
 }
 
@@ -484,6 +489,9 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 	shown, kept := redacted(typed.word)
 	failure := apierr.New(apierr.CodeStorageNotFound, printable(shown)+" names no Bucket of this record", map[string]any{"storage": shown})
 	text := failureText{sentence: printablePath(shown) + " names no Bucket of this record"}
+	if storeToken.MatchString(typed.word) {
+		text.steps = []step{storeTokenStep}
+	}
 
 	protocol, alias, _ := storage.ProtocolOrAlias(typed.scheme)
 	parts := len(protocol.Address)

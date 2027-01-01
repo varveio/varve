@@ -132,7 +132,7 @@ func (s *session) writeStatusActivity(out io.Writer, status *apiv1.RecordStatus)
 func (s *session) writeStatusFact(out io.Writer, label, value, command string) error {
 	if command != "" {
 		hint := s.app.connected(s.command, []step{{text: programName + " " + command}})[0].text
-		if hint != untypable {
+		if carried(hint) {
 			value += " (see " + hint + ")"
 		}
 	}

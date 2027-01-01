@@ -62,7 +62,7 @@ func parseReportOptions(format storage.ReportFormat, raw []string) (map[string]s
 	for _, entry := range raw {
 		key, value, found := strings.Cut(entry, "=")
 		if !found {
-			return nil, mistakef("--option needs KEY=VALUE, got %q", displayWord(entry))
+			return nil, mistakef("--option needs KEY=VALUE, got %q", displayOperand(entry))
 		}
 		if key == "" {
 			return nil, mistake("--option key cannot be empty")
@@ -75,7 +75,7 @@ func parseReportOptions(format storage.ReportFormat, raw []string) (map[string]s
 			for _, option := range format.Options {
 				takes = append(takes, option.Name)
 			}
-			return nil, mistakef("unknown option %q for report format %s, which takes %s", key, format.Name, joinOr(takes))
+			return nil, mistakef("unknown option %q for report format %s, which takes %s", displayPart(entry, key), format.Name, joinOr(takes))
 		}
 		parsed[key] = value
 	}

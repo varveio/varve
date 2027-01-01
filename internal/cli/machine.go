@@ -77,9 +77,7 @@ const (
 // also be a machine's slug or ID, ":" and an absolute path, the address of
 // a Filesystem's root, which it returns as it is (session.storageName).
 func parseOperand(h host, kind operandKind, word string) (string, error) {
-	shown := displayWord(word)
 	if kind == operandStorage {
-		shown = displayOperand(word)
 		if err := h.grammar().refuseAddress(word, false); err != nil {
 			return "", err
 		}
@@ -96,7 +94,7 @@ func parseOperand(h host, kind operandKind, word string) (string, error) {
 
 	switch {
 	case name == "", name == ".", name == "..", strings.ContainsAny(name, "/:"), kind == operandMachine && name == ownMachine:
-		return "", mistakef("%q is not a %s", shown, kind)
+		return "", mistakef("%q is not a %s", displayOperand(word), kind)
 	}
 
 	return name, nil

@@ -71,7 +71,7 @@ func (a *app) selectFormat(command *cobra.Command) error {
 	if command.Flags().Changed("output") {
 		given := outputFormat(a.flags.output)
 		if !slices.Contains(formats, given) {
-			return mistake(programName + " " + commandName(command) + " has no -o " + displayWord(a.flags.output))
+			return mistake(programName + " " + commandName(command) + " has no -o " + displayOperand(a.flags.output))
 		}
 		a.format = given
 		return nil

@@ -530,7 +530,7 @@ func storageDetails(ctx context.Context, s *session, storage apiv1.Storage, mark
 func parseReader(value string) (apiv1.StorageReader, error) {
 	reader := apiv1.StorageReader(value)
 	if !reader.Valid() {
-		return "", mistakef("--reader needs client or server, got %q", displayWord(value))
+		return "", mistakef("--reader needs client or server, got %q", displayOperand(value))
 	}
 	return reader, nil
 }

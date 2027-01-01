@@ -111,7 +111,7 @@ func helpOrTopic(h host, args []string) (string, error) {
 		return page, nil
 	}
 
-	return "", &usageError{sentence: fmt.Sprintf("%q is not a command or a topic", displayWord(lastWord(args))), root: true}
+	return "", &usageError{sentence: fmt.Sprintf("%q is not a command or a topic", displayOperand(lastWord(args))), root: true}
 }
 
 func lastWord(args []string) string {
@@ -124,7 +124,7 @@ var completionShells = []string{"bash", "zsh", "fish", "powershell"}
 // checkShell refuses a word that is not one of completionShells.
 func checkShell(word string) error {
 	if !slices.Contains(completionShells, word) {
-		return mistakef("%q is not a SHELL", displayWord(word))
+		return mistakef("%q is not a SHELL", displayOperand(word))
 	}
 	return nil
 }

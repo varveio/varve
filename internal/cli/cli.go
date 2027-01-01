@@ -90,6 +90,9 @@ type app struct {
 	// sentToken is whether connectEndpoint gave this run's client a
 	// bearer token, so a 401 says that token was refused.
 	sentToken bool
+
+	// readTokenFile is whether the file --token-file names was read.
+	readTokenFile bool
 	// loopback is whether the endpoint is plain http at a loopback address.
 	loopback bool
 	// userAgent is the User-Agent of every request to an endpoint.
@@ -263,13 +266,15 @@ func Run(ctx context.Context, root *cobra.Command, args []string) int {
 		if help == "" && !usage.root && command != nil {
 			help = commandName(command)
 		}
-		a.reportUsage(root.ErrOrStderr(), asksJSON(h.env, command, args), help, usage.sentence, usage.field, usage.steps...)
+		text, _ := hidingTyped(command, failureText{sentence: usage.sentence, steps: usage.steps}, nil)
+		a.reportUsage(root.ErrOrStderr(), asksJSON(h.env, command, args), help, text.sentence, usage.field, text.steps...)
 		return exitUsage
 	case errors.As(err, &runnerUsage):
 		a.reportUsage(root.ErrOrStderr(), false, commandName(command), runnerUsage.Error(), nil)
 		return exitUsage
 	case errors.As(err, &made):
-		a.writeDiagnostic(root.ErrOrStderr(), "error", asksJSON(h.env, command, args), made.err.Code(), made.text, made.err.Details(), made.err.RequestID())
+		text, details := hidingTyped(command, made.text, made.err.Details())
+		a.writeDiagnostic(root.ErrOrStderr(), "error", asksJSON(h.env, command, args), made.err.Code(), text, details, made.err.RequestID())
 		return exitFailure
 	default:
 		a.writeDiagnostic(root.ErrOrStderr(), "error", false, apierr.CodeInternal, failureText{sentence: err.Error()}, nil, nil)
@@ -297,12 +302,12 @@ func unknownCommandArgs(command *cobra.Command, args []string) error {
 		return nil
 	}
 
-	return &usageError{sentence: fmt.Sprintf("unknown command %q", displayWord(args[0])), help: commandName(command)}
+	return &usageError{sentence: fmt.Sprintf("unknown command %q", displayOperand(args[0])), help: commandName(command)}
 }
 
 // flagMistake words a flag the parser refused as cli.yaml does. A global
 // flag the command does not take is refused as unknown before its value
-// is read. A value the parser refused is printed as displayWord prints it,
+// is read. A value the parser refused is printed as displayOperand prints it,
 // also where the parser's cause repeats it.
 func flagMistake(command *cobra.Command, err error) error {
 	if flag := valueFlag(err); flag != nil && !takenGlobal(command, flag) {
@@ -313,7 +318,7 @@ func flagMistake(command *cobra.Command, err error) error {
 	var invalid *pflag.InvalidValueError
 	if errors.As(err, &invalid) {
 		value := invalid.GetValue()
-		text = strings.ReplaceAll(text, fmt.Sprintf("%q", value), fmt.Sprintf("%q", displayWord(value)))
+		text = strings.ReplaceAll(text, fmt.Sprintf("%q", value), fmt.Sprintf("%q", displayOperand(value)))
 	}
 
 	switch {

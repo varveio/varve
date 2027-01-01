@@ -201,7 +201,7 @@ func (a *app) checkFacets(command *cobra.Command, facets []string) error {
 		if attribute && key != "" {
 			continue
 		}
-		mistake := &usageError{sentence: fmt.Sprintf("--facet needs @KEY, got %q", displayWord(facet))}
+		mistake := &usageError{sentence: fmt.Sprintf("--facet needs @KEY, got %q", displayOperand(facet))}
 		if storage.CheckReadKey(key) == nil {
 			finder := &session{app: a, command: command}
 			mistake.steps = a.connected(command, []step{
@@ -480,7 +480,7 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 		if paged && typed != nil {
 			shown := displayWord(typed.word)
 			if s.target != nil {
-				shown = s.target.address()
+				shown = s.target.shownAddress()
 			}
 			stream.progress.start(printableTarget(shown), false)
 		}
@@ -752,8 +752,9 @@ var plainTerm = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 func (s *session) groupByCommand(key string) string {
 	flags := s.command.Flags()
 	target := flags.Arg(0)
-	var words []string
+	var words, values []string
 	add := func(name, value string) {
+		values = append(values, value)
 		if strings.HasPrefix(value, "-") {
 			words = append(words, "--"+name+"="+value)
 			return
@@ -786,13 +787,23 @@ func (s *session) groupByCommand(key string) string {
 		add("query", query)
 	}
 	add("group-by", key)
-	if _, kept := redacted(target); kept != len(target) {
-		return untypable
+	if _, kept := redacted(target); kept != len(target) || slices.ContainsFunc(values, hidesValue) || termsShown(query) != query {
+		return withheld
 	}
 	if target == "" {
 		return s.app.commandLine(programName+" find", words...)
 	}
 	return s.app.targetLine(programName+" find", target, words...)
+}
+
+// hidesValue reports whether displayOperand hides a part of a flag's value, or of
+// what follows the = of a KEY=VALUE.
+func hidesValue(value string) bool {
+	if _, after, found := strings.Cut(value, "="); found {
+		value = after
+	}
+
+	return displayOperand(value) != value
 }
 
 // isTagKey reports whether a path that filter matches has the tag key, and

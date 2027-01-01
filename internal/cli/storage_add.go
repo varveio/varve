@@ -376,7 +376,7 @@ func checkAWSRegion(region string) error {
 		return nil
 	}
 
-	return mistakef("--s3-region needs an AWS region such as us-east-1, got %q", displayWord(region))
+	return mistakef("--s3-region needs an AWS region such as us-east-1, got %q", displayOperand(region))
 }
 
 func boolOf(value bool) *bool {
@@ -482,7 +482,7 @@ func serverPath(h host, operand, word string) (string, error) {
 	case word == "":
 		return "", mistakef("%q is not a %s", displayWord(word), operand)
 	}
-	if shown, kept := redacted(word); kept != len(word) {
+	if shown, kept := storage.RedactAddress(word); kept != len(word) {
 		// An address with a slash too few is no path to look for or to send.
 		return "", mistakef("%q is not a %s", shown, operand)
 	}

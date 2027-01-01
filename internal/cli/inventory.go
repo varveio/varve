@@ -37,7 +37,7 @@ func (a *app) newInventoryGroup() *cobra.Command {
 func inventoryOperand(word string) (string, error) {
 	id, err := extid.ParseInventoryID(word)
 	if err != nil {
-		return "", mistakef("%q is not an INVENTORY (inv_…)", displayWord(word))
+		return "", mistakef("%q is not an INVENTORY (inv_…)", displayOperand(word))
 	}
 
 	return id.String(), nil

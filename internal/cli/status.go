@@ -210,7 +210,7 @@ func (s *session) recordScope(ctx context.Context, typed typedTarget) (apiv1.Rec
 // them. A connection that no command can carry has no such line.
 func (a *app) writeFirstCommand(command *cobra.Command, out io.Writer) error {
 	mounts := a.connected(command, []step{{text: programName + " machine mounts"}})[0].text
-	if mounts == untypable {
+	if !carried(mounts) {
 		return nil
 	}
 

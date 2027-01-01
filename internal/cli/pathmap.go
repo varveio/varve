@@ -34,22 +34,22 @@ func parsePathMap(g grammar, value string) (pathMap, error) {
 	for _, text := range strings.Split(value, ",") {
 		local, target, found := strings.Cut(text, "=")
 		if !found {
-			return nil, mistakef("VARVE_PATH_MAP: %q has no =", text)
+			return nil, mistakef("VARVE_PATH_MAP: %q has no =", displayOperand(text))
 		}
 		if !g.isAbsolute(local) {
-			return nil, mistakef("VARVE_PATH_MAP: %q is not an absolute path", local)
+			return nil, mistakef("VARVE_PATH_MAP: %q is not an absolute path", displayPart(text, local))
 		}
 		local, err := g.absolute(local)
 		if err != nil {
 			return nil, err
 		}
 		if entries.has(local) {
-			return nil, mistakef("VARVE_PATH_MAP: %s is given twice", local)
+			return nil, mistakef("VARVE_PATH_MAP: %s is given twice", displayPath(local))
 		}
 
 		typed, err := g.read(target)
 		if err != nil || typed.form != formHeadRest {
-			return nil, mistakef("VARVE_PATH_MAP: %q is not a HEAD:REST target", target)
+			return nil, mistakef("VARVE_PATH_MAP: %q is not a HEAD:REST target", displayOperand(target))
 		}
 		entries = append(entries, pathMapEntry{local: local, target: target})
 	}

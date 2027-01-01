@@ -31,7 +31,7 @@ func parseTagEdit(set, remove []string) (map[string]*string, error) {
 	for _, pair := range set {
 		key, value, _ := parseKeyValue(pair)
 		if value == "" {
-			return nil, mistakef("tag %q needs a value", displayWord(key))
+			return nil, mistakef("tag %q needs a value", displayOperand(key))
 		}
 		tags[key] = &value
 	}

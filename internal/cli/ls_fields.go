@@ -89,7 +89,7 @@ func planColumnProjection[T any](columns []column[T], format outputFormat, selec
 			}
 			field, ok := catalog[name]
 			if !ok {
-				return mistake(fmt.Sprintf("unknown field %q; the fields are %s", displayWord(name), strings.Join(known, ", ")))
+				return mistake(fmt.Sprintf("unknown field %q; the fields are %s", displayOperand(name), strings.Join(known, ", ")))
 			}
 			if replace && seen[name] {
 				return mistake(fmt.Sprintf("duplicate field %q", name))

@@ -6,6 +6,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -236,24 +237,43 @@ func (g grammar) scheme(word string) (string, error) {
 }
 
 // displayWord is an operand as a message, a detail or a step prints it: with
-// what may be a credential in an address masked (storage.RedactAddress), and any
-// other word as it was typed.
+// what may be a credential in an address masked (redacted), and any other word as
+// it was typed.
 func displayWord(word string) string {
 	shown, _ := redacted(word)
 	return shown
 }
 
-// redacted is storage.RedactAddress: how word prints, and how much of it precedes
-// a mask.
+// redacted is storage.RedactAddress, which also masks the token of a Vercel Blob
+// store wherever in word it is: how word prints, and how much of it precedes a mask.
 func redacted(word string) (shown string, kept int) {
-	return storage.RedactAddress(word)
+	shown, kept = storage.RedactAddress(word)
+	if token := storeToken.FindStringIndex(shown); token != nil {
+		return redactStoreToken(shown), min(kept, token[0])
+	}
+
+	return shown, kept
 }
 
-// displayOperand is displayWord of a TARGET, a PATH, a LOCATION or a STORAGE. It
+// storeToken is the token of a Vercel Blob store, which begins as no other text
+// does.
+var storeToken = regexp.MustCompile(`vercel_blob_rw_[0-9A-Za-z_%-]*`)
+
+// redactStoreToken is text with each token of a Vercel Blob store in it masked.
+func redactStoreToken(text string) string {
+	return storeToken.ReplaceAllString(text, "[redacted]")
+}
+
+// displayOperand is displayWord of a word typed where a name or a path belongs: an
+// operand, a path of register -f, VARVE_MACHINE or a part of VARVE_PATH_MAP. It
 // also masks the NAME:SECRET@ such a word begins with where NAME can be no slug or
 // ID, as an access key or an email address cannot. A single letter may be a drive of
-// Windows, and a scheme before a slash begins an address, or a path after file.
+// Windows, and a scheme before a slash begins an address, or a path after file. A
+// mistypedAddress is masked too.
 func displayOperand(word string) string {
+	if shown, _ := mistypedAddress(word); shown != "" {
+		return shown
+	}
 	name, rest, _ := strings.Cut(word, ":")
 	at := strings.LastIndexByte(rest, '@')
 	named := slugShape.MatchString(name) || storage.ReservedSlug(strings.ToLower(name))
@@ -264,7 +284,32 @@ func displayOperand(word string) string {
 		return displayWord(word)
 	}
 
-	return "[redacted]" + rest[at:]
+	return displayWord("[redacted]" + rest[at:])
+}
+
+// displayPart is part, which a separator cut from whole, as a message prints it:
+// whole as displayOperand prints it where the separator may have cut a secret.
+func displayPart(whole, part string) string {
+	if shown := displayOperand(whole); shown != whole && strings.Contains(part, ":") {
+		return shown
+	}
+
+	return displayOperand(part)
+}
+
+// displayPath is a path on this machine without the NAME:SECRET@ that
+// displayOperand hides at the start of one of its names.
+func displayPath(path string) string {
+	for i := range len(path) {
+		if path[i] != '/' && path[i] != '\\' {
+			continue
+		}
+		if name := path[i+1:]; displayOperand(name) != name {
+			return path[:i+1] + displayOperand(name)
+		}
+	}
+
+	return path
 }
 
 // hiddenPart is what displayOperand leaves out of word, empty where it prints
@@ -281,12 +326,17 @@ func hiddenPart(word string) string {
 
 func (s *session) traceTarget(word, names string) {
 	if s.app.verbose() {
-		fmt.Fprintf(s.command.ErrOrStderr(), "verbose: target %s is %s\n", printable(displayOperand(word)), printable(names))
+		writeTrace(s.command.ErrOrStderr(), "target "+displayOperand(word)+" is "+names)
 	}
 }
 
+// writeTrace writes a --verbose line.
+func writeTrace(stderr io.Writer, line string) {
+	fmt.Fprintf(stderr, "verbose: %s\n", printable(redactStoreToken(line)))
+}
+
 // requestShown limits the trace to the API operation path and its query,
-// without the handle of a drop-off and what may be a credential in an address.
+// without the handle of a drop-off and what may be a credential in a typed word.
 func (a *app) requestShown(u *url.URL, directory string) string {
 	operation, ok := strings.CutPrefix(u.EscapedPath(), directory)
 	if !ok || !strings.HasSuffix(directory, "/api/v1/") {
@@ -294,6 +344,10 @@ func (a *app) requestShown(u *url.URL, directory string) string {
 	}
 
 	path := "/api/v1/" + handleInPath.ReplaceAllString(operation, "${1}[redacted]")
+	path = tagKeyInPath.ReplaceAllStringFunc(path, func(segment string) string {
+		key := strings.TrimPrefix(segment, "/tag-keys/")
+		return "/tag-keys/" + escapedShown(key, url.PathUnescape, url.PathEscape, displayOperand)
+	})
 	if u.ForceQuery || u.RawQuery != "" {
 		path += "?" + queryShown(u.RawQuery)
 	}
@@ -301,26 +355,58 @@ func (a *app) requestShown(u *url.URL, directory string) string {
 	return path
 }
 
-// queryShown is an escaped query with the address in uri, the one parameter that
-// carries one as it was typed, as displayWord prints it.
+// queryShown is an escaped query without what may be a credential in the two
+// parameters that carry words as they were typed: the address in uri, and the
+// terms of query.
 func queryShown(query string) string {
 	members := strings.Split(query, "&")
 	for i, member := range members {
-		escaped, found := strings.CutPrefix(member, "uri=")
-		if !found {
-			continue
-		}
-		word, err := url.QueryUnescape(escaped)
-		if shown := displayWord(word); err != nil || shown != word {
-			members[i] = "uri=" + strings.ReplaceAll(url.QueryEscape(shown), url.QueryEscape("[redacted]"), "[redacted]")
+		name, escaped, _ := strings.Cut(member, "=")
+		switch name {
+		case "uri":
+			members[i] = "uri=" + escapedShown(escaped, url.QueryUnescape, url.QueryEscape, displayWord)
+		case "query":
+			members[i] = "query=" + escapedShown(escaped, url.QueryUnescape, url.QueryEscape, termsShown)
 		}
 	}
 
 	return strings.Join(members, "&")
 }
 
+// escapedShown is an escaped word of a request as shown prints it, and as it was
+// sent where shown changes nothing.
+func escapedShown(escaped string, unescape func(string) (string, error), escape, shown func(string) string) string {
+	word, err := unescape(escaped)
+	if err == nil && shown(word) == word {
+		return escaped
+	}
+
+	return strings.ReplaceAll(escape(shown(word)), escape("[redacted]"), "[redacted]")
+}
+
+// termsShown is the text of a query with each of its words, in quotes or not, as
+// displayOperand prints it, and so the value after a field and a colon.
+func termsShown(query string) string {
+	return queryTerm.ReplaceAllStringFunc(query, func(term string) string {
+		if quoted, found := strings.CutPrefix(term, `"`); found {
+			return `"` + displayOperand(quoted)
+		}
+		if field, value, found := strings.Cut(term, ":"); found && displayOperand(term) == term {
+			return field + ":" + displayOperand(value)
+		}
+		return displayOperand(term)
+	})
+}
+
 // handleInPath is a drop-off's handle in the escaped path of an operation.
 var handleInPath = regexp.MustCompile(`(/drop-offs/)[^/]+`)
+
+// tagKeyInPath is a tag key in the escaped path of an operation.
+var tagKeyInPath = regexp.MustCompile(`/tag-keys/[^/]+`)
+
+// queryTerm is a word of a query's text: from a quote to the one that ends it, or
+// between spaces, parentheses and quotes.
+var queryTerm = regexp.MustCompile(`"(?:[^"\\]|\\.)*"?|[^\s()"]+`)
 
 // absolute makes a path on this machine absolute against the working
 // directory as the system resolves it, then removes ".", "..", empty
@@ -437,8 +523,13 @@ func rejectDotDotAfterLink(word, base, clean string, parts []string, lstat func(
 		default:
 			continue
 		}
+		// The folders it names repeat the word.
+		shown := displayOperand(word)
+		if shown != word {
+			sentence = shown + " has a .. after a symbolic link, or after a name that could not be checked for one"
+		}
 
-		return newFailure(apierr.CodeInvalidPath, map[string]any{"path": word, "reason": "dotdot_across_link"}, sentence,
+		return newFailure(apierr.CodeInvalidPath, map[string]any{"path": shown, "reason": "dotdot_across_link"}, sentence,
 			step{"to name the folder you mean", "type its path without .."})
 	}
 
