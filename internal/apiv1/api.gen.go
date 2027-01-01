@@ -2231,7 +2231,7 @@ type CloudAccount struct {
 	// BucketCount How many Buckets belong to it. It can be removed only when this is zero.
 	BucketCount int64 `json:"bucket_count"`
 
-	// CreatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+	// CreatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded is cut to the microsecond when the record is converted. A request spells an instant as a `TimestampInput`.
 	//
 	// Example: 2026-11-25T16:48:41.192735000Z
 	CreatedAt Timestamp `json:"created_at"`
@@ -2265,7 +2265,7 @@ type CloudAccount struct {
 	// Tags The tags set on the cloud account. They apply to it alone.
 	Tags Tags `json:"tags"`
 
-	// UpdatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+	// UpdatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded is cut to the microsecond when the record is converted. A request spells an instant as a `TimestampInput`.
 	//
 	// Example: 2026-11-25T16:48:41.192735000Z
 	UpdatedAt Timestamp `json:"updated_at"`
@@ -3638,7 +3638,7 @@ type Key = string
 //
 // Example: {"created_at":"2026-11-18T10:02:11.482019000Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412000Z"}
 type Machine struct {
-	// CreatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+	// CreatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded is cut to the microsecond when the record is converted. A request spells an instant as a `TimestampInput`.
 	//
 	// Example: 2026-11-25T16:48:41.192735000Z
 	CreatedAt Timestamp `json:"created_at"`
@@ -6870,7 +6870,7 @@ type Tags map[string]TagValue
 // Example: {"owner":null,"site":"lab-3"}
 type TagsPatch = map[string]*string
 
-// Timestamp An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+// Timestamp An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded is cut to the microsecond when the record is converted. A request spells an instant as a `TimestampInput`.
 //
 // Example: 2026-11-25T16:48:41.192735000Z
 type Timestamp = wire.Time
@@ -7411,12 +7411,12 @@ type UsageTagValue struct {
 
 // UsageTimeBin One bin of `UsageTimeline`: the files last modified between `start` and `end`, as that schema says its bins are.
 type UsageTimeBin struct {
-	// End An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+	// End An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded is cut to the microsecond when the record is converted. A request spells an instant as a `TimestampInput`.
 	//
 	// Example: 2026-11-25T16:48:41.192735000Z
 	End Timestamp `json:"end"`
 
-	// Start An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+	// Start An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded is cut to the microsecond when the record is converted. A request spells an instant as a `TimestampInput`.
 	//
 	// Example: 2026-11-25T16:48:41.192735000Z
 	Start Timestamp `json:"start"`
