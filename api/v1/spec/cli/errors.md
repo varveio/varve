@@ -116,9 +116,9 @@ stored. The rule does not cover these, which may print whole:
 
 - a path or a setting in the record, and the answer of an operation;
 - the text of a query, in a message, a step and a line of `--verbose`:
-  `--query`, the terms of `search`, and the `query` that the two send,
-  which has each `--tag` of `find` and `search`. Only a store's token is
-  hidden in it;
+  `--query`, the terms of `search`, and the `query` of a request, which
+  also has the tags that `du`, `find` and `search` select by. Only a
+  store's token is hidden in it;
 - with `-o json`, the `error` of an item of `register -f` that repeats
   something else than the item's path;
 - the name of a flag that does not exist, up to the first `:`, `/`, `@`,
