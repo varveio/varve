@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Path } from "../api/v1/paths";
 import { pathRowFromRegistration, type PathRow } from "../explorer/legacyRows";
-import { HeaderLine, observationFacts, ReadGaps, RefreshDetails } from "./Observation";
+import { countedInUse, HeaderLine, observationFacts, ReadGaps, RefreshDetails } from "./Observation";
 
 afterEach(cleanup);
 
@@ -212,3 +212,9 @@ it("bounds both saved subtree figures and keeps exact entries and unread-only fi
   }
 });
 
+it("gives no figure of a path's own while what another inventory in use counts there is being read", () => {
+  const row = measured({ observation_source: "inventory", observation_inventory_id: "inv_d6jf8q0fctc5g3p2m7k0" });
+  render(<HeaderLine counted={countedInUse(row, "inv_d6jd41gfctc5g3p2m7j0", { isLoading: true })} end="3 registered paths" row={row} />);
+
+  expect(screen.getByLabelText("Path facts").textContent).toBe(" · 3 registered paths");
+});

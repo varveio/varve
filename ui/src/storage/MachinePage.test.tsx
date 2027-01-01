@@ -281,7 +281,8 @@ it("opens the Overview of its Filesystem at / when a read-only server refuses th
 });
 
 it("asks a read-only server for the Overview of its Filesystem at / alone, not the machine's it refuses", async () => {
-  const { fetcher } = renderMachine(devbox, { ...treeAnswers(), "/api/v1/record": readOnlyRecord, [`/api/v1/machines/${devbox.id}/usage`]: new Failure(403, "READ_ONLY") }, "/s/devbox?view=overview");
+  const root = measuredRoot(rootFS.id, 12288, { inventory_id: rootFS.inventory_id, subtree: { ...measure(12, 12288, 10240), last_modified_at: null } });
+  const { fetcher } = renderMachine(devbox, { ...treeAnswers(), [`/api/v1/storage/${rootFS.id}/path`]: root, "/api/v1/record": readOnlyRecord, [`/api/v1/machines/${devbox.id}/usage`]: new Failure(403, "READ_ONLY") }, "/s/devbox?view=overview");
 
   await waitFor(() => expect(folderRows()).toEqual([
     ["data", "4.0 GiB"],
@@ -289,6 +290,9 @@ it("asks a read-only server for the Overview of its Filesystem at / alone, not t
     ["mnt", "4.0 KiB"],
   ]));
   expect(fetcher.mock.calls.filter(([input]) => String(input).startsWith(`/api/v1/machines/${devbox.id}/usage`))).toEqual([]);
+  // The header and the Overview's strip say whose total it is: not the machine's.
+  expect(within(await treeHeader()).getByLabelText("Path facts").textContent).toBe("On the filesystem at / · 10.0 KiB on disk in 12 files · refreshed 3d ago · 3 filesystems");
+  expect(screen.getByTestId("scope-strip").textContent).toMatch(/^On the filesystem at \/ of devbox · — in 12 files · /);
 });
 
 it("shows the Overview of its Filesystem at / failing as any read, under the header", async () => {
@@ -349,6 +353,32 @@ it("reads the machine's own Overview where the server has one, each volume an or
   const requests = fetcher.mock.calls.map((call) => String(call[0]));
   expect(requests).toContain(`/api/v1/machines/${devbox.id}/usage?${pageQuery}`);
   expect(requests).not.toContain(`/api/v1/storage/${dataFS.id}/usage?path=`);
+});
+
+it.each(["overview", "inside", "paths"])("heads the machine's %s with the total of its Filesystems that its Overview gives, and how many it does not count", async (view) => {
+  const answers = withMachineRead(machineAnswers(), { subtree: measure(19, 5 * 1024 ** 3 + 12288, 4 * 1024 ** 3 + 10240) });
+  renderMachine(devbox, { ...answers, [`/api/v1/storage/${rootFS.id}/path`]: measuredRoot(rootFS.id, 12288) }, `/s/devbox?view=${view}`);
+
+  const header = await treeHeader();
+  await waitFor(() => expect(within(header).getByLabelText("Path facts").textContent).toBe("4.0 GiB on disk in 19 files · inventory of 24 Nov 2026 · 3 filesystems, 1 not counted"));
+  expect(header.textContent).not.toContain("This path's last measurement");
+  if (view === "overview") expect(screen.getByTestId("scope-strip").textContent).toBe("On machine devbox · 4.0 GiB in 19 files · inventory of 24 Nov 2026, 03:10 UTC");
+});
+
+it("opens, from the date of the machine's total, the inventory that has that date", async () => {
+  const user = userEvent.setup();
+  const inventory = (storage: Storage, finished: string) => ({ ...archiveInUse, id: storage.inventory_id, storage_id: storage.id, result: { ...archiveInUse.result, listing_finished_at: finished } });
+  renderMachine(devbox, {
+    ...withMachineRead(machineAnswers(), { observed_at: "2026-10-02T00:00:00Z", observed_from: { storage_id: dataFS.id, inventory_id: dataFS.inventory_id } }),
+    [`/api/v1/storage/${dataFS.id}`]: dataFS,
+    [`/api/v1/storage/${rootFS.id}`]: rootFS,
+    [`/api/v1/inventories/${rootFS.inventory_id}`]: inventory(rootFS, "2026-11-24T03:10:00Z"),
+    [`/api/v1/inventories/${dataFS.inventory_id}`]: inventory(dataFS, "2026-10-02T00:00:00Z"),
+  }, "/s/devbox?view=inside");
+
+  await user.click(await screen.findByRole("button", { name: "inventory of 2 Oct 2026" }));
+  const details = await screen.findByRole("region", { name: "Inventory in use" });
+  expect(within(details).getByRole("link", { name: "All inventories" }).getAttribute("href")).toBe(`/inventories/bulk?inventory=${dataFS.inventory_id}`);
 });
 
 it("names each Filesystem the machine's Overview left out, and why, in the Folders panel", async () => {
@@ -506,19 +536,20 @@ const everyRoot = Object.fromEntries(machineStorage.map((storage) => [storage.id
 /** refreshing is the record that lists a whole storage itself, so the machine's Refresh is offered. */
 const refreshing = ["inventory.create"];
 
-it("keeps the refresh's figures in the root's line on the Overview, with the inventory's details, and the totals in the strip", async () => {
+it("gives the root's line the totals of the strip on the Overview, with the inventory's details, and the refresh's figures under it", async () => {
   const user = userEvent.setup();
   const inventory = { ...rootInventory, result: { ...rootInventory.result, file_count: 6, size_bytes: 6042 } };
   renderStory("/s/devbox?view=overview", { inventory, overview: { subtree: measure(6, 6042) } });
 
   const about = await treeHeader();
-  await waitFor(() => expect(within(about).getByLabelText("Path facts").textContent).toMatch(/^— on disk in 3 files · refreshed 3d ago · inventory listed .+ · 7 filesystems$/));
-  expect(screen.getByTestId("scope-strip").textContent).toMatch(/^On machine devbox · — in 6 files · inventory of \d+ \w{3} \d{4}, \d\d:\d\d UTC$/);
+  await waitFor(() => expect(within(about).getByLabelText("Path facts").textContent).toBe("On the filesystem at / · — on disk in 6 files · inventory of 24 Nov 2026 · 7 filesystems"));
+  expect(within(about).getByText(/^This path's last measurement/).textContent).toBe("This path's last measurement in the record is — on disk in 3 files, taken 3d ago.");
+  expect(screen.getByTestId("scope-strip").textContent).toMatch(/^On the filesystem at \/ of devbox · — in 6 files · inventory of \d+ \w{3} \d{4}, \d\d:\d\d UTC$/);
   // The strip has the totals of the Filesystem at /.
   const strip = await screen.findByRole("region", { name: "Totals" });
   await waitFor(() => expect([...strip.querySelectorAll(".overview-total-value")].slice(0, 2).map((cell) => cell.textContent)).toEqual(["—", "6"]));
   expect(strip.querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: unavailable · Apparent size: 5.9 KiB");
-  await user.click(within(about).getByRole("button", { name: /^inventory listed/ }));
+  await user.click(within(about).getByRole("button", { name: /^inventory of/ }));
   const details = within(about).getByRole("region", { name: "Inventory in use" });
   await waitFor(() => expect(details.textContent).toContain(rootInventory.id));
   // The details count the inventory's files and give their space on disk, unknown here, with their apparent size in hover.
@@ -531,14 +562,14 @@ it("keeps the root's line of the Filesystem at / in the header, ending with the 
   const { posts } = renderStory("/s/devbox?view=inside");
 
   const about = await treeHeader();
-  await waitFor(() => expect(within(about).getByLabelText("Path facts").textContent).toMatch(/^— on disk in 3 files · refreshed 3d ago · inventory listed .+ · 7 filesystems$/));
+  await waitFor(() => expect(within(about).getByLabelText("Path facts").textContent).toMatch(/^On the filesystem at \/ · 8\.0 KiB on disk in 40 files · inventory of .+ · 7 filesystems$/));
   const line = within(about).getByLabelText("Path facts");
   expect(within(line).getByRole("link", { name: "7 filesystems" }).getAttribute("href")).toBe("/s/devbox?view=filesystems");
   // It follows the description and tags, and comes before the tree.
   expect(within(about).getByRole("region", { name: "Tags" }).compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(line.compareDocumentPosition(screen.getByText(`browse ${ROOT} at /s/devbox`)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   // Its words naming the inventory open the inventory's details, which end with its inventories page.
-  await user.click(within(line).getByRole("button", { name: /inventory listed/ }));
+  await user.click(within(line).getByRole("button", { name: /inventory of/ }));
   const details = within(about).getByRole("region", { name: "Inventory in use" });
   expect(within(details).getByRole("link", { name: "All inventories" }).getAttribute("href")).toBe(`/inventories/root?inventory=${rootInventory.id}`);
   // Refresh sits at the title row's right, lists the Filesystem at / again, and says what came of it under the line.
@@ -584,7 +615,7 @@ it("keeps the root line's figures plain, and leaves what the listing could not r
   });
 
   const line = await treeHeader();
-  await waitFor(() => expect(within(line).getByLabelText("Path facts").textContent).toMatch(/^— on disk in 3 files · inventory of \d+ \w{3} \d{4} · 7 filesystems$/));
+  await waitFor(() => expect(within(line).getByLabelText("Path facts").textContent).toMatch(/^On the filesystem at \/ · — on disk in 3 files · inventory of \d+ \w{3} \d{4} · 7 filesystems$/));
   // The figure's hover is its two sizes, plain, with nothing of the coverage; the date's is its time.
   expect([...within(line).getByLabelText("Path facts").querySelectorAll("[title]:not(time)")].map((node) => node.getAttribute("title"))).toEqual(["On disk: unavailable · Apparent size: 2.0 KiB"]);
   // Files' own line names what its listing could not read; nothing else does until a read says so.

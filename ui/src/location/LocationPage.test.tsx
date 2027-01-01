@@ -7,6 +7,7 @@ import { TooltipProvider } from "../components/ui/tooltip";
 import { rowKeys } from "../explorer/legacyRows";
 import { pageQuery } from "../overview/analysis";
 import { parseRecordSearch, parseSearch, stringifySearch } from "../navigation";
+import { utcDate } from "../paths/RelativeTime";
 import { storageResource } from "../storage/machines";
 import { archive, archiveRoot, Failure, fakeAPI, page, record, storyAnswers, work } from "../test/v1";
 import { v1Entry } from "../test/v1-explorer";
@@ -1008,6 +1009,22 @@ it("says no count on Inside while its rows are of another inventory than the usa
   listed = atlasUsage.inventory_id;
   await client.refetchQueries({ queryKey: rowKeys.level(archive.id, "atlas/") });
   expect(await screen.findByText("Sizes exclude 69 files with no recorded length.")).toBeTruthy();
+});
+
+it.each([
+  { measured: "in another inventory", observation: { inventory_id: "inv_d6jf8q0fctc5g3p2m7k0" }, usage: atlasUsage, facts: "7.7 GiB in 322 files · inventory of 24 Nov 2026", note: "This path's last measurement in the record is 2.0 KiB in 3 files, taken 20 Nov 2026." },
+  { measured: "live, outside any inventory", observation: { source: "live", inventory_id: null }, usage: atlasUsage, facts: "7.7 GiB in 322 files · inventory of 24 Nov 2026", note: "This path's last measurement in the record is 2.0 KiB in 3 files, taken 20 Nov 2026." },
+  { measured: "in another inventory that counted the same", observation: { inventory_id: "inv_d6jf8q0fctc5g3p2m7k0", subtree: { ...archiveRoot.observation.subtree, file_count: 322, size_bytes: 8250000000 } }, usage: atlasUsage, facts: "7.7 GiB in 322 files · inventory of 24 Nov 2026", note: undefined },
+  { measured: "live, into the inventory in use", observation: { source: "live" }, usage: atlasUsage, facts: "2.0 KiB in 3 files · refreshed 20 Nov 2026", note: undefined },
+  { measured: "live, where the inventory in use lists nothing", observation: { source: "live", inventory_id: null }, usage: nothingAt, facts: "2.0 KiB in 3 files · refreshed 20 Nov 2026", note: undefined },
+])("heads a folder with what the inventory in use counts, and says its own measurement apart where that differs: measured $measured", async ({ observation, usage, facts, note }) => {
+  openKey("atlas/", () => usage, 1, { pathOf: () => ({ ...archiveRoot, path: "atlas/", observation: { ...archiveRoot.observation, ...observation } }), query: "?view=overview" });
+
+  // An age is read as its day, so the words hold whenever the test runs.
+  const dated = (line: HTMLElement) => [...line.querySelectorAll("time")].reduce((text, time) => text.replace(time.textContent!, utcDate(time.dateTime) ?? ""), line.textContent!);
+  await waitFor(() => expect(dated(screen.getByLabelText("Path facts"))).toBe(facts));
+  expect(screen.queryAllByText(/^This path's last measurement/).map(dated)).toEqual(note ? [note] : []);
+  if (usage === atlasUsage && facts.startsWith("7.7")) expect((await screen.findByTestId("scope-strip")).textContent).toContain("7.7 GiB in 322 files · inventory of 24 Nov 2026");
 });
 
 /** insideAtlas is what Inside of atlas/ lists, its one folder 2026/, from the inventory `id`. */
