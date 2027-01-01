@@ -267,7 +267,7 @@ func (a *app) newInventoryImport() *cobra.Command {
 				if err := s.writeRecordedInventory(ctx, command, body, recorded.Inventory, !noUse && !repeat); err != nil || !repeat {
 					return err
 				}
-				s.noteRepeatedImport(ctx, command, recorded.Inventory)
+				a.noteRepeatedImport(command, recorded.Inventory)
 				return nil
 			})
 		}
@@ -473,24 +473,14 @@ func (s *session) writeRecordedInventory(ctx context.Context, command *cobra.Com
 }
 
 // noteRepeatedImport notes that inventory was imported before, and whether it is
-// in use. A repeat puts nothing in use, so why it is not is known only of a
-// newer listing that is.
-func (s *session) noteRepeatedImport(ctx context.Context, command *cobra.Command, inventory apiv1.Inventory) {
-	if s.app.format != formatTable {
-		return
-	}
+// in use. A repeat puts nothing in use, so the note gives no reason.
+func (a *app) noteRepeatedImport(command *cobra.Command, inventory apiv1.Inventory) {
 	if inventory.InUse {
-		s.app.note(command, inventory.ID+" is already imported and in use; nothing changed")
+		a.note(command, inventory.ID+" is already imported and in use; nothing changed")
 		return
 	}
-	kept := ""
-	if named, err := s.getStorage(ctx, inventory.StorageID); err == nil && inventory.Result != nil {
-		if used, _, _ := s.inventoryCurrentThrough(ctx, *named); used.After(inventory.Result.CurrentThrough.Time) {
-			kept = ": " + s.displayInventoryStorage(ctx, inventory.StorageID) + " has a newer listing in use"
-		}
-	}
-	s.app.note(command, inventory.ID+" is already imported but not in use"+kept+"; nothing changed",
-		step{"to browse it", s.app.commandLine("varve inventory use", inventory.ID)})
+	a.note(command, inventory.ID+" is already imported but not in use; nothing changed",
+		step{"to browse it", a.commandLine("varve inventory use", inventory.ID)})
 }
 
 // importNetworkPathWithPassword recognizes the scheme-less location

@@ -264,20 +264,16 @@ func TestInventoryImport(t *testing.T) {
 	// again is the answer to a repeat of the import of external, with edit replaced
 	// in it.
 	again := func(edit ...string) standInAnswer {
-		edit = append(edit, `"created": true`, `"created": false`, `"coverage":`, `"current_through": "2026-11-19T13:00:00Z", "coverage":`)
+		edit = append(edit, `"created": true`, `"created": false`)
 		return ok(strings.NewReplacer(edit...).Replace(started(external)))
 	}
-	const anotherInUse = "inv_d6jd41gfctc5g3p2m7j0"
 	for _, test := range []struct {
 		name   string
 		args   []string
 		answer standInAnswer
-		// inUse is what anotherInUse, the inventory that work has in use, is
-		// current through. Without it work has no other in use.
-		inUse string
-		sent  string
-		want  commandRun
-		json  string
+		sent   string
+		want   commandRun
+		json   string
 	}{
 		{
 			name:   "with --no-use and --expected-digest",
@@ -448,16 +444,16 @@ func TestInventoryImport(t *testing.T) {
 		},
 		{
 			name:   "imported again, in use",
-			args:   []string{"s3://example-inventories/work/", "--no-use"},
+			args:   []string{"s3://example-inventories/work/"},
 			answer: again(`"in_use": false`, `"in_use": true`),
-			sent:   `{"location":"s3://example-inventories/work/","use":false}`,
+			sent:   `{"location":"s3://example-inventories/work/"}`,
 			want: commandRun{
 				stdout: strings.NewReplacer(" on disk)", " on disk), in use", "In use:       no", "In use:       yes").Replace(externalReceipt),
 				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 is already imported and in use; nothing changed\n",
 			},
 		},
 		{
-			name:   "imported again, nothing in use",
+			name:   "imported again, not in use",
 			args:   []string{"s3://example-inventories/work/"},
 			answer: again(),
 			sent:   `{"location":"s3://example-inventories/work/"}`,
@@ -468,7 +464,7 @@ func TestInventoryImport(t *testing.T) {
 			},
 		},
 		{
-			name:   "a listing of a folder imported again, nothing in use",
+			name:   "a listing of a folder imported again, not in use",
 			args:   []string{"s3://example-inventories/work/"},
 			answer: again(`"in_use": false`, `"in_use": false, "scope_prefix": "lab"`),
 			sent:   `{"location":"s3://example-inventories/work/"}`,
@@ -479,27 +475,14 @@ func TestInventoryImport(t *testing.T) {
 			},
 		},
 		{
-			name:   "imported again, an older listing in use",
+			name:   "imported again, refused use before",
 			args:   []string{"s3://example-inventories/work/"},
-			answer: again(),
-			inUse:  "2026-11-19T12:59:59Z",
+			answer: again(`"use_error": null`, `"use_error": {"code": "INVENTORY_NOT_USABLE", "message": "another inventory was put in use first", "details": {}, "request_id": null}`),
 			sent:   `{"location":"s3://example-inventories/work/"}`,
 			want: commandRun{
-				stdout: externalReceipt,
-				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 is already imported but not in use; nothing changed\n" +
-					"  to browse it: varve inventory use inv_d6jf8q0fctc5g3p2m7k0\n",
-			},
-		},
-		{
-			name:   "imported again, a newer listing in use",
-			args:   []string{"s3://example-inventories/work/"},
-			answer: again(),
-			inUse:  "2026-11-19T13:00:01Z",
-			sent:   `{"location":"s3://example-inventories/work/"}`,
-			want: commandRun{
-				stdout: externalReceipt,
-				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 is already imported but not in use: work has a newer listing in use; nothing changed\n" +
-					"  to browse it: varve inventory use inv_d6jf8q0fctc5g3p2m7k0\n",
+				stdout: strings.NewReplacer(":  ", ":         ").Replace(externalReceipt) + "Not in use because:  another inventory was put in use first\n",
+				stderr: "error: inv_d6jf8q0fctc5g3p2m7k0 was not put in use: another inventory was put in use first\n",
+				exit:   1,
 			},
 		},
 		{
@@ -564,12 +547,7 @@ func TestInventoryImport(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			routes := map[string][]standInAnswer{commitInventoryRoute: {test.answer}, workByID: {ok(standInWork)}, "GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg": {ok(standInArchive)}}
-			if test.inUse != "" {
-				routes[workByID] = []standInAnswer{ok(strings.Replace(standInWork, "{", `{"inventory_id": "`+anotherInUse+`", `, 1))}
-				routes["GET /api/v1/inventories/"+anotherInUse] = []standInAnswer{ok(`{"id": "` + anotherInUse + `", "status": "completed", "in_use": true, "result": {"current_through": "` + test.inUse + `"}}`)}
-			}
-			server, stand := serveRoutes(t, routes)
+			server, stand := serveRoutes(t, map[string][]standInAnswer{commitInventoryRoute: {test.answer}, workByID: {ok(standInWork)}, "GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg": {ok(standInArchive)}})
 
 			got := runAgainst(t, server, append([]string{"inventory", "import", "work"}, test.args...)...)
 			if test.json != "" {
@@ -597,11 +575,18 @@ func TestInventoryImportWaits(t *testing.T) {
 		name string
 		args []string
 		end  standInAnswer
+		// repeat has the import join one that another command began.
+		repeat bool
 		// stdout begins what is printed there.
 		stdout, stderr string
 		exit           int
 	}{
 		{name: "completed", end: ok(completed), stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, — on disk)\nID: "},
+		{
+			name: "completed, begun by another import", end: ok(completed), repeat: true,
+			stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, — on disk)\nID: ",
+			stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 is already imported but not in use; nothing changed\n  to browse it: varve inventory use inv_d6jf8q0fctc5g3p2m7k0\n",
+		},
 		{
 			name:   "failed: the refusal alone",
 			end:    ok(at("failed", `"error": {"code": "INVALID_INVENTORY", "message": "the server's own words", "details": {"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "location": "`+place+`", "reason": "location_unreadable"}, "request_id": null}`)),
@@ -631,8 +616,12 @@ func TestInventoryImportWaits(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			commit := standInAnswer{http.StatusCreated, started(running)}
+			if test.repeat {
+				commit = ok(strings.Replace(started(running), `"created": true`, `"created": false`, 1))
+			}
 			server, stand := serveRoutes(t, map[string][]standInAnswer{
-				commitInventoryRoute: {{http.StatusCreated, started(running)}},
+				commitInventoryRoute: {commit},
 				inventoryRoute:       {ok(running), test.end},
 				workByID:             {ok(standInWork)},
 			})
