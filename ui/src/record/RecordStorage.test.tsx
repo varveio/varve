@@ -12,9 +12,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderSection(answers: Record<string, unknown>) {
+function renderSection(answers: Record<string, unknown>, onNote?: (note: string | undefined) => void) {
   const api = fakeAPI(answers);
-  const root = createRootRoute({ component: RecordStorage });
+  const root = createRootRoute({ component: () => <RecordStorage onNote={onNote} /> });
   const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>);
   return api;
@@ -66,6 +66,17 @@ it("lists a Filesystem of no machine after the Buckets, with its size", async ()
   expect((items[3].querySelector(".overview-fill") as HTMLElement).style.width).toBe("25%");
 });
 
+it("says once what the sizes shown leave out, and tells the page", async () => {
+  const [builds, buildsRead] = bucket(1, "builds", 4 * 1024 ** 3);
+  const [logs, logsRead] = bucket(2, "logs", 1024 ** 3);
+  for (const [read, unsized] of [[buildsRead, 1248], [logsRead, 5]] as const) for (const root of Object.values(read) as Array<typeof archiveRoot>) root.observation.subtree.unsized_files = unsized;
+  const onNote = vi.fn();
+  renderSection(withBuckets([[builds, buildsRead], [logs, logsRead]]), onNote);
+
+  expect(await screen.findByText("Sizes exclude 1,253 files with no recorded length.")).toBeTruthy();
+  expect(onNote).toHaveBeenLastCalledWith("Sizes exclude 1,253 files with no recorded length.");
+});
+
 it("says a Bucket's root was never refreshed, or was missing", async () => {
   const fresh = { ...archiveRoot, observation: null };
   const absent = { ...archiveRoot, observation: { ...archiveRoot.observation, kind: "absent", subtree: null } };
@@ -91,7 +102,9 @@ it("shows a Bucket's exact bytes as a tooltip only while the count is exact in J
 
 it("folds more than six rows into one summary line, reading no Bucket until shown and each once a visit", async () => {
   const buckets = Array.from({ length: 5 }, (_, index) => bucket(index + 1, `bucket-${index + 1}`, (index + 1) * 1024));
-  const api = renderSection(withBuckets(buckets));
+  for (const root of Object.values(buckets[0][1]) as Array<typeof archiveRoot>) root.observation.subtree.unsized_files = 3;
+  const onNote = vi.fn();
+  const api = renderSection(withBuckets(buckets), onNote);
 
   const section = await screen.findByRole("region", { name: "Storage" });
   expect(await within(section).findByText("2 machines · 5 buckets")).toBeTruthy();
@@ -101,8 +114,11 @@ it("folds more than six rows into one summary line, reading no Bucket until show
   fireEvent.click(within(section).getByRole("button", { name: "Show" }));
   expect(await within(section).findAllByRole("listitem")).toHaveLength(7);
   await waitFor(() => expect(rootReads(api)).toHaveLength(5));
+  await waitFor(() => expect(onNote).toHaveBeenLastCalledWith("Sizes exclude 3 files with no recorded length."));
 
+  // Folded again it shows no size, so what they leave out is the list's below to say.
   fireEvent.click(within(section).getByRole("button", { name: "Hide" }));
+  expect(onNote).toHaveBeenLastCalledWith(undefined);
   fireEvent.click(within(section).getByRole("button", { name: "Show" }));
   await waitFor(() => expect(section.querySelectorAll(".overview-fill")).toHaveLength(5));
   expect(rootReads(api)).toHaveLength(5);

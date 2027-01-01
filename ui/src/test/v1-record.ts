@@ -88,6 +88,12 @@ function sizeOf(path: Path) {
   return subtree?.size_bytes ?? null;
 }
 
+/** unsizedOf is how many files of no recorded length a path's measurement leaves out. */
+function unsizedOf(path: Path) {
+  const observation = path.observation && "kind" in path.observation ? path.observation : null;
+  return observation?.subtree?.unsized_files ?? 0;
+}
+
 /**
  * lowered is a query's free text, tag values, direct tag values, missing tags, refresh states and
  * registration methods, the parts the fake applies; it ignores every other condition.
@@ -140,7 +146,7 @@ function groupOf(paths: Path[], key: string, sort: PathQuery["group_sort"], limi
     file_count: 0,
     size_bytes: members.reduce((sum, member) => sum + (sizeOf(member) ?? 0), 0),
     allocated_bytes: null,
-    unsized_files: 0,
+    unsized_files: members.reduce((sum, member) => sum + unsizedOf(member), 0),
     unmeasured_entries: 0,
     size_unknown_count: members.filter((member) => !member.observation).length,
     allocation_unknown_count: members.length,
