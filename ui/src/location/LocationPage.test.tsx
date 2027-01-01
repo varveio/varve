@@ -4,12 +4,14 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider, use
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../components/ui/tooltip";
+import { rowKeys } from "../explorer/legacyRows";
+import { pageQuery } from "../overview/analysis";
 import { parseRecordSearch, parseSearch, stringifySearch } from "../navigation";
 import { storageResource } from "../storage/machines";
 import { archive, archiveRoot, Failure, fakeAPI, page, record, storyAnswers, work } from "../test/v1";
 import { v1Entry } from "../test/v1-explorer";
-import { atlasUsage } from "../test/v1-usage";
-import { StorageLocationPage } from "./LocationPage";
+import { atlasUsage, measure } from "../test/v1-usage";
+import { HomePage, StorageLocationPage } from "./LocationPage";
 
 afterEach(() => {
   cleanup();
@@ -700,10 +702,10 @@ it("shows a path that is not registered and that the inventory does not list as 
 /**
  * openKey opens a Bucket key; `usageOf` answers the usage read of each path, `under` is how many
  * registered paths the record counts under the key's text, `pathOf` answers its getPath (by
- * default nothing is registered), the page is served under `basepath` with the query `query`, and
- * `answers` are any others.
+ * default nothing is registered), the page is served under `basepath` with the query `query`, a
+ * `live` Bucket is one this server lists live, and `answers` are any others.
  */
-function openKey(relativePath: string, usageOf: (path: string) => unknown, under = 0, { answers = {}, basepath = "/", pathOf, query = "", inventory = true }: { answers?: Record<string, unknown>; basepath?: string; inventory?: boolean; pathOf?: (path: string) => unknown; query?: string } = {}) {
+function openKey(relativePath: string, usageOf: (path: string) => unknown, under = 0, { answers = {}, basepath = "/", live = false, pathOf, query = "", inventory = true }: { answers?: Record<string, unknown>; basepath?: string; inventory?: boolean; live?: boolean; pathOf?: (path: string) => unknown; query?: string } = {}) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const api = fakeAPI({
     ...storyAnswers(),
@@ -714,14 +716,14 @@ function openKey(relativePath: string, usageOf: (path: string) => unknown, under
     ...answers,
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  const location = { kind: "bucket" as const, relativePath, resource: storageResource(inventory ? archive : { ...archive, inventory_id: null }, [], null, []) };
+  const location = { kind: "bucket" as const, relativePath, resource: { ...storageResource(inventory ? archive : { ...archive, inventory_id: null }, [], null, []), ...(live && { canCreateInventory: true, live_listing: true, liveSupported: true }) } };
   const root = createRootRoute({ component: () => <StorageLocationPage location={location} now={Date.now} search={parseRecordSearch(root.useSearch())} /> });
   const prefix = basepath === "/" ? "" : basepath;
   const history = createMemoryHistory({ initialEntries: [`${prefix}/`, `${prefix}/s/archive/${relativePath}${query}`] });
   const router = createRouter({ basepath, routeTree: root, history, parseSearch, stringifySearch, trailingSlash: "preserve" });
   render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
   const asked = () => api.fetcher.mock.calls.map(([input]) => new URL(String(input), "http://varve.test").pathname.replace(`/api/v1/storage/${archive.id}`, ""));
-  return { asked, history, router };
+  return { asked, client, history, router };
 }
 
 const nothingAt = { ...atlasUsage, kind: null, entry: null, children: [], registered: [], subtree: { ...atlasUsage.subtree, file_count: 0, size_bytes: 0 } };
@@ -873,3 +875,148 @@ it("arrives with the Registered panel hidden at a storage's root and shown on a 
   expect(document.querySelector(".location-grid")?.hasAttribute("data-panel")).toBe(false);
   window.localStorage.clear();
 });
+
+it.each([
+  // `own` is what the registered path's measurement leaves out, `listed` what the inventory's figures and the lens's do;
+  // `ready` is text the lens shows with its figures.
+  { page: "Inside of a path that is not registered", own: undefined, listed: 69, query: "?view=files", ready: "164", said: [69] },
+  { page: "Overview", own: 69, listed: 69, query: "?view=overview", ready: "Folders", said: [69] },
+  { page: "Overview of a newer inventory", own: 69, listed: 70, query: "?view=overview", ready: "Folders", said: [69, 70] },
+  { page: "Patterns", own: 69, listed: 69, query: "?view=patterns", ready: "See what it holds on Inside", said: [69] },
+  { page: "Patterns of a newer inventory", own: 69, listed: 70, query: "?view=patterns", ready: "See what it holds on Inside", said: [69, 70] },
+  { page: "Registered paths", own: 69, listed: 69, query: "?view=paths", ready: "All", said: [69] },
+  { page: "Registered paths that hold fewer of them", own: 69, listed: 14, query: "?view=paths", ready: "All", said: [69, 14] },
+  { page: "Registered paths by tag", own: 69, listed: 69, query: "?view=paths&group=t:kind&measure=size", ready: "All", said: [69] },
+  { page: "Registered paths by tag that hold fewer of them", own: 69, listed: 14, query: "?view=paths&group=t:kind&measure=size", ready: "All", said: [69, 14] },
+  { page: "Overview where the path's own read fails", own: "fails", listed: 69, query: "?view=overview", ready: "Folders", said: [69] },
+  { page: "Patterns where the path's own read fails", own: "fails", listed: 69, query: "?view=patterns", ready: "See what it holds on Inside", said: [69] },
+  { page: "Inside of a path refreshed after the inventory in use", own: 0, listed: 69, query: "?view=files", ready: "164", said: [69] },
+  { page: "Overview with every length known", own: 0, listed: 0, query: "?view=overview", ready: "Folders", said: [] },
+])("says each count of the files its sizes leave out once: $page", async ({ own, listed, query, ready, said }) => {
+  const part = (unsized_files: number) => ({ ...measure(164, 8250000000), unsized_files });
+  const total = {
+    ...part(listed), path_count: 1, size_unknown_count: 0, allocation_unknown_count: 0, cost_unknown_count: 0, estimated_storage_cost: null, last_modified_at: null, unobserved_count: 0,
+    without_stored_totals_count: 0, totals_in_ancestor_count: 0, truncated_count: 0, oldest_observed_at: null, newest_observed_at: null,
+  };
+  const grouped = { basis: "subtree", storages: [] };
+  openKey("atlas/", () => ({ ...atlasUsage, subtree: part(listed) }), 1, {
+    answers: {
+      "/api/v1/record": { ...record, server: { features: ["path-patterns"], read_only: false } },
+      ...insideAtlas(archive.inventory_id),
+      "/api/v1/paths/query": {
+        ...page([{ ...archiveRoot, path: "atlas/2026/", match: null }]), summary: { ...grouped, ...total },
+        groups: { kind: { ...grouped, overlaps: false, total_values: 1, values: [{ ...total, value: "run" }] } },
+      },
+      [`/api/v1/storage/${archive.id}/path-patterns`]: {
+        ...atlasUsage, subtree: part(listed), outside: part(listed), covered: measure(0, 0), abstained: true, caps: [], sampled_file_count: 164,
+        immediate_folders: [], uncovered_branches: [], largest_files: [], outside_examples: [], rows: [],
+      },
+    },
+    pathOf: own === undefined ? undefined : own === "fails" ? () => new Failure(500, "INTERNAL", "the record cannot be read") : () => ({ ...archiveRoot, path: "atlas/", observation: { ...archiveRoot.observation, subtree: { ...part(own as number), last_modified_at: null } } }),
+    query,
+  });
+
+  await screen.findAllByText(ready);
+  await waitFor(() => expect(screen.queryAllByText(/with no recorded length/).map((note) => note.textContent)).toEqual(said.map((count) => `Sizes exclude ${count} files with no recorded length.`)));
+});
+
+it.each([
+  { list: "of every path", listed: 69, said: [69] },
+  { list: "of the paths a query keeps", listed: 0, said: [69] },
+])("says once on Record what its storage's sizes leave out, over a list $list", async ({ listed, said }) => {
+  const root = { ...archiveRoot, observation: { ...archiveRoot.observation, subtree: { ...archiveRoot.observation.subtree, unsized_files: 69 } } };
+  const total = {
+    ...measure(164, 8250000000), unsized_files: listed, basis: "subtree", storages: [], path_count: 1, size_unknown_count: 0, allocation_unknown_count: 0, cost_unknown_count: 0, estimated_storage_cost: null, last_modified_at: null,
+    unobserved_count: 0, without_stored_totals_count: 0, totals_in_ancestor_count: 0, truncated_count: 0, oldest_observed_at: null, newest_observed_at: null,
+  };
+  fakeAPI({ ...storyAnswers(), "/api/v1/storage": page([archive]), [`/api/v1/storage/${archive.id}/path`]: root, "/api/v1/paths/query": { ...page([{ ...root, match: null }]), summary: total } });
+  const route = createRootRoute({ component: () => <HomePage now={Date.now} search={{}} /> });
+  const router = createRouter({ routeTree: route, history: createMemoryHistory({ initialEntries: ["/"] }), parseSearch, stringifySearch });
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
+
+  // Both lists are whole before the count: either could say it a moment before the other does.
+  await waitFor(() => expect(screen.getByRole("list", { name: "Storage" }).textContent).toContain("2.0 KiB"));
+  await waitFor(() => expect(screen.getByTestId("all-row").textContent).toContain("164"));
+  await waitFor(() => expect(screen.queryAllByText(/with no recorded length/).map((note) => note.textContent)).toEqual(said.map((count) => `Sizes exclude ${count} files with no recorded length.`)));
+});
+
+it.each([
+  { path: "a registered path, whose figures the header then hides", registered: true, facts: 0 },
+  { path: "an unregistered folder, whose figures it keeps", registered: false, facts: 1 },
+])("says once what the sizes leave out after a later read of the record fails: $path", async ({ registered, facts }) => {
+  const subtree = { ...archiveRoot.observation.subtree, unsized_files: 69 };
+  let failing = false;
+  const { client } = openKey("atlas/", () => ({ ...atlasUsage, subtree: { ...atlasUsage.subtree, unsized_files: 69 } }), 0, {
+    pathOf: () => failing ? new Failure(500, "INTERNAL", "the record cannot be read") : registered ? { ...archiveRoot, path: "atlas/", observation: { ...archiveRoot.observation, subtree } } : undefined,
+    query: "?view=overview",
+  });
+  expect(await screen.findByText("Folders")).toBeTruthy();
+  expect(screen.getAllByText("Sizes exclude 69 files with no recorded length.")).toHaveLength(1);
+
+  failing = true;
+  await client.refetchQueries({ queryKey: rowKeys.path(archive.id, "atlas/") });
+  expect(await screen.findByText(/the record cannot be read/)).toBeTruthy();
+  expect(screen.queryAllByLabelText("Path facts")).toHaveLength(facts);
+  expect(screen.getAllByText("Sizes exclude 69 files with no recorded length.")).toHaveLength(1);
+});
+
+it("says nothing of the inventory's sizes over a folder listed live", async () => {
+  openKey("atlas/", () => ({ ...atlasUsage, subtree: { ...atlasUsage.subtree, unsized_files: 69 } }), 0, {
+    answers: {
+      [`/api/v1/storage/${archive.id}/paths`]: page([]),
+      [`/api/v1/storage/${archive.id}/entries`]: { ...page([v1Entry({ path: "atlas/a.bin", type: "file" }, "atlas/")]), warnings: [], listing: { source: "live", inventory_id: null, observed_at: "2026-11-24T03:10:00Z", current_through: "2026-11-24T03:10:00Z", coverage: "full" } },
+    },
+    live: true,
+    pathOf: () => ({ ...archiveRoot, path: "atlas/" }),
+    query: "?view=files",
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
+
+  expect(await screen.findByText("This listing saves nothing.", { exact: false })).toBeTruthy();
+  expect(screen.queryByText(/with no recorded length/)).toBeNull();
+});
+
+it.each([
+  { page: "a root the record does not hold", at: "", query: "?view=overview", ready: "Folders", usage: {}, refused: false, facts: /^$/ },
+  { page: "a folder refused as too large after it was read", at: "atlas/", query: "?view=files", ready: "2026/", usage: {}, refused: true, facts: /^No stored totals/ },
+  { page: "a folder marker, which shows its own size", at: "atlas/", query: "?view=files", ready: "2026/", usage: { kind: "object", entry: { size_bytes: 0, allocated_bytes: null, last_modified_at: null } }, refused: false, facts: /^0 B · inventory of / },
+])("says what a lens's sizes leave out where the header shows no total: $page", async ({ at, query, ready, usage, refused, facts }) => {
+  let refusing = false;
+  const { client } = openKey(at, () => refusing
+    ? new Failure(422, "USAGE_READ_LIMIT", "too many objects", { reason: "not_registered", limit_files: 1_000_000 })
+    : { ...atlasUsage, path: at, ...usage, subtree: { ...atlasUsage.subtree, unsized_files: 69 } }, 1, { answers: insideAtlas(archive.inventory_id), query });
+  await screen.findAllByText(ready);
+  refusing = refused;
+  if (refused) await client.refetchQueries({ queryKey: pageQuery(archive.id, at).queryKey });
+
+  // The header is settled first: before the refusal it says the sentence itself.
+  await waitFor(() => expect(screen.queryByLabelText("Path facts")?.textContent ?? "").toMatch(facts));
+  expect(screen.getAllByText("Sizes exclude 69 files with no recorded length.")).toHaveLength(1);
+});
+
+it("says no count on Inside while its rows are of another inventory than the usage read", async () => {
+  let listed = "inv_d6jd41gfctc5g3p2m7zz";
+  const { client } = openKey("atlas/", () => ({ ...atlasUsage, subtree: { ...atlasUsage.subtree, unsized_files: 69 } }), 1, {
+    answers: { ...insideAtlas(null), [`/api/v1/storage/${archive.id}/entries`]: () => insideAtlas(listed)[`/api/v1/storage/${archive.id}/entries`] },
+    pathOf: () => ({ ...archiveRoot, path: "atlas/" }),
+    query: "?view=files",
+  });
+  await screen.findAllByText("2026/");
+  await waitFor(() => expect(client.getQueryState(pageQuery(archive.id, "atlas/").queryKey)?.status).toBe("success"));
+  expect(screen.queryByText(/with no recorded length/)).toBeNull();
+
+  listed = atlasUsage.inventory_id;
+  await client.refetchQueries({ queryKey: rowKeys.level(archive.id, "atlas/") });
+  expect(await screen.findByText("Sizes exclude 69 files with no recorded length.")).toBeTruthy();
+});
+
+/** insideAtlas is what Inside of atlas/ lists, its one folder 2026/, from the inventory `id`. */
+function insideAtlas(id: string | null): Record<string, unknown> {
+  return {
+    [`/api/v1/storage/${archive.id}/paths`]: page([]),
+    [`/api/v1/storage/${archive.id}/entries`]: {
+      ...page([v1Entry({ path: "atlas/2026/", listing_stats: { count: 164, bytes: 8250000000 } }, "atlas/")]), warnings: [],
+      listing: { source: "inventory", inventory_id: id, observed_at: "2026-11-24T03:10:00Z", current_through: "2026-11-24T03:10:00Z", coverage: "full" },
+    },
+  };
+}
