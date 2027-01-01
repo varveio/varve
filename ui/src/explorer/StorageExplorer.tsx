@@ -33,7 +33,7 @@ import { CloudAccountName } from "../storage/CloudAccountName";
 import { invalidateAfterUse, POLL_INTERVAL, useReadThrough } from "../inventories/InventoryPanel";
 import { isActive, listsFromHere, refreshPlan, type RefreshSource } from "../inventories/model";
 import { refreshedExclusions } from "../paths/coverage";
-import { HeaderLine, ReadGaps, type AttachedRun, type ListingToggle, type RefreshPress } from "../paths/Observation";
+import { type Counted, HeaderLine, ReadGaps, type AttachedRun, type ListingToggle, type RefreshPress } from "../paths/Observation";
 import { OutsideInventory, outsideInventoryScope, scopeAddress, useAncestorScope } from "../inventories/scope";
 import { locationWhere, ScopeStrip, type ScopeWhere } from "../location/ScopeStrip";
 import { bounded, costFact, costWords, filesLabel, sizeLabel, UsdText, bytesOf } from "../overview/cost";
@@ -435,6 +435,8 @@ type LocationProps = {
   resource: StorageResource;
   /** The storage's attached Swath run, when it has one. */
   run?: AttachedRun;
+  /** What the inventory in use counts here, where the path's own figures are another measurement's (countedInUse). */
+  counted?: Counted | "pending";
   /** At a root whose inventory is read, the words naming it open its details. */
   listing?: ListingToggle;
   /** stableHref is the same place by its storage's ID, which the title's copy button and About give where the page is addressed otherwise. */
@@ -647,8 +649,9 @@ function RegisteredLocation(props: LocationProps & { current: PathRow }) {
     </div>
     {refresh.failure}
     {props.below}
-    {/* One line of the path's own totals, from its last refresh; a root's also names its inventory. */}
+    {/* One line of the path's totals, those the views below show; a root's also names its inventory. */}
     <HeaderLine
+        counted={props.counted}
         listing={props.listing}
         // A breadcrumb that names the machine says it once; the line then does not.
         machine={!root || resource.mountedAt ? undefined : resource.machine ?? undefined}

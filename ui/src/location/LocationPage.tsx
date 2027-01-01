@@ -16,7 +16,7 @@ import { pathRecordQuery, registeredAutomatically } from "../explorer/legacyRows
 import { FilesView, LocationDetails, locationSegments, type StorageResource } from "../explorer/StorageExplorer";
 import { filesState, inventoriesHref, overviewState, pathsState, patternsState, recordHref, resourceHref, tagsToOverview, tagsToPaths, type LocationView, type RecordSearch } from "../navigation";
 import { AddTagProvider } from "../paths/addTag";
-import { attachedRun, type AttachedRun } from "../paths/Observation";
+import { attachedRun, type AttachedRun, countedInUse } from "../paths/Observation";
 import { LocationBreadcrumb } from "../paths/LocationBreadcrumb";
 import { defaultMeasure, parseMeasure } from "../record/group";
 import { parseSort } from "../record/sort";
@@ -253,9 +253,11 @@ export function LocationPage({ location, now, search }: {
   // The header shows the inventory's figures where the record is known to hold no such path, but never
   // at a storage's root, whose header names its inventory.
   const showsFigures = current.data === null && !showsInventory && hasRun && !absent;
+  // A registered folder's header gives the inventory's figures too, where its own are another measurement's.
+  const counted = countedInUse(aboutRow, inventoryID, usage);
   // What the page above a lens says its sizes leave out: Record's storage list, or a location's header
   // of the figures it shows, a registered path's own, which a failed read of it hides, or the inventory's.
-  const headed = aboutRow ? current.error ? undefined : aboutRow.stats : showsFigures ? shownSubtree(usage.data, usage.error) : undefined;
+  const headed = aboutRow ? current.error ? undefined : counted === "pending" ? undefined : counted ? counted.subtree : aboutRow.stats : showsFigures ? shownSubtree(usage.data, usage.error) : undefined;
   const headerNote = location ? unsizedNote(sizeBasisFor(location.kind, location.resource), headed) : storageNote;
 
   const paths = <RecordPage
@@ -357,8 +359,9 @@ export function LocationPage({ location, now, search }: {
   // What the usage read adds to a registered path's own line, its estimate, is of the inventory in
   // use: it is said only where the path's figures are from that inventory too, so the line never
   // mixes two readings.
+  // Where the line gives the inventory's own figures (counted), the two are one reading.
   // A path never refreshed has no figures of its own to mix with the estimate, as show prices it.
-  const sameReading = !aboutRow || aboutRow.kind === null || (aboutRow.kind !== "absent" && aboutRow.observation_source === "inventory" && aboutRow.observation_inventory_id === usage.data?.inventory_id);
+  const sameReading = !aboutRow || counted !== undefined || aboutRow.kind === null || (aboutRow.kind !== "absent" && aboutRow.observation_source === "inventory" && aboutRow.observation_inventory_id === usage.data?.inventory_id);
   // Where the inventory lists nothing at a registered path newer than it, show knows no cost, says
   // why, and never says $0.
   const unlisted = location?.kind === "bucket" && aboutRow && usage.data ? unlistedCost(usage.data, aboutRow) : undefined;
@@ -376,6 +379,7 @@ export function LocationPage({ location, now, search }: {
             <InventoryStrip kind={location.kind} resource={location.resource} />
           </> : showsFigures && <div className="header-line-room"><InventoryFigures basis={sizeBasisFor(location.kind, location.resource)} error={usage.error} usage={usage.data} /></div>}
           absent={absent}
+          counted={counted}
           kind={location.kind}
           inventoriesHref={showsInventory ? inventoriesHref(storageRef(location.resource)) : undefined}
           listing={showsInventory && run ? { controls: INVENTORY_DETAILS_ID, expanded: inventoryDetails, onToggle: () => setInventoryDetails((shown) => !shown) } : undefined}
