@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -483,8 +484,8 @@ func sensitiveReportValues(g grammar, args reportImportArgs, options map[string]
 	for hidden := hiddenPart(args.typed); strings.Trim(hidden, ":/") != ""; hidden = hidden[:max(0, strings.LastIndexByte(hidden, '/'))] {
 		secrets = append(secrets, hidden)
 		name, _, _ := strings.Cut(hidden, "/")
-		if path, err := g.absolute(hidden); err == nil && strings.HasPrefix(filepath.Clean(hidden), name) {
-			secrets = append(secrets, path)
+		if absolute, err := g.absolute(hidden); err == nil && strings.HasPrefix(path.Clean(hidden), name) {
+			secrets = append(secrets, absolute)
 		}
 	}
 	for key, val := range options {
