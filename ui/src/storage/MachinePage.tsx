@@ -23,7 +23,7 @@ import { invalidateAfterUse } from "../inventories/InventoryPanel";
 import { elapsedSeconds, formatElapsed } from "../inventories/ScanProgress";
 import { LocationTab, TabCount } from "../location/LocationPage";
 import { machineHref, parseRecordSearch, pathsState, recordHref, type RecordSearch, resourceHref } from "../navigation";
-import { MeasureSwitch, StorageOverview } from "../overview/StorageOverview";
+import { machineRouteRefused, MeasureSwitch, StorageOverview } from "../overview/StorageOverview";
 import { machineUsageQuery, pageQuery } from "../overview/analysis";
 import { sizeLabel } from "../overview/cost";
 import { apparentSizeFact, savedSizeBound, sizeFacts, swathRunSuffix } from "../paths/metrics";
@@ -292,8 +292,10 @@ function MachineTree({ count, features, machine, machineRefresh, own, search, st
   const whole = useQuery({ ...machineUsageQuery(machine.id, [], { query: "" }), enabled: canWrite && hasInventory, retry: false });
   const access = useServerAccess();
   const rootAlone = access === "read-only" || access === "failed" || !hasInventory || whole.isError;
+  // A read that failed, not one the server does not offer, leaves the Overview the machine's, with its failure.
+  const failed = whole.isError && !machineRouteRefused(whole.error);
   const where = { text: `On machine ${machine.slug}` };
-  const overviewWhere = rootAlone && count > 1 ? { text: `On the filesystem at / of ${machine.slug}` } : where;
+  const overviewWhere = rootAlone && !failed && count > 1 ? { text: `On the filesystem at / of ${machine.slug}` } : where;
 
   // The inventory's own read says when its listing ended; the root's line and Refresh are a
   // registered root's, so until it is read there are none.
@@ -326,6 +328,7 @@ function MachineTree({ count, features, machine, machineRefresh, own, search, st
         resource={resource}
         run={run}
       />
+      {failed && count > 1 && <p className="meta">The total of this machine could not be read.</p>}
       {machineRefresh?.view}
     </MachineHeader>
     <div className="flex min-w-0 flex-col gap-3">

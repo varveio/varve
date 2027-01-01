@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { type Machine, machineKeys, machineQuery } from "../api/v1/machines";
@@ -226,6 +226,7 @@ function treeAnswers(): Record<string, unknown> {
     [`/api/v1/storage/${rootFS.id}/usage`]: {
       ...workUsage,
       storage_id: rootFS.id,
+      inventory_id: rootFS.inventory_id,
       subtree: measure(12, 12288),
       direct: measure(0, 0),
       children: [
@@ -363,6 +364,24 @@ it.each(["overview", "inside", "paths"])("heads the machine's %s with the total 
   await waitFor(() => expect(within(header).getByLabelText("Path facts").textContent).toBe("4.0 GiB on disk in 19 files · inventory of 24 Nov 2026 · 3 filesystems, 1 not counted"));
   expect(header.textContent).not.toContain("This path's last measurement");
   if (view === "overview") expect(screen.getByTestId("scope-strip").textContent).toBe("On machine devbox · 4.0 GiB in 19 files · inventory of 24 Nov 2026, 03:10 UTC");
+});
+
+it("says the machine's total could not be read, and whose figures the header gives instead", async () => {
+  renderMachine(devbox, { ...treeAnswers(), [`/api/v1/storage/${rootFS.id}/path`]: measuredRoot(rootFS.id, 12288), [`/api/v1/machines/${devbox.id}/usage`]: new Failure(409, "INVENTORY_NOT_USABLE") }, "/s/devbox?view=overview");
+
+  const header = await treeHeader();
+  expect(await within(header).findByText("The total of this machine could not be read.")).toBeTruthy();
+  expect((await within(header).findByLabelText("Path facts")).textContent).toMatch(/^On the filesystem at \/ · /);
+  expect((await screen.findByTestId("scope-strip")).textContent).toMatch(/^On machine devbox · /);
+});
+
+it("gives no figure, not one Filesystem's either, while the machine's total is being read", async () => {
+  const { fetcher } = renderMachine(devbox, { ...treeAnswers(), [`/api/v1/storage/${rootFS.id}/path`]: measuredRoot(rootFS.id, 12288), [`/api/v1/machines/${devbox.id}/usage`]: () => new Promise(() => undefined) }, "/s/devbox?view=inside");
+
+  const header = await treeHeader();
+  await waitFor(() => expect(fetcher.mock.calls.filter(([input]) => String(input).startsWith(`/api/v1/storage/${rootFS.id}/path`))).toHaveLength(1));
+  await act(async () => undefined);
+  expect(within(header).getByLabelText("Path facts").textContent).toBe(" · 3 filesystems");
 });
 
 it("opens, from the date of the machine's total, the inventory that has that date", async () => {

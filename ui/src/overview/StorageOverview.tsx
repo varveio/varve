@@ -143,7 +143,7 @@ function pageLinks(kind: Kind, resource: StorageResource, state: RecordSearch): 
  * does not permit it (405). Only then does the page fall back to the Overview of the Filesystem at
  * `/`.
  */
-function machineRouteRefused(error: unknown) {
+export function machineRouteRefused(error: unknown) {
   return error instanceof APIFailure && (error.status === 405 || ["NOT_FOUND", "NOT_IMPLEMENTED", "READ_ONLY"].includes(error.code));
 }
 

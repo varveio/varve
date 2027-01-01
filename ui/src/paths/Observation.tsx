@@ -20,8 +20,8 @@ function label(value: string) {
   return value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
 }
 
-/** measuresSubtree says whether a row's measurement is of a folder and all in it, not of one entry. */
-function measuresSubtree(row: PathRow) {
+/** measuresSubtree says whether a measurement is of a folder and all in it, not of one entry. */
+function measuresSubtree(row: Pick<PathRow, "kind">) {
   return row.kind === "directory" || row.kind === "prefix" || row.kind === "object_and_prefix";
 }
 
@@ -150,13 +150,16 @@ export type Counted = { subtree: Measure; observed_at: string };
  * measurement, so that it agrees with the views under it: what the inventory in use (`inventoryID`)
  * counts there, from the page's usage read. It is undefined where the folder's own measurement is
  * in that inventory, whose figures it then has, or is all there is: nothing was measured, no
- * inventory is in use, or the inventory lists nothing there or was refused.
+ * inventory is in use, or the inventory lists nothing there, lists a file or another disk, whose
+ * subtree counts nothing, or was refused. The usage read names the inventory it is of, which a
+ * page open since before `inventory use` learns from it first.
  */
 export function countedInUse(row: PathRow | undefined, inventoryID: string | null, usage: { data?: PathUsage; isLoading: boolean }): Counted | "pending" | undefined {
-  if (!row || !measuresSubtree(row) || inventoryID === null || row.observation_inventory_id === inventoryID) return undefined;
+  if (!row || !(measuresSubtree(row) || row.kind === "absent") || inventoryID === null || row.observation_inventory_id === (usage.data?.inventory_id ?? inventoryID)) return undefined;
   if (usage.isLoading) return "pending";
 
-  return usage.data && !listsNothing(usage.data) ? usage.data : undefined;
+  const folder = usage.data && !listsNothing(usage.data) && usage.data.issue !== "nested_mount" && (usage.data.kind === null || measuresSubtree(usage.data));
+  return folder ? usage.data : undefined;
 }
 
 /**
@@ -178,7 +181,7 @@ export function HeaderLine({ cost, counted, end, listing, machine, overviewHref,
   // estimate, for a path with figures to price, or one below the root never refreshed, as show prices it.
   const late = cost && row && (row.kind != null || row.path !== "") && own.length > 0 ? [cost] : [];
   const parts = [...own, ...late, ...(end ? [end] : [])];
-  const unsized = unsizedNote(sizeBasis, read ? read.subtree : row?.stats);
+  const unsized = counted === "pending" ? undefined : unsizedNote(sizeBasis, read ? read.subtree : row?.stats);
   const apart = read && row?.stats && row.observed_at && !sameFigures(sizeBasis, read.subtree, row.stats) ? row.stats : undefined;
 
   return <div className="flex min-w-0 flex-col gap-1">
@@ -188,6 +191,7 @@ export function HeaderLine({ cost, counted, end, listing, machine, overviewHref,
     </p>
     {unsized && <p className="meta m-0">{unsized}</p>}
     {apart && <p className="meta m-0">This path's last measurement in the record is {figureText(sizeBasis, apart.bytes, apart.allocated_bytes ?? null, apart.count)}, taken <RelativeTime value={row!.observed_at!} />.</p>}
+    {read && row?.kind === "absent" && row.observed_at && <p className="meta m-0">Missing when last refreshed, <RelativeTime value={row.observed_at} />.</p>}
     {newerRun && <p className="meta m-0">A newer inventory is in use. {vocabulary["inventory-date"].term}: <RelativeTime value={newerRun.publishedAt} />.{refresh && ` ${newerRunWords(refresh)}`}</p>}
   </div>;
 }

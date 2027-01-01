@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Path } from "../api/v1/paths";
 import { pathRowFromRegistration, type PathRow } from "../explorer/legacyRows";
+import { workUsage } from "../test/v1-usage";
 import { countedInUse, HeaderLine, observationFacts, ReadGaps, RefreshDetails } from "./Observation";
 
 afterEach(cleanup);
@@ -217,4 +218,18 @@ it("gives no figure of a path's own while what another inventory in use counts t
   render(<HeaderLine counted={countedInUse(row, "inv_d6jd41gfctc5g3p2m7j0", { isLoading: true })} end="3 registered paths" row={row} />);
 
   expect(screen.getByLabelText("Path facts").textContent).toBe(" · 3 registered paths");
+});
+
+it("says nothing of the sizes a path's own measurement leaves out while another inventory's figure is being read", () => {
+  const row = measured({ observation_source: "inventory", observation_inventory_id: "inv_d6jf8q0fctc5g3p2m7k0" });
+  render(<HeaderLine counted="pending" row={{ ...row, stats: { ...row.stats!, unsized_files: 2 } }} sizeBasis="logical" />);
+
+  expect(screen.queryByText(/^Sizes exclude/)).toBeNull();
+});
+
+it("keeps a path's own figure where the inventory in use has another disk there, which it does not count", () => {
+  const row = measured({ observation_source: "live", observation_inventory_id: null });
+  const usage = { ...workUsage, kind: "directory" as const, issue: "nested_mount" as const, children: [], subtree: { ...workUsage.subtree, file_count: 0, size_bytes: 0, allocated_bytes: 0 } };
+
+  expect(countedInUse(row, usage.inventory_id, { data: usage, isLoading: false })).toBeUndefined();
 });
