@@ -30,6 +30,11 @@ Some reports need the `duckdb` command on the machine that converts them:
 
 ## 1. Import the report
 
+A report has to cover the whole storage.
+An S3 Inventory report made with a prefix filter does not say that it is partial, so Varve cannot warn you.
+It replaces the whole listing, and Varve then calls registered paths outside the prefix `absent`.
+For such a report, follow [A report of one prefix](#a-report-of-one-prefix) instead.
+
 Varve converts the report into a listing, checks that it is of this storage, and keeps the listing in the record.
 Reading a report in a cloud store uses your credentials, and its owner can be charged.
 For `gcs-insights`, BigQuery bills the project that runs the queries, up to 20 GiB unless you set `--option max_bytes_billed=SIZE`.
@@ -44,6 +49,18 @@ Give the options of a format with `--option KEY=VALUE`, such as `--option s3_reg
 The new inventory goes into use unless a newer one is.
 `--no-use` keeps the current one in use, except when [the server converts the report](#through-a-server), which refuses the flag.
 A `listing` imported with `--option partial=true` is recorded with [truncated coverage](../concepts/coverage.md) and is not put in use.
+
+### A report of one prefix
+
+If the S3 Inventory configuration has a prefix filter, such as `logs/`, convert the report with that prefix, then import the listing without `--format`:
+
+```sh
+varve swath import s3-inventory s3://example-reports/archive/2026-11-24T01-00Z/ --prefix logs/ --output logs-listing
+varve inventory import archive logs-listing
+```
+
+The inventory covers `logs/` alone, and registered paths outside it keep their measurements.
+If an inventory of the whole Bucket is in use, it stays in use. To read the new one instead, [switch the inventory in use](switch-inventories.md).
 
 ### In the browser
 
@@ -83,6 +100,9 @@ A store's report can lack changes made shortly before its time, so Varve takes i
 It does not replace a newer measurement, and does not call a path you registered since then missing.
 A live refresh does not write into it.
 [The rule](../../api/v1/spec/api/schemas/InventoryResult.md#current_through).
+
+An HDFS image, or a `listing` that you give no date, is shown as `Listed` at the time you import it, however old it is.
+Give the date of a `listing` with `--option listed_at=2026-12-01`.
 
 If the conversion fails on your machine, the error says why, and `--verbose` adds the conversion's log.
 If it fails on the server, the cause can be in a log on the server's machine, which `--verbose` does not show.
