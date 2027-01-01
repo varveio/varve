@@ -75,7 +75,7 @@ func (s *session) liveReadContext(ctx context.Context, at resolved, live bool, i
 		return ctx, func() time.Duration { return 0 }
 	}
 	progress := &rowsProgress{writer: writer, color: color, now: s.app.now, after: s.app.after, line: &s.app.screen.listLine}
-	progress.start(printableTarget(at.address())+" live", true)
+	progress.start(printableTarget(at.shownAddress())+" live", true)
 	if s.endpoint == "" {
 		progress.updateLive(storage.LiveProgress{Phase: "listing"})
 		ctx = storage.WithLiveProgress(ctx, progress.updateLive)

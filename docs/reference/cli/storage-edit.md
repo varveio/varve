@@ -56,7 +56,7 @@ varve storage edit STORAGE
 | `--no-s3-path-style` | Turn off --s3-path-style. |
 | `--no-s3-requester-pays` | Turn off --s3-requester-pays. |
 | `--path PATH` | Record the new mount point of the same Filesystem. |
-| `--reader READER` | client: only the client that runs a command reads the Bucket. server: only the server. |
+| `--reader READER` | client: only the client that runs a command reads the storage. server: only the server. |
 | `--remove-attr KEY[=VALUE]` | Remove an attribute key (KEY) or a member from a string-set attribute (KEY=VALUE). Repeatable. |
 | `--remove-azure-pricing` | Clear the container's recorded region, account kind and redundancy. |
 | `--remove-cloud-account` | Unlink the Bucket from its cloud account. |

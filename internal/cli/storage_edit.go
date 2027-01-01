@@ -78,7 +78,7 @@ func (a *app) newStorageEdit() *cobra.Command {
 	stringFlag(command, &given.path, "path", "", "PATH", "Where the Filesystem's disk is mounted now")
 	flags.Bool("anonymous", false, "A public bucket, read without credentials")
 	flags.Bool("no-anonymous", false, "Read it with credentials again")
-	stringFlag(command, &given.reader, "reader", "", "READER", "client: only the client that runs a command reads the Bucket; server: only the server")
+	stringFlag(command, &given.reader, "reader", "", "READER", "client: only the client that runs a command reads the storage; server: only the server")
 	given.options.add(command, true)
 	given.pricing.add(command)
 	stringFlag(command, &given.cloudAccount, "cloud-account", "", "CLOUD_ACCOUNT", "The cloud account it belongs to")

@@ -8,6 +8,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -100,6 +102,30 @@ func TestListProgressClearsBeforeTrace(t *testing.T) {
 	_, got := listOnTerminal(t, server, release, "reading work:x\\u{20} live · 0 rows · ", args)
 	if !strings.Contains(got, "\r"+eraseLine+"verbose: GET ") {
 		t.Errorf("terminal stderr got %q; want the progress frame erased before the second request trace", got)
+	}
+}
+
+// TestPublicReadProgressHidesACredential checks the progress line of each read
+// of a public Bucket by an address that may hold a credential.
+func TestPublicReadProgressHidesACredential(t *testing.T) {
+	const common = `"uri": "s3://bucket", "options": {}, "observed_at": "2026-11-20T10:00:00Z"`
+	for command, answer := range map[string]string{
+		"ls":       `{` + common + `, "items": [], "next_cursor": null, "total": 0, "listing": {"source": "live", "coverage": "full"}, "warnings": []}`,
+		"du":       `{` + common + `, "kind": "prefix", "path": "a", "coverage": "full", "subtree": {"file_count": 0, "size_bytes": 0}, "children": []}`,
+		"patterns": `{` + common + `, "path": "a", "coverage": "full", "algorithm_version": "x", "abstained": true, "rows": [], "subtree": {"file_count": 0, "size_bytes": 0}, "direct": {"file_count": 0}, "covered": {"file_count": 0}, "outside": {"file_count": 0}, "descriptors": {"file_count": 0}}`,
+	} {
+		release := make(chan struct{})
+		held := heldPages(t, answer, "", true, release, nil).Config.Handler
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/v1/public-bucket/") {
+				held.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{}`)
+		}))
+		t.Cleanup(server.Close)
+		listOnTerminal(t, server, release, "reading s3:///[redacted]@bucket/a live", []string{command, "--anonymous", "s3:///KEY:PRIVATE@bucket/a"})
 	}
 }
 

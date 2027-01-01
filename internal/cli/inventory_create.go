@@ -410,7 +410,7 @@ func (s *session) importFolder(ctx context.Context, name string, imported listin
 // shown is how a refusal names the folder, and its place in the details. A
 // word that can hold a password is not echoed.
 func (imported listingImport) shown() (name, place string) {
-	if _, kept := redacted(imported.typed); kept != len(imported.typed) || importNetworkPathWithPassword(imported.typed) {
+	if displayOperand(imported.typed) != imported.typed || importNetworkPathWithPassword(imported.typed) {
 		return "the location", "[redacted]"
 	}
 	return imported.typed, imported.location
@@ -493,7 +493,7 @@ func importNetworkPathWithPassword(word string) bool {
 // s3://, gs:// or az:// is remote, an address exactly as typed. Any other is a
 // path on this machine, made absolute.
 func importLocation(h host, word string) (location string, remote bool, err error) {
-	if err := h.grammar().refuseSignature(word); err != nil {
+	if err := h.grammar().refuseAddress(word, true); err != nil {
 		return "", false, err
 	}
 
