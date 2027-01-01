@@ -1217,7 +1217,6 @@ function ContentsList({ canRegister, controls, headerNote, here, inside = false,
   const usage = useQuery({ ...pageQuery(resource.id, relativePath), enabled: inside && !live });
   const measured = usage.data?.subtree ? usage.data : undefined;
   const whole = measured ? bytesOf(measured.subtree, sizeBasis) : null;
-  const unsized = inside && !live ? unsizedNote(sizeBasis, measured?.subtree) : undefined;
   // One scale for the page: the largest row loaded or the largest folder the usage read names, so
   // folders and files compare, and loading more rows by size never rescales the bars.
   const size = (measure: { allocated_bytes?: number | null; size_bytes?: number | null }) => bytesOf(measure, sizeBasis) ?? 0;
@@ -1250,6 +1249,8 @@ function ContentsList({ canRegister, controls, headerNote, here, inside = false,
   const inspector = useRowInspector([...items, ...recordRows.flatMap((row) => "child" in row ? [row.child] : [])].filter((child) => child.key_base64 === undefined), (child) => child.path);
   const measurementTrigger = useRef<HTMLButtonElement | null>(null);
   const listedInventory = pages[0]?.listing.inventory_id ?? null;
+  // The rows and the usage are two reads: just after another inventory is put in use they can be of two, and the count is then not of these sizes.
+  const unsized = inside && !live && measured?.inventory_id === listedInventory ? unsizedNote(sizeBasis, measured?.subtree) : undefined;
   const measurements = [...registered, ...items].filter((child) => child.registered && child.key_base64 === undefined);
   /** newerMeasurement links to a registered path measured after a listing current through listedThrough: the row itself first, when given, and otherwise one under path. */
   function newerMeasurement(path: string, listedThrough: string, row?: Child) {

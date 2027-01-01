@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { rowKeys } from "../explorer/legacyRows";
+import { pageQuery } from "../overview/analysis";
 import { parseRecordSearch, parseSearch, stringifySearch } from "../navigation";
 import { storageResource } from "../storage/machines";
 import { archive, archiveRoot, Failure, fakeAPI, page, record, storyAnswers, work } from "../test/v1";
@@ -898,12 +899,10 @@ it.each([
     without_stored_totals_count: 0, totals_in_ancestor_count: 0, truncated_count: 0, oldest_observed_at: null, newest_observed_at: null,
   };
   const grouped = { basis: "subtree", storages: [] };
-  const listing = { source: "inventory", inventory_id: archive.inventory_id, observed_at: "2026-11-24T03:10:00Z", current_through: "2026-11-24T03:10:00Z", coverage: "full" };
   openKey("atlas/", () => ({ ...atlasUsage, subtree: part(listed) }), 1, {
     answers: {
       "/api/v1/record": { ...record, server: { features: ["path-patterns"], read_only: false } },
-      [`/api/v1/storage/${archive.id}/paths`]: page([]),
-      [`/api/v1/storage/${archive.id}/entries`]: { ...page([v1Entry({ path: "atlas/2026/", listing_stats: { count: 164, bytes: 8250000000 } }, "atlas/")]), warnings: [], listing },
+      ...insideAtlas(archive.inventory_id),
       "/api/v1/paths/query": {
         ...page([{ ...archiveRoot, path: "atlas/2026/", match: null }]), summary: { ...grouped, ...total },
         groups: { kind: { ...grouped, overlaps: false, total_values: 1, values: [{ ...total, value: "run" }] } },
@@ -976,3 +975,48 @@ it("says nothing of the inventory's sizes over a folder listed live", async () =
   expect(await screen.findByText("This listing saves nothing.", { exact: false })).toBeTruthy();
   expect(screen.queryByText(/with no recorded length/)).toBeNull();
 });
+
+it.each([
+  { page: "a root the record does not hold", at: "", query: "?view=overview", ready: "Folders", usage: {}, refused: false, facts: /^$/ },
+  { page: "a folder refused as too large after it was read", at: "atlas/", query: "?view=files", ready: "2026/", usage: {}, refused: true, facts: /^No stored totals/ },
+  { page: "a folder marker, which shows its own size", at: "atlas/", query: "?view=files", ready: "2026/", usage: { kind: "object", entry: { size_bytes: 0, allocated_bytes: null, last_modified_at: null } }, refused: false, facts: /^0 B · inventory of / },
+])("says what a lens's sizes leave out where the header shows no total: $page", async ({ at, query, ready, usage, refused, facts }) => {
+  let refusing = false;
+  const { client } = openKey(at, () => refusing
+    ? new Failure(422, "USAGE_READ_LIMIT", "too many objects", { reason: "not_registered", limit_files: 1_000_000 })
+    : { ...atlasUsage, path: at, ...usage, subtree: { ...atlasUsage.subtree, unsized_files: 69 } }, 1, { answers: insideAtlas(archive.inventory_id), query });
+  await screen.findAllByText(ready);
+  refusing = refused;
+  if (refused) await client.refetchQueries({ queryKey: pageQuery(archive.id, at).queryKey });
+
+  // The header is settled first: before the refusal it says the sentence itself.
+  await waitFor(() => expect(screen.queryByLabelText("Path facts")?.textContent ?? "").toMatch(facts));
+  expect(screen.getAllByText("Sizes exclude 69 files with no recorded length.")).toHaveLength(1);
+});
+
+it("says no count on Inside while its rows are of another inventory than the usage read", async () => {
+  let listed = "inv_d6jd41gfctc5g3p2m7zz";
+  const { client } = openKey("atlas/", () => ({ ...atlasUsage, subtree: { ...atlasUsage.subtree, unsized_files: 69 } }), 1, {
+    answers: { ...insideAtlas(null), [`/api/v1/storage/${archive.id}/entries`]: () => insideAtlas(listed)[`/api/v1/storage/${archive.id}/entries`] },
+    pathOf: () => ({ ...archiveRoot, path: "atlas/" }),
+    query: "?view=files",
+  });
+  await screen.findAllByText("2026/");
+  await waitFor(() => expect(client.getQueryState(pageQuery(archive.id, "atlas/").queryKey)?.status).toBe("success"));
+  expect(screen.queryByText(/with no recorded length/)).toBeNull();
+
+  listed = atlasUsage.inventory_id;
+  await client.refetchQueries({ queryKey: rowKeys.level(archive.id, "atlas/") });
+  expect(await screen.findByText("Sizes exclude 69 files with no recorded length.")).toBeTruthy();
+});
+
+/** insideAtlas is what Inside of atlas/ lists, its one folder 2026/, from the inventory `id`. */
+function insideAtlas(id: string | null): Record<string, unknown> {
+  return {
+    [`/api/v1/storage/${archive.id}/paths`]: page([]),
+    [`/api/v1/storage/${archive.id}/entries`]: {
+      ...page([v1Entry({ path: "atlas/2026/", listing_stats: { count: 164, bytes: 8250000000 } }, "atlas/")]), warnings: [],
+      listing: { source: "inventory", inventory_id: id, observed_at: "2026-11-24T03:10:00Z", current_through: "2026-11-24T03:10:00Z", coverage: "full" },
+    },
+  };
+}
