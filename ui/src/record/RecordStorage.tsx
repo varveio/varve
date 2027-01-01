@@ -1,5 +1,5 @@
 import { queryOptions, useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { type Machine, machineListQuery } from "../api/v1/machines";
 import { getPath, observationOf, type Path, subtreeOf } from "../api/v1/paths";
 import { isBucket, isRemoteFilesystem, type Storage, storageListQuery } from "../api/v1/storage";
@@ -10,7 +10,7 @@ import { Button } from "../components/ui/button";
 import { useMediaQuery } from "../lib/use-mobile";
 import { machineHref, resourceHref } from "../navigation";
 import { Bar } from "../overview/charts";
-import { formatBytes } from "../paths/metrics";
+import { formatBytes, unsizedNote } from "../paths/metrics";
 import { storageRef } from "../storage/storageLabels";
 import { useSeen, useUnfailed } from "../storage/volumes";
 import { useRecordMachine } from "../storage/machines";
@@ -44,14 +44,17 @@ type MachineEntry = { label: string; machine: Machine; own: boolean };
  * RecordStorage is the record home's short view of what the record holds: one row per machine
  * (`listMachines`), its slug opening its page and its count of filesystems, one row per Bucket
  * and one per Filesystem of no machine (`listStorage`), its slug opening it and its size in the
- * header line's words, with a bar against the largest of them read. Nothing is added up and a
- * machine has no size: Filesystems of one machine can overlap. Each root is read once per visit,
- * once its row is on screen.
+ * header line's words, with a bar against the largest of them read. No sizes are added up and a
+ * machine has none: Filesystems of one machine can overlap. Each root is read once per visit,
+ * once its row is on screen. A line under the list says what the sizes read leave out (unsizedNote).
  * Above SHOWN_ROWS rows, and on a phone, the section opens as one summary line with *Show*, and
  * keeps the choice while the page is open; unfolded, it is always open. With no machine and no
  * such storage it is absent; a list that could not be read says why.
  */
-export function RecordStorage() {
+export function RecordStorage({ onNote }: {
+  /** Told what the sizes shown here leave out, which the page then says again only of another count. */
+  onNote?(note: string | undefined): void;
+}) {
   const [visit] = useState(() => ++visits);
   const [chosen, setChosen] = useState<boolean>();
   const listID = useId();
@@ -66,6 +69,12 @@ export function RecordStorage() {
   // Rows read their own roots; these observers only follow what was read, for the bar's scale.
   const roots = useQueries({ queries: sized.map((item) => ({ ...rootQuery(visit, item.id), enabled: false })) });
 
+  const folds = (machines.data?.length ?? 0) + sized.length > SHOWN_ROWS || phone;
+  const unsized = !folds || chosen
+    ? unsizedNote("logical", { unsized_files: roots.reduce((sum, root) => sum + ((root.data && subtreeOf(root.data)?.unsized_files) ?? 0), 0) })
+    : undefined;
+  useEffect(() => onNote?.(unsized), [onNote, unsized]);
+
   if (storage.isPending || machines.isPending || own.pending) return null;
 
   const entries: MachineEntry[] = [...(machines.data ?? [])]
@@ -75,7 +84,6 @@ export function RecordStorage() {
   const rows = entries.length + sized.length;
   if (rows === 0 && !failure) return null;
 
-  const folds = rows > SHOWN_ROWS || phone;
   // Only a folded section has Show and Hide, so an unfolded one is always open.
   const open = !folds || (chosen ?? false);
   const largest = Math.max(0, ...roots.flatMap((root) => {
@@ -97,6 +105,7 @@ export function RecordStorage() {
       {entries.map((entry) => <MachineRow entry={entry} key={entry.machine.id} />)}
       {sized.map((item) => <StorageRow item={item} key={item.id} largest={largest} visit={visit} />)}
     </ul>}
+    {unsized && <p className="meta">{unsized}</p>}
   </section>;
 }
 
