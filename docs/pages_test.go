@@ -149,8 +149,8 @@ func TestEntryPages(t *testing.T) {
 					t.Errorf("%s: missing linkable section %q", page, heading)
 				}
 			}
-		} else if len(headings) != 31 {
-			t.Errorf("%s: %d entries, want 31", page, len(headings))
+		} else if len(headings) != 33 {
+			t.Errorf("%s: %d entries, want 33", page, len(headings))
 		}
 	}
 }
