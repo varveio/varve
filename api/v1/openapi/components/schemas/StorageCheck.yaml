@@ -4,7 +4,7 @@ required: [reachable, reason, suggested_options]
 properties:
   reachable:
     type: boolean
-    description: Whether the provider answered the read.
+    description: Whether the Bucket was read. It is false when the provider answered and refused.
   reason:
     type: string
     nullable: true

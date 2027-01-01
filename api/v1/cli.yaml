@@ -67,7 +67,7 @@ sets:
 # ── Words a flag's value is read as ────────────────────────────────────────
 values:
   KEY=VALUE: A key, `=`, and a value; split at the first `=`. The value may be empty only where the operation allows it.
-  KEY=JSON: A key, `=`, and a JSON string, number or boolean. An object, an array or null is a mistake of the command line.
+  KEY=JSON: A key, `=`, and a JSON string, string array, number or boolean. An object, null or an array of anything but strings is a mistake of the command line.
   N: A whole number, written in digits.
   SIZE: A number and an optional unit, in either letter case. `K`, `M`, `G`, `T`, `P`, `E` and `KiB`… are powers of 1024; `KB`, `MB`… powers of 1000; no unit or `B` is bytes. `1.5G` and `1k` are allowed ([the grammar](spec/quantities.md)).
   DURATION: One or more parts written together, each a number and `s`, `m`, `h`, `d` or `w`, at least one second in all (`90s`, `1.5h`, `1h30m`, `2w`). The parts are added up ([the grammar](spec/quantities.md)).
@@ -127,7 +127,7 @@ flags:
     name: attr-json
     value: KEY=JSON
     repeatable: true
-    sends: 'attributes.KEY: the JSON value (`[]` or `null` removes the key)'
+    sends: 'attributes.KEY: the JSON value (`[]` removes the key)'
     help: Set an attribute to a JSON string, string array, number or boolean ([] removes key)
   add_attr: &add_attr
     name: add-attr
@@ -805,7 +805,7 @@ commands:
         - [UNPRICED, 'unpriced_objects, unpriced_bytes', 'In wide output and TSV, show the number and size of files in this class without a price. [Rules](spec/cli/commands/du-columns.md#the-class-unpriced-column).']
         - [PRICE BASIS, price_basis, 'In TSV, show whether the class estimate uses provider prices or assumed prices. [Rules](spec/cli/commands/du-columns.md#the-class-price-basis-column).']
         - [UNSIZED, unsized_files, 'In TSV, show the number of files in this class with no recorded length. [Rules](spec/cli/commands/du-columns.md#the-class-unsized-column).']
-    exit_1_when: 'the answer''s `kind` is `file`, `object`, `symlink` or `other`; or it is null and the answer''s `coverage` is `full`; or the answer''s `issue` is `nested_mount`'
+    exit_1_when: 'the answer''s `kind` is `file`, `object`, `symlink` or `other`; or it is null and the answer''s `coverage` is `full`; or the answer''s `issue` is `nested_mount`; or, with `-o tsv` and no --by, the answer has `children_left_out`'
     examples:
       - varve du s3://1000genomes/phase3/ --anonymous
       - 'varve du archive:'
@@ -1283,12 +1283,15 @@ commands:
       Filesystem, or --import-only URI for an import-only external
       Filesystem. b2://BUCKET (Backblaze B2), r2://BUCKET (Cloudflare
       R2) and t3://BUCKET or tigris://BUCKET (Tigris) are s3:// at that
-      service's endpoint. `varve protocol list` lists the Bucket forms
-      this version takes, with the options of each.
+      service's endpoint. `varve protocol list` lists the Bucket and
+      HDFS forms this version takes, with the options of each.
       With --anonymous, omit --cloud-account and any option that names a
       credential, such as --s3-profile.
-      Only --lookup-location contacts the provider. With --anonymous the
-      lookup sends no credentials.
+      Varve contacts the provider only for --lookup-location and for
+      b2:// without --s3-region or --endpoint-url. With --anonymous,
+      --lookup-location sends no credentials. For b2://, this machine
+      sends your application key to Backblaze to learn the region,
+      unless your AWS settings name a Backblaze endpoint.
 
       --reader says who reads a Bucket or listable remote Filesystem.
       client: the client that runs a command reads it, with its
@@ -1329,7 +1332,9 @@ commands:
       - *description
       - *tag
       - *attr
-      - *attr_json
+      - <<: *attr_json
+        sends: 'attributes.KEY: the JSON value (`[]` is refused)'
+        help: Set an attribute to a JSON string, string array, number or boolean
       - name: live-listing
         sends: 'live_listing: true'
         help: Allow direct reads (the default for new storage). The Bucket owner pays for live listing requests
@@ -1559,7 +1564,7 @@ commands:
         - [INVENTORY DIGEST, inventory_use.manifest_digest, 'TSV only. Digest of the inventory in use. [Rules](spec/cli/commands/storage-list.md#the-inventory-digest-column).']
         - [INVENTORY PUBLISHED, inventory_use.published_at, 'TSV only. Publication time of the inventory in use. [Rules](spec/cli/commands/storage-list.md#the-inventory-published-column).']
         - [IN USE SINCE, inventory_use.put_in_use_at, 'TSV only. Time the inventory was put in use. [Rules](spec/cli/commands/storage-list.md#the-in-use-since-column).']
-        - [READER, reader, 'wide; for a Bucket, `client` or `server`']
+        - [READER, reader, 'wide; for a Bucket or listable remote Filesystem, `client` or `server`']
     examples:
       - varve storage list
       - varve storage list --kind bucket -o json
@@ -1583,7 +1588,7 @@ commands:
       - 'Slug: When set, show the storage’s short name. [Rules](spec/cli/commands/storage-show.md#the-slug-line).'
       - 'ID: `id`'
       - 'Kind: `kind`'
-      - 'Protocol: For a Bucket, show `protocol`.'
+      - 'Protocol: For a Bucket, or a Filesystem added by its address, show `protocol`.'
       - 'URI: `uri`'
       - 'Machine: For a Filesystem, name the machine that owns it. [Rules](spec/cli/commands/storage-show.md#the-machine-line).'
       - 'Path: For a Filesystem, show `filesystem.path`.'
@@ -1601,7 +1606,7 @@ commands:
       - 'Volume space: When the inventory in use measured the Filesystem’s disk space, show its available and total space. [Rules](spec/cli/commands/storage-show.md#the-volume-space-line).'
       - 'Cloud account: For a Bucket, show the linked account or `none`. [Rules](spec/cli/commands/storage-show.md#the-cloud-account-line).'
       - 'Access: With anonymous access enabled, print `anonymous`.'
-      - 'Reader: For a Bucket, `reader`: `client` or `server`.'
+      - 'Reader: For a Bucket or listable remote Filesystem, `reader`: `client` or `server`.'
       - 'Region, Endpoint URL and others: For a Bucket, one line for each option it has, by the option’s label. [Rules](spec/cli/commands/storage-show.md#the-option-lines).'
       - 'Cost estimate: For an assumed tariff or Cloudflare R2 or Backblaze B2 rates, name the price list used for the Bucket. [Rules](spec/cli/commands/storage-show.md#the-cost-estimate-line).'
       - 'Location: For GCS with a recorded location, show it with its location type and data regions when present. [Rules](spec/cli/commands/storage-show.md#the-location-line).'
@@ -1793,7 +1798,7 @@ commands:
       - name: reader
         value: READER
         sends: reader
-        help: 'client: only the client that runs a command reads the Bucket. server: only the server'
+        help: 'client: only the client that runs a command reads the storage. server: only the server'
       - name: cloud-account
         value: CLOUD_ACCOUNT
         sends: 'cloud_account_id, the ID of the cloud account named'
@@ -2535,6 +2540,13 @@ commands:
         hdfs-fsimage   an HDFS NameNode image (fsimage) here
         listing        Parquet files here that list an import-only
                        Filesystem
+
+      An S3 Inventory report has to cover the whole Bucket. One made
+      with a prefix filter does not say so: it replaces the whole
+      listing, and registered paths outside the prefix are called
+      absent. Convert it with
+      `varve swath import s3-inventory LOCATION --prefix PREFIX -o DIR`,
+      then import DIR without --format.
 
       Give a format its options with repeatable --option KEY=VALUE:
 
@@ -3719,9 +3731,8 @@ exit_codes:
   - code: 2
     help: |-
       The command line itself was wrong; nothing was sent, but for
-      the read storage edit makes before it checks --s3-region and
-      the reads relink makes to know that SRC and DST are in one storage.
-    detail: 'Checking `--s3-region` on storage edit requires `getStorage`. If both paths resolve to different storages, `relink` skips `relinkPath`. A flag whose fit depends on the storage a target names is checked after the reads that resolve the target, and before the operation: `--read-large` and `--max-duration` of a read that is live or not, and `du --tag` or `--query` of a public Bucket. [Rules](spec/cli/errors.md#decide-which-error-to-report)'
+      the reads some commands make first to check a flag or a path.
+    detail: 'Checking `--s3-region` on storage edit requires `getStorage`. If both paths resolve to different storages, `relink` skips `relinkPath`. A flag whose fit depends on the storage a target names is checked after the reads that resolve the target, and before the operation, such as `--read-large` and `--max-duration` of a read that is live or not, `du --tag` or `--query` of a public Bucket, `refresh --max-entries` of a root, and `inventory import --no-use` when the server converts the report or `--no-wait` when it does not. [Rules](spec/cli/errors.md#decide-which-error-to-report)'
   - code: 130
     help: Interrupted.
     detail: 'It had not finished. `serve` and `ui` end with 0 when interrupted'

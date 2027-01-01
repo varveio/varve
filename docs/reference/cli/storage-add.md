@@ -13,12 +13,15 @@ vercel://STORE for a Bucket, hdfs://NAMESERVICE for an HDFS
 Filesystem, or --import-only URI for an import-only external
 Filesystem. b2://BUCKET (Backblaze B2), r2://BUCKET (Cloudflare
 R2) and t3://BUCKET or tigris://BUCKET (Tigris) are s3:// at that
-service's endpoint. `varve protocol list` lists the Bucket forms
-this version takes, with the options of each.
+service's endpoint. `varve protocol list` lists the Bucket and
+HDFS forms this version takes, with the options of each.
 With --anonymous, omit --cloud-account and any option that names a
 credential, such as --s3-profile.
-Only --lookup-location contacts the provider. With --anonymous the
-lookup sends no credentials.
+Varve contacts the provider only for --lookup-location and for
+b2:// without --s3-region or --endpoint-url. With --anonymous,
+--lookup-location sends no credentials. For b2://, this machine
+sends your application key to Backblaze to learn the region,
+unless your AWS settings name a Backblaze endpoint.
 
 --reader says who reads a Bucket or listable remote Filesystem.
 client: the client that runs a command reads it, with its
@@ -69,7 +72,7 @@ varve storage add PATH|URI
 |---|---|
 | `--anonymous` | Read a public Bucket without credentials. For a `a URI` operand. |
 | `--attr KEY=VALUE` | Set an attribute string (repeat KEY for a string set; KEY=a,b writes literal "a,b"). Repeatable. |
-| `--attr-json KEY=JSON` | Set an attribute to a JSON string, string array, number or boolean ([] removes key). Repeatable. |
+| `--attr-json KEY=JSON` | Set an attribute to a JSON string, string array, number or boolean. Repeatable. |
 | `--azure-account-kind KIND` | StorageV2 or BlobStorage. For a `az://` operand. |
 | `--azure-assume-flat` | Take the namespace for flat when the storage account does not say. For a `az://` operand. |
 | `--azure-redundancy REDUNDANCY` | LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS. For a `az://` operand. |

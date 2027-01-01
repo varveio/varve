@@ -6608,7 +6608,7 @@ type Storage struct {
 //
 // Example: {"reachable":false,"reason":"region_redirect","suggested_options":{"region":"eu-west-1"}}
 type StorageCheck struct {
-	// Reachable Whether the provider answered the read.
+	// Reachable Whether the Bucket was read. It is false when the provider answered and refused.
 	Reachable bool `json:"reachable"`
 
 	// Reason Why the read failed, null when `reachable`. `access_denied`: the provider refused, or no credentials were found. `not_found`: the provider has no such Bucket. `host_not_found`: the host its settings name does not exist. `network`: the provider could not be reached or did not answer in time. `region_redirect`: the Bucket is in another region. `not_listable`: Varve does not list a Bucket of this kind. A later version can add a reason.
@@ -6693,7 +6693,7 @@ type StoragePatch struct {
 	// PricingSettings The pricing settings to change; null removes them all.
 	PricingSettings wire.Field[PricingSettingsPatch] `json:"pricing_settings,omitzero"`
 
-	// Reader Sets a Bucket's `Storage.reader`. Refused for a Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the Bucket with `INVENTORY_ACTIVE`.
+	// Reader Sets the `Storage.reader` of a Bucket or listable remote Filesystem. Refused for any other Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the storage with `INVENTORY_ACTIVE`.
 	Reader wire.Field[StorageReader] `json:"reader,omitempty,omitzero"`
 
 	// RemoveAttributeValues String-set members to remove from container attributes on the storage itself, by attribute key (`Key`), following the same rules as `PathPatch.remove_attribute_values`. Each key maps to a non-empty array of non-empty UTF-8 strings (duplicate input strings are deduplicated). Refused with `INVALID_REQUEST` when the existing value is a scalar (string, number or boolean), when `attributes` is `null` (removing all attributes), or when the same key is also given in `attributes`.

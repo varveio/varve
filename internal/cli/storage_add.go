@@ -96,9 +96,9 @@ func (a *app) newStorageAdd() *cobra.Command {
 	stringFlag(command, &given.description, "description", "d", "TEXT", "Set the description")
 	arrayFlag(command, &given.tags, "tag", "t", formKeyValue, "Set a tag")
 	arrayFlag(command, &given.attributes, "attr", "", formKeyValue, `Set an attribute string (repeat KEY for a string set; KEY=a,b writes literal "a,b")`)
-	arrayFlag(command, &given.attrJSON, "attr-json", "", formKeyJSON, "Set an attribute to a JSON string, string array, number or boolean ([] removes key)")
-	flags.Bool("live-listing", false, "Let Varve read it directly (the default for a disk)")
-	flags.Bool("no-live-listing", false, "Read it only from an inventory (the default for a bucket)")
+	arrayFlag(command, &given.attrJSON, "attr-json", "", formKeyJSON, "Set an attribute to a JSON string, string array, number or boolean")
+	flags.Bool("live-listing", false, "Let Varve read it directly (the default for a disk or a bucket)")
+	flags.Bool("no-live-listing", false, "Read it only from an inventory")
 	stringFlag(command, &given.retention, "inventory-retention", "", "RETENTION", "Inventories made by Varve to keep: latest, two (the default) or all")
 	flags.Bool("mount-only", false, "Refuse a folder that is not the top of its mount")
 	flags.Bool("write-marker", false, "Also write the file .varveio-fs at the top of the disk")
@@ -236,7 +236,7 @@ type preparedStorageAdd struct {
 // pending reader-side alias lookup, and finds the mistakes the operand's form
 // makes: a flag of another form, s3:// without --s3-region, a URI with a key.
 func storageAddRequest(h host, command *cobra.Command, word string, given storageAddFlags) (preparedStorageAdd, error) {
-	if err := h.grammar().refuseSignature(word); err != nil {
+	if err := h.grammar().refuseAddress(word, true); err != nil {
 		return preparedStorageAdd{}, err
 	}
 
@@ -460,7 +460,7 @@ func uriBucket(word, scheme string, parts int) (string, error) {
 // working directory.
 func serverPath(h host, operand, word string) (string, error) {
 	grammar := h.grammar()
-	if err := grammar.refuseSignature(word); err != nil {
+	if err := grammar.refuseAddress(word, true); err != nil {
 		return "", err
 	}
 

@@ -261,7 +261,14 @@ func (a *app) newInventoryImport() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return s.writeRecordedInventory(ctx, command, body, recorded.Inventory, !noUse)
+				// A folder is recorded anew each time: created is false there when the
+				// commit was sent again after its answer was lost.
+				repeat := remote && !recorded.Created
+				if err := s.writeRecordedInventory(ctx, command, body, recorded.Inventory, !noUse && !repeat); err != nil || !repeat {
+					return err
+				}
+				a.noteRepeatedImport(command, recorded.Inventory)
+				return nil
 			})
 		}
 
@@ -403,7 +410,7 @@ func (s *session) importFolder(ctx context.Context, name string, imported listin
 // shown is how a refusal names the folder, and its place in the details. A
 // word that can hold a password is not echoed.
 func (imported listingImport) shown() (name, place string) {
-	if _, kept := redacted(imported.typed); kept != len(imported.typed) || importNetworkPathWithPassword(imported.typed) {
+	if displayOperand(imported.typed) != imported.typed || importNetworkPathWithPassword(imported.typed) {
 		return "the location", "[redacted]"
 	}
 	return imported.typed, imported.location
@@ -465,6 +472,17 @@ func (s *session) writeRecordedInventory(ctx context.Context, command *cobra.Com
 	return errReported
 }
 
+// noteRepeatedImport notes that inventory was imported before, and whether it is
+// in use. A repeat puts nothing in use, so the note gives no reason.
+func (a *app) noteRepeatedImport(command *cobra.Command, inventory apiv1.Inventory) {
+	if inventory.InUse {
+		a.note(command, inventory.ID+" is already imported and in use; nothing changed")
+		return
+	}
+	a.note(command, inventory.ID+" is already imported but not in use; nothing changed",
+		step{"to browse it", a.commandLine("varve inventory use", inventory.ID)})
+}
+
 // importNetworkPathWithPassword recognizes the scheme-less location
 // spellings whose user information can lose its delimiters during cleaning.
 func importNetworkPathWithPassword(word string) bool {
@@ -475,7 +493,7 @@ func importNetworkPathWithPassword(word string) bool {
 // s3://, gs:// or az:// is remote, an address exactly as typed. Any other is a
 // path on this machine, made absolute.
 func importLocation(h host, word string) (location string, remote bool, err error) {
-	if err := h.grammar().refuseSignature(word); err != nil {
+	if err := h.grammar().refuseAddress(word, true); err != nil {
 		return "", false, err
 	}
 

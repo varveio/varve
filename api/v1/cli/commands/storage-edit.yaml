@@ -55,7 +55,7 @@
       - name: reader
         value: READER
         sends: reader
-        help: 'client: only the client that runs a command reads the Bucket. server: only the server'
+        help: 'client: only the client that runs a command reads the storage. server: only the server'
       - name: cloud-account
         value: CLOUD_ACCOUNT
         sends: 'cloud_account_id, the ID of the cloud account named'

@@ -1,6 +1,6 @@
 # varve storage check: rules
 
-An operand that begins with the scheme of a Bucket protocol is a URI, also when the record holds that Bucket. Any other operand is STORAGE, which takes none of the command's own flags. A Filesystem is refused with `INVALID_REQUEST`.
+An operand that begins with the scheme of a Bucket protocol is a URI, also when the record holds that Bucket. Any other operand is STORAGE, which takes none of the command's own flags. A Filesystem of a machine is refused with `INVALID_REQUEST`, and a remote or import-only Filesystem with `STORAGE_NOT_LISTABLE`.
 
 ## The check line
 

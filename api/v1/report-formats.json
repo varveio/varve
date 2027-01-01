@@ -264,7 +264,7 @@
       "target_protocol": "s3",
       "tool": {
         "name": "duckdb",
-        "note": "Reads the Apache Iceberg table with its iceberg extension (2.0+ with httpfs and aws for s3://) and sorts rows by range.",
+        "note": "Reads the Apache Iceberg table with its iceberg and avro extensions (2.0+ with httpfs and aws for s3://) and sorts rows by range.",
         "requirement": "required"
       }
     },
