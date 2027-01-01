@@ -147,7 +147,7 @@ it("reads a registered path into the row's shape", () => {
     kind: "object_and_prefix",
     coverage: "truncated",
     exact: { bytes: 7, allocated_bytes: null, modified_at: null },
-    stats: { bytes: 8246337208, allocated_bytes: null, count: 310, modified_at: "2026-10-02T11:00:00.000000000Z" },
+    stats: { bytes: 8246337208, unsized_files: 0, allocated_bytes: null, unmeasured_entries: 0, count: 310, modified_at: "2026-10-02T11:00:00.000000000Z" },
     observed_at: "2026-11-24T03:10:00.000000000Z", current_through: "2026-11-24T03:10:00.000000000Z",
     observation_source: "inventory",
     observation_run: null,
