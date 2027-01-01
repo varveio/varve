@@ -67,7 +67,7 @@ For `location_not_allowed`, print these steps in order. For `client_reader`, pri
 
 For `location_unreadable` of an address, print the step `to let the server read it: give the server's account read access to LOCATION`.
 
-An inventory recorded but not put in use also gives exit 1, when the command was asked to put it in use and `use_error` is not null.
+An inventory recorded but not put in use also gives exit 1 when its `use_error` is not null. A repeat of that import gives it again, with `--no-use` too.
 A repeat of an import of the same address, with the same manifest there, prints the inventory recorded then, and changes nothing: `varve inventory use ID` puts it in use.
 A repeat of an import of a folder records a second inventory.
 
@@ -76,7 +76,7 @@ A repeat of an import of a folder records a second inventory.
 For non-null `scope_prefix`, append `, of ` and the folder or key prefix as a TARGET.
 For example: `inv_d6jg3b8fctc5g3p2m7m0 completed (1204 files, 48.6 GiB on disk), in use, of work:lab`.
 
-When import was asked to put the inventory in use but did not, check `use_error`.
+When the inventory is not in use, check `use_error`.
 If it is non-null, print the error `ID was not put in use: ` followed by `use_error.message` after the details.
 
 ## The inventory details

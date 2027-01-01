@@ -46,7 +46,7 @@ varve inventory import archive s3://example-reports/archive/2026-11-24T01-00Z/ -
 Give the options of a format with `--option KEY=VALUE`, such as `--option s3_region=eu-west-1`.
 `varve inventory import --help` lists the options of each format.
 
-The new inventory goes into use unless a newer one is.
+The new inventory goes into use unless a newer listing of the whole storage is.
 `--no-use` keeps the current one in use, except when [the server converts the report](#through-a-server), which refuses the flag.
 A `listing` imported with `--option partial=true` is recorded with [truncated coverage](../concepts/coverage.md) and is not put in use.
 

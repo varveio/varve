@@ -85,7 +85,7 @@ No reader or other request ever sees a partial settlement. A reader never sees t
 
 1. Write its `result`.
 2. Put the completed inventory in use if possible, exactly as `updateStorage` with its `inventory_id` would ([`StoragePatch.inventory_id`](schemas/StoragePatch.md#inventory_id)).
-   A completed managed report conversion carries the 48-hour report lag on `current_through` and never displaces a fresher inventory already in use: when the inventory in use has a newer `current_through`, settlement leaves it in use, records no `use_error`, and skips step 3.
+   A completed managed report conversion carries the 48-hour report lag on `current_through` and never displaces a fresher inventory of the whole storage: when such an inventory is in use and has a newer `current_through`, settlement leaves it in use, records no `use_error`, and skips step 3.
    Putting it in use applies the five publication rules of `refreshPath` to every registered path of the storage. See [*What a read publishes*](refreshPath-publication.md#what-a-read-publishes).
    Read the figures from the listing before the transaction begins. Read the figures of a path registered since then before the transaction commits.
    Take the paths, the checks and the inventory the storage has in use from the record inside the transaction.
