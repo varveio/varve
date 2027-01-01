@@ -261,7 +261,14 @@ func (a *app) newInventoryImport() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return s.writeRecordedInventory(ctx, command, body, recorded.Inventory, !noUse)
+				// A folder is recorded anew each time: created is false there when the
+				// commit was sent again after its answer was lost.
+				repeat := remote && !recorded.Created
+				if err := s.writeRecordedInventory(ctx, command, body, recorded.Inventory, !noUse && !repeat); err != nil || !repeat {
+					return err
+				}
+				a.noteRepeatedImport(command, recorded.Inventory)
+				return nil
 			})
 		}
 
@@ -463,6 +470,17 @@ func (s *session) writeRecordedInventory(ctx context.Context, command *cobra.Com
 		a.writeDiagnostic(command.ErrOrStderr(), "error", false, "", failure, nil, nil)
 	}
 	return errReported
+}
+
+// noteRepeatedImport notes that inventory was imported before, and whether it is
+// in use. A repeat puts nothing in use, so the note gives no reason.
+func (a *app) noteRepeatedImport(command *cobra.Command, inventory apiv1.Inventory) {
+	if inventory.InUse {
+		a.note(command, inventory.ID+" is already imported and in use; nothing changed")
+		return
+	}
+	a.note(command, inventory.ID+" is already imported but not in use; nothing changed",
+		step{"to browse it", a.commandLine("varve inventory use", inventory.ID)})
 }
 
 // importNetworkPathWithPassword recognizes the scheme-less location

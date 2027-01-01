@@ -97,6 +97,7 @@ If `--no-use` was not given, `in_use` is false and `use_error` is null, exit 0 a
 2. `to browse it: varve inventory use ID`, using the imported inventory's ID.
 
 With `-o json`, omit both.
+A [repeat of an import of the same address](#refusals) puts nothing in use. With `--no-use` or without, its note is `ID is already imported and in use; nothing changed`, or `ID is already imported but not in use; nothing changed` with step 2.
 A repeat of an import that was refused before still has its `use_error`: print that error, with exit 1, in place of the note.
 
 ## The Bucket name match note

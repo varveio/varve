@@ -261,6 +261,12 @@ func TestInventoryImport(t *testing.T) {
 	notUsed = strings.Replace(notUsed, `"result": {`, `"created_at": "2026-11-20T16:00:00Z", "result": {`, 1)
 	clientListing := strings.Replace(external, `"use_error": null`, `"use_error": {"code": "INVENTORY_NOT_USABLE", "details": {"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "unreadable", "cause": "client_reader", "bucket_storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0"}, "message": "the inventory could not be put in use", "request_id": null}`, 1)
 	notOneFilesystem := strings.Replace(external, `"use_error": null`, `"use_error": {"code": "INVENTORY_NOT_USABLE", "details": {"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "not_one_filesystem", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0"}, "message": "the inventory could not be put in use", "request_id": null}`, 1)
+	// again is the answer to a repeat of the import of external, with edit replaced
+	// in it.
+	again := func(edit ...string) standInAnswer {
+		edit = append(edit, `"created": true`, `"created": false`)
+		return ok(strings.NewReplacer(edit...).Replace(started(external)))
+	}
 	for _, test := range []struct {
 		name   string
 		args   []string
@@ -437,6 +443,49 @@ func TestInventoryImport(t *testing.T) {
 			},
 		},
 		{
+			name:   "imported again, in use",
+			args:   []string{"s3://example-inventories/work/"},
+			answer: again(`"in_use": false`, `"in_use": true`),
+			sent:   `{"location":"s3://example-inventories/work/"}`,
+			want: commandRun{
+				stdout: strings.NewReplacer(" on disk)", " on disk), in use", "In use:       no", "In use:       yes").Replace(externalReceipt),
+				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 is already imported and in use; nothing changed\n",
+			},
+		},
+		{
+			name:   "imported again, not in use",
+			args:   []string{"s3://example-inventories/work/"},
+			answer: again(),
+			sent:   `{"location":"s3://example-inventories/work/"}`,
+			want: commandRun{
+				stdout: externalReceipt,
+				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 is already imported but not in use; nothing changed\n" +
+					"  to browse it: varve inventory use inv_d6jf8q0fctc5g3p2m7k0\n",
+			},
+		},
+		{
+			name:   "a listing of a folder imported again, not in use",
+			args:   []string{"s3://example-inventories/work/"},
+			answer: again(`"in_use": false`, `"in_use": false, "scope_prefix": "lab"`),
+			sent:   `{"location":"s3://example-inventories/work/"}`,
+			want: commandRun{
+				stdout: strings.NewReplacer(" on disk)", " on disk), of work:lab", "Origin:", "Prefix:       work:lab\nOrigin:").Replace(externalReceipt),
+				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 is already imported but not in use; nothing changed\n" +
+					"  to browse it: varve inventory use inv_d6jf8q0fctc5g3p2m7k0\n",
+			},
+		},
+		{
+			name:   "imported again, refused use before",
+			args:   []string{"s3://example-inventories/work/"},
+			answer: again(`"use_error": null`, `"use_error": {"code": "INVENTORY_NOT_USABLE", "message": "another inventory was put in use first", "details": {}, "request_id": null}`),
+			sent:   `{"location":"s3://example-inventories/work/"}`,
+			want: commandRun{
+				stdout: strings.NewReplacer(":  ", ":         ").Replace(externalReceipt) + "Not in use because:  another inventory was put in use first\n",
+				stderr: "error: inv_d6jf8q0fctc5g3p2m7k0 was not put in use: another inventory was put in use first\n",
+				exit:   1,
+			},
+		},
+		{
 			name:   "not put in use although asked",
 			args:   []string{"s3://example-inventories/work/"},
 			answer: standInAnswer{201, started(notUsed)},
@@ -526,11 +575,18 @@ func TestInventoryImportWaits(t *testing.T) {
 		name string
 		args []string
 		end  standInAnswer
+		// repeat has the import join one that another command began.
+		repeat bool
 		// stdout begins what is printed there.
 		stdout, stderr string
 		exit           int
 	}{
 		{name: "completed", end: ok(completed), stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, — on disk)\nID: "},
+		{
+			name: "completed, begun by another import", end: ok(completed), repeat: true,
+			stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, — on disk)\nID: ",
+			stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 is already imported but not in use; nothing changed\n  to browse it: varve inventory use inv_d6jf8q0fctc5g3p2m7k0\n",
+		},
 		{
 			name:   "failed: the refusal alone",
 			end:    ok(at("failed", `"error": {"code": "INVALID_INVENTORY", "message": "the server's own words", "details": {"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "location": "`+place+`", "reason": "location_unreadable"}, "request_id": null}`)),
@@ -560,8 +616,12 @@ func TestInventoryImportWaits(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			commit := standInAnswer{http.StatusCreated, started(running)}
+			if test.repeat {
+				commit = ok(strings.Replace(started(running), `"created": true`, `"created": false`, 1))
+			}
 			server, stand := serveRoutes(t, map[string][]standInAnswer{
-				commitInventoryRoute: {{http.StatusCreated, started(running)}},
+				commitInventoryRoute: {commit},
 				inventoryRoute:       {ok(running), test.end},
 				workByID:             {ok(standInWork)},
 			})
