@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -81,6 +82,7 @@ func TestContractSteps(t *testing.T) {
 	cases := []struct {
 		name     string
 		protocol string
+		operand  string // fxlink when empty
 		command  *cobra.Command
 		failure  *apierr.Error
 		want     string
@@ -97,6 +99,14 @@ func TestContractSteps(t *testing.T) {
 			command: commandAt(t, "storage add", nil),
 			failure: apierr.New(apierr.CodeInvalidRequest, `"filesystem.path" is not an existing folder, or is a symbolic link`, map[string]any{"field": "filesystem.path"}),
 			want: "error: \"fxlink\" is not an existing folder, or is a symbolic link\n" +
+				"  to add a folder: choose an existing folder that is not a symbolic link\n",
+		},
+		{
+			name:    "a folder that cannot be added, of a name that may hold a credential",
+			operand: "KEY:SECRET@bucket",
+			command: commandAt(t, "storage add", nil),
+			failure: apierr.New(apierr.CodeInvalidRequest, `"filesystem.path" is not an existing folder, or is a symbolic link`, map[string]any{"field": "filesystem.path"}),
+			want: "error: \"[redacted]@bucket\" is not an existing folder, or is a symbolic link\n" +
 				"  to add a folder: choose an existing folder that is not a symbolic link\n",
 		},
 		{
@@ -200,7 +210,7 @@ func TestContractSteps(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if err := c.command.ParseFlags([]string{"fxlink"}); err != nil {
+			if err := c.command.ParseFlags([]string{cmp.Or(c.operand, "fxlink")}); err != nil {
 				t.Fatal(err)
 			}
 			s := session{app: &app{host: thisHost()}, command: c.command, client: client, storageProtocol: c.protocol}

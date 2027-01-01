@@ -80,11 +80,11 @@ func (g grammar) read(word string) (typedTarget, error) {
 }
 
 func (g grammar) readOperand(word string, writing bool) (typedTarget, error) {
-	if err := g.refuseSignedTarget(word); err != nil {
+	if err := g.refuseTargetAddress(word); err != nil {
 		return typedTarget{}, err
 	}
 
-	notATarget := mistakef("%q is not a TARGET", displayWord(word))
+	notATarget := mistakef("%q is not a TARGET", displayOperand(word))
 	if word == "" {
 		return typedTarget{}, notATarget
 	}
@@ -136,10 +136,63 @@ func (g grammar) readOperand(word string, writing bool) (typedTarget, error) {
 	return typedTarget{word: word, form: formHeadRest, head: head, tail: tail}, nil
 }
 
-// refuseSignature refuses an address with a signed URL's query before it is
-// interpreted. An address begins with a scheme, or with a reserved word and a
-// colon: s3:/BUCKET/KEY has lost a slash and names nothing else.
-func (g grammar) refuseSignature(word string) error {
+var (
+	// explicitPath is the start of a word that says it is a path: ./, ../ or one
+	// slash.
+	explicitPath = regexp.MustCompile(`^(?:\.{1,2}/|/[^/])`)
+
+	// A NAME:SECRET@ at the start of a text, and one after two slashes. SECRET may
+	// have a / or an @ of its own.
+	credentialFirst       = regexp.MustCompile(`(?s)^[^/:]+:.+@`)
+	credentialAfterDouble = regexp.MustCompile(`(?s)//[^/:]+:.+@`)
+)
+
+// mistypedAddress is word without what may be a secret, when word is an address
+// that lost the colon of its scheme, or has a credential where a path has none
+// (api/v1/spec/cli/targets-uris.md#refuse-an-address-without-its-colon), and empty
+// for any other. scheme, in lower case, is the one to suggest, and is empty where
+// word may have had another. Only a word that reads as a local path is one: no
+// HEAD:REST is, nor a word that begins as a path does.
+func mistypedAddress(word string) (shown, scheme string) {
+	head, _, slash := strings.Cut(word, "/")
+	if !slash || strings.Contains(head, ":") || explicitPath.MatchString(word) {
+		return "", ""
+	}
+
+	// No address begins varve://.
+	if first := strings.ToLower(head); len(first) > 1 && first != "varve" && storage.ReservedSlug(first) {
+		rest := strings.TrimLeft(word[len(head):], "/")
+		before := strings.TrimSuffix(word, rest)
+		if len(before) >= len(head+"//") {
+			return before + "[redacted]", first
+		}
+		if credentialFirst.MatchString(rest) {
+			return before + "[redacted]", ""
+		}
+	}
+	if found := credentialAfterDouble.FindStringIndex(word); found != nil {
+		return word[:found[0]] + "//[redacted]", ""
+	}
+
+	return "", ""
+}
+
+// refuseAddress refuses, before it is interpreted, a mistypedAddress, and an
+// address with a signed URL's query. An address begins with a scheme, or with a
+// reserved word and a colon: s3:/BUCKET/KEY has lost a slash and names nothing
+// else. path reports whether the operand may be a local path.
+func (g grammar) refuseAddress(word string, path bool) error {
+	if shown, scheme := mistypedAddress(word); shown != "" {
+		mistyped := &usageError{sentence: fmt.Sprintf("%q may hold a credential, so it is not read as a path", shown)}
+		if scheme != "" {
+			mistyped.sentence = fmt.Sprintf("%q has no colon after its scheme: an address begins %s://[redacted]", shown, scheme)
+		}
+		if path {
+			mistyped.steps = []step{{"to name a local folder", "type it with ./ before it, or its full path"}}
+		}
+		return mistyped
+	}
+
 	scheme, _, colon := strings.Cut(word, ":")
 	if g.windows && len(scheme) == 1 {
 		return nil
@@ -154,11 +207,11 @@ func (g grammar) refuseSignature(word string) error {
 	return nil
 }
 
-// refuseSignedTarget is refuseSignature for a TARGET, which can name a key that
+// refuseTargetAddress is refuseAddress for a TARGET, which can name a key that
 // has such text of its own by its storage.
-func (g grammar) refuseSignedTarget(word string) error {
-	err := g.refuseSignature(word)
-	if usage, ok := errors.AsType[*usageError](err); ok {
+func (g grammar) refuseTargetAddress(word string) error {
+	err := g.refuseAddress(word, true)
+	if usage, ok := errors.AsType[*usageError](err); ok && usage.steps == nil {
 		usage.steps = []step{{"to name a key that holds this text", "type STORAGE:KEY, as in archive:report?token=x"}}
 	}
 	return err
@@ -194,6 +247,24 @@ func displayWord(word string) string {
 // a mask.
 func redacted(word string) (shown string, kept int) {
 	return storage.RedactAddress(word)
+}
+
+// displayOperand is displayWord of a TARGET, a PATH, a LOCATION or a STORAGE. It
+// also masks the NAME:SECRET@ such a word begins with where NAME can be no slug or
+// ID, as an access key or an email address cannot. A single letter may be a drive of
+// Windows, and a scheme before a slash begins an address, or a path after file.
+func displayOperand(word string) string {
+	name, rest, _ := strings.Cut(word, ":")
+	at := strings.LastIndexByte(rest, '@')
+	named := slugShape.MatchString(name) || storage.ReservedSlug(strings.ToLower(name))
+	if strings.EqualFold(name, "file") {
+		named = strings.HasPrefix(rest, "/")
+	}
+	if at < 0 || named || strings.Contains(name, "/") {
+		return displayWord(word)
+	}
+
+	return "[redacted]" + rest[at:]
 }
 
 func (s *session) traceTarget(word, names string) {
