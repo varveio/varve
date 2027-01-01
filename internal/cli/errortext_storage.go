@@ -262,7 +262,7 @@ func (s *session) describeInvalidRequest(ctx context.Context, details failureDet
 // the word typed for the command's operand.
 func (s *session) memberAsOperand(field, message string) string {
 	if rest, found := strings.CutPrefix(message, `"`+field+`" `); found {
-		return fmt.Sprintf("%q %s", displayWord(s.command.Flags().Arg(0)), rest)
+		return fmt.Sprintf("%q %s", displayOperand(s.command.Flags().Arg(0)), rest)
 	}
 	return message
 }
