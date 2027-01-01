@@ -233,7 +233,8 @@ func wordMask(word, shown string) func(string) string {
 }
 
 // hidingTyped is a failure's text and details with each word typed to command, an
-// operand, a flag's value or a side of its =, as displayOperand prints it. The
+// operand, a flag's value, a side of its = or a term of --query, as displayOperand
+// prints it: a command that refuses what was typed need not mask it itself. The
 // operation that failed repeats the word as it was sent, or only what follows its
 // NAME:. A step that repeats a hidden word is withheld.
 func hidingTyped(command *cobra.Command, text failureText, details map[string]any) (failureText, map[string]any) {
@@ -251,6 +252,9 @@ func hidingTyped(command *cobra.Command, text failureText, details map[string]an
 			return
 		}
 		words = append(words, flag.Value.String())
+		if flag.Name == "query" {
+			words = append(words, queryTerm.FindAllString(flag.Value.String(), -1)...)
+		}
 	})
 	text = withoutStoreToken(text)
 	for _, word := range words {

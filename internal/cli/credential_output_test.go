@@ -127,8 +127,8 @@ func TestNoOutputPrintsACredential(t *testing.T) {
 		{name: "tag key of status", args: []string{"-v", "status", "--tag", pair + "=x"}, routes: map[string]standInAnswer{"GET /api/v1/record": refusal(http.StatusBadRequest, "INVALID_KEY", `{"key": "`+pair+`", "reason": "grammar"}`)},
 			want: commandRun{exit: 1, stderr: "verbose: GET /api/v1/record?view=status&tag=[redacted]%40bkt%3Dx&location=%7B%22unplaced%22%3A%22outside_recorded_filesystem%22%7D\n" +
 				"error: \"[redacted]@bkt\" is not a valid key\n  a key has: lowercase letters, digits, . _ and -, and starts with a letter or digit\n"}},
-		{name: "term of a query, repeated in lower case", args: []string{"find", "--query", pair},
-			want: commandRun{exit: 1, stderr: "error: filter.query: keys are lower-case: write key:[redacted]@bkt; quote the text to search for it (at character 1)\n"}},
+		{name: "term of a query, repeated in lower case", args: []string{"find", "--query", "size:>1 " + pair},
+			want: commandRun{exit: 1, stderr: "error: filter.query: keys are lower-case: write key:[redacted]@bkt; quote the text to search for it (at character 9)\n"}},
 		{name: "address to listen at", args: []string{"serve", "--listen", pair},
 			want: commandRun{exit: 2, stderr: "error: listen port \"[redacted]@bkt\" must be a number from 0 to 65535\n  see: varve serve --help\n"}},
 		{name: "path of a file", args: []string{"register", "work:", "-f", batch("pair.json", pair), "--atomic", "--dry-run"},
