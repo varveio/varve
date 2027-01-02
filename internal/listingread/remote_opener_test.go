@@ -15,9 +15,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	seekparquet "github.com/varveio/seekparquet/go"
@@ -80,41 +83,43 @@ func (f *dirObjFile) Identity() string                        { return f.id }
 func (f *dirObjFile) Close() error                            { return nil }
 func (f *dirObjFile) WithContext(context.Context) io.ReaderAt { return f }
 
-// trackingObjOpener wraps an objfile.Opener to measure peak concurrent part
-// opens and prove received remote part checks stay within receivedWalkWorkers.
-type trackingObjOpener struct {
-	inner     objfile.Opener
-	hold      time.Duration
-	active    atomic.Int32
-	peak      atomic.Int32
-	partOpens atomic.Int32
+// heldPartsOpener holds every open of a part until release.
+type heldPartsOpener struct {
+	inner objfile.Opener
+	mu    sync.Mutex
+	held  []chan struct{}
 }
 
-func (o *trackingObjOpener) track(name string) func() {
+func (o *heldPartsOpener) hold(name string) {
 	if !strings.HasSuffix(name, ".parquet") {
-		return func() {}
+		return
 	}
-	o.partOpens.Add(1)
-	cur := o.active.Add(1)
-	for {
-		prev := o.peak.Load()
-		if cur <= prev || o.peak.CompareAndSwap(prev, cur) {
-			break
-		}
-	}
-	time.Sleep(o.hold)
-	return func() { o.active.Add(-1) }
+	released := make(chan struct{})
+	o.mu.Lock()
+	o.held = append(o.held, released)
+	o.mu.Unlock()
+	<-released
 }
 
-func (o *trackingObjOpener) Open(ctx context.Context, name string) (objfile.Object, error) {
-	done := o.track(name)
-	defer done()
+// release lets the opens held go on, and returns how many they were.
+func (o *heldPartsOpener) release() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	released := len(o.held)
+	for _, open := range o.held {
+		close(open)
+	}
+	o.held = nil
+	return released
+}
+
+func (o *heldPartsOpener) Open(ctx context.Context, name string) (objfile.Object, error) {
+	o.hold(name)
 	return o.inner.Open(ctx, name)
 }
 
-func (o *trackingObjOpener) OpenSized(ctx context.Context, name string, size int64) (objfile.Object, error) {
-	done := o.track(name)
-	defer done()
+func (o *heldPartsOpener) OpenSized(ctx context.Context, name string, size int64) (objfile.Object, error) {
+	o.hold(name)
 	return o.inner.OpenSized(ctx, name, size)
 }
 
@@ -289,9 +294,9 @@ func TestReadReceivedRemoteAndImportUseOpenRemote(t *testing.T) {
 	}
 }
 
-// TestReadReceivedRemoteBoundsPartCheckConcurrency verifies that
-// ReadReceivedRemote caps concurrent part validation to receivedWalkWorkers
-// rather than launching partChecks (64) concurrent part datasets.
+// TestReadReceivedRemoteBoundsPartCheckConcurrency reads a received listing of
+// more parts than it checks at once. Each open of a part is held until the read
+// can go no further without it: two are then open, and never more.
 func TestReadReceivedRemoteBoundsPartCheckConcurrency(t *testing.T) {
 	disk := t.TempDir()
 	for i := range 8 {
@@ -313,13 +318,13 @@ func TestReadReceivedRemoteBoundsPartCheckConcurrency(t *testing.T) {
 	}
 
 	const remoteLoc = "gs://managed-store/datasets/multi-part/"
-	tracker := &trackingObjOpener{inner: &dirObjOpener{root: dir}, hold: 15 * time.Millisecond}
+	parts := &heldPartsOpener{inner: &dirObjOpener{root: dir}}
 	reads := New(nil, Options{
 		OpenRemote: func(_ context.Context, location string, snapshot []byte, cache *objfile.ByteCache) (*swathremote.ObjectSource, error) {
 			if location != remoteLoc {
 				return nil, nil
 			}
-			return swathremote.OpenObjectsFrom(tracker, remoteLoc, nil, snapshot, cache)
+			return swathremote.OpenObjectsFrom(parts, remoteLoc, nil, snapshot, cache)
 		},
 	})
 
@@ -327,19 +332,39 @@ func TestReadReceivedRemoteBoundsPartCheckConcurrency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := reads.ReadReceivedRemote(t.Context(), remoteLoc, binding, func(storage.ImportedListing) error { return nil })
-	if err != nil {
-		t.Fatalf("ReadReceivedRemote(multi-part) = %v", err)
-	}
-	if len(got.Files) < 6 {
-		t.Fatalf("expected >= 6 parts in fixture, got %d", len(got.Files))
-	}
-	if tracker.partOpens.Load() < int32(len(got.Files)) {
-		t.Fatalf("partOpens = %d, want >= %d", tracker.partOpens.Load(), len(got.Files))
-	}
-	if peak := tracker.peak.Load(); peak > receivedWalkWorkers {
-		t.Fatalf("peak concurrent part opens = %d, want <= %d", peak, receivedWalkWorkers)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			got  storage.ImportedListing
+			err  error
+			done = make(chan struct{})
+		)
+		go func() {
+			defer close(done)
+			got, err = reads.ReadReceivedRemote(t.Context(), remoteLoc, binding, anyManifest)
+		}()
+
+		var open []int // at each release
+		for reading := true; reading; {
+			synctest.Wait()
+			select {
+			case <-done:
+				reading = false
+			default:
+				held := parts.release()
+				if held == 0 {
+					t.Fatal("the read waits for something other than a part")
+				}
+				open = append(open, held)
+			}
+		}
+		if err != nil || len(got.Files) != 8 {
+			t.Fatalf("ReadReceivedRemote = %d parts, %v, want 8", len(got.Files), err)
+		}
+		// The parts are checked before any row is walked.
+		if len(open) == 0 || open[0] != 2 || slices.Max(open) != 2 {
+			t.Fatalf("parts open at once = %v, want 2 at first and never more", open)
+		}
+	})
 }
 
 // TestRemoteReadsAreRefused reads a listing in an object store that an import
