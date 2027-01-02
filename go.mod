@@ -20,9 +20,9 @@ require (
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/fakegcsserver v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/localstack v0.45.0
-	github.com/varveio/pathshape v0.4.0-rc.1
-	github.com/varveio/seekparquet/go v0.6.0-rc.1
-	github.com/varveio/swath v0.7.0-rc.1
+	github.com/varveio/pathshape v0.4.0
+	github.com/varveio/seekparquet/go v0.6.0
+	github.com/varveio/swath v0.7.0
 	go.yaml.in/yaml/v3 v3.0.6
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/net v0.65.0
