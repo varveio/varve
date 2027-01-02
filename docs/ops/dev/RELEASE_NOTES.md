@@ -111,7 +111,7 @@ The contract is version 2.0.0, still under `/api/v1`.
 
 ## Known issues
 
-- Varve hides only some of the secrets that you type. In an address given as a target, such as `s3://KEY:SECRET@bucket/path` or `https://user:SECRET@host/path`, the user and password print as `[redacted]` in messages, with `-o json` and with `-v`. So do the user, query and fragment of a URL in the message that refuses it for `--endpoint` or `VARVE_ENDPOINT`.
+- Varve hides only some of the secrets that you type. In an address given as a target, such as `s3://KEY:SECRET@bucket/path` or `https://user:SECRET@host/path`, the user and password print as `[redacted]` in messages, with `-o json` and with `-v`. So do the user, query and fragment of a URL in the message that refuses it for `--endpoint` or `VARVE_ENDPOINT`. See [what a message hides](https://github.com/varveio/varve/blob/v0.5.0/api/v1/spec/cli/errors.md#what-a-message-hides).
   Other secrets can be printed as you typed them, also in a suggested step or with `-v`. Examples are a Vercel Blob token (`vercel_blob_rw_…`) given as a target or a flag's value, a token given to `--token-file` or `VARVE_TOKEN_FILE` in place of a file, and an endpoint URL cut off before its `@`, as in `https://user:SECRET`. `find --facet KEY`, with no `@` before KEY, repeats any `--endpoint` in the step that it suggests.
   A path that you register through a server is sent and stored with any secret in it. Keep credentials in the environment or in a profile, not in an address, and do not paste a token as an argument.
 - A total of 8 EiB or more prints as a negative number. Ask for the folders below it, each under 8 EiB.
