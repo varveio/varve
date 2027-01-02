@@ -10,7 +10,7 @@ Varve shows what is in your buckets and disks, what it costs and who owns it, fr
 This release finds file-name patterns with `varve patterns`, imports the reports that stores already make, and keeps the disks of other machines in one record.
 It keeps its record in a new format and renames commands, flags and API fields, so read the next two sections before you upgrade.
 
-New to Varve? Follow [Getting started](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/getting-started.md).
+To install it, see [Install Varve](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/install.md). New to Varve? Follow [Getting started](https://github.com/varveio/varve/blob/v0.5.0/docs/guide/getting-started.md).
 
 ## Upgrading
 
@@ -75,6 +75,8 @@ The contract is version 2.0.0, still under `/api/v1`.
 - `inventory list -o tsv`: the column `ownership` is now `origin`.
 - `patterns -o tsv` adds `display_pattern` as its second column, and `abstained` and `coverage` at the end. The first column is `pattern`; in 0.3.0 it was `template`, and so was the JSON member.
 - A brace that is part of a name is written `\{` or `\}` in `pattern` and `display_pattern`; `example` shows the name as it is. TSV and JSON then double the backslash, as in any field.
+- In the browser, **CSV of loaded rows** now gives file length in `size_bytes`. For a path on a disk it gave space on disk, which is now in the new column `allocated_bytes`. `unsized_files`, `unmeasured_entries` and `coverage` are new too, so read columns by name.
+  A tag or attribute whose key is already a column's name gets its kind in front, as in `tag:coverage`.
 
 ### Record
 
@@ -102,12 +104,16 @@ The contract is version 2.0.0, still under `/api/v1`.
 - A usage report no longer mixes the figures of one inventory version with the coverage of the next.
 - A path below a mount that the listing did not enter is no longer recorded as gone.
 - In the browser, the `varve du` command under a filtered Overview now carries the filter.
+- In the browser, the header of a page gives the total of the inventory in use, as the page below it does. A machine's header gives the same total as its Overview. It gave that of the disk at `/` alone.
 - Cloudflare R2 Standard estimates use the price from January 1, 2027: $0.0185 per GB-month.
-- Error messages mask an address or word that may hold a credential.
+- Error messages mask the user and password of an address, or of a word such as `KEY:SECRET@bucket`, given as a target. The first known issue below says what they still print.
 - `--verbose` lines, a report converter's messages and the progress line mask it too.
 
 ## Known issues
 
+- Varve hides only some of the secrets that you type. In an address given as a target, such as `s3://KEY:SECRET@bucket/path` or `https://user:SECRET@host/path`, the user and password print as `[redacted]` in messages, with `-o json` and with `-v`. So do the user, query and fragment of a URL in the message that refuses it for `--endpoint` or `VARVE_ENDPOINT`.
+  Other secrets can be printed as you typed them, also in a suggested step or with `-v`. Examples are a Vercel Blob token (`vercel_blob_rw_…`) given as a target or a flag's value, a token given to `--token-file` or `VARVE_TOKEN_FILE` in place of a file, and an endpoint URL cut off before its `@`, as in `https://user:SECRET`. `find --facet KEY`, with no `@` before KEY, repeats any `--endpoint` in the step that it suggests.
+  A path that you register through a server is sent and stored with any secret in it. Keep credentials in the environment or in a profile, not in an address, and do not paste a token as an argument.
 - A total of 8 EiB or more prints as a negative number. Ask for the folders below it, each under 8 EiB.
   `inventory create` of a storage that holds as much fails "for an unknown reason". Sparse files count at their full length.
 - A disk with folders, none of which holds anything, is reported as incomplete, with `≥`. `varve du SLUG: --live` is right.
@@ -134,6 +140,6 @@ For limits by design, see [Known limits](https://github.com/varveio/varve/blob/v
 
 ## Bundled versions
 
-- Swath, which lists storage: `v0.7.0-rc.1`, a release candidate.
-- Pathshape, which finds patterns: `v0.4.0-rc.1`, a release candidate, algorithm `sample-frozen-24`. Varve 0.4.0-rc.2 used `sample-frozen-16`, so stored patterns can differ. `varve inventory analyze SLUG --pattern-counts fresh` finds them again.
-- SeekParquet, which reads listings: `go/v0.6.0-rc.1`, a release candidate.
+- Swath, which lists storage: `v0.7.0`.
+- Pathshape, which finds patterns: `v0.4.0`, algorithm `sample-frozen-24`. Varve 0.4.0-rc.2 used `sample-frozen-16`, so stored patterns can differ. `varve inventory analyze SLUG --pattern-counts fresh` finds them again.
+- SeekParquet, which reads listings: `go/v0.6.0`.
