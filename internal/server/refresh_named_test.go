@@ -4,12 +4,69 @@
 package server_test
 
 import (
+	"context"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/server"
+	"github.com/varveio/varve/internal/storage"
 )
+
+// TestAnInventoryIsReadWhereItsHostKeepsIt moves a received listing out of its
+// folder under ListingHome to where Backend.InventoryLocation says it is. A
+// refresh from the inventory named, and updateStorage putting it in use, each
+// read it there.
+func TestAnInventoryIsReadWhereItsHostKeepsIt(t *testing.T) {
+	kept := func(home, id string) string { return filepath.Join(home, "kept", id) }
+	record := openSendRecord(t, nil, func(backend *server.Backend) {
+		home := backend.ListingHome
+		backend.InventoryLocation = func(_ context.Context, inventory storage.InventoryRecord) (string, error) {
+			return kept(home, extid.NewInventoryID(inventory.ID).String()), nil
+		}
+	})
+	if err := os.Mkdir(filepath.Join(record.disk, "folder"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(record.disk, "folder", "g"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if status, answer := record.post(t, "/storage/scratch/paths", "application/json", `{"path": "folder", "refresh": false}`); status != http.StatusCreated {
+		t.Fatalf("registerPath = %d %v", status, answer)
+	}
+	handle, digest := record.dropListing(t, "client")
+	status, sent := record.post(t, commitScratch, "application/json", commitBody(t, map[string]any{"handle": handle, "manifest_digest": digest, "use": false}))
+	received, _ := sent["inventory"].(map[string]any)
+	if status != http.StatusCreated {
+		t.Fatalf("commitInventory = %d %v", status, sent)
+	}
+	if ended := record.ended(t, received); ended["status"] != "completed" {
+		t.Fatalf("the inventory ended as %v, want it completed", ended)
+	}
+
+	id, home := received["id"].(string), record.backend.ListingHome
+	if err := os.Mkdir(filepath.Join(home, "kept"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(home, "inventories", record.id, id), kept(home, id)); err != nil {
+		t.Fatal(err)
+	}
+
+	status, refreshed := record.post(t, "/storage/scratch/path/refresh?path=folder", "application/json", `{"inventory_id": "`+id+`"}`)
+	registration, _ := refreshed["registration"].(map[string]any)
+	observation, _ := registration["observation"].(map[string]any)
+	if subtree, _ := observation["subtree"].(map[string]any); status != http.StatusOK || subtree["file_count"] != 1.0 {
+		t.Errorf("refreshPath from %s = %d %v, want 200 with the 1 file of its listing", id, status, refreshed)
+	}
+	status, scratch := record.send(t, http.MethodPatch, "/storage/scratch", "application/merge-patch+json", `{"inventory_id": "`+id+`"}`)
+	if status != http.StatusOK || scratch["inventory_id"] != id {
+		t.Errorf("updateStorage to %s = %d %v, want 200 with it in use", id, status, scratch)
+	}
+}
 
 // TestInventoryIDEitherCase names inventories in uppercase, which
 // InventoryID reads in either letter case: a refresh body's inventory_id

@@ -706,13 +706,8 @@ func TestGetInventoryTellsWhyItIsNotInUse(t *testing.T) {
 	}
 }
 
-func TestShowInventoryNoHomeWithoutListingHomeAndResolver(t *testing.T) {
-	backend := Backend{
-		NoHome: true,
-		InventoryLocation: func(_ context.Context, record storage.InventoryRecord) (string, error) {
-			return "gs://store/storages/" + record.StorageID.String() + "/" + extid.NewInventoryID(record.ID).String() + "/dataset/", nil
-		},
-	}
+func TestShowInventoryNoHomeWithoutListingHome(t *testing.T) {
+	backend := Backend{NoHome: true}
 
 	completed := storedInventory(storage.InventoryCompleted)
 	shown, err := backend.showInventory(completed)
@@ -732,13 +727,5 @@ func TestShowInventoryNoHomeWithoutListingHomeAndResolver(t *testing.T) {
 	}
 	if shownInt.Resumable {
 		t.Fatalf("Resumable = true with missing resume reason, want false")
-	}
-
-	resolved, err := backend.resolveInventoryLocation(t.Context(), completed)
-	if err != nil {
-		t.Fatalf("resolveInventoryLocation: %v", err)
-	}
-	if !strings.HasPrefix(resolved, "gs://store/storages/") {
-		t.Fatalf("resolved location = %q, want gs://store/storages/...", resolved)
 	}
 }
