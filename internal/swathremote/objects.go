@@ -74,9 +74,17 @@ func OpenAnonymousObjects(ctx context.Context, location string, recorded []byte,
 	return openObjects(ctx, location, remote.Options{Anonymous: true}, recorded, cache)
 }
 
-// OpenObjectsFrom wraps a caller-supplied objfile.Opener with Varve's
-// concurrency bound, optional ByteCache, and snapshot pinning. closeStore,
-// when non-nil, is called once when the returned ObjectSource is closed.
+// OpenObjectsFrom is OpenObjects of the dataset root that store opens, a
+// caller's own. scope must identify that root: the provider, its endpoint when
+// it is not the usual one, the bucket or container, the prefix, and whose
+// access reads it where that decides what is read. It keys the bytes kept in
+// cache and is recorded in the pins, so two roots given one scope can be served
+// each other's bytes, and a root given another scope later refuses the
+// Snapshot it gave. It is recorded, so it must hold no credentials.
+//
+// closeStore, which may be nil, closes store. It is called once: when the
+// returned source is closed, or before OpenObjectsFrom returns an error because
+// recorded is refused. It is not called when store is nil.
 func OpenObjectsFrom(store objfile.Opener, scope string, closeStore func() error, recorded []byte, cache *objfile.ByteCache) (*ObjectSource, error) {
 	if store == nil {
 		return nil, errors.New("swathremote: opener is required")

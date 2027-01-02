@@ -240,9 +240,19 @@ func writtenVersion(handle storage.InventoryHandleRecord, metadata reader.Metada
 	return (handle.Managed || handle.Received) && !RemoteLocation(handle.Location) && metadata.InitialManifestSHA256 != nil
 }
 
-// RemoteOpener opens a remote dataset root through a caller-supplied
-// ObjectSource. Returning (nil, nil) falls back to the default provider
-// opener (swathremote.OpenObjects or OpenAnonymousObjects).
+// RemoteOpener opens the dataset root at location through an ObjectSource of
+// the caller's own. Returning (nil, nil) falls back to the default provider
+// opener (swathremote.OpenObjects or OpenAnonymousObjects). An error is final.
+//
+// It is asked for external locations too, on signed reads, and is not told
+// which locations are external. It must recognize those of its host's own
+// store, and refuse any other or answer it with (nil, nil), which reads it with
+// the default provider credentials. An unsigned read asks it only for an
+// inventory the record keeps.
+//
+// snapshot holds the pins recorded for the listing, or is nil at its first
+// read. The source must be restored from it (swathremote.OpenObjectsFrom), or a
+// file changed since is read and not refused.
 type RemoteOpener func(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache) (*swathremote.ObjectSource, error)
 
 // DatasetReads say how a listing is read: with the reader's limits.

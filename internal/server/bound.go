@@ -65,11 +65,16 @@ func NewBoundHandler(bind func(*http.Request) (Backend, error), logger *slog.Log
 type HandlerLimits struct {
 	SendAllowance time.Duration
 
-	// PlanSecret, when non-empty, derives the handler's refresh-plan signing
-	// key deterministically instead of generating a process-local random key,
-	// so multiple handlers configured with the same secret and a shared
-	// PlanUses implementation can verify one another's refresh plan tokens.
-	// When empty, a fresh random key is generated per handler.
+	// PlanSecret, when not empty, is what the key that signs the handler's
+	// refresh plans is derived from. The open-source program never sets it.
+	// Unset, each handler makes its own key in memory, and only the handler
+	// that issued a plan accepts it, as the contract says
+	// (api/v1/spec/api/beginPathRefresh.md).
+	//
+	// A host that sets it chooses otherwise: its handlers given one secret
+	// accept each other's plans, across processes and restarts. Such a host
+	// must also give their Backends one PlanUses, or a plan can be used once
+	// at each handler.
 	PlanSecret []byte
 }
 

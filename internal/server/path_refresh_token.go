@@ -24,9 +24,10 @@ const planLifetime = 24 * time.Hour
 // planClaimVersion is the form of the claim a plan token signs.
 const planClaimVersion = 5
 
-// planKey is the key of one handler's refresh plans. It is made with the
+// planKey is the key of a handler's refresh plans. It is made with the
 // handler and kept in memory alone, so none can be forged from what is on
-// disk.
+// disk, unless the host gives a secret to derive it from
+// (HandlerLimits.PlanSecret).
 type planKey [sha256.Size]byte
 
 func newPlanKey() planKey {
@@ -37,8 +38,10 @@ func newPlanKey() planKey {
 	return key
 }
 
+// planSecretLabel names what the key derived from a host's secret is for.
 const planSecretLabel = "varve refresh plan secret v1\x00"
 
+// planKeyFromSecret is the planKey of every handler given secret.
 func planKeyFromSecret(secret []byte) planKey {
 	sum := hmac.New(sha256.New, secret)
 	sum.Write([]byte(planSecretLabel))

@@ -207,8 +207,9 @@ var (
 )
 
 // handlerLife is what a handler keeps for its life. A refresh plan is made
-// and completed through one handler, so NewBoundHandler gives the
-// operations of every request the same one.
+// and completed through one handler, unless a host shares its plans
+// (HandlerLimits.PlanSecret), so NewBoundHandler gives the operations of every
+// request the same one.
 type handlerLife struct {
 	// planKey is what the refresh plans of every Backend are signed under.
 	planKey planKey
