@@ -6,8 +6,11 @@
 package listingread_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
@@ -50,4 +53,20 @@ func TestBucketPrefixRefreshDeclinesAReadThatLeftSomethingOut(t *testing.T) {
 	if after := record.Handle(t); after.ManifestSHA256 != before.ManifestSHA256 {
 		t.Fatalf("the inventory moved to %s, want it left at %s", after.ManifestSHA256, before.ManifestSHA256)
 	}
+}
+
+// TestBucketNamePageOfAVersionThatLostAFile deletes the file of rows a
+// prefix refresh wrote, which opening the version does not check: a page
+// above that prefix reads its own names elsewhere, needs the file to size
+// the prefix, and is refused as any read of a damaged listing is.
+func TestBucketNamePageOfAVersionThatLostAFile(t *testing.T) {
+	record := newBucketRecord(t, swathtest.LakeObjects(), "a/b/")
+	record.Store.Put("a/b/more", 53, "STANDARD")
+	record.Refresh(t, "a/b/")
+	if err := os.RemoveAll(filepath.Join(record.Handle(t).Location, "patches")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := record.Lister.Backend.Explore.ListEntries(t.Context(), record.ID, "", explore.EntriesRequest{Limit: 10})
+	swathtest.AssertUnusableInventory(t, err)
 }

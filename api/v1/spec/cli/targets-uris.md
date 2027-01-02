@@ -42,6 +42,25 @@ On this refusal the CLI never prints the word, including in the sentence, a step
 | `HEAD:REST` or a path | `?` is a name character. To address an object with such a key, type `STORAGE:KEY`, as in `archive:report?sig=x`. |
 | A stored name or description containing signature text | Varve prints it as it is in every format. The check applies only to typed addresses. |
 
+## Refuse an address without its colon
+
+An address typed without the colon of its scheme reads as a local path. With the signature check, and for the same operands and the prefix of `serve --allow-import-from`, the CLI refuses the words below. It looks only at a word with a `/` before its first `:`, or with a `/` and no `:`, that does not begin with `./`, `../` or a single `/`.
+
+| Word | Sentence |
+|---|---|
+| Begins with the name of a scheme, in any letter case (one Varve reads, or `http`, `https`, `ftp`, `sftp`, `ssh`, `nfs`, `smb`, `abfs` or `abfss`), and two or more slashes: `s3//KEY:SECRET@bucket`, `https//host/x` | `"s3//[redacted]" has no colon after its scheme: an address begins s3://[redacted]`, the second scheme in lower case |
+| Has `NAME:SECRET@` directly after such a word and one slash, or directly after two slashes anywhere: `s3/KEY:SECRET@bucket`, `data//KEY:SECRET@bucket` | `"s3/[redacted]" may hold a credential, so it is not read as a path` |
+
+NAME has no `/` or `:`. SECRET may have either. All that follows the slashes prints as `[redacted]`.
+
+The refusal is a [command-line mistake](errors.md#command-line-mistakes) with exit 2. It calls no operation. Where the operand can be a local path (a TARGET, a PATH or a LOCATION), a step says how to name a real folder of such a name: `to name a local folder: type it with ./ before it, or its full path`. A word that begins with `//` is already a full path: type it with one `/`.
+
+A TARGET, PATH, LOCATION, STORAGE or `--allow-import-from` prefix that begins with `NAME:SECRET@`, where NAME can be neither a slug nor an ID (an uppercase key, an email address, `file`), prints as `[redacted]@` and what follows its last `@` in a message that it is no such operand or is not there, as in `"[redacted]@bucket" is not a TARGET`. A refusal of a LOCATION calls it `the location`. This hides text and refuses nothing more: as a PATH or a LOCATION the word is still a local name, and a folder that is there prints by its path, except in [text relayed from the conversion of a report](output-formats.md#--verbose). A NAME of one letter may be a drive and is not hidden. A scheme before `/`, as in `file:/home/u@h`, is no NAME: such a word prints [as an address does](errors.md#command-line-mistakes). It does not apply to other operands or to the values of other flags.
+
+These rules never refuse or hide a `HEAD:REST` whose `HEAD` can be a slug or an ID, as in `work:a@b`, `archive:report@v2`, `devbox:/mnt/a@b` or `backup:2026@host`.
+
+Outside the first row, they do not cover a mistyped address with no `@` (`KEY:SECRET/path`), one whose head is a valid slug (`minioadmin:SECRET@bucket`, of which a TARGET whose HEAD is not recorded prints the head, and a PATH the whole word), percent-encoded separators, backslashes in place of slashes, a space before the scheme, or a signature in a word read as a local path (`report?X-Amz-Signature=x`), which the signature check does not read.
+
 ## Resolve a supported URI target
 
 | URI target after the scheme and signature checks | Path it names |

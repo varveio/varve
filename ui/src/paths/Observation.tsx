@@ -7,20 +7,26 @@ import { FilesystemSizeText } from "../components/PathList";
 import { SizeText } from "../components/PathRowParts";
 import type { RefreshSource } from "../inventories/model";
 import { Button } from "../components/ui/button";
+import { listsNothing, type Measure, type PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
 import type { components } from "../api/v1.gen";
 import { readGaps } from "./coverage";
 import { sizeLabel } from "../overview/cost";
-import { formatBytes, idSizeBasis, lengthLabel, ON_DISK, savedSizeBound, type SizeBasis, swathRunSuffix } from "./metrics";
+import { formatBytes, idSizeBasis, lengthLabel, ON_DISK, savedSizeBound, type SizeBasis, swathRunSuffix, unsizedNote } from "./metrics";
 import { ExactTime, isAfter, RelativeTime, utcDate, utcTime } from "./RelativeTime";
 
 function label(value: string) {
   return value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
 }
 
+/** measuresSubtree says whether a measurement is of a folder and all in it, not of one entry. */
+function measuresSubtree(row: Pick<PathRow, "kind">) {
+  return row.kind === "directory" || row.kind === "prefix" || row.kind === "object_and_prefix";
+}
+
 /** observationFacts lists a path's nullable measurements and refresh age, each with its contract field. */
 export function observationFacts(row: PathRow, basis: SizeBasis = idSizeBasis(row.storage_id)) {
-  const inclusive = row.kind === "directory" || row.kind === "prefix" || row.kind === "object_and_prefix";
+  const inclusive = measuresSubtree(row);
   const bound = inclusive && savedSizeBound(row);
   const size = inclusive ? row.stats?.bytes : row.exact?.bytes;
   const allocated = inclusive ? row.stats?.allocated_bytes : row.exact?.allocated_bytes;
@@ -114,8 +120,11 @@ export type ListingToggle = { controls: string; expanded: boolean; onToggle(): v
 
 /** HeaderLineProps are what one location's header line is read from. */
 type HeaderLineProps = {
+  /** What an inventory in use counts here, which the line gives in place of the row's own measurement (countedInUse); `pending` until it is read. */
+  counted?: Counted | "pending";
   /** What ends the line after its source, such as a machine's count of its Filesystems. */
   end?: ReactNode;
+  /** What the figures are on, where the page does not already say: a machine, or one Filesystem of the page's machine. */
   machine?: string;
   /** The path's own read; without it the line says only `end`. */
   row?: PathRow;
@@ -132,28 +141,76 @@ type HeaderLineProps = {
   sizeBasis?: SizeBasis;
 };
 
+/** Counted is what the inventory in use counts at a place, and the time the inventory is of. */
+export type Counted = { subtree: Measure; observed_at: string };
+
 /**
- * HeaderLine is a location's one header line: one fact from the path's own last refresh. A
- * measurement is its size, file count and age, ending at its source, its figures plain whatever
- * the refresh could not open. A root listed with no measurement says so; otherwise the path was
- * not refreshed. The line never mixes sources: when the attached run is newer than
- * the refresh, a second line says so. It reads the same on every view.
+ * countedInUse is what the header of a registered folder gives in place of the folder's own
+ * measurement, so that it agrees with the views under it: what the inventory in use (`inventoryID`)
+ * counts there, from the page's usage read. It is undefined where the folder's own measurement is
+ * in that inventory, whose figures it then has, or is all there is: nothing was measured, no
+ * inventory is in use, or the inventory lists nothing there, lists a file or another disk, whose
+ * subtree counts nothing, or was refused. The usage read names the inventory it is of, which a
+ * page open since before `inventory use` learns from it first. Once an inventory is put in use on
+ * the page itself, the answer kept from the one before is not its count: until the read is made
+ * again it is pending, and where that fails there is none.
  */
-export function HeaderLine({ cost, end, listing, machine, overviewHref, row, refresh, run, sizeBasis }: HeaderLineProps) {
-  const newerRun = run && row?.current_through && isAfter(run.currentThrough, row.current_through) ? run : undefined;
-  const own = row ? lineParts({ listing, overviewHref, row, refresh, run, sizeBasis }) : [];
+export function countedInUse(row: PathRow | undefined, inventoryID: string | null, usage: { data?: PathUsage; isError: boolean; isFetching: boolean; isLoading: boolean }): Counted | "pending" | undefined {
+  const answer = usage.isError ? undefined : usage.data;
+  if (!row || !(measuresSubtree(row) || row.kind === "absent") || inventoryID === null) return undefined;
+  if (answer && usage.isFetching && answer.inventory_id !== inventoryID) return "pending";
+  if (row.observation_inventory_id === (answer?.inventory_id ?? inventoryID)) return undefined;
+  if (usage.isLoading) return "pending";
+
+  const folder = answer && !listsNothing(answer) && answer.issue !== "nested_mount" && (answer.kind === null || measuresSubtree(answer));
+  return folder ? answer : undefined;
+}
+
+/**
+ * HeaderLine is a location's one header line: one fact from the path's own last refresh, or from
+ * the inventory in use where the two are different measurements (`counted`), when a line under it
+ * gives the path's own if its figures differ. A measurement is its size, file count and age, ending
+ * at its source, its figures plain whatever the refresh could not open. A root listed with no
+ * measurement says so; otherwise the path was not refreshed. A line under it says what its size
+ * leaves out (unsizedNote). The line never mixes sources: when the attached run is newer than the
+ * refresh the line is of, a last line says so. It reads the same on every view.
+ */
+export function HeaderLine({ cost, counted, end, listing, machine, overviewHref, row, refresh, run, sizeBasis = row && idSizeBasis(row.storage_id) }: HeaderLineProps) {
+  const read = counted === "pending" ? undefined : counted;
+  const newerRun = !counted && run && row?.current_through && isAfter(run.currentThrough, row.current_through) ? run : undefined;
+  const own = counted === "pending" ? [<span aria-hidden className="animate-pulse rounded-md bg-muted scope-strip-skeleton" data-slot="skeleton" />]
+    : read ? [figureText(sizeBasis, read.subtree.size_bytes, read.subtree.allocated_bytes, read.subtree.file_count), <ListingWords listing={listing}>inventory of <ExactDate value={read.observed_at} /></ListingWords>]
+    : row ? lineParts({ listing, overviewHref, row, refresh, run, sizeBasis }) : [];
   // What another read says arrives later, so it ends the line and moves nothing already shown: the
   // estimate, for a path with figures to price, or one below the root never refreshed, as show prices it.
-  const late = cost && row && (row.kind != null || row.path !== "") && own.length > 0 ? [cost] : [];
+  const late = cost && counted !== "pending" && row && (row.kind != null || row.path !== "") && own.length > 0 ? [cost] : [];
   const parts = [...own, ...late, ...(end ? [end] : [])];
+  const unsized = counted === "pending" ? undefined : unsizedNote(sizeBasis, read ? read.subtree : row?.stats);
+  const apart = read && row?.stats && row.observed_at && !sameFigures(sizeBasis, read.subtree, row.stats) ? row.stats : undefined;
 
   return <div className="flex min-w-0 flex-col gap-1">
     <p aria-label="Path facts" className="header-line">
       {machine && <>On {machine} · </>}
       {parts.map((part, index) => <Fragment key={index}>{index > 0 && " · "}{part}</Fragment>)}
     </p>
+    {unsized && <p className="meta m-0">{unsized}</p>}
+    {apart && <p className="meta m-0">This path's last measurement in the record is {figureText(sizeBasis, apart.bytes, apart.allocated_bytes ?? null, apart.count)}, taken <RelativeTime value={row!.observed_at!} />.</p>}
+    {read && row?.kind === "absent" && row.observed_at && <p className="meta m-0">Missing when last refreshed, <RelativeTime value={row.observed_at} />.</p>}
     {newerRun && <p className="meta m-0">A newer inventory is in use. {vocabulary["inventory-date"].term}: <RelativeTime value={newerRun.publishedAt} />.{refresh && ` ${newerRunWords(refresh)}`}</p>}
   </div>;
+}
+
+/** sameFigures says whether an inventory counts what a measurement did: as many files, and as much in the size the page shows. */
+function sameFigures(basis: SizeBasis | undefined, counted: Measure, own: NonNullable<PathRow["stats"]>) {
+  return counted.file_count === own.count && (basis === "allocated" ? counted.allocated_bytes === (own.allocated_bytes ?? null) : counted.size_bytes === own.bytes);
+}
+
+/** figureText is a header line's figure, `3.4 MiB on disk in 401 files`: a Filesystem's both sizes, a Bucket's one. */
+function figureText(basis: SizeBasis | undefined, size: number | null, allocated: number | null, files: number | null | undefined) {
+  return <>
+    <span className="header-figure">{basis === "allocated" ? <FilesystemSizeText length={size} onDisk={allocated} /> : <SizeText value={formatBytes(size)} />}</span>
+    {typeof files === "number" && <> in <span className="header-figure">{files.toLocaleString()}</span> {files === 1 ? "file" : "files"}</>}
+  </>;
 }
 
 /** ExactDate is a day as a header line says it, "6 Dec 2026", its time in the hover. */
@@ -198,7 +255,7 @@ function stateParts({ listing, overviewHref, row, refresh, run, sizeBasis = idSi
   if (row.kind === "absent") return ["Missing when last refreshed", observed].filter(Boolean);
 
   // A Filesystem's figure is both of its sizes, either one known; a Bucket's is its one size.
-  const inclusive = row.kind === "directory" || row.kind === "prefix" || row.kind === "object_and_prefix";
+  const inclusive = measuresSubtree(row);
   const measured = inclusive ? row.stats : row.exact;
   const size = measured?.bytes ?? null;
   const allocated = measured?.allocated_bytes ?? null;
@@ -206,14 +263,7 @@ function stateParts({ listing, overviewHref, row, refresh, run, sizeBasis = idSi
   const files = inclusive ? row.stats?.count : null;
   if (size === null && !(filesystem && allocated !== null)) return [<ListingWords listing={fromRun ? listing : undefined}>Refreshed <RelativeTime value={row.observed_at ?? ""} /></ListingWords>];
 
-  const figure = filesystem ? <FilesystemSizeText length={size} onDisk={allocated} /> : <SizeText value={formatBytes(size)} />;
-  return [
-    <>
-      <span className="header-figure">{figure}</span>
-      {typeof files === "number" && <> in <span className="header-figure">{files.toLocaleString()}</span> {files === 1 ? "file" : "files"}</>}
-    </>,
-    observed,
-  ].filter(Boolean);
+  return [figureText(sizeBasis, size, allocated, files), observed].filter(Boolean);
 }
 
 /**
@@ -243,7 +293,7 @@ export function ReadGaps({ exclusions, href, onOpen }: { exclusions: PathRow["ex
  * and evidence behind the facts.
  */
 export function RefreshDetails({ children, id, row }: { children?: ReactNode; id?: string; row: PathRow }) {
-  const modifiedAt = row.kind === "directory" || row.kind === "prefix" || row.kind === "object_and_prefix"
+  const modifiedAt = measuresSubtree(row)
     ? row.stats?.modified_at
     : row.exact?.modified_at;
 

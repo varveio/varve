@@ -126,7 +126,7 @@ When WORD is a key, two steps come before the one that names the help:
 | Step | Text |
 |---|---|
 | `to count the values of an attribute` | `--facet @WORD` |
-| `to count the values of a tag` | `varve find TARGET FLAGS --group-by WORD`, which counts the same paths, as [below](#print-an-empty-result) |
+| `to count the values of a tag` | `varve find TARGET FLAGS --group-by WORD`, which counts the same paths, as [below](#print-an-empty-result). For a TARGET printed with `[redacted]`, [no command](../errors.md#command-steps) |
 
 ## Print an empty result
 

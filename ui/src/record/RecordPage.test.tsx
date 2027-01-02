@@ -236,6 +236,28 @@ it("dims the old rows and marks the list busy while a new query is asked", async
   expect(panel.getAttribute("aria-busy")).toBeNull();
 });
 
+it("dims what the last totals leave out while the totals of a new query are read", async () => {
+  const user = userEvent.setup();
+  const measured = directory(200, 4);
+  renderRecord({ paths: [registered(archive, "a/", { tags: { project: "atlas" }, observation: { ...measured, subtree: { ...measured.subtree!, unsized_files: 3 } } }), registered(archive, "b/", { tags: { project: "other" }, observation: directory(100, 1) })], storage: [archive] });
+  const note = await screen.findByText("Sizes exclude 3 files with no recorded length.");
+  expect(note.hasAttribute("data-stale")).toBe(false);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const served = vi.mocked(fetch).getMockImplementation()!;
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) as { filter?: { query?: string }; group_figures?: string } : {};
+    if (body.filter?.query === "project:other" && body.group_figures === "record") await held;
+    return served(input, init);
+  }));
+  await user.type(screen.getByRole("searchbox", { name: "Search and filter paths" }), "project:other{Enter}");
+
+  await waitFor(() => expect(rowNames()).toEqual(["b/"]));
+  expect(note.hasAttribute("data-stale")).toBe(true);
+  release();
+  await waitFor(() => expect(screen.queryByText(/with no recorded length/)).toBeNull());
+});
+
 it("keeps the page still when a value is chosen at the top of the page", async () => {
   renderRecord({ paths: fiveKeys });
   await valueRows();
@@ -889,10 +911,10 @@ it("merges mixed storage size order across server pages using the numbers shown"
   expect(listQueries().filter((query) => query.sort === "on_disk").map((query) => query.cursor)).toEqual([undefined, "c-1", "c-2"]);
 });
 
-it("shows the size of the files, never space on disk, for a Filesystem of no machine", async () => {
-  const observation = directory(200, 1);
+it("shows the size of the files, never space on disk, for a Filesystem of no machine, and once how many files the sizes leave out", async () => {
+  const observation = directory(200, 4);
   const paths = [
-    registered(analytics, "events", { observation: { ...observation, subtree: { ...observation.subtree!, allocated_bytes: null } } }),
+    registered(analytics, "events", { observation: { ...observation, subtree: { ...observation.subtree!, allocated_bytes: null, unsized_files: 3 } } }),
     registered(archive, "object/", { observation: directory(100, 1) }),
   ];
   const sizes = () => [...screen.getByRole("list", { name: "Registered path list" }).querySelectorAll('[data-label="Size"]')].map((cell) => cell.textContent);
@@ -904,6 +926,7 @@ it("shows the size of the files, never space on disk, for a Filesystem of no mac
   expect(listQueries().map((query) => query.sort)).toEqual(["file_size"]);
   expect(screen.getByRole("button", { name: /^Sort by size/ }).textContent).toBe("Size");
   await waitFor(() => expect(screen.getByTestId("all-row").querySelector('[data-label="Size"]')?.textContent).toBe("300 B"));
+  expect(screen.getByText("Sizes exclude 3 files with no recorded length.")).toBeTruthy();
 
   // Beside a machine's Filesystem, each still shows its own size, in one order.
   cleanup();
@@ -911,11 +934,12 @@ it("shows the size of the files, never space on disk, for a Filesystem of no mac
   await recordList();
   expect(rowNames()).toEqual(["events", "local", "object/"]);
   expect(sizes()).toEqual(["200 B", "150 B", "100 B"]);
+  expect(await screen.findByText("Sizes exclude 3 files with no recorded length.")).toBeTruthy();
 });
 
 it("groups by the size of the files, named Size, for a Filesystem of no machine, and by the apparent size beside a machine's", async () => {
   const observation = directory(4096, 1);
-  const paths = [registered(analytics, "events", { tags: { owner: "data" }, observation: { ...observation, subtree: { ...observation.subtree!, allocated_bytes: null } } })];
+  const paths = [registered(analytics, "events", { tags: { owner: "data" }, observation: { ...observation, subtree: { ...observation.subtree!, allocated_bytes: null, unsized_files: 3 } } })];
   const total = () => screen.getByRole("rowheader", { name: "data" }).closest("tr")!.querySelector(".group-total")!.textContent;
   const grouped = (queries: Array<{ group_by?: string[] | null; group_sort?: string | null }>) => queries.filter((query) => query.group_by?.includes("owner")).map((query) => query.group_sort);
   const alone = renderRecord({ paths, search: { group: "t:owner", measure: "size" }, storage: [analytics, archive] });
@@ -925,6 +949,7 @@ it("groups by the size of the files, named Size, for a Filesystem of no machine,
   expect(screen.getByRole("button", { name: /^Sort by size/ })).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "Measure" }).textContent).toContain("Size");
   expect(grouped(alone.queries)).toEqual(["size"]);
+  expect(within(screen.getByRole("note", { name: "What these figures leave out" })).getByText("Sizes exclude 3 files with no recorded length.")).toBeTruthy();
 
   cleanup();
   const mixed = renderRecord({ paths, search: { group: "t:owner", measure: "size" }, storage: [analytics, work] });

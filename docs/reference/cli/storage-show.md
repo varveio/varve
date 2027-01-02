@@ -45,7 +45,7 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 - Slug: When set, show the storage’s short name.
 - ID: `id`
 - Kind: `kind`
-- Protocol: For a Bucket, show `protocol`.
+- Protocol: For a Bucket, or a Filesystem added by its address, show `protocol`.
 - URI: `uri`
 - Machine: For a Filesystem, name the machine that owns it.
 - Path: For a Filesystem, show `filesystem.path`.
@@ -63,7 +63,7 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 - Volume space: When the inventory in use measured the Filesystem’s disk space, show its available and total space.
 - Cloud account: For a Bucket, show the linked account or `none`.
 - Access: With anonymous access enabled, print `anonymous`.
-- Reader: For a Bucket, `reader`: `client` or `server`.
+- Reader: For a Bucket or listable remote Filesystem, `reader`: `client` or `server`.
 - Region, Endpoint URL and others: For a Bucket, one line for each option it has, by the option’s label.
 - Cost estimate: For an assumed tariff or Cloudflare R2 or Backblaze B2 rates, name the price list used for the Bucket.
 - Location: For GCS with a recorded location, show it with its location type and data regions when present.

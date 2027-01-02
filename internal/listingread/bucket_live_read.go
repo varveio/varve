@@ -129,7 +129,7 @@ func (source *liveReads) LiveBucketUsage(ctx context.Context, bucket storage.Buc
 
 	if !storagepath.IsKeyPrefix(path) {
 		found, err := lister.Lookup(ctx, []byte(path))
-		if bucket.PublicEndpoint() && err == nil && found.State == listing.LookupUnknown {
+		if err == nil && found.State == listing.LookupUnknown && (bucket.PublicEndpoint() || errors.Is(found.Reason, listing.ErrNotFound)) {
 			err = found.Reason
 		}
 		facts := explore.LiveRead{Finished: storage.Instant(time.Now())}
@@ -146,11 +146,7 @@ func (source *liveReads) LiveBucketUsage(ctx context.Context, bucket storage.Buc
 
 	walk := &liveBucketWalk{Lister: lister, bucket: bucket, id: id, budget: budget, counts: storage.LiveProgress{Phase: "listing"}}
 	input.Reference = time.Now().UTC()
-	objects := usage.Walked(walk)
-	if bucket.PublicEndpoint() {
-		objects = usage.WalkedPublicBucket(walk)
-	}
-	result, err := usage.Compute(ctx, usage.Run{Objects: objects}, input)
+	result, err := usage.Compute(ctx, usage.Run{Objects: usage.Walked(walk)}, input)
 	if path == "" || walk.counts.Entries > 0 {
 		walk.facts.Kind = new(explore.EntryKindPrefix)
 	}

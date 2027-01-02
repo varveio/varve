@@ -1,4 +1,5 @@
 import { costWords } from "../overview/cost";
+import { unsizedNote } from "../paths/metrics";
 import { utcDate } from "../paths/RelativeTime";
 import { type GroupAnswer, groupCostBounded, type Grouping, type ListBasis, measureLabel, type PathGroup, storageMeasure } from "./group";
 import type { PathFigures } from "./model";
@@ -79,18 +80,21 @@ export function groupCostNotes(answer: GroupAnswer) {
 
 /**
  * GroupNotes are the notes under a grouped table of a storage measure: one for each kind of path
- * that adds no figure of its own, and under costs, what the amounts are and leave out. It says
- * nothing where the figures are whole.
+ * that adds no figure of its own, under sizes the files they leave out (unsizedNote), and under costs,
+ * what the amounts are and leave out. It says nothing where the figures are whole.
  */
-export function GroupNotes({ answer, basis, group }: { answer: GroupAnswer; basis: ListBasis; group: Grouping }) {
+export function GroupNotes({ answer, basis, group, headerNote }: { answer: GroupAnswer; basis: ListBasis; group: Grouping; headerNote?: string }) {
   if (!storageMeasure(group.measure)) return null;
 
   const notes = answer.summary ? figureNotes(answer.summary, measureLabel(group.measure, basis), listedNothing(answer.rows)) : [];
   const costs = group.measure.kind === "cost" ? groupCostNotes(answer) : [];
-  if (notes.length === 0 && costs.length === 0) return null;
+  const found = group.measure.kind === "size" ? unsizedNote(basis, answer.summary) : undefined;
+  const unsized = found === headerNote ? undefined : found;
+  if (notes.length === 0 && costs.length === 0 && !unsized) return null;
 
   return <div aria-label="What these figures leave out" className="group-notes" role="note">
     {notes.map((note) => <p className="group-note" key={note.kind}>{note.text}</p>)}
+    {unsized && <p className="group-note">{unsized}</p>}
     {costs.length > 0 && <p className="group-note">{costs.join(" ")}</p>}
   </div>;
 }

@@ -134,9 +134,10 @@ properties:
     allOf:
       - $ref: 'StorageReader.yaml'
     description: >-
-      Sets a Bucket's `Storage.reader`. Refused for a Filesystem
-      with `INVALID_REQUEST`, and as a change to `client` while the
-      server lists the Bucket with `INVENTORY_ACTIVE`.
+      Sets the `Storage.reader` of a Bucket or listable remote
+      Filesystem. Refused for any other Filesystem with
+      `INVALID_REQUEST`, and as a change to `client` while the server
+      lists the storage with `INVENTORY_ACTIVE`.
     x-go-type: wire.Field[StorageReader]
     x-go-type-import:
       path: github.com/varveio/varve/internal/wire

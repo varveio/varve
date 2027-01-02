@@ -38,7 +38,7 @@ The operation makes the checks that need no such read, starts the work, and answ
 
 - An active status is `pending`, `running` or `canceling`. `progress` beside it shows how far the work has got.
 - The first answer decides only what is refused before the work starts. What the work finds wrong is in the `error` of what is polled, in the shape of any error, with the code and the details a refusal would have.
-- A repeat of the request while the work runs starts nothing: it answers the same work, with `created` or `changed` false. A request for other work in its place is `INVENTORY_IN_PROGRESS` (409).
+- A repeat of the request while the work runs starts nothing. It answers the same work, with `created` or `changed` false, with two exceptions: `resumeInventory` refuses it with `INVENTORY_NOT_RESUMABLE` (409), and `createInventory` refuses a report conversion [that is not pinned](createInventory.md#check-the-request) with `INVENTORY_IN_PROGRESS` (409). A request for other work in its place is `INVENTORY_IN_PROGRESS` (409).
 - `cancelInventory` asks the work to stop, and answers at once too. The work can still complete.
 - No such work has a time limit. When the server stops, the work ends `interrupted`. An analysis is then not known (`analysis` null), and the client runs it again.
 - A client polls about once a second. A poll that gets no answer, or 502, 503 or 504, says nothing of the work, which goes on: the client asks again, less often each time.
@@ -79,7 +79,7 @@ An absent parameter is an absent member, and the parameter says what that means.
 
 An answer always writes a time in RFC 3339 in UTC with nine fractional digits, as in `2026-11-25T16:48:41.192735000Z`.
 Varve truncates every time it keeps to the microsecond, its own and those a source gave, so the last three digits are zeros. It never rounds a time up.
-A time that an earlier release recorded keeps the digits it was recorded with. Two times compare as text.
+A time that an earlier release recorded is cut to the microsecond when the record is converted. Two times compare as text.
 A request spells a time as a `TimestampInput`, which is read as given.
 
 ## IDs and slugs

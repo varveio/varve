@@ -2901,7 +2901,7 @@ components:
         | `FORBIDDEN` | 403 | The credential does not allow this | |
         | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
         | `NOT_FOUND` | 404 | No such route | |
-        | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage`: as the request named it, but for what may be a credential in an address given in its place, which is `[redacted]` in the message too |
+        | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage`: as the request named it, but for what is `[redacted]` in it and in the message: at least the user information of an address given in its place |
         | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
         | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
         | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it); `folder_path`, the key prefix a read would answer for, where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash (*A Bucket path without its final slash* in spec/api/wire-rules.md) |
@@ -3024,9 +3024,9 @@ components:
         fractional digits. Varve truncates an instant it keeps to the
         microsecond, never rounding it up, so the last three digits are
         zeros, and pads a time that a source gave with less precision with
-        zeros. An instant that an earlier release recorded keeps the digits
-        it was recorded with. A request spells an instant as a
-        `TimestampInput`.
+        zeros. An instant that an earlier release recorded is cut to the
+        microsecond when the record is converted. A request spells an
+        instant as a `TimestampInput`.
       pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z$'
       example: '2026-11-25T16:48:41.192735000Z'
       # For the Go generator alone: Go's own time type drops trailing zeros.
@@ -7510,8 +7510,8 @@ components:
           type: string
           minLength: 1
           description: >-
-            The name of the way the rows were made, `sample-frozen-22`
-            in this version, or `sample-estimate-16` for an estimate
+            The name of the way the rows were made, `sample-frozen-24`
+            in this version, or `sample-estimate-18` for an estimate
             (`PathPatterns.estimate`). It is another name wherever an analysis may
             give other rows, or other field details, for the
             same inventory: a client that keeps an answer compares the
@@ -7774,7 +7774,7 @@ components:
           allocated_bytes: null
           unsized_files: 0
           unmeasured_entries: 0
-        algorithm_version: sample-frozen-22
+        algorithm_version: sample-frozen-24
         sampled_file_count: 310
         candidate_count: 2
         caps: []
@@ -9814,7 +9814,7 @@ components:
       properties:
         reachable:
           type: boolean
-          description: Whether the provider answered the read.
+          description: Whether the Bucket was read. It is false when the provider answered and refused.
         reason:
           type: string
           nullable: true
@@ -9976,9 +9976,10 @@ components:
           allOf:
             - $ref: '#/components/schemas/StorageReader'
           description: >-
-            Sets a Bucket's `Storage.reader`. Refused for a Filesystem
-            with `INVALID_REQUEST`, and as a change to `client` while the
-            server lists the Bucket with `INVENTORY_ACTIVE`.
+            Sets the `Storage.reader` of a Bucket or listable remote
+            Filesystem. Refused for any other Filesystem with
+            `INVALID_REQUEST`, and as a change to `client` while the server
+            lists the storage with `INVENTORY_ACTIVE`.
           x-go-type: wire.Field[StorageReader]
           x-go-type-import:
             path: github.com/varveio/varve/internal/wire

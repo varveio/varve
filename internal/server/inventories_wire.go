@@ -341,6 +341,10 @@ func (slot inventoryErrorSlot) body(record storage.InventoryRecord, recorded sto
 		}
 	}
 
+	if reason == "unknown" && record.ReportFormat != "" {
+		message = "the report could not be converted; the lister's log on the server's machine may say why"
+	}
+
 	if result := record.Result; reason == storage.UseRefusedEmptyListing && result != nil && result.FileCount != nil && *result.FileCount > 0 {
 		message = "it lists no files of your own, and the inventory in use has some"
 	}

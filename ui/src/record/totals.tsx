@@ -6,8 +6,8 @@ import type { RowColumns } from "../components/PathList";
 import { Skeleton } from "../components/ui/skeleton";
 import { sizeLabel, bytesOf } from "../overview/cost";
 import type { Field } from "./fields";
-import type { SizeBasis } from "../paths/metrics";
-import { insideFilter, type PathSummary, type RecordFilters, type RecordRow, rowDisplaySize, rowFiles } from "./model";
+import { type SizeBasis, unsizedNote } from "../paths/metrics";
+import { insideFilter, type PathSummary, type RecordFilters, type RecordRow, rowAllocated, rowFiles, rowSize } from "./model";
 import { recordKeys } from "./reads";
 
 type GroupAttribute = components["schemas"]["PathGroupAttribute"];
@@ -52,13 +52,16 @@ export function keyTotal(key: string, figures: GroupAttribute | undefined): { va
 
 /**
  * AllRow is the list's first row, pinned above the paths: how many match, the objects under them
- * each counted once, and each attribute column's total by its key's natural operation.
+ * each counted once, and each attribute column's total by its key's natural operation. Its figures
+ * hold every row's, so a line under it says what the sizes here leave out.
  */
-export function AllRow({ basis, columns, filters, total }: {
+export function AllRow({ basis, columns, filters, headerNote, total }: {
   /** The one size the listed storages show; undefined where they show both. */
   basis?: SizeBasis;
   columns: RowColumns;
   filters: RecordFilters;
+  /** What the page's header already says its size leaves out: it is said again here only of another count. */
+  headerNote?: string;
   total: number;
 }) {
   const keys = columns.fields.filter((field) => field.kind === "attribute").map((field) => field.key);
@@ -67,6 +70,7 @@ export function AllRow({ basis, columns, filters, total }: {
   const size = !value || !basis ? null : bytesOf(value, basis);
   const unmeasured = value ? Math.max(value.truncated_count, value.size_unknown_count) : 0;
   const bound = unmeasured > 0;
+  const unsized = unsizedNote(basis, value);
   const sizeTitle = !basis ? "Some storage here shows space on disk and some shows size, so they are not added together"
     : `Objects under these paths, each counted once, under the outermost path its last refresh measured${size !== null ? `: ${size.toLocaleString()} bytes` : ""}${bound ? `, at least, since ${unmeasured.toLocaleString()} ${unmeasured === 1 ? "path is" : "paths are"} not fully measured` : ""}`;
   // Placeholders stand in until the first totals arrive; totals of the filters before are dimmed while the new ones are read.
@@ -82,7 +86,7 @@ export function AllRow({ basis, columns, filters, total }: {
     return <span key={`a:${field.key}`} className="numeric-cell key-cell" data-label={field.key} title={title}>{totals.isPending ? figure.op && loading("3.5em") : text}</span>;
   };
 
-  return <div aria-label="Totals of the matching paths" className="path-subgrid path-list-row all-row" data-stale={totals.isPlaceholderData || undefined} data-testid="all-row" role="group">
+  return <><div aria-label="Totals of the matching paths" className="path-subgrid path-list-row all-row" data-stale={totals.isPlaceholderData || undefined} data-testid="all-row" role="group">
     <div className="path-identity"><span className="all-row-name">All</span> <span className="secondary">{total.toLocaleString()} registered {total === 1 ? "path" : "paths"}</span></div>
     {columns.kindTag && <span />}
     {columns.project && <span className="project-cell" />}
@@ -94,7 +98,8 @@ export function AllRow({ basis, columns, filters, total }: {
     {columns.registered && <span />}
     {columns.modified && <span />}
     {columns.refreshed && <span />}
-  </div>;
+  </div>
+  {unsized && unsized !== headerNote && <p className="all-row-note meta px-3 py-2" data-stale={totals.isPlaceholderData || undefined}>{unsized}</p>}</>;
 }
 
 /**
@@ -109,10 +114,18 @@ function csvCell(value: unknown) {
   return /[",\r\n]/.test(text) ? `"${text.replaceAll("\"", "\"\"")}"` : text;
 }
 
-/** rowsCSV writes the loaded rows with raw values: sizes in bytes, times in RFC 3339, each key column's value. */
+/**
+ * rowsCSV writes the loaded rows with raw values: sizes in bytes, times in RFC 3339, each key
+ * column's value. The size columns, what each size leaves out and the coverage have the names and
+ * values of `varve paths -o tsv`, whichever size the list shows; an unknown value is an empty cell.
+ * Every header is unique: a key that an earlier column is headed by is written `KIND:KEY`, which no
+ * key can be, since `:` is outside the key grammar.
+ */
 export function rowsCSV(rows: RecordRow[], fields: Field[]) {
-  const head = ["storage", "path", "description", "size_bytes", "files", "registered_at", ...fields.map((field) => field.key)];
-  const lines = rows.map((row) => [row.storageName, row.path, row.description, rowDisplaySize(row), rowFiles(row), row.registered_at,
+  const head = ["storage", "path", "description", "size_bytes", "allocated_bytes", "unsized_files", "unmeasured_entries", "coverage", "files", "registered_at"];
+  for (const { kind, key } of fields) head.push(head.includes(key) ? `${kind}:${key}` : key);
+  const lines = rows.map((row) => [row.storageName, row.path, row.description, rowSize(row), rowAllocated(row), row.stats?.unsized_files, row.stats?.unmeasured_entries, row.coverage,
+    rowFiles(row), row.registered_at,
     ...fields.map((field) => field.kind === "tag" ? row.tags?.[field.key]?.value : row.attributes?.[field.key])]);
   return [head, ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }

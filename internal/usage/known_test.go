@@ -14,7 +14,8 @@ import (
 // that a listing records and counts beside each sum what it leaves out: a
 // file of no recorded blocks, a file of no recorded length and the root,
 // whose own blocks no listing records. The file of no length is in no
-// size band and no largest file.
+// size band and no largest file, and among the heaviest, by their blocks,
+// it is an unsized file.
 func TestFilesystemMeasureAddsWhatIsKnown(t *testing.T) {
 	sized := localEntry("data/a", 4096, nil)
 	sized.Size = new(int64(5))
@@ -23,7 +24,7 @@ func TestFilesystemMeasureAddsWhatIsKnown(t *testing.T) {
 	unsized := localEntry("data/c", 8192, nil)
 	entries := entryWalker{localEntry("data/", 512, nil), sized, blockless, unsized}
 
-	result, err := Compute(t.Context(), Run{Objects: WalkedLengths(entries, nil)}, Request{Parts: AllParts, FilesystemMeasures: true, Components: true})
+	result, err := Compute(t.Context(), Run{Objects: WalkedLengths(entries, nil)}, Request{Parts: AllParts, FilesystemMeasures: true, Components: true, Largest: true, Ranking: RankByAllocation})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,6 +37,17 @@ func TestFilesystemMeasureAddsWhatIsKnown(t *testing.T) {
 	}
 	if !result.Scoped.SizeKnown() || !result.Scoped.Allocation.Recorded() {
 		t.Errorf("scoped = %+v, want both sizes known", result.Scoped)
+	}
+
+	heaviest := result.Heaviest.Files
+	if len(heaviest) != 2 || heaviest[0].Key != "data/c" || heaviest[1].Key != "data/a" {
+		t.Fatalf("heaviest files = %+v, want data/c, then data/a", heaviest)
+	}
+	if want := (Measure{Objects: 1, Unsized: 1, Allocation: Allocation{Bytes: 8192, Known: 1}}); heaviest[0].Measure != want {
+		t.Errorf("heaviest file of no length = %+v, want %+v", heaviest[0].Measure, want)
+	}
+	if want := (Measure{Objects: 1, Bytes: 5, Allocation: Allocation{Bytes: 4096, Known: 1}}); heaviest[1].Measure != want {
+		t.Errorf("heaviest file of 5 bytes = %+v, want %+v", heaviest[1].Measure, want)
 	}
 
 	var banded int64

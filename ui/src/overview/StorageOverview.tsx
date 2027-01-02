@@ -21,7 +21,7 @@ import { newerInside, newerInsideNote } from "../explorer/measuredAfter";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { listsFromHere } from "../inventories/model";
 import { filesState, inventoriesHref, overviewFilters, overviewState, recordHref, resourceHref, type OverviewFilters, type RecordSearch, withOverviewQuery } from "../navigation";
-import { apparentSizeFact, formatBytes, lengthWords, ON_DISK, onDiskText, savedSizeBound, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading, shareLabel } from "../paths/metrics";
+import { apparentSizeFact, formatBytes, lengthWords, ON_DISK, onDiskText, savedSizeBound, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading, shareLabel, unsizedNote } from "../paths/metrics";
 import { RelativeTime, relativeTime, utcTime } from "../paths/RelativeTime";
 import { locationWhere, ScopeStrip, type ScopeWhere } from "../location/ScopeStrip";
 import { queryFault } from "../record/QueryBar";
@@ -143,7 +143,7 @@ function pageLinks(kind: Kind, resource: StorageResource, state: RecordSearch): 
  * does not permit it (405). Only then does the page fall back to the Overview of the Filesystem at
  * `/`.
  */
-function machineRouteRefused(error: unknown) {
+export function machineRouteRefused(error: unknown) {
   return error instanceof APIFailure && (error.status === 405 || ["NOT_FOUND", "NOT_IMPLEMENTED", "READ_ONLY"].includes(error.code));
 }
 
@@ -1001,7 +1001,7 @@ function inventoryRequired(error: unknown) {
  * machine's, and the filters stay on the machine's page; where a server refuses the machine's
  * route, the page reads that Filesystem's.
  */
-export function StorageOverview({ asks = false, kind, machine, noInventory, relativePath, resource, search, sectionLabel, where: stripWhere = locationWhere(kind, resource, relativePath) }: {
+export function StorageOverview({ asks = false, headerNote, kind, machine, noInventory, relativePath, resource, search, sectionLabel, where: stripWhere = locationWhere(kind, resource, relativePath) }: {
   /**
    * A location's lens: the totals are one line, Ask this record leads with the storage's pinned
    * views, the folders follow, and every other panel is folded to one row.
@@ -1009,6 +1009,8 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   asks?: boolean;
   /** Ignored: the Overview is the inventory's dashboard and offers no live listing in its place. */
   controls?: React.ReactNode;
+  /** What the page's header already says its size leaves out (unsizedNote): it is said again here only of another count. */
+  headerNote?: string;
   noInventory?: React.ReactNode;
   kind: Kind;
   /** The ID of the machine whose page this is, at its root, with `resource` its Filesystem at `/`. */
@@ -1103,7 +1105,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const sized = (part: Measure) => formatBytes(bytes(part));
   const noneHere = !combined && inventoryRequired(overview.error);
   const strip = <ScopeStrip
-    source={noneHere ? "no inventory in use" : counted && `inventory of ${utcTime(counted.observed_at) ?? counted.observed_at}`}
+    source={noneHere ? "no inventory in use" : machineRead.failure && !fault ? null : counted && `inventory of ${utcTime(counted.observed_at) ?? counted.observed_at}`}
     what={noneHere || (machineRead.failure && !fault) || (!combined && overview.error && !fault) ? null : applied ? whole && matched && `${sized(matched)} of ${sized(whole)} (${shareLabel(bytes(matched), bytes(whole))})` : whole && `${sized(whole)} in ${filesLabel(whole.file_count)}`}
     where={stripWhere}
   />;
@@ -1157,9 +1159,13 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const result = machineOverview ?? (filtered ? overview.data : collapsed.data ?? overview.data);
   if (!result || (!combined && overview.isPending) || collapsed.isLoading) return loading;
 
+  const unsized = unsizedNote(basis, result.subtree);
+  const unsizedLine = unsized && unsized !== headerNote && <p className="overview-note">{unsized}</p>;
+
   if (ancestorScope && result.inventory_id === scopedRead?.inventory_id) return frame(<div className="overview">
     <p className="meta">Inventory covers {scopeAddress(kind, resource, ancestorScope)}</p>
     <TotalsStrip filtered={filtered} kind={kind} measure={sizedMeasure(pageMeasure(search, result))} overview={result} panels={undefined} sizeBasis={basis} />
+    {unsizedLine}
     {result.children.map((child) => child.path !== null && <p key={child.path}>
       <LocationLink href={links.folder(child.path)}>{printablePath(child.display_name)}</LocationLink>
     </p>)}
@@ -1212,6 +1218,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const notes = <>
     {diskNote && <p className="overview-note">{diskNote}</p>}
     <CoverageNote overview={result} />
+    {unsizedLine}
     {!combined && !object && <NewerRefresh kind={kind} overview={result} path={asked} resource={resource} />}
     <StoredFiguresNote overview={result} panels={pagePanels} />
     <PartsFailure error={machineRead.partsError ?? parts.error} />

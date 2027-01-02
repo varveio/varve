@@ -2231,7 +2231,7 @@ type CloudAccount struct {
 	// BucketCount How many Buckets belong to it. It can be removed only when this is zero.
 	BucketCount int64 `json:"bucket_count"`
 
-	// CreatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+	// CreatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded is cut to the microsecond when the record is converted. A request spells an instant as a `TimestampInput`.
 	//
 	// Example: 2026-11-25T16:48:41.192735000Z
 	CreatedAt Timestamp `json:"created_at"`
@@ -2265,7 +2265,7 @@ type CloudAccount struct {
 	// Tags The tags set on the cloud account. They apply to it alone.
 	Tags Tags `json:"tags"`
 
-	// UpdatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+	// UpdatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded is cut to the microsecond when the record is converted. A request spells an instant as a `TimestampInput`.
 	//
 	// Example: 2026-11-25T16:48:41.192735000Z
 	UpdatedAt Timestamp `json:"updated_at"`
@@ -2895,7 +2895,7 @@ type ErrorBody struct {
 	// | `FORBIDDEN` | 403 | The credential does not allow this | |
 	// | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
 	// | `NOT_FOUND` | 404 | No such route | |
-	// | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage`: as the request named it, but for what may be a credential in an address given in its place, which is `[redacted]` in the message too |
+	// | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage`: as the request named it, but for what is `[redacted]` in it and in the message: at least the user information of an address given in its place |
 	// | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
 	// | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
 	// | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it); `folder_path`, the key prefix a read would answer for, where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash (*A Bucket path without its final slash* in spec/api/wire-rules.md) |
@@ -2989,7 +2989,7 @@ type ErrorBody struct {
 // | `FORBIDDEN` | 403 | The credential does not allow this | |
 // | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
 // | `NOT_FOUND` | 404 | No such route | |
-// | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage`: as the request named it, but for what may be a credential in an address given in its place, which is `[redacted]` in the message too |
+// | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage`: as the request named it, but for what is `[redacted]` in it and in the message: at least the user information of an address given in its place |
 // | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
 // | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
 // | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it); `folder_path`, the key prefix a read would answer for, where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash (*A Bucket path without its final slash* in spec/api/wire-rules.md) |
@@ -3638,7 +3638,7 @@ type Key = string
 //
 // Example: {"created_at":"2026-11-18T10:02:11.482019000Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412000Z"}
 type Machine struct {
-	// CreatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+	// CreatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded is cut to the microsecond when the record is converted. A request spells an instant as a `TimestampInput`.
 	//
 	// Example: 2026-11-25T16:48:41.192735000Z
 	CreatedAt Timestamp `json:"created_at"`
@@ -4763,7 +4763,7 @@ type PathPatternFields struct {
 	// Abstained True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known and the files under the path hold bytes or may: where `subtree` has more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`), an absent `other_entries` having none; and when there is no file. A client then shows `immediate_folders` and `largest_files`, beside a few of the largest rows at most, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided.
 	Abstained *bool `json:"abstained"`
 
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-22` in this version, or `sample-estimate-16` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-24` in this version, or `sample-estimate-18` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
 	AlgorithmVersion string `json:"algorithm_version"`
 
 	// CandidateCount How many different patterns were found in the names the rows were learned from, before any was left out (`getPathPatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
@@ -4940,7 +4940,7 @@ type PathPatterns struct {
 	// Abstained True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known and the files under the path hold bytes or may: where `subtree` has more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`), an absent `other_entries` having none; and when there is no file. A client then shows `immediate_folders` and `largest_files`, beside a few of the largest rows at most, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided.
 	Abstained *bool `json:"abstained"`
 
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-22` in this version, or `sample-estimate-16` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-24` in this version, or `sample-estimate-18` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
 	AlgorithmVersion string `json:"algorithm_version"`
 
 	// CandidateCount How many different patterns were found in the names the rows were learned from, before any was left out (`getPathPatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
@@ -6608,7 +6608,7 @@ type Storage struct {
 //
 // Example: {"reachable":false,"reason":"region_redirect","suggested_options":{"region":"eu-west-1"}}
 type StorageCheck struct {
-	// Reachable Whether the provider answered the read.
+	// Reachable Whether the Bucket was read. It is false when the provider answered and refused.
 	Reachable bool `json:"reachable"`
 
 	// Reason Why the read failed, null when `reachable`. `access_denied`: the provider refused, or no credentials were found. `not_found`: the provider has no such Bucket. `host_not_found`: the host its settings name does not exist. `network`: the provider could not be reached or did not answer in time. `region_redirect`: the Bucket is in another region. `not_listable`: Varve does not list a Bucket of this kind. A later version can add a reason.
@@ -6693,7 +6693,7 @@ type StoragePatch struct {
 	// PricingSettings The pricing settings to change; null removes them all.
 	PricingSettings wire.Field[PricingSettingsPatch] `json:"pricing_settings,omitzero"`
 
-	// Reader Sets a Bucket's `Storage.reader`. Refused for a Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the Bucket with `INVENTORY_ACTIVE`.
+	// Reader Sets the `Storage.reader` of a Bucket or listable remote Filesystem. Refused for any other Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the storage with `INVENTORY_ACTIVE`.
 	Reader wire.Field[StorageReader] `json:"reader,omitempty,omitzero"`
 
 	// RemoveAttributeValues String-set members to remove from container attributes on the storage itself, by attribute key (`Key`), following the same rules as `PathPatch.remove_attribute_values`. Each key maps to a non-empty array of non-empty UTF-8 strings (duplicate input strings are deduplicated). Refused with `INVALID_REQUEST` when the existing value is a scalar (string, number or boolean), when `attributes` is `null` (removing all attributes), or when the same key is also given in `attributes`.
@@ -6870,7 +6870,7 @@ type Tags map[string]TagValue
 // Example: {"owner":null,"site":"lab-3"}
 type TagsPatch = map[string]*string
 
-// Timestamp An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+// Timestamp An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded is cut to the microsecond when the record is converted. A request spells an instant as a `TimestampInput`.
 //
 // Example: 2026-11-25T16:48:41.192735000Z
 type Timestamp = wire.Time
@@ -7411,12 +7411,12 @@ type UsageTagValue struct {
 
 // UsageTimeBin One bin of `UsageTimeline`: the files last modified between `start` and `end`, as that schema says its bins are.
 type UsageTimeBin struct {
-	// End An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+	// End An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded is cut to the microsecond when the record is converted. A request spells an instant as a `TimestampInput`.
 	//
 	// Example: 2026-11-25T16:48:41.192735000Z
 	End Timestamp `json:"end"`
 
-	// Start An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+	// Start An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded is cut to the microsecond when the record is converted. A request spells an instant as a `TimestampInput`.
 	//
 	// Example: 2026-11-25T16:48:41.192735000Z
 	Start Timestamp `json:"start"`

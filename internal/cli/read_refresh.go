@@ -158,7 +158,8 @@ func (s *session) checkRefreshedInventory(at resolved, inventory *apiv1.Inventor
 
 // checkReadRefresh checks settings and inventory eligibility before probing
 // storage. onClient is whether this command reads the storage itself. refusal
-// is why it cannot read a disk of the machine VARVE_MACHINE names.
+// is why it cannot read a disk; an unnamed one is refused as a disk of another
+// machine.
 func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string, onClient bool, refusal *diskRefusal) error {
 	st := at.storage
 	if isDirectoryBucket(st) {
@@ -167,7 +168,7 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 			importStep(s.app.host, at))
 	}
 
-	if refusal != nil {
+	if refusal != nil && !refusal.unnamed {
 		return refusal.failure(s.app.host, at.label())
 	}
 	if fs := st.Filesystem; fs != nil && !onClient {

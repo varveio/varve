@@ -844,8 +844,7 @@ func (list *largestList) addFolders(scope string, folders []usage.Folder) {
 }
 
 func (list *largestList) addFile(file usage.HeavyFile) {
-	measure := usage.Measure{Objects: 1, Bytes: file.Size, Allocation: file.Allocation}
-	rank := list.ranking.Bytes(measure)
+	rank := list.ranking.Bytes(file.Measure)
 	if rank <= 0 || rank < list.floor || !utf8.ValidString(file.Key) {
 		return
 	}
@@ -858,7 +857,7 @@ func (list *largestList) addFile(file usage.HeavyFile) {
 	list.items = append(list.items, rankedLargest{rank: rank, item: SummaryLargest{
 		Path:             file.Key,
 		Kind:             kind,
-		Subtree:          filePatternMeasure(measure, list.filesystem),
+		Subtree:          filePatternMeasure(file.Measure, list.filesystem),
 		Newest:           file.Modified,
 		Cost:             estimate,
 		ObjectsAtMinimum: minimum,

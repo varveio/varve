@@ -1422,7 +1422,7 @@ export interface components {
          *     | `FORBIDDEN` | 403 | The credential does not allow this | |
          *     | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
          *     | `NOT_FOUND` | 404 | No such route | |
-         *     | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage`: as the request named it, but for what may be a credential in an address given in its place, which is `[redacted]` in the message too |
+         *     | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage`: as the request named it, but for what is `[redacted]` in it and in the message: at least the user information of an address given in its place |
          *     | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
          *     | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
          *     | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it); `folder_path`, the key prefix a read would answer for, where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash (*A Bucket path without its final slash* in spec/api/wire-rules.md) |
@@ -1492,7 +1492,7 @@ export interface components {
         ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "FILESYSTEM_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "MACHINE_CONFLICT" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_PROGRESS" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "PATH_REFRESH_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "PATH_PATTERNS_TIME_LIMIT" | "PATH_PATTERNS_READ_LIMIT" | "USAGE_READ_LIMIT" | "SORT_READ_LIMIT" | "REGISTRATION_LIMIT" | "LISTING_FAILED" | "CANCELED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
         /**
          * Format: date-time
-         * @description An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+         * @description An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded is cut to the microsecond when the record is converted. A request spells an instant as a `TimestampInput`.
          * @example 2026-11-25T16:48:41.192735000Z
          */
         Timestamp: string;
@@ -4073,7 +4073,7 @@ export interface components {
             direct: components["schemas"]["Measure"];
             /** @description A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0. */
             other_entries?: components["schemas"]["Measure"];
-            /** @description The name of the way the rows were made, `sample-frozen-22` in this version, or `sample-estimate-16` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
+            /** @description The name of the way the rows were made, `sample-frozen-24` in this version, or `sample-estimate-18` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
             algorithm_version: string;
             /**
              * Format: int64
@@ -4170,7 +4170,7 @@ export interface components {
          *         "unsized_files": 0,
          *         "unmeasured_entries": 0
          *       },
-         *       "algorithm_version": "sample-frozen-22",
+         *       "algorithm_version": "sample-frozen-24",
          *       "sampled_file_count": 310,
          *       "candidate_count": 2,
          *       "caps": [],
@@ -5537,7 +5537,7 @@ export interface components {
          *     }
          */
         StorageCheck: {
-            /** @description Whether the provider answered the read. */
+            /** @description Whether the Bucket was read. It is false when the provider answered and refused. */
             reachable: boolean;
             /** @description Why the read failed, null when `reachable`. `access_denied`: the provider refused, or no credentials were found. `not_found`: the provider has no such Bucket. `host_not_found`: the host its settings name does not exist. `network`: the provider could not be reached or did not answer in time. `region_redirect`: the Bucket is in another region. `not_listable`: Varve does not list a Bucket of this kind. A later version can add a reason. */
             reason: string | null;
@@ -5584,7 +5584,7 @@ export interface components {
             inventory_retention?: components["schemas"]["InventoryRetention"];
             /** @description Sets `Storage.anonymous`, whose rule is applied to the Bucket as the whole patch leaves it: `true` together with `cloud_account_id: null`, or with null for each option that names a credential, such as `options.profile`, is taken for a Bucket that has them. */
             anonymous?: boolean;
-            /** @description Sets a Bucket's `Storage.reader`. Refused for a Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the Bucket with `INVENTORY_ACTIVE`. */
+            /** @description Sets the `Storage.reader` of a Bucket or listable remote Filesystem. Refused for any other Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the storage with `INVENTORY_ACTIVE`. */
             reader?: components["schemas"]["StorageReader"];
             /**
              * @description Puts an inventory of the storage in use, by its ID; null

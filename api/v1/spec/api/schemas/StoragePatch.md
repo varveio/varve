@@ -1,9 +1,9 @@
 # StoragePatch: rules
 
 The target's kind and protocol say which members it takes. `filesystem` is
-for a Filesystem. `options`, `pricing_settings`, `cloud_account_id`,
-`reader` and `anonymous: true` are for a Bucket. A member the target does
-not take is refused with `INVALID_REQUEST`.
+for a Filesystem. `options`, `pricing_settings`, `cloud_account_id`
+and `anonymous: true` are for a Bucket. `reader` is for a Bucket or
+listable remote Filesystem. A member the target does not take is refused with `INVALID_REQUEST`.
 [*Options and pricing settings*](../updateStorage.md#options-and-pricing-settings)
 says how those two objects are merged.
 The target's kind and protocol are checked in the transaction

@@ -145,7 +145,7 @@ export function rowFields(path: Path): RowFields {
     coverage: observation?.coverage ?? null,
     unread_entries_only: observation?.unread_entries_only,
     exact: entry ? { bytes: entry.size_bytes, allocated_bytes: entry.allocated_bytes, modified_at: entry.last_modified_at } : null,
-    stats: subtree ? { bytes: subtree.size_bytes, allocated_bytes: subtree.allocated_bytes, count: subtree.file_count, modified_at: subtree.last_modified_at } : null,
+    stats: subtree ? { bytes: subtree.size_bytes, unsized_files: subtree.unsized_files, allocated_bytes: subtree.allocated_bytes, unmeasured_entries: subtree.unmeasured_entries, count: subtree.file_count, modified_at: subtree.last_modified_at } : null,
     observed_at: observation?.observed_at ?? null,
     current_through: observation?.current_through ?? null,
     observation_source: observation?.source ?? null,
@@ -227,12 +227,16 @@ export function rowSizeBasis(row: Pick<PathListRowData, "sizeBasis" | "storage_i
   return row.sizeBasis ?? idSizeBasis(row.storage_id);
 }
 
-/** rowDisplaySize is the size shown in Files and Record. */
-export function rowDisplaySize(row: Pick<PathListRowData, "sizeBasis" | "storage_id" | "kind" | "exact" | "stats">) {
-  if (rowSizeBasis(row) === "logical") return rowSize(row);
+/** rowAllocated is a row's observed space on disk, or null without one, as in a Bucket. */
+export function rowAllocated(row: Pick<RowFields, "exact" | "kind" | "stats">) {
   if (row.kind === "directory" || row.kind === "prefix" || row.kind === "object_and_prefix") return row.stats?.allocated_bytes ?? null;
   if (row.kind === "file" || row.kind === "object") return row.exact?.allocated_bytes ?? null;
   return null;
+}
+
+/** rowDisplaySize is the size shown in Files and Record. */
+export function rowDisplaySize(row: Pick<PathListRowData, "sizeBasis" | "storage_id" | "kind" | "exact" | "stats">) {
+  return rowSizeBasis(row) === "logical" ? rowSize(row) : rowAllocated(row);
 }
 
 /**

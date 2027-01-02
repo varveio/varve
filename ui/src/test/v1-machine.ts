@@ -115,7 +115,7 @@ export function serveMachine(story: MachineStory = {}) {
     if (path === "/machines") return answer(page([devbox, labbox]));
     if (machine) return answer([devbox, labbox].find((item) => item.slug === machine[1] || item.id === machine[1]) ?? new Failure(404, "NOT_FOUND"));
     if (storage && storage[2] === "/path") return answer(roots[storage[1]] ?? unmeasuredRoot(storage[1]));
-    if (storage && storage[2] === "/usage") return answer({ ...workUsage, storage_id: storage[1], ...(storage[1] === ROOT ? story.overview : {}) });
+    if (storage && storage[2] === "/usage") return answer({ ...workUsage, storage_id: storage[1], ...(storage[1] === ROOT && { inventory_id: rootInventory.id }), ...(storage[1] === ROOT ? story.overview : {}) });
     if (storage && storage[2] === "/entries" && story.entries?.[storage[1]]) return answer(story.entries[storage[1]]);
     if (storage && !storage[2]) return answer(machineStorage.find((item) => item.id === storage[1]) ?? new Failure(404, "NOT_FOUND"));
     if (path === "/inventories") {

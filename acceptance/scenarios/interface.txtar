@@ -219,8 +219,7 @@ Exit codes:
   0     Done.
   1     The command was understood and could not do what was asked.
   2     The command line itself was wrong; nothing was sent, but for
-        the read storage edit makes before it checks --s3-region and
-        the reads relink makes to know that SRC and DST are in one storage.
+        the reads some commands make first to check a flag or a path.
   130   Interrupted.
 
 A number that is only a lower bound is printed as "at least 18", or

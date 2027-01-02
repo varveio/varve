@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -21,6 +23,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/server"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
@@ -120,6 +123,54 @@ func TestBucketSortCountsNamesAlone(t *testing.T) {
 	if !reflect.DeepEqual(*named, []bool{true, false}) {
 		t.Fatalf("the sort read pages of names alone %t, want one of names, then one with values", *named)
 	}
+}
+
+// TestBucketSortedPageOfAClosedListing asks for the next page of a sorted
+// level, whose rows are kept, after four other listings closed its own: it
+// answers while the listing is intact, and is refused, as any read that opens
+// the listing is, once a part is deleted.
+func TestBucketSortedPageOfAClosedListing(t *testing.T) {
+	harness := newBrowseHarness(t)
+	id := harness.Bucket(t, "fixture-bucket")
+	directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+	harness.ImportSwath(t, id, directory)
+	bySize := explore.EntriesRequest{Sort: explore.EntrySortSize, Limit: 1}
+	first, err := harness.Inventories.ListEntries(t.Context(), id, "", bySize)
+	if err != nil || first.NextCursor == nil {
+		t.Fatalf("first page = %+v, %v", first, err)
+	}
+
+	var others []extid.StorageID
+	for _, name := range []string{"other-1", "other-2", "other-3", "other-4"} {
+		other := harness.Bucket(t, name)
+		listed := swathtest.Copy(t, directory)
+		swathtest.SetSourceBucket(t, listed, name)
+		harness.ImportSwath(t, other, listed)
+		others = append(others, other)
+	}
+	browseOthers := func() {
+		t.Helper()
+		for _, other := range others {
+			if _, err := contentsPage(harness, other, "", 1, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	browseOthers()
+	bySize.Cursor = first.NextCursor
+	next, err := harness.Inventories.ListEntries(t.Context(), id, "", bySize)
+	if err != nil || len(next.Items) != 1 {
+		t.Fatalf("next page of the intact listing = %+v, %v, want one entry", next, err)
+	}
+
+	browseOthers()
+	if err := os.Remove(filepath.Join(directory, "data", "part-00001.parquet")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = harness.Inventories.ListEntries(t.Context(), id, "", bySize)
+	swathtest.AssertUnusableInventory(t, err)
 }
 
 // invalidSize gives the object at key a negative size: as swath does, it
@@ -260,6 +311,21 @@ func TestBucketNamePageSumsWithinItsTime(t *testing.T) {
 	}
 	if kind := page.Items[3].Kind; kind != explore.EntryKindObjectAndPrefix {
 		t.Errorf("s4/ is a %q, want an object and a prefix", kind)
+	}
+}
+
+// TestBucketNamePageEndsWithItsCaller cancels the request while the page
+// sums its prefixes: the page ends as canceled, and does not panic.
+func TestBucketNamePageEndsWithItsCaller(t *testing.T) {
+	harness := newBrowseHarness(t)
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.KeyListing(t, map[string]int64{"s1/1": 1, "s2/1": 1}))
+	ctx, leave := context.WithCancel(t.Context())
+	countReads(harness, func(string) bool { leave(); return true })
+
+	page, err := harness.Inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 10})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("page = %+v, %v, want the request's cancellation", page, err)
 	}
 }
 

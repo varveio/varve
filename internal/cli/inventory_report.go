@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -95,7 +96,7 @@ func reportFormatNames() []string {
 // scheme:// address stays remote as typed; any other word is resolved as a
 // local path on this machine.
 func reportImportLocation(h host, word string) (location string, remote bool, err error) {
-	if err := h.grammar().refuseSignature(word); err != nil {
+	if err := h.grammar().refuseAddress(word, true); err != nil {
 		return "", false, err
 	}
 	if strings.Contains(word, "://") {
@@ -372,7 +373,7 @@ func (s *session) importReportOnClient(ctx context.Context, command *cobra.Comma
 		importFn = swath.Import
 	}
 	var logOut io.Writer = io.Discard
-	redactor := newRedactingWriter(command.ErrOrStderr(), sensitiveReportValues(args.format, validated.Options))
+	redactor := newRedactingWriter(command.ErrOrStderr(), sensitiveReportValues(s.app.grammar(), args, validated.Options))
 	if s.app.flags.verbose {
 		logOut = redactor
 	}
@@ -464,8 +465,10 @@ var swathFlag = regexp.MustCompile(`--[a-z][a-z0-9-]*`)
 
 // sensitiveReportValues collects local-path, credential-reference, and
 // environment credential-file paths so verbose conversion logs never disclose
-// credential-file paths.
-func sensitiveReportValues(format storage.ReportFormat, options map[string]string) []string {
+// credential-file paths. Of the LOCATION it collects what displayOperand hides, as
+// typed and in the path it was read as. The converter also looks beside that path
+// and in the folder above, which a secret with a / splits.
+func sensitiveReportValues(g grammar, args reportImportArgs, options map[string]string) []string {
 	var secrets []string
 	addSecret := func(val string) {
 		if val == "" {
@@ -476,8 +479,17 @@ func sensitiveReportValues(format storage.ReportFormat, options map[string]strin
 			secrets = append(secrets, cleaned)
 		}
 	}
+	// A part of separators alone is in any text. One that .. folds into another
+	// folder no longer names what is hidden, but text the converter needs.
+	for hidden := hiddenPart(args.typed); strings.Trim(hidden, ":/") != ""; hidden = hidden[:max(0, strings.LastIndexByte(hidden, '/'))] {
+		secrets = append(secrets, hidden)
+		name, _, _ := strings.Cut(hidden, "/")
+		if absolute, err := g.absolute(hidden); err == nil && strings.HasPrefix(path.Clean(hidden), name) {
+			secrets = append(secrets, absolute)
+		}
+	}
 	for key, val := range options {
-		opt, ok := format.Option(key)
+		opt, ok := args.format.Option(key)
 		if !ok {
 			continue
 		}

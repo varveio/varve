@@ -27,7 +27,9 @@ working directory.
 A UNC path needs a server and share. Keep malformed or reserved heads distinct from
 legal names missing in the record.
 
-Reject a signed URI before including the operand in a diagnostic. Invalid UTF-8 must
+Reject a signed URI, and an address that lost the colon of its scheme, before including
+the operand in a diagnostic: once such a word is a path under the working directory, no
+printer can tell what to hide. Invalid UTF-8 must
 not reach JSON as a different path.
 [Target forms](../../api/v1/spec/cli/targets-forms.md) ·
 [URI rules](../../api/v1/spec/cli/targets-uris.md) ·

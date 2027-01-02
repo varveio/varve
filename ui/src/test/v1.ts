@@ -175,7 +175,8 @@ export function fakeAPI(answers: Record<string, unknown>) {
     }
 
     const given = answers[path];
-    const answer = typeof given === "function" ? given(new URL(String(input), "http://varve.test")) : given;
+    const answered = typeof given === "function" ? given(new URL(String(input), "http://varve.test")) : given;
+    const answer = answered instanceof Promise ? await answered : answered;
     if (answer instanceof Failure) return Response.json({ error: { code: answer.code, message: answer.message, details: answer.details, request_id: null } }, { status: answer.status });
     return Response.json(answer);
   });

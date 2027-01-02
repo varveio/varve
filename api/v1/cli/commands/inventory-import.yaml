@@ -33,6 +33,13 @@
         listing        Parquet files here that list an import-only
                        Filesystem
 
+      An S3 Inventory report has to cover the whole Bucket. One made
+      with a prefix filter does not say so: it replaces the whole
+      listing, and registered paths outside the prefix are called
+      absent. Convert it with
+      `varve swath import s3-inventory LOCATION --prefix PREFIX -o DIR`,
+      then import DIR without --format.
+
       Give a format its options with repeatable --option KEY=VALUE:
 
         s3-inventory   anonymous, duckdb, endpoint_url, mode,
@@ -103,6 +110,7 @@
       - 'The inventory line uses the format of `inventory create` and names the folder or key prefix when the import covers one prefix. [Rules](spec/cli/commands/inventory-import.md#the-inventory-line).'
       - 'The imported inventory’s details follow the receipt and precede any error putting the listing in use. [Rules](spec/cli/commands/inventory-import.md#the-inventory-details).'
       - 'When the import leaves a whole-storage listing in use without --no-use or a use error, explain why and how to browse the import. [Rules](spec/cli/commands/inventory-import.md#the-note-on-the-listing-kept-in-use).'
+      - 'For a repeat of an import of the same address without a use error, say that nothing changed and whether the inventory is in use. [Rules](spec/cli/commands/inventory-import.md#the-note-on-the-listing-kept-in-use).'
       - 'For a Bucket matched by name alone, print the name-match note. [Rules](spec/cli/commands/inventory-import.md#the-bucket-name-match-note).'
       - 'If the listing is refused, print the refusal alone. [Rules](spec/cli/commands/inventory-import.md#refusals).'
     exit_1_when: 'the inventory did not end `completed`, or its `use_error` is not null'

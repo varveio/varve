@@ -80,12 +80,14 @@ function footnote(group: Grouping, { columns, omittedAutomatic, rows }: GroupAns
  * across the columns: the All row first, a bar per row for the measure, the header ordering the
  * rows. A value, or a cell, opens the list of its paths. Notes under it say what its figures leave out.
  */
-export function GroupTable({ answer, basis: listBasis, group, hrefFor, loading, search }: {
+export function GroupTable({ answer, basis: listBasis, group, headerNote, hrefFor, loading, search }: {
   /** The page's read of the table, which waits for what the page's filters wait for. */
   answer: UseQueryResult<GroupAnswer | null>;
   /** The one size the paths' storages show, which a size measure adds up. */
   basis: ListBasis;
   group: Grouping;
+  /** What the page's header already says its size leaves out: it is said again here only of another count. */
+  headerNote?: string;
   hrefFor(next: RecordSearch): string;
   /** The answer is being read and none is held to show: the rows are placeholders. */
   loading: boolean;
@@ -168,6 +170,6 @@ export function GroupTable({ answer, basis: listBasis, group, hrefFor, loading, 
       </table>
     </div>
     <p className="group-note">{loading && storageMeasure(measure) ? "Adding up the figures of these paths from the record." : data ? footnote(group, data, columnValues.length, other, listBasis) : ""}</p>
-    {!loading && data && <GroupNotes answer={data} basis={listBasis} group={group} />}
+    {!loading && data && <GroupNotes answer={data} basis={listBasis} group={group} headerNote={headerNote} />}
   </section>;
 }

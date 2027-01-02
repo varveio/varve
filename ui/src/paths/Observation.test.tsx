@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Path } from "../api/v1/paths";
 import { pathRowFromRegistration, type PathRow } from "../explorer/legacyRows";
-import { HeaderLine, observationFacts, ReadGaps, RefreshDetails } from "./Observation";
+import { workUsage } from "../test/v1-usage";
+import { countedInUse, HeaderLine, observationFacts, ReadGaps, RefreshDetails } from "./Observation";
 
 afterEach(cleanup);
 
@@ -62,6 +63,15 @@ it("says a Filesystem's two sizes, its space on disk even where its length is un
 
   rerender(<HeaderLine row={measured({ storage_id: "bk_00000000000000000000" })} />);
   expect(line()).toMatch(/^41.0 GiB in 310,442 files · refreshed .+ ago$/);
+});
+
+it("says what a registered path's size leaves out by what its storage shows: lengths, not space on disk", () => {
+  const partial = measured({ stats: { bytes: 4096, count: 5, modified_at: null, unsized_files: 3 } });
+  const { rerender } = render(<HeaderLine row={partial} sizeBasis="logical" />);
+  expect(screen.getByText("Sizes exclude 3 files with no recorded length.")).toBeTruthy();
+
+  rerender(<HeaderLine row={partial} />);
+  expect(screen.queryByText(/with no recorded length/)).toBeNull();
 });
 
 it("tells once in a read's result what it could not open, its count leading to what is known", async () => {
@@ -203,3 +213,23 @@ it("bounds both saved subtree figures and keeps exact entries and unread-only fi
   }
 });
 
+it("gives no figure of a path's own while what another inventory in use counts there is being read", () => {
+  const row = measured({ observation_source: "inventory", observation_inventory_id: "inv_d6jf8q0fctc5g3p2m7k0" });
+  render(<HeaderLine counted={countedInUse(row, "inv_d6jd41gfctc5g3p2m7j0", { isError: false, isFetching: true, isLoading: true })} end="3 registered paths" row={row} />);
+
+  expect(screen.getByLabelText("Path facts").textContent).toBe(" · 3 registered paths");
+});
+
+it("says nothing of the sizes a path's own measurement leaves out while another inventory's figure is being read", () => {
+  const row = measured({ observation_source: "inventory", observation_inventory_id: "inv_d6jf8q0fctc5g3p2m7k0" });
+  render(<HeaderLine counted="pending" row={{ ...row, stats: { ...row.stats!, unsized_files: 2 } }} sizeBasis="logical" />);
+
+  expect(screen.queryByText(/^Sizes exclude/)).toBeNull();
+});
+
+it("keeps a path's own figure where the inventory in use has another disk there, which it does not count", () => {
+  const row = measured({ observation_source: "live", observation_inventory_id: null });
+  const usage = { ...workUsage, kind: "directory" as const, issue: "nested_mount" as const, children: [], subtree: { ...workUsage.subtree, file_count: 0, size_bytes: 0, allocated_bytes: 0 } };
+
+  expect(countedInUse(row, usage.inventory_id, { data: usage, isError: false, isFetching: false, isLoading: false })).toBeUndefined();
+});

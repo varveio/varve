@@ -83,11 +83,12 @@ A signed link is a provider's address with a temporary password after
 the `?`, for example `https://bucket.example/report?X-Amz-Signature=demo`.
 Varve never uses a signed link to read storage. When an address that starts
 with a scheme such as `s3://` is typed, the CLI checks its query before
-interpreting the address. A query member named `sig`, `X-Amz-Signature` or
-`X-Goog-Signature` (ignoring case) causes exit 2 before any request or write,
-with the message
+interpreting the address. A signed-URL parameter after `?` or `#` listed in
+[targets-uris.md](../../api/v1/spec/cli/targets-uris.md#refuse-a-signature-in-a-typed-address)
+(such as `sig`, `token=`, `X-Amz-*=` or `X-Goog-*=`, ignoring case) causes
+exit 2 before any request or write, with the message
 “Remove the signature query from the address and try again.”
-[refuseSignature](../../internal/cli/target.go) · [TestRefuseTypedSignature](../../internal/cli/signature_test.go)
+[refuseAddress](../../internal/cli/target.go) · [TestRefuseTypedSignature](../../internal/cli/signature_test.go)
 
 Which field holds the query decides what is printed. For a stored S3
 endpoint, storage details and the wide and TSV endpoint columns replace the

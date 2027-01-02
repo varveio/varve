@@ -5,7 +5,7 @@ resume` start or join a listing of the whole storage.
 The operation answers at once (202, 201 or 200) and the server carries on.
 The command waits for the listing by default, with a server and without one.
 
-A command that [sends or imports a listing](sending-a-listing.md) waits in the same way for the server to read it, and `inventory analyze` for its analysis ([below](#wait-for-an-analysis)). Neither takes `--no-wait`.
+A command that [sends or imports a listing](sending-a-listing.md) waits in the same way for the server to read it, and `inventory analyze` for its analysis ([below](#wait-for-an-analysis)). Neither takes `--no-wait`, except `inventory import --format` when the server converts the report.
 
 ## When to stop polling
 

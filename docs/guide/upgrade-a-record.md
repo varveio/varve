@@ -38,7 +38,8 @@ curl -fsSL "https://github.com/varveio/varve/archive/refs/tags/$tag.tar.gz" |
 ```
 
 This block writes the new database, then puts it in place of the old one, which stays in the home as `db.old`.
-Everything in the record is carried over, and the listings stay where they are.
+Storages, registered paths, descriptions, tags, attributes and inventories are carried over, and so is which inventory is in use. The listings stay where they are.
+Times are cut to the microsecond. A Bucket's stored patterns and statistics are carried over only for its inventory in use.
 Allow space for a second copy of `db/varve.db`. The script refuses a record that a process still has open. If it stops with an error, the home is as it was.
 
 ```sh
@@ -77,15 +78,22 @@ Delete `db.old` and `$HOME/varve-source` once the [check](#check-it-worked) pass
 
 ## Create a new record after 0.3.0 or earlier
 
-You add your storage again. You can carry over the registered paths with their descriptions, tags and attributes.
+You add your storage again. You can carry over the descriptions, tags and attributes of the storage itself and of its registered paths.
 Measurements and saved listings are not carried over, so you list each storage again.
 
-With the earlier release, print your storage, and save the paths of each. This needs `jq`. Use your slug in place of `work`:
+With the earlier release, print your storage, and save the paths of each. This needs `jq`. Use your slug in place of `work`.
+The last command counts the paths that a tag applies to, to compare later. Use a tag you set on the storage in place of `site=lab`.
+
+If the record's home is on this disk, Varve registered its own folders there, and the new release refuses their tags.
+Both commands leave out `.varveio` folders. If your home has another name, put it in place of `.varveio`:
 
 ```sh
 varve storage list
 varve find work: --all -o json |
-  jq '{items: [.items[] | select(.path != "") | {path, description, tags, attributes} | del(.[] | nulls)]}' > work.json
+  jq '{items: [.items[] | select(.path | split("/") | index(".varveio") == null)
+    | {path, description, tags, attributes} | del(.[] | nulls)]}' > work.json
+varve find work: --tag site=lab --all -o json |
+  jq '[.items[].path | select(split("/") | index(".varveio") == null)] | length'
 ```
 
 [Install the new release](install.md), and move the old home aside:
@@ -94,11 +102,26 @@ varve find work: --all -o json |
 mv "${VARVE_HOME:-$HOME/.varveio}" "$HOME/varve-old-record"
 ```
 
-Add each storage under the same slug, with the options it had, then register its paths:
+A disk that you marked with `--write-marker` or `varve storage write-marker` has the file `.varveio-fs` at the top of its mount.
+The ID in it is not in the new record, so `varve storage add` refuses the disk. Move the file aside, and add `--write-marker` to the `varve storage add` command below:
+
+```sh
+mv /mnt/work/.varveio-fs "$HOME/varve-old-record/work.varveio-fs"
+```
+
+To go back to the old record later, put this file back in place of the new one.
+
+Add each storage under the same slug, with the options it had, then register its paths.
+A file for `varve register` holds at most 1,000 paths and 1 MiB, so the loop sends 200 paths at a time. The count must be the same as before:
 
 ```sh
 varve storage add /mnt/work --slug work
-varve register work: -f work.json --atomic
+jq -c '.items | range(0; length; 200) as $n | {items: .[$n:$n + 200]}' work.json |
+  while IFS= read -r batch; do
+    printf '%s\n' "$batch" | varve register work: -f - --atomic || break
+  done
+varve find work: --tag site=lab --all -o json |
+  jq '[.items[].path | select(split("/") | index(".varveio") == null)] | length'
 varve inventory create work
 ```
 

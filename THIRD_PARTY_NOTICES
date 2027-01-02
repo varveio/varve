@@ -7198,7 +7198,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Go module github.com/varveio/pathshape v0.3.1-0.20261230161913-51c8b8ff050e (LICENSE)
+Go module github.com/varveio/pathshape v0.4.0 (LICENSE)
 
                                  Apache License
                            Version 2.0, January 2004
@@ -7403,7 +7403,7 @@ Go module github.com/varveio/pathshape v0.3.1-0.20261230161913-51c8b8ff050e (LIC
    limitations under the License.
 
 ================================================================================
-Go module github.com/varveio/pathshape v0.3.1-0.20261230161913-51c8b8ff050e (NOTICE)
+Go module github.com/varveio/pathshape v0.4.0 (NOTICE)
 
 pathshape
 Copyright 2026 Varve Systems Ltd
@@ -7448,7 +7448,7 @@ are in testdata/inputs/.
 The datasets' providers do not endorse this software.
 
 ================================================================================
-Go module github.com/varveio/seekparquet/go v0.5.0 (LICENSE)
+Go module github.com/varveio/seekparquet/go v0.6.0 (LICENSE)
 
 
                                  Apache License
@@ -7654,7 +7654,7 @@ Go module github.com/varveio/seekparquet/go v0.5.0 (LICENSE)
    limitations under the License.
 
 ================================================================================
-Go module github.com/varveio/swath v0.6.1-0.20261230211113-bc540ab582eb (LICENSE)
+Go module github.com/varveio/swath v0.7.0 (LICENSE)
 
 
                                  Apache License
@@ -7860,7 +7860,7 @@ Go module github.com/varveio/swath v0.6.1-0.20261230211113-bc540ab582eb (LICENSE
    limitations under the License.
 
 ================================================================================
-Go module github.com/varveio/swath v0.6.1-0.20261230211113-bc540ab582eb (NOTICE)
+Go module github.com/varveio/swath v0.7.0 (NOTICE)
 
 Swath
 Copyright 2026 Varve Systems Ltd
