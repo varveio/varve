@@ -6,7 +6,9 @@ package listingread
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -97,13 +99,12 @@ func TestImportRemoteBucketChecksEveryPart(t *testing.T) {
 
 // editFooters replaces each old text of oldnew, pairs as strings.NewReplacer
 // takes them, in the footer of every part of the listing at directory, and
-// states the parts' new sizes in its manifest.
+// states the parts' new sizes and digests in its manifest.
 func editFooters(t *testing.T, directory string, oldnew ...string) {
 	t.Helper()
 	swathtest.EditManifest(t, directory, func(manifest map[string]any) {
 		for _, entry := range manifest["parts"].([]any) {
 			part := entry.(map[string]any)
-			delete(part, "sha256")
 			path := filepath.Join(directory, part["path"].(string))
 			data, err := os.ReadFile(path)
 			if err != nil {
@@ -126,7 +127,8 @@ func editFooters(t *testing.T, directory string, oldnew ...string) {
 			if err := os.WriteFile(path, data, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			part["bytes"] = len(data)
+			sum := sha256.Sum256(data)
+			part["bytes"], part["sha256"] = len(data), hex.EncodeToString(sum[:])
 		}
 	})
 }

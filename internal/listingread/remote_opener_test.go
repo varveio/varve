@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	swath "github.com/varveio/swath/command"
 	"github.com/varveio/swath/objfile"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
@@ -338,6 +340,127 @@ func TestReadReceivedRemoteBoundsPartCheckConcurrency(t *testing.T) {
 	if peak := tracker.peak.Load(); peak > receivedWalkWorkers {
 		t.Fatalf("peak concurrent part opens = %d, want <= %d", peak, receivedWalkWorkers)
 	}
+}
+
+// TestRemoteReadsAreRefused reads a listing in an object store that an import
+// of the same place takes. Each row breaks one rule of the reads, which refuse
+// the listing. None falls back to the provider's own credentials: the store
+// they would open answers, so that a read which does succeeds.
+func TestRemoteReadsAreRefused(t *testing.T) {
+	const location = "s3://datasets/run/"
+	errOpener, errNotAllowed := errors.New("the host has no such store"), errors.New("the location is not allowed")
+
+	whole := func(t *testing.T) *swathtest.FakeS3 {
+		return swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
+	}
+	changeManifest := func(remote *swathtest.FakeS3) { remote.Replace("manifest.json", nil, `"changed"`) }
+
+	receive := func(ctx context.Context, reads Reads, _ storage.InventoryHandleRecord) error {
+		_, err := reads.ReadReceivedRemote(ctx, location, s3FixtureBinding(t), anyManifest)
+		return err
+	}
+	open := func(ctx context.Context, reads Reads, handle storage.InventoryHandleRecord) error {
+		_, err := reads.Resolver("test").(storage.ListingPublication).CheckListing(ctx, s3FixtureBinding(t), handle)
+		return err
+	}
+	// Without a Bucket, only the manifest is proven again.
+	recheck := func(ctx context.Context, reads Reads, handle storage.InventoryHandleRecord) error {
+		filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
+		return reads.CheckInventoryListing(ctx, nil, filesystem, handle)
+	}
+
+	for _, test := range []struct {
+		name    string
+		listing func(t *testing.T) *swathtest.FakeS3
+		// change is made once the listing is pinned and read once.
+		change  func(remote *swathtest.FakeS3)
+		options Options
+		// noOpener leaves Options.OpenRemote unset, and openerFails is its error.
+		noOpener    bool
+		openerFails error
+		read        func(context.Context, Reads, storage.InventoryHandleRecord) error
+		// want is the error, or code that of the refusal.
+		want  error
+		code  apierr.Code
+		opens int32
+	}{
+		{name: "the opener fails", listing: whole, openerFails: errOpener, read: open, want: errOpener, opens: 1},
+		{name: "the location is not allowed", listing: whole, options: Options{CheckRemote: func(context.Context, string) error { return errNotAllowed }}, read: open, want: errNotAllowed},
+		{name: "the reads are local only", listing: whole, options: Options{LocalOnly: true}, read: receive, code: apierr.CodeReadOnly},
+		{name: "a part's name is not one a server copies", listing: listingWithColonInPart, read: receive, want: storage.ErrNotAListing, opens: 1},
+		{name: "a footer is past the limit of a received listing", listing: listingWithLongFooters, read: receive, want: storage.ErrNotAListing, opens: 1},
+		{name: "the manifest changed, through the opener", listing: whole, change: changeManifest, read: recheck, code: apierr.CodeInventoryNotUsable, opens: 2},
+		{name: "the manifest changed, without an opener", listing: whole, change: changeManifest, noOpener: true, read: recheck, code: apierr.CodeInventoryNotUsable},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			remote := test.listing(t)
+			imported, err := New(nil, Options{}).Importer().ReadListing(t.Context(), location, s3FixtureBinding(t), anyManifest)
+			if err != nil {
+				t.Fatalf("import of the listing = %v, want it taken", err)
+			}
+			handle := storage.InventoryHandleRecord{Location: location, ManifestSHA256: imported.ManifestSHA256, Snapshot: imported.Snapshot, InventoryID: &extid.Payload{2}, Received: true}
+
+			var opens atomic.Int32
+			options := test.options
+			if !test.noOpener {
+				options.OpenRemote = func(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache) (*swathremote.ObjectSource, error) {
+					opens.Add(1)
+					if test.openerFails != nil {
+						return nil, test.openerFails
+					}
+					return swathremote.OpenObjects(ctx, location, snapshot, cache)
+				}
+			}
+			reads := New(&unsignedRefreshRepo{}, options)
+			defer func() { _ = reads.Close() }()
+			if test.change != nil {
+				if err := test.read(t.Context(), reads, handle); err != nil {
+					t.Fatalf("read before the change = %v", err)
+				}
+				test.change(remote)
+			}
+
+			err = test.read(t.Context(), reads, handle)
+			if test.code != "" && !swathtest.HasCode(err, test.code) {
+				t.Errorf("read = %v, want %s", err, test.code)
+			}
+			if test.want != nil && !errors.Is(err, test.want) {
+				t.Errorf("read = %v, want %v", err, test.want)
+			}
+			if got := opens.Load(); got != test.opens {
+				t.Errorf("the opener was called %d times, want %d", got, test.opens)
+			}
+		})
+	}
+}
+
+// listingWithColonInPart serves the s3 fixture with a colon in the name of its
+// last part, which Windows does not take and an import does.
+func listingWithColonInPart(t *testing.T) *swathtest.FakeS3 {
+	t.Helper()
+	directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+	data, err := os.ReadFile(filepath.Join(directory, "data", "part-00001.parquet"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	swathtest.EditManifest(t, directory, func(manifest map[string]any) {
+		manifest["parts"].([]any)[1].(map[string]any)["path"] = "data/part:00001.parquet"
+	})
+	remote := swathtest.ServeS3(t, directory)
+	remote.Replace("data/part:00001.parquet", data, `"original"`)
+	return remote
+}
+
+// listingWithLongFooters serves the s3 fixture with 4 MiB more of the writer's
+// name in each footer: past receivedLimits, within the reader's default.
+func listingWithLongFooters(t *testing.T) *swathtest.FakeS3 {
+	t.Helper()
+	const more = 4 << 20
+	directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+	// created_by in Thrift's compact encoding: its field, length and text.
+	longer := "\x18" + string(binary.AppendUvarint(nil, 'E'+more)) + strings.Repeat("x", more) + "swath version"
+	editFooters(t, directory, "\x18Eswath version", longer)
+	return swathtest.ServeS3(t, directory)
 }
 
 // unsignedRefreshRepo is a minimal RefreshRepository stub used to drive
