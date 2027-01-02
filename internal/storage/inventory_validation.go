@@ -69,15 +69,11 @@ func CommitFailureError(err error) (InventoryError, bool) {
 	return commitFailure(err)
 }
 
-// CheckCreateJoin decides whether an incoming createInventory request joins
-// active (returning active, false, nil) or conflicts with it (returning
-// INVENTORY_IN_PROGRESS).
-func CheckCreateJoin(active InventoryRecord, isReport bool, reportRequestKey string) (InventoryRecord, bool, error) {
-	var incoming *preparedReport
-	if isReport {
-		incoming = &preparedReport{requestKey: reportRequestKey}
-	}
-	return joinOrConflict(active, incoming)
+// CheckCreateJoin decides whether an incoming createInventory request for a
+// new listing, not for a report, joins active (returning active, false, nil)
+// or conflicts with it (returning INVENTORY_IN_PROGRESS).
+func CheckCreateJoin(active InventoryRecord) (InventoryRecord, bool, error) {
+	return joinOrConflict(active, nil)
 }
 
 // CheckCommitRepeat validates a repeated commitInventory call against the

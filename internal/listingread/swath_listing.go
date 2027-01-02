@@ -249,11 +249,8 @@ type RemoteOpener func(ctx context.Context, location string, snapshot []byte, ca
 type DatasetReads struct {
 	// Limits are the reader's limits; a zero field is its default.
 	Limits seekparquet.Limits
-	// OpenRemote, when non-nil, overrides how remote dataset roots are opened.
-	// Returning (nil, nil) falls back to the default provider opener. For an
-	// external location during an unsigned read (storage.UnsignedInventoryRead),
-	// OpenRemote is bypassed so anonymous reads never use provider credentials.
-	OpenRemote RemoteOpener
+	// openRemote is Options.OpenRemote.
+	openRemote RemoteOpener
 	// inRecord records that the current open is for a managed or received
 	// inventory stored in the host's own store rather than an external bucket.
 	inRecord bool
@@ -313,7 +310,7 @@ func (limits *settings) recordedReads() DatasetReads {
 	reads := DatasetReads{Limits: limits.datasetLimits(limits.recordedIndexLimit())}
 	if limits != nil {
 		reads.localOnly, reads.checkRemote = limits.localOnly, limits.checkRemote
-		reads.OpenRemote = limits.openRemote
+		reads.openRemote = limits.openRemote
 		reads.listingHome, reads.listingHomeFolder = limits.listingHome, limits.listingHomeFolder
 	}
 	return reads
@@ -333,7 +330,7 @@ func openDataset(ctx context.Context, location string, snapshot []byte, cache *o
 		return nil, remoteInventoryRefusal(reads.storageID, reads.inventoryID)
 	}
 
-	return openRemoteDataset(ctx, location, snapshot, cache, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName, Limits: reads.Limits}, reads.OpenRemote, reads.inRecord)
+	return openRemoteDataset(ctx, location, snapshot, cache, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName, Limits: reads.Limits}, reads.openRemote, reads.inRecord)
 }
 
 // openLocalDataset opens the dataset in the folder at location with the
@@ -424,7 +421,7 @@ func openRemoteObjects(ctx context.Context, location string, snapshot []byte, ca
 // recheckPinnedManifest proves the manifest of the remote dataset handle
 // names is still the pinned one, without reading it.
 func recheckPinnedManifest(ctx context.Context, handle storage.InventoryHandleRecord, reads DatasetReads) error {
-	objects, err := openRemoteObjects(ctx, handle.Location, handle.Snapshot, nil, reads.OpenRemote, handle.Managed || handle.Received)
+	objects, err := openRemoteObjects(ctx, handle.Location, handle.Snapshot, nil, reads.openRemote, handle.Managed || handle.Received)
 	if err != nil {
 		return err
 	}

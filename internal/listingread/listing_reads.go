@@ -131,14 +131,10 @@ func New(handles storage.InventoryRepository, options Options) Reads {
 	if options.CursorSecret != nil {
 		reads.listingSource.cursorKey, reads.listingSource.cursorErr = derivedCursorKey(options.CursorSecret), nil
 	}
-	openRemote := options.OpenRemote
-	if openRemote == nil {
-		openRemote = options.Datasets.OpenRemote
-	}
 	limits := &settings{
 		localOnly:         options.LocalOnly,
 		checkRemote:       options.CheckRemote,
-		openRemote:        openRemote,
+		openRemote:        options.OpenRemote,
 		datasets:          options.Datasets.Limits,
 		admission:         options.Admit,
 		listingHome:       options.ListingHome,

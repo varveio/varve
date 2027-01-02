@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/varveio/varve/internal/dropoff"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
@@ -67,8 +68,8 @@ func openSendRecord(t testing.TB, logger *slog.Logger, shape func(*server.Backen
 	if shape != nil {
 		shape(&backend)
 	}
-	if backend.DropOffs != nil { // those of shape are not closed with the record
-		t.Cleanup(backend.DropOffs.Close)
+	if drops, ok := backend.DropOffs.(*dropoff.DropOffs); ok { // those of shape are not closed with the record
+		t.Cleanup(drops.Close)
 	}
 	handler := service.NewAPIHandler(backend)
 	if logger != nil {

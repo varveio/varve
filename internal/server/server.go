@@ -191,7 +191,6 @@ type DropOffStore interface {
 	Reserve(ctx context.Context, wanted dropoff.Reservation) (dropoff.DropOff, error)
 	Put(ctx context.Context, file dropoff.File) (dropoff.Stored, error)
 	RemoveStorage(ctx context.Context, id extid.StorageID) error
-	Close()
 }
 
 // InventoryDeleter is the inventory deletion capability served by

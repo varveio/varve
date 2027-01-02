@@ -168,7 +168,7 @@ func TestRemoteReceivedListingEnforcesReceivedLimits(t *testing.T) {
 		Snapshot:       snap,
 		Received:       true,
 	}
-	reads := DatasetReads{OpenRemote: openRemote}
+	reads := DatasetReads{openRemote: openRemote}
 	opened, err := openRecordedDataset(t.Context(), handle, nil, reads)
 	if err != nil {
 		t.Fatalf("openRecordedDataset(remote received): %v", err)
