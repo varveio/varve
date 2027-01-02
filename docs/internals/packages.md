@@ -84,7 +84,7 @@ adapter, a SQLite driver, or service.
 [Service](../../internal/service) opens the local SQLite record and calls compose to
 assemble the in-process backend, the local server, and the read-only server. [listingread](../../internal/listingread) adapts
 live and saved listings for browsing, usage, grouping, imports, received listings
-(`Reads.ReadReceived`) and range updates (`OpenLiveBucket`); service builds its reads once (`listingread.New`) over the record's inventory in use.
+(`Reads.ReadReceived`, and `Reads.ReadReceivedRemote` for one a host keeps in an object store) and range updates (`OpenLiveBucket`); service builds its reads once (`listingread.New`) over the record's inventory in use.
 `Reads.Inbox` gives the inbox of a receiver, which copies a client's listing below the lister's
 root.
 
@@ -92,7 +92,9 @@ listingread reads the record only through storage's interfaces:
 [a test](../../internal/listingread/deps_test.go) fails if it depends on the SQLite adapter,
 the server or service, or a package below them. `Options.OpenLive` opens every live listing
 of a Bucket the reads make, and `Options.LocalOnly` refuses every inventory kept in an object
-store. Reads built with one `Options.CursorSecret` take each other's cursors; without it each
+store. `Options.OpenRemote` opens the listings in an object store for a host with a store of its
+own, which wraps its objects with `swathremote.OpenObjectsFrom`. A signed read asks it for external
+locations too. Reads built with one `Options.CursorSecret` take each other's cursors; without it each
 `New` signs with a random key. `Options.Datasets` gives the reader's limits of the listings
 the reads open, and a runner measures its inventories with them (`Reads.DatasetLimits`).
 `Options.Admit` makes the reads of a saved listing that they make wait for
@@ -121,7 +123,12 @@ interface `storage.DropOffs`, which dropoff implements, so storage does not impo
 The server reads the record through `Store`, the type of `Backend.Store`, which it
 declares in [store.go](../../internal/server/store.go). Its methods are grouped by kind
 of read: storages, machines, cloud accounts, paths, tags, path queries, inventories and
-status. Writes go through the storage service (`Backend.Service`), and read-only
+status. The server declares the types of `Backend.Lister`, `Receiver`, `DropOffs` and
+`InventoryDeleter` as interfaces too ([server.go](../../internal/server/server.go)). A host that
+keeps its inventories elsewhere gives its own, which decide by the rules storage exports for them
+([inventory_validation.go](../../internal/storage/inventory_validation.go)), and
+`Backend.InventoryLocation`, which says where an inventory put in use or named by a refresh is read.
+Writes go through the storage service (`Backend.Service`), and read-only
 exploration goes through the explore service (`Backend.Explore`). A `Backend` with a
 `Service` needs an `Explore` too, which resolves the paths its operations name:
 `NewLoggedHandler` panics without one. `NewLoggedHandler` serves one `Backend`.
@@ -134,7 +141,8 @@ begun over one `Backend` is refused over one whose `Service` has another secret.
 `Backend` that gives none shares the handler's own, in memory, which past its bound of used
 plans ends the plans that expire first, whichever `Backend` they were begun over. A plan
 expires by the clock of `Backend.Refresher`. `NewLimitedBoundHandler` takes the host's
-`HandlerLimits`: a lower send allowance. Its forwarding methods are generated from
+`HandlerLimits`: a lower send allowance, and `PlanSecret`, with which the handlers of one host
+accept each other's refresh plans. The `varve` command sets neither. Its forwarding methods are generated from
 `apiv1.StrictServerInterface` by [boundgen](../../internal/server/boundgen).
 
 `storage.New` takes no default for what a service would otherwise take from the process

@@ -534,7 +534,8 @@ func TestInventoryDistinguishesStartingAndImporting(t *testing.T) {
 	process := &inventoryPhaseProcess{publishing: newInventoryPhaseBarrier(), importing: newInventoryPhaseBarrier()}
 	backend := record.backend
 	backend.Home = t.TempDir()
-	backend.Lister = storage.NewInventoryLister(store, backend.Service, nil, inventoryPhaseRunner{inventoryPhaseProcess: process}, storage.OwnHome{}, false)
+	lister := storage.NewInventoryLister(store, backend.Service, nil, inventoryPhaseRunner{inventoryPhaseProcess: process}, storage.OwnHome{}, false)
+	backend.Lister = lister
 	defer func() {
 		store.starting.release()
 		process.publishing.release()
@@ -542,7 +543,7 @@ func TestInventoryDistinguishesStartingAndImporting(t *testing.T) {
 		store.settling.release()
 		closeCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()
-		if err := backend.Lister.Close(closeCtx); err != nil {
+		if err := lister.Close(closeCtx); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -634,7 +635,7 @@ func TestInventoryDistinguishesStartingAndImporting(t *testing.T) {
 	store.settling.await(ctx, t, "settling")
 	show(apiv1.InventoryStatusCanceling, apiv1.InventoryStageImporting)
 	store.settling.release()
-	if err := backend.Lister.Close(ctx); err != nil {
+	if err := lister.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
 	show(apiv1.InventoryStatusCompleted, "")
@@ -702,5 +703,29 @@ func TestGetInventoryTellsWhyItIsNotInUse(t *testing.T) {
 				t.Errorf("use_error.message = %q, want %q", got.Message, want)
 			}
 		})
+	}
+}
+
+func TestShowInventoryNoHomeWithoutListingHome(t *testing.T) {
+	backend := Backend{NoHome: true}
+
+	completed := storedInventory(storage.InventoryCompleted)
+	shown, err := backend.showInventory(completed)
+	if err != nil {
+		t.Fatalf("showInventory(NoHome, no ListingHome) = %v", err)
+	}
+	wantShown := shownFolder(completed.StorageID, completed.ID)
+	if shown.Location == nil || *shown.Location != wantShown {
+		t.Fatalf("location = %v, want %q", shown.Location, wantShown)
+	}
+
+	interrupted := storedInventory(storage.InventoryInterrupted)
+	interrupted.ResumeReason = storage.InventoryResumeMissing
+	shownInt, err := backend.showInventory(interrupted)
+	if err != nil {
+		t.Fatalf("showInventory(interrupted missing): %v", err)
+	}
+	if shownInt.Resumable {
+		t.Fatalf("Resumable = true with missing resume reason, want false")
 	}
 }

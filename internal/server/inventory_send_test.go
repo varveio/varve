@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/varveio/varve/internal/dropoff"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
@@ -67,8 +68,8 @@ func openSendRecord(t testing.TB, logger *slog.Logger, shape func(*server.Backen
 	if shape != nil {
 		shape(&backend)
 	}
-	if backend.DropOffs != nil { // those of shape are not closed with the record
-		t.Cleanup(backend.DropOffs.Close)
+	if drops, ok := backend.DropOffs.(*dropoff.DropOffs); ok { // those of shape are not closed with the record
+		t.Cleanup(drops.Close)
 	}
 	handler := service.NewAPIHandler(backend)
 	if logger != nil {
@@ -94,14 +95,25 @@ func openSendRecord(t testing.TB, logger *slog.Logger, shape func(*server.Backen
 // post sends body to route and decodes the answer.
 func (record sendRecord) post(t testing.TB, route, media, body string) (int, map[string]any) {
 	t.Helper()
-	response, err := http.Post(record.url+route, media, strings.NewReader(body))
+	return record.send(t, http.MethodPost, route, media, body)
+}
+
+// send is post with another method.
+func (record sendRecord) send(t testing.TB, method, route, media, body string) (int, map[string]any) {
+	t.Helper()
+	request, err := http.NewRequestWithContext(t.Context(), method, record.url+route, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", media)
+	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
 	var answer map[string]any
 	if err := json.NewDecoder(response.Body).Decode(&answer); err != nil {
-		t.Fatalf("POST %s: %d: %v", route, response.StatusCode, err)
+		t.Fatalf("%s %s: %d: %v", method, route, response.StatusCode, err)
 	}
 	return response.StatusCode, answer
 }

@@ -370,7 +370,7 @@ func rootDeviceOpener(binding storage.RefreshBinding, root string) func(context.
 // one, or fails as reading it would (objfile.ErrObjectChanged).
 func recheckManifest(ctx context.Context, handle storage.InventoryHandleRecord, reads DatasetReads) error {
 	if RemoteLocation(handle.Location) && len(handle.Snapshot) != 0 {
-		return recheckPinnedManifest(ctx, handle)
+		return recheckPinnedManifest(ctx, handle, reads)
 	}
 	current, err := openRecordedDataset(ctx, handle, nil, reads)
 	if err != nil {

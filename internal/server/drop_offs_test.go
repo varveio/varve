@@ -217,7 +217,7 @@ func TestUploadsAreRefusedWhileTwoAreReceived(t *testing.T) {
 	record := newSendRecord(t)
 	handle := record.reserve(t, "scratch", "upload", "client")["handle"]
 	for range 2 {
-		release, err := record.backend.DropOffs.TakeTurn(t.Context())
+		release, err := record.backend.DropOffs.(*dropoff.DropOffs).TakeTurn(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}

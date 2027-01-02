@@ -246,7 +246,7 @@ func (fixture commitFixture) inventories(t *testing.T, slug string) []string {
 // request had removed is gone.
 func (fixture commitFixture) dropOffFiles(t *testing.T) []string {
 	t.Helper()
-	if err := fixture.record.backend.DropOffs.Clean(t.Context()); err != nil {
+	if err := fixture.record.backend.DropOffs.(*dropoff.DropOffs).Clean(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	var names []string
@@ -389,7 +389,7 @@ func (fixture commitFixture) receiver(store storage.InventoryReceiveStore, shape
 		uses = backend.Refresher
 	}
 	importer := storage.NewInventoryImporter(store, listings, uses, nil, nil)
-	return storage.NewInventoryReceiver(importer, store, inbox, files, backend.Lister, backend.ListingHome, backend.Home)
+	return storage.NewInventoryReceiver(importer, store, inbox, files, backend.Lister.(*storage.InventoryLister), backend.ListingHome, backend.Home)
 }
 
 // unprepared prepares no use of an inventory.

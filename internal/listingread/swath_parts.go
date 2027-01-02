@@ -47,7 +47,7 @@ const importFooterWindow = 64 << 10
 // part that the contract's checks meet first (firstPartFault). So a part that
 // is not the file named stops those not started. One whose rows are at fault
 // does not: a later one may not be there.
-func checkRemoteParts(ctx context.Context, dataset *reader.Dataset, objects *swathremote.ObjectSource, limits seekparquet.Limits) error {
+func checkRemoteParts(ctx context.Context, dataset *reader.Dataset, objects *swathremote.ObjectSource, limits seekparquet.Limits, workers int) error {
 	metadata := dataset.Metadata()
 	// reader.Open refused a schema id it has no spec of.
 	spec, _ := reader.Schema(metadata.SchemaID)
@@ -55,14 +55,17 @@ func checkRemoteParts(ctx context.Context, dataset *reader.Dataset, objects *swa
 		return storage.ErrNotAListing
 	}
 
-	limits.IndexMemory = max(limits.IndexMemory/partChecks, 1)
+	if workers <= 0 || workers > partChecks {
+		workers = partChecks
+	}
+	limits.IndexMemory = max(limits.IndexMemory/int64(workers), 1)
 	check := partCheck{dataset: dataset, manifest: metadata.Manifest, objects: objects, limits: limits}
 	errs := make([]error, len(check.manifest.Parts))
 	var (
 		wg     sync.WaitGroup
 		failed atomic.Bool
 	)
-	slots := make(chan struct{}, partChecks)
+	slots := make(chan struct{}, workers)
 	for i := range check.manifest.Parts {
 		select {
 		case slots <- struct{}{}:

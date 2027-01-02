@@ -74,22 +74,42 @@ func OpenAnonymousObjects(ctx context.Context, location string, recorded []byte,
 	return openObjects(ctx, location, remote.Options{Anonymous: true}, recorded, cache)
 }
 
+// OpenObjectsFrom is OpenObjects of the dataset root that store opens, a
+// caller's own. scope must identify that root: the provider, its endpoint when
+// it is not the usual one, the bucket or container, the prefix, and whose
+// access reads it where that decides what is read. It keys the bytes kept in
+// cache and is recorded in the pins, so two roots given one scope can be served
+// each other's bytes, and a root given another scope later refuses the
+// Snapshot it gave. It is recorded, so it must hold no credentials.
+//
+// closeStore, which may be nil, closes store. It is called once: when the
+// returned source is closed, or before OpenObjectsFrom returns an error because
+// recorded is refused. It is not called when store is nil.
+func OpenObjectsFrom(store objfile.Opener, scope string, closeStore func() error, recorded []byte, cache *objfile.ByteCache) (*ObjectSource, error) {
+	if store == nil {
+		return nil, errors.New("swathremote: opener is required")
+	}
+	opener := objfile.Limit(objfile.Cache(store, scope, cache), maxConcurrentReads)
+	if recorded == nil {
+		pinned := objfile.Pin(opener, scope)
+		return &ObjectSource{pinned: pinned, files: spsource.New(pinned), closeStore: closeStore}, nil
+	}
+	pinned, err := objfile.Restore(opener, scope, recorded)
+	if err != nil {
+		if closeStore != nil {
+			return nil, errors.Join(err, closeStore())
+		}
+		return nil, err
+	}
+	return &ObjectSource{pinned: pinned, files: spsource.New(pinned), closeStore: closeStore}, nil
+}
+
 func openObjects(ctx context.Context, location string, options remote.Options, recorded []byte, cache *objfile.ByteCache) (*ObjectSource, error) {
 	store, err := remote.OpenWith(ctx, location, options)
 	if err != nil {
 		return nil, err
 	}
-	scope := store.Scope()
-	opener := objfile.Limit(objfile.Cache(store, scope, cache), maxConcurrentReads)
-	if recorded == nil {
-		pinned := objfile.Pin(opener, scope)
-		return &ObjectSource{pinned: pinned, files: spsource.New(pinned), closeStore: store.Close}, nil
-	}
-	pinned, err := objfile.Restore(opener, scope, recorded)
-	if err != nil {
-		return nil, errors.Join(err, store.Close())
-	}
-	return &ObjectSource{pinned: pinned, files: spsource.New(pinned), closeStore: store.Close}, nil
+	return OpenObjectsFrom(store, store.Scope(), store.Close, recorded, cache)
 }
 
 // Open opens name through the pins; after Close it fails with fs.ErrClosed.
@@ -126,6 +146,9 @@ func (source *ObjectSource) Snapshot() ([]byte, error) {
 // Close releases the provider clients; later opens fail. It is idempotent.
 func (source *ObjectSource) Close() error {
 	if source.closed.Swap(true) {
+		return nil
+	}
+	if source.closeStore == nil {
 		return nil
 	}
 	return source.closeStore()

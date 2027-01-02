@@ -70,14 +70,14 @@ func OpenServerWith(ctx context.Context, home Home, version string, logger *slog
 
 	record := composeRecordWith(store, home, version, newCursorSecret(), logger, options)
 	backend := record.backend()
-	backend.Lister.LoggingTo(slog.Default())
-	backend.DropOffs.LoggingTo(slog.Default())
+	record.Lister.LoggingTo(slog.Default())
+	record.DropOffs.LoggingTo(slog.Default())
 	return &Server{
 		backend:            backend,
 		store:              store,
 		registerOwnFolders: newOwnFolders(home, record.Service, logger).RegisterAll,
 		cleanLeft: func(ctx context.Context) error {
-			return errors.Join(record.DropOffs.Clean(ctx), backend.Receiver.SweepLeft(ctx))
+			return errors.Join(record.DropOffs.Clean(ctx), record.Receiver.SweepLeft(ctx))
 		},
 		closeRecord:    record.close,
 		closeAllowance: options.listingCloseAllowance(),

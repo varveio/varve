@@ -519,7 +519,7 @@ func TestStatedFiguresRequiresCurrentObjectRows(t *testing.T) {
 		directory := swathtest.Dataset(t, swathtest.LocalEntries)
 		swathtest.ServeS3(t, directory)
 
-		opened, release, err := openImportListing(t.Context(), "s3://datasets/run/", seekparquet.Limits{})
+		opened, release, err := openImportListing(t.Context(), "s3://datasets/run/", seekparquet.Limits{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

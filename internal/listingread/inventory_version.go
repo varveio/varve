@@ -35,13 +35,19 @@ func openRecordedDataset(ctx context.Context, handle storage.InventoryHandleReco
 	if err := reads.check(ctx, handle.Location); err != nil {
 		return nil, err
 	}
-	if RemoteLocation(handle.Location) || !handle.Managed && !handle.Received {
-		return openRecordedManifest(ctx, handle, cache, reads)
-	}
-
 	limits, workers := reads.Limits, 0
 	if handle.Received {
 		limits, workers = receivedLimitsWithin(reads.Limits), receivedWalkWorkers
+	}
+	if RemoteLocation(handle.Location) || !handle.Managed && !handle.Received {
+		reads.Limits = limits
+		reads.inRecord = handle.Managed || handle.Received
+		listing, err := openRecordedManifest(ctx, handle, cache, reads)
+		if err != nil {
+			return nil, err
+		}
+		listing.walkWorkers = workers
+		return listing, nil
 	}
 	var (
 		folder *ImportFolder

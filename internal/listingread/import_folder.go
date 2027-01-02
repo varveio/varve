@@ -186,8 +186,8 @@ func (file folderFile) Size() int64 {
 // openImportListing opens the listing at location, a key prefix in an object
 // store, by its manifest (openRemoteManifest), with importOptions. release
 // closes it.
-func openImportListing(ctx context.Context, location string, limits seekparquet.Limits) (*swathListing, func(), error) {
-	opened, err := openRemoteManifest(ctx, location, importOptions(limits))
+func openImportListing(ctx context.Context, location string, limits seekparquet.Limits, openRemote RemoteOpener) (*swathListing, func(), error) {
+	opened, err := openRemoteManifest(ctx, location, importOptions(limits), openRemote, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -240,11 +240,11 @@ func openFolderManifest(ctx context.Context, folder *ImportFolder, options seekp
 
 // openRemoteManifest is openFolderManifest of the listing at location, in an
 // object store, and pins the manifest it reads.
-func openRemoteManifest(ctx context.Context, location string, options seekparquet.OpenOptions) (*swathListing, error) {
+func openRemoteManifest(ctx context.Context, location string, options seekparquet.OpenOptions, openRemote RemoteOpener, inRecord bool) (*swathListing, error) {
 	if swathremote.ValidateLocation(location) != nil {
 		return nil, storage.ErrNotAListing
 	}
-	objects, err := openRemoteObjects(ctx, location, nil, nil)
+	objects, err := openRemoteObjects(ctx, location, nil, nil, openRemote, inRecord)
 	if err != nil {
 		return nil, err
 	}

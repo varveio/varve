@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -32,16 +33,20 @@ import (
 // is read from its folder only when probe is set: a read-only server, which
 // resumes none, looks at no folder of its machine and reports false.
 func inventoryWire(record storage.InventoryRecord, home string, probe bool) (apiv1.Inventory, error) {
+	location, err := inventoryLocation(record, home)
+	if err != nil {
+		return apiv1.Inventory{}, err
+	}
+	return inventoryWireWithLocation(record, location, probe, true)
+}
+
+func inventoryWireWithLocation(record storage.InventoryRecord, location string, probe, probeDisk bool) (apiv1.Inventory, error) {
 	if err := checkInventoryRow(record); err != nil {
 		return apiv1.Inventory{}, err
 	}
 
 	status := record.Status
 	managed := record.Ownership == storage.InventoryManaged
-	location, err := inventoryLocation(record, home)
-	if err != nil {
-		return apiv1.Inventory{}, err
-	}
 
 	inventory := apiv1.Inventory{
 		ID:                extid.NewInventoryID(record.ID).String(),
@@ -57,7 +62,7 @@ func inventoryWire(record storage.InventoryRecord, home string, probe bool) (api
 		StoredBytes:       record.StoredBytes,
 		CreatedAt:         wire.Time{Time: record.CreatedAt},
 		CancelRequestedAt: optionalWireTime(record.CancelRequestedAt),
-		Resumable:         probe && managed && !record.IsReport() && status == storage.InventoryInterrupted && isFolder(location),
+		Resumable:         probe && probeDisk && managed && !record.IsReport() && status == storage.InventoryInterrupted && isFolder(location),
 	}
 	if record.StorageMatch != "" {
 		match := apiv1.StorageMatch(record.StorageMatch)
@@ -392,7 +397,20 @@ func (backend Backend) managedHome() string {
 // backend has NoHome. A read-only server does not say where the listing was
 // before (Inventory.imported_from).
 func (backend Backend) showInventory(record storage.InventoryRecord) (apiv1.Inventory, error) {
-	inventory, err := inventoryWire(record, backend.managedHome(), !backend.ReadOnly)
+	var (
+		inventory apiv1.Inventory
+		err       error
+	)
+	if backend.NoHome && record.Ownership.InRecord() {
+		home := backend.managedHome()
+		if home != "" {
+			inventory, err = inventoryWire(record, home, !backend.ReadOnly)
+		} else {
+			inventory, err = inventoryWireWithLocation(record, shownFolder(record.StorageID, record.ID), !backend.ReadOnly, false)
+		}
+	} else {
+		inventory, err = inventoryWire(record, backend.managedHome(), !backend.ReadOnly)
+	}
 	if !backend.ReadOnly {
 		inventory.ImportedFrom = record.ImportedFrom
 	}
@@ -402,6 +420,16 @@ func (backend Backend) showInventory(record storage.InventoryRecord) (apiv1.Inve
 	shown := shownFolder(record.StorageID, record.ID)
 	inventory.Location = &shown
 	return inventory, nil
+}
+
+// resolveInventoryLocation returns the artifact location for a usable
+// inventory, preferring Backend.InventoryLocation when supplied and otherwise
+// falling back to inventoryLocation under Backend.ListingHome.
+func (backend Backend) resolveInventoryLocation(ctx context.Context, record storage.InventoryRecord) (string, error) {
+	if backend.InventoryLocation != nil {
+		return backend.InventoryLocation(ctx, record)
+	}
+	return inventoryLocation(record, backend.ListingHome)
 }
 
 // shownFolder is where a backend with NoHome shows the managed or received

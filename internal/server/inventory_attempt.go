@@ -16,7 +16,7 @@ import (
 // canceling, or as it is when it is not pending or running, settled first
 // when no process carries its listing any more.
 func (ops *operations) CancelInventory(ctx context.Context, request apiv1.CancelInventoryRequestObject) (apiv1.CancelInventoryResponseObject, error) {
-	result, err := ops.inventoryAttempt(ctx, request.Inventory, (*storage.InventoryLister).Cancel)
+	result, err := ops.inventoryAttempt(ctx, request.Inventory, InventoryLister.Cancel)
 	if err != nil {
 		return nil, err
 	}
@@ -26,7 +26,7 @@ func (ops *operations) CancelInventory(ctx context.Context, request apiv1.Cancel
 // ResumeInventory starts the next attempt of an interrupted inventory and
 // answers it pending, with the contract's checks in its order.
 func (ops *operations) ResumeInventory(ctx context.Context, request apiv1.ResumeInventoryRequestObject) (apiv1.ResumeInventoryResponseObject, error) {
-	result, err := ops.inventoryAttempt(ctx, request.Inventory, (*storage.InventoryLister).Resume)
+	result, err := ops.inventoryAttempt(ctx, request.Inventory, InventoryLister.Resume)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +35,7 @@ func (ops *operations) ResumeInventory(ctx context.Context, request apiv1.Resume
 
 // inventoryAttempt applies change, Cancel or Resume, to the inventory the
 // parameter names; one it does not name is INVENTORY_NOT_FOUND.
-func (ops *operations) inventoryAttempt(ctx context.Context, param string, change func(*storage.InventoryLister, context.Context, extid.Payload) (storage.InventoryChange, error)) (apiv1.InventoryChangeResult, error) {
+func (ops *operations) inventoryAttempt(ctx context.Context, param string, change func(InventoryLister, context.Context, extid.Payload) (storage.InventoryChange, error)) (apiv1.InventoryChangeResult, error) {
 	if !ops.servesInventories() || ops.backend.Lister == nil {
 		return apiv1.InventoryChangeResult{}, errNotImplemented
 	}
